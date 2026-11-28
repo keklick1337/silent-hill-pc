@@ -33,6 +33,7 @@ SH_VARYING(1) in vec4 v_color;
 SH_VARYING(2) in vec3 v_viewpos;
 SH_VARYING(3) in float v_fog;
 SH_VARYING(4) flat in vec4 v_box;
+SH_VARYING(10) flat in vec4 v_seam;  // a seam line: xyz its face's normal (view space), w 1 (scene.vert)
 #ifdef SH_SCENE_EXACT_DEPTH
 SH_VARYING(5) in float v_depth;
 SH_VARYING(6) flat in vec2 v_setback;
@@ -129,7 +130,7 @@ SH_UBO(3) uniform SceneFrame {
     vec4 u_sunMap;     // x: side (texels), y: depth range (view units), z: flake opacity, w: flakes shade the beam
     mat4 u_sunMatrix;  // view space to the sun map's clip space
     vec4 u_lShadow;    // x: 1 + the map light shaded through the flashlight's shadow map (u_prog.w), 0: none,
-                       // y: the sun shadow map's taps
+                       // y: the sun shadow map's taps, z: roofs in u_ceilings (no sun shadow map)
     vec4 u_lPos[32];    // xyz, w: range
     vec4 u_lDir[32];    // a spot's axis (zero: a point light), w: outer cone cosine
     vec4 u_lColor[32];  // rgb, w: inner cone cosine
@@ -144,6 +145,7 @@ SH_UBO(3) uniform SceneFrame {
     // The lights that can reach each tile of a 16x8 grid over the picture (scene_renderer.cpp fill_light_tiles): bit i
     // of a tile's mask is light i, four tiles per entry.
     uvec4 u_lTiles[32];
+    vec4 u_ceilings[24];  // per roof the cells do not draw: a corner and the two edges from it (lights.json "ceilings")
 };
 
 // The sun's shadow map (sun_shadows): window depth of the nearest caster towards the sun.
@@ -217,6 +219,22 @@ vec3 TintTap(vec2 uv, float recvLin) {
     return mix(vec3(1.0), t.rgb, smoothstep(1.0, 2.5, behind));
 }
 
+// A seam line (6.5) has no width, so the derivatives of its shadow map position say nothing about its plane across
+// the line, and a flat receiver shadowed part of every gap it filled (a dotted line in the beam). Its steps are taken
+// along its face's plane instead (v_seam), from the receiver ps at shadow map position luv; any two steps in the
+// plane give the same receiver plane.
+void SeamShadowSteps(vec3 ps, vec3 luv, inout vec3 dx, inout vec3 dy) {
+    if (v_seam.w < 0.5) return;
+    vec3 n = v_seam.xyz;
+    vec3 t1 = normalize(cross(n, abs(n.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)));
+    vec3 t2 = cross(n, t1);
+    vec4 a = u_shadowMatrix * vec4(ps + t1 * 8.0, 1.0);
+    vec4 b = u_shadowMatrix * vec4(ps + t2 * 8.0, 1.0);
+    if (a.w <= 0.0 || b.w <= 0.0) return;
+    dx = a.xyz / a.w * 0.5 + 0.5 - luv;
+    dy = b.xyz / b.w * 0.5 + 0.5 - luv;
+}
+
 // The per-pixel flashlight's shadow, both styles: percentage-closer soft shadows. A search over the part of the map
 // the lens can see around the receiver finds the mean blocker distance; the penumbra then widens with the
 // receiver's distance behind the blocker and closes at contact. Both loops walk a Vogel disk turned per pixel by a
@@ -232,6 +250,7 @@ vec3 FlashlightShadow(vec3 p, vec3 L, float d) {
     if (luv.x <= 0.0 || luv.x >= 1.0 || luv.y <= 0.0 || luv.y >= 1.0 || luv.z >= 1.0) return vec3(1.0);
     vec3 dx = dFdx(luv);
     vec3 dy = dFdy(luv);
+    SeamShadowSteps(ps, luv, dx, dy);
     float det = dx.x * dy.y - dx.y * dy.x;
     vec2 grad = vec2(0.0);
     if (abs(det) > 1e-12) grad = vec2(dx.z * dy.y - dy.z * dx.y, dy.z * dx.x - dx.z * dy.x) / det;
@@ -352,6 +371,7 @@ vec3 FlashlightShadowQuad(vec3 p, vec3 L, float d) {
     bool inside = lp.w > 0.0 && luv.x > 0.0 && luv.x < 1.0 && luv.y > 0.0 && luv.y < 1.0 && luv.z < 1.0;
     vec3 dx = dFdx(luv);
     vec3 dy = dFdy(luv);
+    SeamShadowSteps(ps, luv, dx, dy);
     float det = dx.x * dy.y - dx.y * dy.x;
     vec2 grad = vec2(0.0);
     if (abs(det) > 1e-12) grad = vec2(dx.z * dy.y - dy.z * dx.y, dy.z * dx.x - dx.z * dy.x) / det;
@@ -535,6 +555,23 @@ void MapLight(int i, vec4 lp, vec3 p, vec3 N, int shadowed, vec3 held, inout vec
     sum += u_lColor[i].rgb * (f * nl * (1.0 - FogAlong(dist))) * (i == shadowed ? held : vec3(1.0));
 }
 
+// Without the sun's shadow map: the way from p towards the sun (unit l) meets a roof the cells do not draw, so the
+// sun does not reach p (the ray tracer's UnderCeiling). The map takes the roofs as casters itself.
+bool SunUnderRoof(vec3 p, vec3 l) {
+    for (int i = 0; i < int(u_lShadow.z + 0.5); ++i) {
+        vec3 c = u_ceilings[3 * i].xyz, e1 = u_ceilings[3 * i + 1].xyz, e2 = u_ceilings[3 * i + 2].xyz;
+        vec3 nrm = cross(e1, e2);
+        float dn = dot(l, nrm);
+        if (abs(dn) < 1e-12) continue;
+        float t = dot(c - p, nrm) / dn;
+        if (t <= 0.0) continue;
+        vec3 q = p + l * t - c;
+        float u = dot(q, e1) / dot(e1, e1), v = dot(q, e2) / dot(e2, e2);
+        if (u >= 0.0 && u <= 1.0 && v >= 0.0 && v <= 1.0) return true;
+    }
+    return false;
+}
+
 vec3 MapLights(vec3 p, vec3 N) {
     vec3 sum = vec3(0.0);
     int count = int(u_lInfo.x + 0.5);
@@ -571,6 +608,8 @@ vec3 MapLights(vec3 p, vec3 N) {
             if (u_lInfo.z > 0.5) {
                 float rot = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
                 c *= SunShadow(p, N, nl, rot);
+            } else if (SunUnderRoof(p, l)) {
+                c = vec3(0.0);
             }
             if (u_lInfo.w > 0.5) c *= FlakeShadowSun(p, l, u_sunColor.w);
             sum += c;
@@ -641,6 +680,8 @@ vec3 MapLightsQuad(vec3 p, vec3 N, bool want) {
         if (u_lInfo.z > 0.5 && QuadAny(want && nl > 0.0)) {
             float rot = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
             vis = SunShadowQuad(p, N, nl, rot);
+        } else if (u_lInfo.z < 0.5 && nl > 0.0 && SunUnderRoof(p, l)) {
+            vis = 0.0;
         }
         if (nl > 0.0) {
             vec3 c = u_sunColor.rgb * (nl * (1.0 - FogAlong(length(p)))) * vis;
@@ -763,6 +804,18 @@ vec3 Mirrored(vec2 uv) {
     c += texture(s_reflect, uv + vec2(0.0, u_wWave.w)).rgb * 0.16;
     c += texture(s_reflect, uv - vec2(0.0, u_wWave.w)).rgb * 0.16;
     return c;
+}
+
+// The surface's unit normal at view position p, facing the eye: the plane of the pixel's own triangle, or for a seam
+// line (6.5), which has no width to take it from, its face's normal; the line then shades as the face beside the gap
+// does instead of losing the light that depends on the normal (a dark dotted line over a lit floor).
+vec3 SurfaceNormal(vec3 p) {
+    vec3 fn = cross(dFdx(p), dFdy(p));
+    float nl = length(fn);
+    vec3 N = (nl > 1e-9) ? fn / nl : vec3(0.0, 0.0, -1.0);
+    if (v_seam.w > 0.5) N = v_seam.xyz;
+    if (dot(N, p) > 0.0) N = -N;
+    return N;
 }
 
 void main() {
@@ -901,10 +954,7 @@ void main() {
                 atten *= 1.0 - smoothstep(u_flMode.w * 0.9, u_flMode.w, ad);
             } else {
                 cone = ModernCone(dot(-L, dir), u_flDir.w, u_flPos.w);
-                vec3 fn = cross(dFdx(p), dFdy(p));
-                float nl = length(fn);
-                vec3 N = (nl > 1e-9) ? fn / nl : vec3(0.0, 0.0, -1.0);
-                if (dot(N, p) > 0.0) N = -N;
+                vec3 N = SurfaceNormal(p);
                 ndl = ModernTurn(dot(N, L));
                 atten = ModernFalloff(d, u_flMode.w);
             }
@@ -945,19 +995,13 @@ void main() {
     // The map's lights and the sun without ray tracing, times the albedo; only ever added, like the ray-traced light.
 #ifdef SH_SCENE_QUAD
     if ((u_lInfo.x > 0.5 || u_lInfo.y > 0.5) && !isolated && QuadAny(beamLit)) {
-        vec3 fn = cross(dFdx(v_viewpos), dFdy(v_viewpos));
-        float nl = length(fn);
-        vec3 N = (nl > 1e-9) ? fn / nl : vec3(0.0, 0.0, -1.0);
-        if (dot(N, v_viewpos) > 0.0) N = -N;
+        vec3 N = SurfaceNormal(v_viewpos);
         vec3 ml = MapLightsQuad(v_viewpos, N, beamLit);
         if (beamLit) rgb += albedo * ml * (1.0 - clamp(v_color.a, 0.0, 1.0));
     }
 #else
     if ((u_lInfo.x > 0.5 || u_lInfo.y > 0.5) && !isolated && !toBlack && v_viewpos.z > 0.0) {
-        vec3 fn = cross(dFdx(v_viewpos), dFdy(v_viewpos));
-        float nl = length(fn);
-        vec3 N = (nl > 1e-9) ? fn / nl : vec3(0.0, 0.0, -1.0);
-        if (dot(N, v_viewpos) > 0.0) N = -N;
+        vec3 N = SurfaceNormal(v_viewpos);
         rgb += albedo * MapLights(v_viewpos, N) * (1.0 - clamp(v_color.a, 0.0, 1.0));
     }
 #endif

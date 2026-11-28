@@ -2,7 +2,7 @@
   "format": "sh-map-lights",
   "version": 1,
   "map": "map1_s01",
-  "description": "The lights of the school (2F) for the modern lighting (rt_lights, docs/RENDER.md section 10). By day: the sun through the windows.",
+  "description": "The lights of the school (2F) for the modern lighting (rt_lights, docs/RENDER.md section 10). By day: the sun through the windows; at night the game's darkness puts it out.",
   "sun": {
     "description": "The overcast sun behind the fog: one fixed direction for the whole location (direction is the way the light travels, PS1 axes, y down). The fog dims it with the distance from the eye, so its shadows are only crisp near Harry and the fog keeps its own soft colour; light passes through the gaps of fences and leaves (alpha holes of the textures).",
     "direction": [0.5, 1.0, -0.35],

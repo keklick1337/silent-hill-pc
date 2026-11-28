@@ -139,6 +139,23 @@ bool flag_set(const char* name) {
     return f >= 0 && sh::game_state::event_flag(f);
 }
 
+// The game's own darkness: the environment preset in force is one that needs a light (the streets at night, the dark
+// buildings; the flag the game asks before it lets the flashlight be switched off). No sun and no sky light reach a
+// place then, whatever the map's lights.json says: the fog at night is black, and the flashlight's longer view
+// would otherwise show sunlit window panes, roofs and the sky's light on the ground.
+constexpr std::uint8_t kEnvironmentDark = 1u << 1;
+
+bool place_dark() {
+    const bool dark = (sh::game::session().system.environment.current.preset.flags & kEnvironmentDark) != 0;
+    static int logged = -1;
+    if (logged != static_cast<int>(dark)) {
+        logged = static_cast<int>(dark);
+        SH_LOG("[FX] the place is %s: the sun and the sky of lights.json are %s", dark ? "dark" : "lit",
+               dark ? "off" : "on");
+    }
+    return dark;
+}
+
 bool flags_hold(const std::vector<std::string>& set, const std::vector<std::string>& clear,
                 const std::vector<std::vector<std::string>>& any_of) {
     for (const std::string& n : set) {
@@ -329,7 +346,10 @@ void describe_map_lights() {
         out.extra = l.extra;
         f.lights.push_back(out);
     }
-    if (data.sun && flags_hold(data.sun->flags_set, data.sun->flags_clear, data.sun->any_of)) {
+    // The lamps follow the sun of lights.json alone: a map whose sun only the darkness puts out keeps its lamps as
+    // they were (the maps dark at night say so with "glows": null or a sun with "when").
+    const bool sun_listed = data.sun && flags_hold(data.sun->flags_set, data.sun->flags_clear, data.sun->any_of);
+    if (sun_listed && !place_dark()) {
         const MapSun& s = *data.sun;
         f.sun.on = true;
         f.sun.direction = s.direction;
@@ -388,7 +408,7 @@ void describe_map_lights() {
     }
     const fx::GlowLights& glows = loaded().glows;
     // Street and ceiling lamps shine only while no sun does: by day the original's glows are faint halos.
-    if (glows.on && !f.sun.on) {
+    if (glows.on && !sun_listed) {
         for (const std::array<float, 4>& g : f.lamp_glows) {
             sh::scene::FrameLight out;
             out.position = {g[0], g[1] + glows.drop * kUnitsPerMetre, g[2]};

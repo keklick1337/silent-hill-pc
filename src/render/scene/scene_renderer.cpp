@@ -92,7 +92,7 @@ struct FrameBlock {
     LightBlock lights;
 };
 static_assert(sizeof(FrameBlock) == 224 + 16 * (9 + 3 * kSceneLights + kSceneFlakes + 3 + kFlakeGrid * kFlakeGrid / 2 +
-                                               kFlakeList / 4 + kLightTiles / 4));
+                                               kFlakeList / 4 + kLightTiles / 4 + 3 * kSceneCeilings));
 
 // scene.frag MapLights: which lights can reach each tile of the picture. A point within a light's range lies inside
 // the box around its sphere, so its pixel lies inside the box's projection (x / z is extreme at the box's corners);
@@ -1759,7 +1759,7 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
         bind(late ? im.seam_late : im.seam);
         for (int s = 0; s < passes; ++s) {
             vsb.seam = {shifts[static_cast<std::size_t>(s)][0], shifts[static_cast<std::size_t>(s)][1], 0,
-                        late ? kWorldDepthBias * 8.0f : 0.0f};
+                        late ? kWorldDepthBias * 8.0f : -1.0f};
             for (const CellRef& ref : frame.cells) {
                 auto it = im.cells.find(ref.stem);
                 if (it == im.cells.end() || !it->second.ok || it->second.mesh->seams.empty()) continue;

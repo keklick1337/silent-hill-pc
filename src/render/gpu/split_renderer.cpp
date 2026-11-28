@@ -328,6 +328,10 @@ void describe_scene_lights(const scene::Frame& frame, float fog_far, bool traced
                 b.shadow[1] = render::flashlight().shadow_filter <= 0 ? 6.0f : 12.0f;
                 view->sun_shadow = sun.map();
                 view->sun_sampler = sun.sampler();
+            } else {
+                const std::size_t roofs = std::min(lights.ceilings.size() / 3, scene::kSceneCeilings);
+                for (std::size_t i = 0; i < 3 * roofs; ++i) b.ceilings[i] = lights.ceilings[i];
+                b.shadow[2] = static_cast<float>(roofs);
             }
         }
     }

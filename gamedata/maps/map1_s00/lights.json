@@ -2,7 +2,7 @@
   "format": "sh-map-lights",
   "version": 1,
   "map": "map1_s00",
-  "description": "The lights of the school (1F, courtyard, basement) for the modern lighting (rt_lights, docs/RENDER.md section 10). Entered by day: the sun in the courtyard and through the windows, the sky over the courtyard. The roofs leave open only the two outdoor cells at x -40..0, z -80..0 (the courtyard with its trees and gates, the clock tower's yard): the cells whose drawn geometry faces up and never down.",
+  "description": "The lights of the school (1F, courtyard, basement) for the modern lighting (rt_lights, docs/RENDER.md section 10). By day (leaving the school after the boss): the sun in the courtyard and through the windows, the sky over the courtyard. Harry first comes here at night, in the game's darkness, which puts the sun and the sky out. The roofs leave open only the two outdoor cells at x -40..0, z -80..0 (the courtyard with its trees and gates, the clock tower's yard): the cells whose drawn geometry faces up and never down.",
   "sun": {
     "description": "The overcast sun behind the fog: one fixed direction for the whole location (direction is the way the light travels, PS1 axes, y down). The fog dims it with the distance from the eye, so its shadows are only crisp near Harry and the fog keeps its own soft colour; light passes through the gaps of fences and leaves (alpha holes of the textures).",
     "direction": [0.5, 1.0, -0.35],

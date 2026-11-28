@@ -28,6 +28,7 @@ layout(location = 3) out float v_fog[];
 layout(location = 4) flat out vec4 v_box[];
 layout(location = 5) out float v_depth[];
 layout(location = 6) flat out vec2 v_setback[];
+layout(location = 10) flat out vec4 v_seam[];  // scene.vert: never a seam line
 
 // Grid point (i, j) of a level-n triangle: i steps towards corner 1, j towards corner 2.
 uint GridIndex(uint i, uint j, uint n) { return j * (n + 1u) - (j * (j - 1u)) / 2u + i; }
@@ -75,6 +76,7 @@ void main() {
         v_fog[k] = t.x * fog[0] + t.y * fog[1] + t.z * fog[2];
         v_box[k] = box;
         v_setback[k] = setback;
+        v_seam[k] = vec4(0.0);
         float depth;
         gl_MeshVerticesEXT[k].gl_Position = SceneProject(v, depth);
         v_depth[k] = depth;

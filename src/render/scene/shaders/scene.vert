@@ -44,7 +44,7 @@ SH_UBO(0) uniform SceneVs {
     vec4 u_misc;        // x: near plane, y: map setback (view units), z: shadow caster pass, w: overlay lift (view units)
     mat4 u_casterMatrix; // view space to the flashlight's clip space
     vec4 u_seam;        // xy: NDC shift of this seam-line pass (0 for triangles), z: normal scale (0 = 1),
-                        // w: late seams' depth offset (view units; 0: the fragment writes its depth)
+                        // w: late seams' depth offset (view units), -1 for the other seam lines, 0 for triangles
 };
 
 SH_UBO(1) uniform WorldFog {
@@ -66,6 +66,9 @@ SH_VARYING(5) out float v_depth;
 // x: how far behind its own plane, along the normal, the surface is written (view units; 0 for everything but the
 // map), y: 1 / szMax (scene.frag).
 SH_VARYING(6) flat out vec2 v_setback;
+// A seam line (u_seam.w != 0, 6.5): xyz the normal of the face its edge belongs to (view space), w 1; 0 elsewhere. A
+// line has no width to take the normal from its derivatives, as a triangle's pixel does (scene.frag SurfaceNormal).
+SH_VARYING(10) flat out vec4 v_seam;
 #endif
 
 #ifdef SH_SCENE_PN
@@ -185,6 +188,8 @@ void main() {
     v_color = SceneVertexColor(v, a_normal, a_color);
     v_fog = SceneVertexFog(v);
     v_setback = SceneSetback();
+    vec3 seamNormal = mat3(u_modelView) * a_normal;
+    v_seam = u_seam.w != 0.0 && dot(seamNormal, seamNormal) > 1e-12 ? vec4(normalize(seamNormal), 1.0) : vec4(0.0);
     gl_Position = SceneProject(v, v_depth);
 #ifdef SH_SCENE_PN
     v_pnPos = v;

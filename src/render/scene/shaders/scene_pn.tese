@@ -31,6 +31,7 @@ layout(location = 3) out float v_fog;
 layout(location = 4) flat out vec4 v_box;
 layout(location = 5) out float v_depth;
 layout(location = 6) flat out vec2 v_setback;
+layout(location = 10) flat out vec4 v_seam;  // scene.vert: never a seam line
 
 void main() {
     vec3 t = gl_TessCoord;
@@ -44,5 +45,6 @@ void main() {
     v_fog = t.x * c_fog[0] + t.y * c_fog[1] + t.z * c_fog[2];
     v_box = c_box[0];
     v_setback = c_setback[0];
+    v_seam = vec4(0.0);
     gl_Position = SceneProject(v, v_depth);
 }
