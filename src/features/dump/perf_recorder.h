@@ -10,10 +10,12 @@
 #pragma once
 
 #include "engine/devtools/perf_record.h"
+#include "engine/devtools/state_dump.h"
 #include "formats/common/status.h"
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace sh::dump {
 
@@ -46,5 +48,9 @@ void perf_record_frame(double frame_ms, bool held);
 
 PassTiming pass_timing_from_name(std::string_view name, bool* known);
 const char* pass_timing_name(PassTiming timing);
+
+// Every key that changes the picture (the "Picture" block of the key table: from culling up to the sound keys) with
+// its value in effect: the recording's JSON and dump.json carry them.
+std::vector<sh::devtools::DumpSetting> graphics_settings();
 
 }  // namespace sh::dump

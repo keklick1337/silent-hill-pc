@@ -117,6 +117,19 @@ SH_TEST(devtools_state_dump_restore) {
     SH_CHECK(restore.value().position.z == d.position.z);
     SH_CHECK(restore.value().yaw == 1024);
     SH_CHECK(restore.value().state_saved);
+    SH_CHECK(restore.value().graphics.empty());
+
+    // The graphics keys in effect come back as config.cfg lines, in their order.
+    dt::StateDump g = sample();
+    g.graphics.push_back({"map_lights", dt::DumpSetting::Kind::Whole, 1, 0.0, ""});
+    g.graphics.push_back({"render_scale", dt::DumpSetting::Kind::Real, 0, 1.5, ""});
+    g.graphics.push_back({"renderer", dt::DumpSetting::Kind::Text, 0, 0.0, "vulkan"});
+    auto keys = dt::parse_state_dump(dt::state_dump_json(g, "0badf00d"));
+    SH_CHECK(static_cast<bool>(keys));
+    SH_CHECK(keys.value().graphics.size() == 3);
+    SH_CHECK(keys.value().graphics[0] == "map_lights = 1");
+    SH_CHECK(keys.value().graphics[1] == "render_scale = 1.5");
+    SH_CHECK(keys.value().graphics[2] == "renderer = vulkan");
 
     SH_CHECK(!dt::parse_state_dump("{\"map\": \"map0_s00\"}"));
     SH_CHECK(!dt::parse_state_dump("not json"));

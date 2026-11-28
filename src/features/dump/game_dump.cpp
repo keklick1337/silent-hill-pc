@@ -26,6 +26,7 @@
 #include "engine/save/game_saves.h"
 #include "engine/world/cell_stream.h"
 #include "engine/world/object_queue.h"
+#include "features/dump/perf_recorder.h"
 #include "features/dump/perf_sampler.h"
 #include "render/gpu/device_host.h"
 #include "render/gpu/renderer.h"
@@ -296,6 +297,7 @@ void fill_config(dt::StateDump& d) {
     d.widescreen_mode = g_PcConfig.widescreenMode;
     d.render_scale = g_PcConfig.renderScale;
     d.native_resolution = g_PcConfig.nativeResolution != 0;
+    d.graphics = graphics_settings();
 }
 
 // Where the time went in the seconds before the dump, and how much the map holds.
@@ -460,6 +462,14 @@ Result<std::string> load(std::string_view id) {
     }
     if (restore.value().map.empty()) {
         return Result<std::string>::fail("dump " + std::string(id) + " was taken outside a map: nothing to restore");
+    }
+    // The picture the dump was taken with: set these keys (config.cfg, Options) to see what the player saw.
+    if (!restore.value().graphics.empty()) {
+        std::string keys;
+        for (const std::string& line : restore.value().graphics) keys += (keys.empty() ? "" : "; ") + line;
+        SH_LOG_INFO(SAVE, "dump load %s: taken with %s", std::string(id).c_str(), keys.c_str());
+        SH_DBG_ECHO("dump %s was taken with these graphics keys:", std::string(id).c_str());
+        for (const std::string& line : restore.value().graphics) SH_DBG_ECHO("  %s", line.c_str());
     }
     s_load = PendingLoad{LoadStep::WaitStart, std::string(id), folder, std::move(restore.value())};
     SH_LOG_INFO(SAVE, "dump load %s: queued (%s)", s_load.id.c_str(), folder.string().c_str());

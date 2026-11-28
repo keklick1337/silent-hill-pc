@@ -87,6 +87,15 @@ struct DumpPerformance {
     int texture_uploads_pending = -1;
 };
 
+// One config.cfg key that changes the picture, with the value in effect: a whole number, a real or a text.
+struct DumpSetting {
+    std::string key;
+    enum class Kind { Whole, Real, Text } kind = Kind::Whole;
+    long long whole = 0;
+    double real = 0.0;
+    std::string text;
+};
+
 struct StateDump {
     std::string time;      // local wall clock, ISO 8601
     std::string revision;  // the build's git revision, empty when unknown
@@ -146,6 +155,9 @@ struct StateDump {
     int widescreen_mode = 0;
     double render_scale = 1.0;
     bool native_resolution = false;
+    // Every graphics key with its value in effect (the preset's, or the player's own), so `dump load` can say which
+    // picture the dump was taken with.
+    std::vector<DumpSetting> graphics;
 
     DumpPerformance performance;
 
@@ -166,6 +178,7 @@ struct DumpRestore {
     DumpPoint position;
     int yaw = 0;
     bool state_saved = false;
+    std::vector<std::string> graphics;  // "key = value", as config.cfg spells it; empty in an older dump
 };
 Result<DumpRestore> parse_state_dump(std::string_view json_text);
 

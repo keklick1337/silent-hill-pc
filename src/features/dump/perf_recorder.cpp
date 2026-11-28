@@ -100,22 +100,18 @@ private:
 };
 
 json::Value graphics_keys() {
-    // The render keys are the "Picture" block of the key table: from culling up to the sound keys.
     json::Value keys = json::Value::empty_object();
-    bool inside = false;
-    const s_PcConfig& c = g_PcConfig;
-    for (const sh::config::Setting& s : sh::config::kSettings) {
-        if (s.key == "culling") inside = true;
-        if (s.key == "xa_volume") break;
-        if (!inside) continue;
-        if (s.whole != nullptr) {
-            keys.set(s.key, json::Value::from_integer(c.*s.whole));
-        } else if (s.real != nullptr) {
-            keys.set(s.key, json::Value::from_real(static_cast<double>(c.*s.real)));
-        } else if (s.text != nullptr) {
-            s_PcConfig copy = c;
-            const std::span<char> field = s.text(copy);
-            keys.set(s.key, json::Value::from_string(std::string(field.data(), strnlen(field.data(), field.size()))));
+    for (const sh::devtools::DumpSetting& k : graphics_settings()) {
+        switch (k.kind) {
+            case sh::devtools::DumpSetting::Kind::Whole:
+                keys.set(k.key, json::Value::from_integer(k.whole));
+                break;
+            case sh::devtools::DumpSetting::Kind::Real:
+                keys.set(k.key, json::Value::from_real(k.real));
+                break;
+            case sh::devtools::DumpSetting::Kind::Text:
+                keys.set(k.key, json::Value::from_string(k.text));
+                break;
         }
     }
     return keys;
@@ -492,6 +488,34 @@ PassTiming pass_timing_from_name(std::string_view name, bool* known) {
     if (name == "off" || name == "total") return PassTiming::Off;
     if (known != nullptr) *known = name.empty() || name == "sampled";
     return PassTiming::Sampled;
+}
+
+std::vector<sh::devtools::DumpSetting> graphics_settings() {
+    std::vector<sh::devtools::DumpSetting> out;
+    bool inside = false;
+    const s_PcConfig& c = g_PcConfig;
+    for (const sh::config::Setting& s : sh::config::kSettings) {
+        if (s.key == "culling") inside = true;
+        if (s.key == "xa_volume") break;
+        if (!inside) continue;
+        sh::devtools::DumpSetting k;
+        k.key = std::string(s.key);
+        if (s.whole != nullptr) {
+            k.whole = c.*s.whole;
+        } else if (s.real != nullptr) {
+            k.kind = sh::devtools::DumpSetting::Kind::Real;
+            k.real = static_cast<double>(c.*s.real);
+        } else if (s.text != nullptr) {
+            s_PcConfig copy = c;
+            const std::span<char> field = s.text(copy);
+            k.kind = sh::devtools::DumpSetting::Kind::Text;
+            k.text = std::string(field.data(), strnlen(field.data(), field.size()));
+        } else {
+            continue;
+        }
+        out.push_back(std::move(k));
+    }
+    return out;
 }
 
 const char* pass_timing_name(PassTiming timing) {

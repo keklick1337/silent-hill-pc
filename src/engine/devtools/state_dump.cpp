@@ -359,6 +359,21 @@ std::string state_dump_json(const StateDump& d, std::string_view id) {
     w.member("widescreen_mode", d.widescreen_mode);
     w.key("render_scale").value_shortest(d.render_scale);
     w.member("native_resolution", d.native_resolution);
+    w.key("keys").begin_object();
+    for (const DumpSetting& k : d.graphics) {
+        switch (k.kind) {
+            case DumpSetting::Kind::Whole:
+                w.member(k.key, k.whole);
+                break;
+            case DumpSetting::Kind::Real:
+                w.key(k.key).value_shortest(k.real);
+                break;
+            case DumpSetting::Kind::Text:
+                w.member(k.key, k.text);
+                break;
+        }
+    }
+    w.end_object();
     w.end_object();
     write_performance(w, d.performance);
     strings(w, "log", d.log, false);
@@ -389,6 +404,21 @@ Result<DumpRestore> parse_state_dump(std::string_view json_text) {
     out.yaw = static_cast<int>(yaw_q12->number());
     const json::Value* saved = root.find("state_saved");
     out.state_saved = saved != nullptr && saved->is_bool() && saved->boolean();
+    const json::Value* config = root.find("config");
+    const json::Value* keys = config != nullptr && config->is_object() ? config->find("keys") : nullptr;
+    if (keys != nullptr && keys->is_object()) {
+        for (const auto& [key, value] : keys->members()) {
+            std::string text;
+            if (value.is_string()) {
+                text = value.string();
+            } else if (value.is_number()) {
+                text = json::format_number(value.number());
+            } else {
+                continue;
+            }
+            out.graphics.push_back(std::string(key) + " = " + text);
+        }
+    }
     return Result<DumpRestore>::ok(std::move(out));
 }
 
