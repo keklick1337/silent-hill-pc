@@ -163,7 +163,13 @@ jobs:
           HOME="$RUNNER_TEMP/home" "$app/Contents/MacOS/SilentHillPC" --version | tee "$RUNNER_TEMP/version.txt"
           grep -q "Silent Hill PC" "$RUNNER_TEMP/version.txt"
           test -f "$RUNNER_TEMP/home/Library/Application Support/Silent Hill PC/gamedata/game.json"
-          hdiutil detach "$mnt"
+          # A hosted runner now and then holds the image a moment after the app exits ("Resource busy"):
+          # retry, and force the last attempt, so the check itself never fails the build.
+          for attempt in 1 2 3 4 5; do
+            hdiutil detach "$mnt" && break
+            [[ $attempt -lt 5 ]] || { hdiutil detach -force "$mnt"; break; }
+            sleep 3
+          done
 
       - uses: actions/upload-artifact@v4
         with:
