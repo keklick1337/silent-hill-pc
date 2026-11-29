@@ -134,7 +134,9 @@ void Sfx_WithFalloffAndPitchPlay(int sfxId, WorldPoint* pos, std::int32_t vol, s
     send(au::place_falloff(falloff_placement(at, distance), vol, falloff), sfxId, pitch);
 }
 
-// The engine's falloff loop: the distance as a plain 32-bit length, and the loop is sustained while it plays.
+// The engine's falloff loop: the original's falloff fade (the distance in Q.6 steps), and the loop is sustained while
+// it plays. Plain 32-bit squares of Q.12 axes wrap past about 11.3 m and read as no distance, which played the loop
+// at full volume far from its source.
 void Sfx_Play3dWithFalloff(int sfxId, WorldPoint* pos, std::int32_t vol, std::int32_t falloff, std::int8_t pitch) {
     const sa::Point at = point_of(*pos);
     if (vol > kMaxVolume) {
@@ -145,7 +147,7 @@ void Sfx_Play3dWithFalloff(int sfxId, WorldPoint* pos, std::int32_t vol, std::in
         loops().record({static_cast<std::uint16_t>(sfxId), {at.x, at.y, at.z}, vol, falloff, pitch});
     }
     const sa::Point player = sa::player_position();
-    const std::int32_t distance = au::wrapped_length(sub(player.x, at.x), sub(player.y, at.y), sub(player.z, at.z));
+    const std::int32_t distance = au::coarse_length(sub(player.x, at.x), sub(player.y, at.y), sub(player.z, at.z));
     send(au::place_falloff(falloff_placement(at, distance), vol, falloff), sfxId, pitch);
 }
 

@@ -35,9 +35,9 @@ StereoPlacement stereo_placement(const std::int16_t view[3][3], const std::int32
 // Distances between two world points (Q.12) as the game measures them for sound:
 // - precise_length: each axis squared in 64 bits and brought back to Q.12, the root in double precision (the
 //   listener and source distances of placed sounds);
-// - wrapped_length: plain 32-bit squares that wrap, the game's table root (a wrapped sum reads as 0; the engine's
-//   sustained falloff loops);
-// - coarse_length: the axes in Q.6 steps, the game's table root, back to Q.12 (the falloff fade of the original).
+// - wrapped_length: plain 32-bit squares that wrap, the game's table root (a wrapped sum reads as 0);
+// - coarse_length: the axes in Q.6 steps, the game's table root, back to Q.12 (the falloff fade of the original and
+//   of the engine's sustained falloff loops).
 std::int32_t precise_length(std::int32_t dx, std::int32_t dy, std::int32_t dz);
 std::int32_t wrapped_length(std::int32_t dx, std::int32_t dy, std::int32_t dz);
 std::int32_t coarse_length(std::int32_t dx, std::int32_t dy, std::int32_t dz);
