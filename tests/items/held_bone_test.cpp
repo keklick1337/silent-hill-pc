@@ -111,3 +111,20 @@ SH_TEST(gamedata_guns_have_muzzle_lights) {
         items, R"({"weapons": [{"id": 0, "class": "melee", "item_id": 128, "muzzle_light": {"fade": 2}}]})", warnings);
     SH_CHECK(!bad);
 }
+
+// "reload_on_raise": every gun of the base game is filled as it comes up (the original); a weapon's file may say no.
+SH_TEST(reload_on_raise_defaults_to_original) {
+    std::vector<std::string> warnings;
+    const auto loaded = ItemLibrary::load(repo_gamedata(), warnings);
+    SH_CHECK(loaded);
+    if (!loaded) return;
+    for (const sh::items::WeaponDef& w : loaded.value().weapons()) SH_CHECK(w.reload_on_raise);
+
+    const char* items = R"({"items": [{"id": 160, "enum": "InvItemId_Handgun", "group": "guns"}]})";
+    const auto off = ItemLibrary::parse(
+        items, R"({"weapons": [{"id": 32, "class": "gun", "item_id": 160, "reload_on_raise": false}]})", warnings);
+    SH_CHECK(off && !off.value().weapons().front().reload_on_raise);
+    const auto unset =
+        ItemLibrary::parse(items, R"({"weapons": [{"id": 32, "class": "gun", "item_id": 160}]})", warnings);
+    SH_CHECK(unset && unset.value().weapons().front().reload_on_raise);
+}

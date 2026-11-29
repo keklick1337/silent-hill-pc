@@ -17,7 +17,8 @@ const char* kFile = R"({
     "none": {"texture_name": "HERO"},
     "Handgun": {"texture_name": "HERO", "model": "ITEM/HANDGUN.PLM"},
     "CutscenePhone": {"texture_name": "PHONE", "texture": "ITEM/PHONE.TIM", "model": "ITEM/PHONE.PLM", "hand": "left"},
-    "Bare": {}
+    "Bare": {},
+    "mymod:Baton": {"model": "mymod/baton.glb"}
   }
 })";
 
@@ -27,7 +28,7 @@ SH_TEST(held_items_parse_and_find) {
     auto r = HeldItems::parse(kFile);
     SH_CHECK(static_cast<bool>(r));
     const HeldItems& h = r.value();
-    SH_CHECK(h.items.size() == 4);
+    SH_CHECK(h.items.size() == 5);
     const HeldItemDef* gun = h.find("Handgun");
     SH_CHECK(gun != nullptr && gun->model == "ITEM/HANDGUN.PLM" && gun->texture.empty() && !gun->left_hand);
     SH_CHECK(gun != nullptr && gun->texture_name && *gun->texture_name == "HERO");
@@ -38,6 +39,9 @@ SH_TEST(held_items_parse_and_find) {
     const HeldItemDef* bare = h.find("Bare");
     SH_CHECK(bare != nullptr && !bare->texture_name && bare->model.empty());
     SH_CHECK(h.find("Katana") == nullptr);
+    // A mod's .glb is drawn as it is; a game file is read first.
+    const HeldItemDef* baton = h.find("mymod:Baton");
+    SH_CHECK(baton != nullptr && baton->own_model() && gun != nullptr && !gun->own_model() && !bare->own_model());
     SH_CHECK(&h.image_for(nullptr) == &h.image_shared);
 }
 

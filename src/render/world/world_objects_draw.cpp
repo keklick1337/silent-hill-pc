@@ -197,6 +197,11 @@ std::int32_t held_item_set(std::int32_t item) {
     place = {{image.tpage[0], image.tpage[1]}, image.u, image.v, image.clut_x, image.clut_y};
     if (tex_file >= 0) held.set_ticket(loader::queue_read_image(tex_file, sh::memory::work_buffers().data(sh::memory::WorkBuffer::HeldItemImage), &place), false);
 
+    // A mod's own model is no game file: nothing is read, it is in hand at once.
+    if (def != nullptr && def->own_model()) {
+        held.set_ticket(held.ticket(), true);
+        return 0;
+    }
     const int model_file = def != nullptr ? file_of(def->model) : loader::DiscFiles::kNone;
     if (model_file >= 0) {
         held.set_ticket(loader::queue_read(model_file, model_buffer(model_file)), true);

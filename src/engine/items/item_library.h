@@ -246,6 +246,10 @@ struct WeaponDef {
     // "gas": a motor weapon that burns gasoline (the chainsaw, the rock drill): the running motor deals the damage,
     // keeps the hit window open from its first keyframe, and stops when the weapon is put away.
     bool gas = false;
+    // "reload_on_raise": a gun is filled from the ammo carried as it comes up, as the original does with the
+    // auto_reload option at 2 (its default). false: only the reload button, the inventory's Reload or a shot with
+    // the magazine empty reload it.
+    bool reload_on_raise = true;
     std::optional<WeaponMuzzleLight> muzzle_light;  // nullopt: its flash lights nothing
     // "like": the base weapon whose details Harry's script keeps by weapon (the tip of the blade, the shuffle
     // speed of an aimed turn, the default follow-up and aim hold keyframes) a mod's weapon borrows; empty: the

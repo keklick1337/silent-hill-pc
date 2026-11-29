@@ -1,6 +1,6 @@
 {
   "format": "sh-held-items",
-  "description": "What Harry holds in a hand. Per item (gamedata/items names, \"none\" = empty hand): \"model\" is the game file drawn on the hand bone, \"texture\" the game file read into video memory at image_own (without one the model uses the character's sheet at image_shared), \"texture_name\" the material the model's texture binds to (absent: the previous one stays), \"hand\" right (default) or left. An item not listed draws nothing.",
+  "description": "What Harry holds in a hand. Per item (gamedata/items names, \"none\" = empty hand): \"model\" is the game file drawn on the hand bone (or a mod's own .glb of its convert/models/, which reads no game file), \"texture\" the game file read into video memory at image_own (without one the model uses the character's sheet at image_shared), \"texture_name\" the material the model's texture binds to (absent: the previous one stays), \"hand\" right (default) or left. An item not listed draws nothing.",
   "image_shared": {
     "tpage": [0, 27],
     "u": 0,

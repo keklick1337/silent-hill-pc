@@ -31,8 +31,11 @@ struct HeldItemDef {
     std::string item;                          // item name (gamedata/items); "none" for an empty hand
     std::optional<std::string> texture_name;   // material name; absent keeps the previous one
     std::string texture;                       // game file of the texture; empty: none to read
-    std::string model;                         // game file of the model; empty: nothing drawn
+    std::string model;                         // game file of the model or a mod's .glb; empty: nothing drawn
     bool left_hand = false;
+
+    // A mod's own model (a .glb of its convert/models/): drawn as it is, no game file is read for it.
+    bool own_model() const { return model.ends_with(".glb"); }
 };
 
 struct HeldItems {

@@ -1577,6 +1577,10 @@
       "signature": "sh.entity.weapon_keyframes(...)",
       "description": ""
     },
+    "sh.entity.weapon_reload_on_raise": {
+      "signature": "sh.entity.weapon_reload_on_raise(number) -> 0 or 1",
+      "description": "Whether the weapon numbered `number` is filled from the ammo carried as it comes up (the original's auto_reload 2): 1 unless its gamedata/weapons/<Name>.json says \"reload_on_raise\": false; 1 for an unknown number."
+    },
     "sh.entity.weapon_model_set": {
       "signature": "sh.entity.weapon_model_set(...)",
       "description": ""

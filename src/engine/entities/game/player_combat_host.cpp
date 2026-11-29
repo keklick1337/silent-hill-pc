@@ -66,6 +66,7 @@ const char* const kNames[] = {
     "entity.tps_camera",       "entity.aim_assist_find",    "entity.harry_bone_world",
     "entity.harry_weapon_effect", "entity.weapon_beam",     "entity.hyper_blaster_beam",
     "entity.mod_attack",       "entity.weapon_data",       "entity.weapon_keyframes",
+    "entity.weapon_reload_on_raise",
 };
 
 struct Vec {
@@ -164,6 +165,15 @@ int call(std::string_view fn, const Args& a, long long* out, char* err, int errC
         out[3] = sound(w->rig.reload_sound);
         out[4] = sound(w->rig.out_of_ammo_sound);
         return count;
+    }
+    if (fn == "weapon_reload_on_raise") {
+        // weapon_reload_on_raise(number) -> 1 when the gun is filled from the ammo carried as it comes up
+        // (gamedata/weapons/<Name>.json "reload_on_raise", true by default; also 1 for an unknown number), else 0.
+        const sh::items::ItemLibrary* library = sh::inventory::item_catalog().library();
+        const sh::items::WeaponDef* w =
+            library != nullptr ? library->find_weapon(static_cast<int>(a.integer(0, -1))) : nullptr;
+        out[0] = w == nullptr || w->reload_on_raise ? 1 : 0;
+        return 1;
     }
     if (fn == "item_number") {
         // item_number(name) -> the run-time number of an item (gamedata/items/<Name>.json), -1 unknown.

@@ -542,6 +542,7 @@ void merge_weapon(const Value& entry, WeaponDef& weapon, bool& legacy) {
         }
     }
     weapon.gas = opt_bool(entry, "gas", weapon.gas);
+    weapon.reload_on_raise = opt_bool(entry, "reload_on_raise", weapon.reload_on_raise);
     if (const Value* light = entry.find("muzzle_light")) {
         if (light->is_null()) {
             weapon.muzzle_light.reset();

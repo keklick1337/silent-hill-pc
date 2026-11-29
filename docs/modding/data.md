@@ -121,6 +121,7 @@ The name and the description are text, not item data: the keys `item.<Name>.name
 - `attacks`: the rows `tap`, `hold` and `multitap` with damage (`power`), reach, the hit window (`keyframe_start`, `keyframe_length`) and more; a shot is the `tap` row of a `gun`, and `pellets` makes it a shotgun blast;
 - `rig`: Harry's animation block for the weapon.
 - `muzzle_light`: a gun's muzzle flash as a light of the modern lighting (colour, intensity, range, fade); rendering only.
+- `reload_on_raise`: a gun is filled from the ammo carried as it comes up, as the original does with the option *Auto Reload* at its default (`true`); `false` leaves the magazine as it is, so the gun is reloaded only by the reload button, the inventory's Reload or a shot with the magazine empty (with the option at 1 or 2).
 - `touch_icon`: the picture of the touch screen's attack button while the weapon is in hand, a file of `gamedata/ui/touch/` without `.svg` (`attack_pistol`, `attack_shotgun`, `attack_rifle`, `attack_blaster`, `attack_blade`, `attack_blunt`, `attack_axe`, `attack_chainsaw`, `attack_drill`, or a mod's own); without it a gun shows `attack_pistol`, a melee weapon `attack_blunt`.
 
 What a mod's file does:
@@ -146,6 +147,7 @@ The example [`examples/mods/frontier_arms/`](../../examples/mods/frontier_arms/)
 - `weapons/<Name>.json` with `class`, `item`, `attacks` and `rig`. The simplest `rig` is a copy of a base weapon's of the same kind: the handgun's for a gun, the axe's or the pipe's for a melee weapon;
 - `items/<Name>.json` of the group `guns` or `melee`, and for a gun its ammunition (`ammo`, `clip`) as one more item;
 - its sounds in `rig.sounds`: `attack`, `reload`, `out_of_ammo` are names of the sound registry, which the mod declares in `sounds/<any>.json` ([assets.md](assets.md#sound));
+- what it looks like in Harry's hand: an entry of `config/held_items.json` for its item (`{"items": {"<mod>:<Name>": {"model": "ITEM/HANDGUN.PLM"}}}` in the mod's file adds it to the game's table), a model of the game by its disc path or a `.glb` of the mod's own `convert/models/` (`"<mod>/<file>.glb"`, in the hand bone's space: metres, the grip about (-0.012, 0.06, 0.107), the length along +y like the kitchen knife's); without an entry nothing is drawn in the hand;
 - optionally `"like": "<base weapon>"`: whose details hard-wired in Harry's script the weapon takes (the shape of the blade's tip, the step speed while turning with the weapon raised). The default is `SteelPipe` for a melee weapon and `Handgun` for a gun.
 
 In the game: `give <Name>`, `equip <Name>`, `spawn Groaner`, and the damage shows in the enemy's health (`health` in the console).

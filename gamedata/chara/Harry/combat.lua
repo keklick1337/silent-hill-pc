@@ -1849,8 +1849,10 @@ local function combat_state()
         end
         upper_step_reset()
         c.harry_aim_hold = 0
-        -- The original fills the gun from the ammo carried as it comes up (auto_reload 2).
-        if h.ammo_reserve ~= 0 and h.option_auto_reload == 2 and gun(wa()) then
+        -- The original fills the gun from the ammo carried as it comes up (auto_reload 2), unless the weapon's
+        -- data says otherwise (reload_on_raise).
+        if h.ammo_reserve ~= 0 and h.option_auto_reload == 2 and gun(wa()) and
+            sh.entity.weapon_reload_on_raise(wa() & 0xFF) ~= 0 then
             local current, total = reload_rounds(h.ammo, h.ammo_reserve)
             h.ammo = current
             h.ammo_reserve = total
