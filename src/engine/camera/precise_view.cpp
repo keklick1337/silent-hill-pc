@@ -91,6 +91,33 @@ Candidate s_candidate;
 Candidate s_free;  // the free camera's: it does not go through the rig
 std::array<AngleTrack, 3> s_tracks;
 
+// The look of a camera a script aims at a point (vwVectorToAngle of the target seen from the eye): pitch and heading
+// in angle units, from the unrounded points when the script noted them. False when the rig's look is not that aim
+// (a look-at still easing towards its target, or the rig's own base turn).
+bool scripted_aim(const CameraState& state, double& ax, double& ay, double eye_out[3]) {
+    const Angles& base = state.base_cam_rotation;
+    if (!(state.flags & camera_flags::user_watch) || base.x != 0 || base.y != 0 || base.z != 0) return false;
+    double eye[3], target[3];
+    const sh::math::Vec3i eye_key{state.cam_pos.x, state.cam_pos.y, state.cam_pos.z};
+    const sh::math::Vec3i target_key{state.watch_target_pos.x, state.watch_target_pos.y, state.watch_target_pos.z};
+    if (!sh::math::capture::camera_aim_of(eye_key, target_key, eye, target)) return false;
+    // The rig's angles must be those of the rounded points (in whole Q8 units), up to ratan2's rounding.
+    const double qx = (state.watch_target_pos.x - state.cam_pos.x) >> 4;
+    const double qy = (state.watch_target_pos.y - state.cam_pos.y) >> 4;
+    const double qz = (state.watch_target_pos.z - state.cam_pos.z) >> 4;
+    const double rig_ax = std::atan2(-qy, std::hypot(qx, qz)) * kUnitsPerRadian;
+    const double rig_ay = std::atan2(qx, qz) * kUnitsPerRadian;
+    if (std::fabs(rig_ax - state.cam_rotation_offset.x) > 1.5 ||
+        std::fabs(std::remainder(rig_ay - state.cam_rotation_offset.y, 4096.0)) > 1.5) {
+        return false;
+    }
+    const double dx = target[0] - eye[0], dy = target[1] - eye[1], dz = target[2] - eye[2];
+    ax = std::atan2(-dy, std::hypot(dx, dz)) * kUnitsPerRadian;
+    ay = std::atan2(dx, dz) * kUnitsPerRadian;
+    for (int i = 0; i < 3; ++i) eye_out[i] = eye[i];
+    return true;
+}
+
 bool same(const Matrix& a, const Matrix& b) {
     for (int r = 0; r < 3; ++r) {
         if (a.t[r] != b.t[r]) return false;
@@ -109,10 +136,15 @@ void update_precise_camera(const CameraState& state, const Matrix& view_out, boo
         return;
     }
     // The rig's camera: base rotation times the offset rotation, each from its integer angles, without the Q12
-    // rounding of the two matrices and their product.
+    // rounding of the two matrices and their product. A scripted aim (a cutscene's camera) turns the offset from its
+    // unrounded points instead, and the eye stands at its unrounded point.
     double base[9], offset[9], r[9];
+    double aim_x = state.cam_rotation_offset.x, aim_y = state.cam_rotation_offset.y;
+    double aim_eye[3] = {static_cast<double>(state.cam_pos.x), static_cast<double>(state.cam_pos.y),
+                         static_cast<double>(state.cam_pos.z)};
+    scripted_aim(state, aim_x, aim_y, aim_eye);
     rotation_yxz(state.base_cam_rotation.x, state.base_cam_rotation.y, state.base_cam_rotation.z, base);
-    rotation_yxz(state.cam_rotation_offset.x, state.cam_rotation_offset.y, state.cam_rotation_offset.z, offset);
+    rotation_yxz(aim_x, aim_y, state.cam_rotation_offset.z, offset);
     multiply(base, offset, r);
     // Its angles in the same YXZ order (pitch below 90 degrees, as the rig keeps it), smoothed.
     const double ax = std::asin(std::clamp(-r[5], -1.0, 1.0)) * kUnitsPerRadian;
@@ -121,9 +153,9 @@ void update_precise_camera(const CameraState& state, const Matrix& view_out, boo
     rotation_yxz(s_tracks[0].step(ax), s_tracks[1].step(ay), s_tracks[2].step(az), s_candidate.rot);
 
     // The eye before the Q12-to-Q8 truncation of the camera matrix.
-    s_candidate.eye[0] = state.cam_pos.x / 16.0;
-    s_candidate.eye[1] = state.cam_pos.y / 16.0;
-    s_candidate.eye[2] = state.cam_pos.z / 16.0;
+    s_candidate.eye[0] = aim_eye[0] / 16.0;
+    s_candidate.eye[1] = aim_eye[1] / 16.0;
+    s_candidate.eye[2] = aim_eye[2] / 16.0;
 
     // The double camera must be the integer one up to the steps it removes; anything further off is a camera this
     // module misread, drawn from the integers.

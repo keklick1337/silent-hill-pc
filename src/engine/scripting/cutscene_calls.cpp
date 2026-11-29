@@ -6,6 +6,7 @@
 #include "engine/loader/queue/disc_files.h"
 #include "engine/cutscene/cutscene_c.h"
 #include "engine/entities/character_record.h"
+#include "engine/math/precise_capture.h"
 #include "engine/runtime/game_hooks.h"
 #include "engine/text/game_text.h"
 
@@ -76,6 +77,8 @@ std::int32_t sh::scripting::cutscene_camera_pose(void* position, void* look_at, 
         eye[i] = pose.eye[i];
         target[i] = pose.target[i];
     }
+    sh::math::capture::note_camera_aim({eye[0], eye[1], eye[2]}, {target[0], target[1], target[2]}, pose.eye_exact,
+                                       pose.target_exact);
     if (angle != nullptr) {
         *angle = static_cast<std::uint16_t>(pose.roll);
     }

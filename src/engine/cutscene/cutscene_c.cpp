@@ -179,6 +179,8 @@ extern "C" int ShCutscene_CameraPose(uintptr_t slot, int32_t time_q12, ShCutscen
     for (int i = 0; i < 3; ++i) {
         out->eye[i] = pose.eye[i];
         out->target[i] = pose.target[i];
+        out->eye_exact[i] = pose.eye_exact[i];
+        out->target_exact[i] = pose.target_exact[i];
     }
     out->roll = pose.roll;
     out->projection = pose.projection;

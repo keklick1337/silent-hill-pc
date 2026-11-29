@@ -83,6 +83,10 @@ struct CameraPose {
     Vec3i target{};    // Q12 world look-at point
     std::int16_t roll = 0;
     std::int16_t projection = 0;
+    // The same blend without its rounding to whole Q8 units (Q12 units), for drawing only: a slow camera move steps
+    // eye and target by 1/256 m at different moments, and the look turns back and forth by a few angle units.
+    double eye_exact[3] = {};
+    double target_exact[3] = {};
 };
 
 // The two keys a time blends and the blend weight (Q12; may exceed 4096 on a shot's last frame, where the

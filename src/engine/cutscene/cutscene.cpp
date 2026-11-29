@@ -35,6 +35,11 @@ std::int32_t to_world(std::int16_t local, std::int32_t origin) {
     return static_cast<std::int32_t>(static_cast<std::uint32_t>(local + origin) << 4);
 }
 
+// The track value blended without rounding, as a Q12 world value.
+double to_world_exact(std::int16_t from, std::int16_t to, std::int32_t alpha, std::int32_t origin) {
+    return (from + static_cast<double>(to - from) * alpha / 4096.0 + origin) * 16.0;
+}
+
 std::int32_t frame_of(std::int32_t time_q12) { return time_q12 >> 12; }
 
 Phase phase_at(const std::vector<Segment>& segments, std::int32_t frame) {
@@ -176,6 +181,8 @@ CameraPose Cutscene::camera_pose(std::int32_t time_q12) const {
     for (std::size_t i = 0; i < 3; ++i) {
         pose.eye[i] = to_world(blend_s16(k0.eye[i], k1.eye[i], b.alpha), origin[i]);
         pose.target[i] = to_world(blend_s16(k0.target[i], k1.target[i], b.alpha), origin[i]);
+        pose.eye_exact[i] = to_world_exact(k0.eye[i], k1.eye[i], b.alpha, origin[i]);
+        pose.target_exact[i] = to_world_exact(k0.target[i], k1.target[i], b.alpha, origin[i]);
     }
     pose.roll = blend_angle(k0.roll, k1.roll, b.alpha);
     pose.projection = blend_s16(k0.projection, k1.projection, b.alpha);

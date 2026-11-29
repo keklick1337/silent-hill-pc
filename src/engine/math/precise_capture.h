@@ -62,6 +62,13 @@ const CameraTwin* camera_of(const Matrix3& rot, const Vec3i& trans);
 // The twin in force, or null.
 const CameraTwin* camera();
 
+// A script aimed the camera from `eye` at `target` (Q12 integers, as the camera takes them); `eye_exact` and
+// `target_exact` are the same points before the script rounded them (Q12 units). The camera's own angles come from
+// the rounded points and turn back and forth by a few units while both move slowly.
+void note_camera_aim(const Vec3i& eye, const Vec3i& target, const double eye_exact[3], const double target_exact[3]);
+// The unrounded points of the last aim when `eye` and `target` are its integers, else false.
+bool camera_aim_of(const Vec3i& eye, const Vec3i& target, double eye_exact[3], double target_exact[3]);
+
 // Matrices built this frame from the camera, found again by their integers when a drawer projects from a record
 // that has no twin at its address. Noted only while a camera twin is in force; either part may be null.
 void register_derived(const Transform& integer, const double rot[9], const double trans[3]);

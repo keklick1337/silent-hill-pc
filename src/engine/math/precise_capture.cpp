@@ -322,6 +322,33 @@ const CameraTwin* camera_of(const Matrix3& rot, const Vec3i& trans) {
     return same ? &g_camera : nullptr;
 }
 
+namespace {
+struct CameraAim {
+    bool set = false;
+    TranslationKey eye{};
+    TranslationKey target{};
+    Translation eye_exact{};
+    Translation target_exact{};
+};
+CameraAim g_aim;
+}  // namespace
+
+void note_camera_aim(const Vec3i& eye, const Vec3i& target, const double eye_exact[3], const double target_exact[3]) {
+    g_aim.set = enabled();
+    if (!g_aim.set) return;
+    g_aim.eye = key_of(eye);
+    g_aim.target = key_of(target);
+    g_aim.eye_exact = load<double, 3>(eye_exact);
+    g_aim.target_exact = load<double, 3>(target_exact);
+}
+
+bool camera_aim_of(const Vec3i& eye, const Vec3i& target, double eye_exact[3], double target_exact[3]) {
+    if (!enabled() || !g_aim.set || g_aim.eye != key_of(eye) || g_aim.target != key_of(target)) return false;
+    store(g_aim.eye_exact, eye_exact);
+    store(g_aim.target_exact, target_exact);
+    return true;
+}
+
 void register_derived(const Transform& integer, const double rot[9], const double trans[3]) {
     if (!g_camera_set) return;
     if (rot != nullptr) tables().derived_rotations.claim(key_of(integer.rot)).value = load<double, 9>(rot);

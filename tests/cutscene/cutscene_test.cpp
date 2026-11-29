@@ -107,6 +107,13 @@ SH_TEST(CutsceneCameraBlend) {
     SH_CHECK(p.target[0] == 110 * 16 && p.target[1] == -40 * 16 && p.target[2] == 160);
     SH_CHECK(p.projection == 125);
     SH_CHECK(p.roll == 25);
+    SH_CHECK(p.eye_exact[0] == (16 + 100) * 16 && p.target_exact[0] == 110 * 16);
+
+    // The game's blend drops the fraction of a Q8 unit (64 * 1000 / 4096 = 15.625); the drawing copy keeps it.
+    const ec::CameraPose q = cs.camera_pose(1000);
+    SH_CHECK(q.eye[0] == (15 + 100) * 16);
+    SH_CHECK(q.eye_exact[0] == (15.625 + 100) * 16);
+    SH_CHECK(q.eye_exact[1] == -50 * 16 && q.target_exact[2] == 160);
 }
 
 SH_TEST(CutsceneShotAt) {
