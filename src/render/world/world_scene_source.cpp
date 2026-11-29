@@ -96,9 +96,6 @@ void draw_cell_glows(int slot, int shift)
         if (kind == 0 || kind == 1) {
             Gfx_BillboardDraw(kind + 1, (g.position.x + baseX) * 16, g.position.y * 16, (g.position.z + baseZ) * 16,
                               nullptr, shift);
-            sh::scene::current_frame().lamp_glows.push_back(
-                {static_cast<float>(g.position.x + baseX), static_cast<float>(g.position.y),
-                 static_cast<float>(g.position.z + baseZ), static_cast<float>(kind)});
         }
     }
 }

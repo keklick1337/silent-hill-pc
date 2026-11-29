@@ -126,7 +126,6 @@ struct Loaded {
     int map = -2;
     std::uint32_t epoch = sh::mods::kNeverRead;
     fx::MapLights lights;
-    fx::GlowLights glows;  // the map's own or the default
 };
 
 Loaded& loaded() {
@@ -177,7 +176,6 @@ const fx::MapLights& lights_of(int map) {
     if (l.map == map && !sh::mods::data_stale(l.epoch)) return l.lights;
     l.map = map;
     l.lights = {};
-    l.glows = {};
     const char* name = sh::game_state::map_name(map);
     if (name == nullptr) return l.lights;
     std::string source;
@@ -187,18 +185,6 @@ const fx::MapLights& lights_of(int map) {
         return l.lights;
     }
     l.lights = std::move(r.value());
-    if (l.lights.glows) {
-        l.glows = *l.lights.glows;
-    } else {
-        std::string glow_source;
-        auto g = fx::load_lamp_lights(fx::named::gamedata_dir(), fx::named::mods_dir(), &glow_source);
-        if (g) {
-            l.glows = g.value();
-        } else {
-            SH_ERR("[FX] %s - lamp glows give no light", g.error().c_str());
-            l.glows = {};
-        }
-    }
     if (!l.lights.lights.empty() || l.lights.sun)
         SH_LOG("[FX] %zu map lights%s from %s", l.lights.lights.size(), l.lights.sun ? " and a sun" : "",
                source.c_str());
@@ -346,8 +332,6 @@ void describe_map_lights() {
         out.extra = l.extra;
         f.lights.push_back(out);
     }
-    // The lamps follow the sun of lights.json alone: a map whose sun only the darkness puts out keeps its lamps as
-    // they were (the maps dark at night say so with "glows": null or a sun with "when").
     const bool sun_listed = data.sun && flags_hold(data.sun->flags_set, data.sun->flags_clear, data.sun->any_of);
     if (sun_listed && !place_dark()) {
         const MapSun& s = *data.sun;
@@ -405,20 +389,6 @@ void describe_map_lights() {
         out.gi = light->gi;
         out.extra = true;
         f.lights.push_back(out);
-    }
-    const fx::GlowLights& glows = loaded().glows;
-    // Street and ceiling lamps shine only while no sun does: by day the original's glows are faint halos.
-    if (glows.on && !sun_listed) {
-        for (const std::array<float, 4>& g : f.lamp_glows) {
-            sh::scene::FrameLight out;
-            out.position = {g[0], g[1] + glows.drop * kUnitsPerMetre, g[2]};
-            for (std::size_t i = 0; i < 3; ++i) out.color[i] = glows.color[i] * glows.intensity;
-            out.range = glows.range * kUnitsPerMetre;
-            out.radius = glows.radius * kUnitsPerMetre;
-            out.casts_shadows = glows.casts_shadows;
-            out.gi = glows.gi;
-            f.lights.push_back(out);
-        }
     }
     clear_effects_shown();
 }

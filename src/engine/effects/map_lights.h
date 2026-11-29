@@ -2,9 +2,9 @@
 // Copyright 2026 Vladislav Tislenko (keklick1337)
 //
 // The lights of a map for the modern lighting (docs/RENDER.md section 10): gamedata/maps/<map>/lights.json,
-// patched by mods light by light ("name"). Map lights (lamps, fires, glows), lights that follow a bone of Harry while
-// an effect shows (the match in his hand), and for daytime maps a sun and a sky. The original image has none of
-// them: only the setting rt_lights uses them, and a map without the file has none.
+// patched by mods light by light ("name"). Map lights (a mod's lamps, the hospital's and the school's generators), lights
+// that follow a bone of Harry while an effect shows (the match in his hand), and for daytime streets a sun and a sky.
+// Only the map lights settings use them, and a map without the file has none.
 #pragma once
 
 #include <array>
@@ -73,30 +73,10 @@ struct MapSun {
     std::vector<std::vector<std::string>> any_of;  // as MapLight::any_of
 };
 
-// A light at each lamp glow the original draws (the halo sprites of the cells' lamps): the default for every map is
-// gamedata/effects/lamp_lights.json, a map's lights.json may change it ("glows") or switch it off ("glows": null).
-struct GlowLights {
-    bool on = false;
-    std::array<float, 3> color{1.0f, 0.85f, 0.6f};
-    float intensity = 0.6f;
-    float range = 6.0f;    // metres
-    float radius = 0.08f;  // metres
-    float drop = 0.0f;     // metres below the glow (y down: positive is lower), where the bulb shines from
-    bool casts_shadows = true;
-    bool gi = true;
-};
-
 struct MapLights {
     std::vector<MapLight> lights;
     std::optional<MapSun> sun;
-    // Unset: the default glow lights; set: this map's own (on = false: none).
-    std::optional<GlowLights> glows;
 };
-
-// gamedata/effects/lamp_lights.json: the glow lights of maps whose lights.json does not say.
-Result<GlowLights> parse_lamp_lights(std::string_view json_text);
-Result<GlowLights> load_lamp_lights(const std::filesystem::path& gamedata_dir, const std::filesystem::path& mods_dir,
-                                    std::string* source);
 
 // The effects a light can wait for (MapLight::while_effect).
 inline constexpr std::string_view kLightEffects[] = {"HandFlame"};

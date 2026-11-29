@@ -36,7 +36,6 @@ public:
     void start() {
         saved_.texture_filter = sh::render::graphics().texture_filter;
         saved_.aniso_level = sh::render::graphics().aniso_level;
-        saved_.hero_light = g_PcConfig.heroLight;
         saved_.precise = precise().enabled;
         saved_.flashlight_mode = g_PcConfig.flashlightMode;
         step_ = 0;
@@ -70,16 +69,14 @@ public:
 private:
     static constexpr int kSettleFrames = 20;
     static constexpr int kMeasuredFrames = 120;
-    static constexpr int kSteps = 7;
+    static constexpr int kSteps = 6;
     static constexpr const char* kStepNames[kSteps] = {
-        "as configured", "texture filter off", "bilinear", "aniso 4x",
-        "hero light off", "PGXP off",          "flashlight shadows off",
+        "as configured", "texture filter off", "bilinear", "aniso 4x", "PGXP off", "flashlight shadows off",
     };
 
     void restore() const {
         sh::render::graphics().texture_filter = saved_.texture_filter;
         sh::render::graphics().aniso_level = saved_.aniso_level;
-        g_PcConfig.heroLight = saved_.hero_light;
         precise().enabled = saved_.precise;
         if (g_PcConfig.flashlightMode != saved_.flashlight_mode) Pc_FlashlightModeApply(saved_.flashlight_mode, 0);
     }
@@ -93,9 +90,8 @@ private:
                 graphics.texture_filter = 3;
                 graphics.aniso_level = 4;
                 break;
-            case 4: g_PcConfig.heroLight = 0; break;
-            case 5: precise().enabled = 0; break;
-            case 6:  // the shadowed flashlight modes are one above their plain ones
+            case 4: precise().enabled = 0; break;
+            case 5:  // the shadowed flashlight modes are one above their plain ones
                 if (saved_.flashlight_mode == 1 || saved_.flashlight_mode == 3) {
                     Pc_FlashlightModeApply(saved_.flashlight_mode - 1, 0);
                 }
@@ -105,7 +101,7 @@ private:
     }
 
     struct Saved {
-        int texture_filter = 0, aniso_level = 0, hero_light = 0, precise = 0, flashlight_mode = 0;
+        int texture_filter = 0, aniso_level = 0, precise = 0, flashlight_mode = 0;
     };
     Saved saved_;
     int step_ = -1;

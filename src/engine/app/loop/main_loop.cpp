@@ -56,7 +56,6 @@
 #include "engine/app/command_script.h"
 #include "features/hud/text_panel.h"
 #include "features/quicksave/quick_save.h"
-#include "render/geometry/hero_fill_light.h"
 #include "engine/loader/queue/disc_files.h"
 #include "engine/log/sh_log.h"
 #include "engine/loop/frame_view.h"
@@ -483,7 +482,6 @@ const FrameHook kFrameHooks[] = {
     {"control_style", [] { sh::input::camera_styles().frame_update(); }},
     {"extra_actions", [] { Pc_ExtraActionsUpdate(); }},
     {"rear_look", [] { Pc_RearLookUpdate(); }},
-    {"hero_light", [] { sh::render::apply_hero_fill_light(); }},
     {"dpad_movement_gate", hook_dpad_movement_gate},
     {"mouse_cursor", [] { sh::input::mouse_pointer().frame_update(); }},
     {"console_fmv", [] { sh::debug::play_queued_movie(); }},

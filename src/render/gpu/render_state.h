@@ -139,7 +139,6 @@ struct Flashlight {
     float inner_cos = 0.94f;
     float outer_cos = 0.76f;
     float range = 4000.0f;
-    float hero_light[4] = {0.0f, 0.0f, 0.0f, 0.0f};
 };
 
 struct Fog {

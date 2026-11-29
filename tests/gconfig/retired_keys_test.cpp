@@ -80,7 +80,9 @@ SH_TEST(retired_keys_old_config_lines_are_skipped) {
         "ots_rest_x = 2252\n"
         "ots_rest_y = 0\n"
         "ots_aim_x = 3686\n"
-        "ots_aim_y = 0\n";
+        "ots_aim_y = 0\n"
+        "hero_light = 2\n"
+        "hero_light_flashlight = 0\n";
     int retired = 0, other = 0;
     std::istringstream in(text);
     for (std::string line; std::getline(in, line);) {

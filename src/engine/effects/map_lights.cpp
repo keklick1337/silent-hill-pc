@@ -183,49 +183,6 @@ int effect_index(std::string_view effect) {
     return -1;
 }
 
-GlowLights glows_of(const json::Value& v) {
-    GlowLights g;
-    if (v.is_null()) return g;
-    if (!v.is_object()) parse::fail(v, "\"glows\" is an object or null");
-    parse::reject_unknown(v, {"description", "color", "intensity", "range", "radius", "drop", "casts_shadows", "gi"});
-    g.on = true;
-    if (const json::Value* c = v.find("color")) g.color = vec3_of(*c, 0.0, 1.0);
-    g.intensity = number_or(v, "intensity", g.intensity, 0.0, 16.0);
-    g.range = number_or(v, "range", g.range, 0.1, 64.0);
-    g.radius = number_or(v, "radius", g.radius, 0.0, 2.0);
-    g.drop = number_or(v, "drop", g.drop, -4.0, 4.0);
-    g.casts_shadows = bool_or(v, "casts_shadows", g.casts_shadows);
-    g.gi = bool_or(v, "gi", g.gi);
-    return g;
-}
-
-}  // namespace
-
-Result<GlowLights> parse_lamp_lights(std::string_view json_text) try {
-    const Result<json::Value> doc = json::parse(json_text);
-    if (!doc) return Result<GlowLights>::fail(doc.error());
-    const json::Value& root = doc.value();
-    if (!root.is_object()) throw std::runtime_error("the file must be an object");
-    parse::reject_unknown(root, {"format", "version", "glows"});
-    return Result<GlowLights>::ok(glows_of(parse::member(root, "glows")));
-} catch (const std::exception& e) {
-    return Result<GlowLights>::fail(e.what());
-}
-
-Result<GlowLights> load_lamp_lights(const std::filesystem::path& gamedata_dir, const std::filesystem::path& mods_dir,
-                                    std::string* source) {
-    const std::filesystem::path relative = std::filesystem::path("effects") / "lamp_lights.json";
-    std::string where;
-    const Result<std::string> read = mods::read_data_text(gamedata_dir, mods_dir, relative, &where);
-    if (source != nullptr) *source = where;
-    if (!read) return Result<GlowLights>::fail(read.error());
-    Result<GlowLights> parsed = parse_lamp_lights(read.value());
-    if (!parsed) return Result<GlowLights>::fail(where + ": " + parsed.error());
-    return parsed;
-}
-
-namespace {
-
 int fire_index(std::string_view fire) {
     for (std::size_t i = 0; i < std::size(kFireEffects); ++i)
         if (kFireEffects[i] == fire) return static_cast<int>(i);
@@ -347,9 +304,9 @@ Result<MapLights> parse_map_lights(std::string_view json_text) try {
     if (!doc) return Result<MapLights>::fail(doc.error());
     const json::Value& root = doc.value();
     if (!root.is_object()) throw std::runtime_error("the file must be an object");
+    // "glows" is retired: the lamp glows give no light. An older mod's file that still names it keeps its lights.
     parse::reject_unknown(root, {"format", "version", "map", "lights", "sun", "sky", "glows"});
     MapLights out;
-    if (const json::Value* g = root.find("glows")) out.glows = glows_of(*g);
     if (const json::Value* list = root.find("lights")) {
         if (!list->is_array()) parse::fail(*list, "\"lights\" is a list");
         for (const json::Value& v : list->array()) {

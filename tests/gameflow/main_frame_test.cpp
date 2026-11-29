@@ -148,7 +148,6 @@ struct NewHost final : gf::MainFrameHost {
             {"control_style", [](NewHost& n) { n.w.call("control_style"); }},
             {"extra_actions", [](NewHost& n) { n.w.call("extra_actions"); }},
             {"rear_look", [](NewHost& n) { n.w.call("rear_look"); }},
-            {"hero_light", [](NewHost& n) { n.w.call("hero_light"); }},
             {"dpad_movement_gate", [](NewHost& n) { n.w.call("dpad_movement_gate"); }},
             {"mouse_cursor", [](NewHost& n) { n.w.call("mouse_cursor"); }},
             {"console_fmv", [](NewHost& n) { n.w.call("console_fmv"); }},

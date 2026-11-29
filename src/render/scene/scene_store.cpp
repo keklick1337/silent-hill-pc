@@ -518,7 +518,6 @@ extern "C" void ShScene_FrameEnd(void) {
     }
     f.world = false;
     f.water_glow = 0;
-    f.lamp_glows.clear();
     f.flakes.clear();
     f.cells.clear();
     f.prelit.clear();

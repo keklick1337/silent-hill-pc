@@ -65,7 +65,7 @@ MainFrameRules MainFrameRules::builtin() {
     h[static_cast<int>(FrameStage::Input)] = {"pad_read", "replay_pad", "demo_pad", "pad_build",
                                               "frame_cheats", "input_gate_after_pad",
                                               "quick_save_load", "control_style", "extra_actions", "rear_look",
-                                              "hero_light", "dpad_movement_gate", "mouse_cursor", "console_fmv",
+                                              "dpad_movement_gate", "mouse_cursor", "console_fmv",
                                               "console_gpu_bench", "texture_upscale"};
     h[static_cast<int>(FrameStage::AfterUpdate)] = {"packet_arena_check", "shadow_gate", "freeze_frame",
                                                     "demo_update", "demo_random_seed"};

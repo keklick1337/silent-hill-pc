@@ -231,9 +231,7 @@ typedef struct {
     char savegameDir[512];
     char mapName[64];
     int dreamBlur;
-    int heroLight;
     int brightnessLevelBias;
-    int heroLightWithFlashlight;
     float dreamBlurStrength;
     float loadScreenMin;
     int crosshairFpsAimOnly;

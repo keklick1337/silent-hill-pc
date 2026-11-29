@@ -72,7 +72,6 @@
 #include "input/pad.h"
 #include "input/touch/touch_controls.h"
 #include "media/fmv/movie_player.h"
-#include "render/geometry/hero_fill_light.h"
 #include "render/gpu/device_host.h"
 #include "render/gpu/page_resolve.h"
 #include "render/gpu/atmosphere_pass.h"
@@ -706,7 +705,6 @@ void apply_graphics_settings() {
     // The flashlight mode sets the per-pixel light, its style, its shadows and the defaults of its strength and
     // size; the settings below then put the player's own values over those.
     Pc_FlashlightModeApply(g_PcConfig.flashlightMode, 0);
-    sh::render::apply_hero_fill_light();
 
     flashlight.intensity = g_PcConfig.flashlightIntensity;
     graphics.post_process_intensity = g_PcConfig.postProcessIntensity;

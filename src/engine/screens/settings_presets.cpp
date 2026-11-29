@@ -21,17 +21,15 @@ constexpr std::array<KeyValue, 5> kFlashlightModern = {{
 }};
 
 // tonemap stays 0 in both: on the 8-bit frame every operator washes out the darkness.
-constexpr std::array<KeyValue, 4> kLightingClassic = {{
+constexpr std::array<KeyValue, 3> kLightingClassic = {{
     {"soft_highlights", 0.0f},
     {"deband", 0.0f},
     {"tonemap", 0.0f},
-    {"hero_light", 0.0f},
 }};
-constexpr std::array<KeyValue, 4> kLightingModern = {{
+constexpr std::array<KeyValue, 3> kLightingModern = {{
     {"soft_highlights", 1.0f},
     {"deband", 1.0f},
     {"tonemap", 0.0f},
-    {"hero_light", 2.0f},
 }};
 
 // Off keeps the map size: it only matters again when the shadows come back.

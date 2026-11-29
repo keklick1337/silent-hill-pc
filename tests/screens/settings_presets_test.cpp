@@ -18,7 +18,7 @@ std::map<std::string, float> defaults()
     return {
         {"flashlight_mode", 1.0f},       {"flashlight_intensity", 1.20f}, {"flashlight_size", 3.00f},
         {"flashlight_intensity_fps", 2.10f}, {"flashlight_size_fps", 1.30f}, {"soft_highlights", 1.0f},
-        {"deband", 1.0f},                {"tonemap", 0.0f},               {"hero_light", 2.0f},
+        {"deband", 1.0f},                {"tonemap", 0.0f},
         {"shadows", 0.0f},
         {"shadow_resolution", 1024.0f},
     };
@@ -55,7 +55,7 @@ SH_TEST(settings_presets_classic_round_trip)
     apply(v, pr::flashlight_style(pr::kClassic));
     apply(v, pr::lighting_style(pr::kClassic));
     SH_CHECK(v["flashlight_mode"] == 0.0f);
-    SH_CHECK(v["hero_light"] == 0.0f);
+    SH_CHECK(v["deband"] == 0.0f);
     SH_CHECK(v["soft_highlights"] == 0.0f);
     SH_CHECK(pr::detect_flashlight(getter(v)) == pr::kClassic);
     SH_CHECK(pr::detect_lighting(getter(v)) == pr::kClassic);
@@ -73,10 +73,10 @@ SH_TEST(settings_presets_hand_edits_show_custom)
     v["flashlight_mode"] = 2.0f;  // the stylised spotlight is neither style
     SH_CHECK(pr::detect_flashlight(getter(v)) == pr::kCustom);
     v = defaults();
-    v["hero_light"] = 3.0f;
+    v["deband"] = 0.0f;
     SH_CHECK(pr::detect_lighting(getter(v)) == pr::kCustom);
     v["tonemap"] = 2.0f;
-    v["hero_light"] = 2.0f;
+    v["deband"] = 1.0f;
     SH_CHECK(pr::detect_lighting(getter(v)) == pr::kCustom);
     // Values a config file writes with two decimals still match.
     v = defaults();

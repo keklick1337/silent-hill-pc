@@ -73,7 +73,7 @@ SH_TEST(settings_data_parses) {
     const sc::SettingsData l = shipped();
     SH_CHECK(l.rows.size() == 28 && l.rows[0].kind == sc::SettingRow::Kind::Resolution);
     SH_CHECK(l.rows[0].setting == "resolution" && !l.rows[0].realtime && l.rows[1].keep_on_reset);
-    SH_CHECK(l.resolutions.size() == 36 && l.aspects.size() == 7 && l.quick.size() == 11);
+    SH_CHECK(l.resolutions.size() == 36 && l.aspects.size() == 7 && l.quick.size() == 10);
     SH_CHECK(l.default_map == "map0_s00" && !l.reset_done.empty() && !l.restart_notice.empty());
 }
 
@@ -124,7 +124,7 @@ SH_TEST(settings_reset_leaves_the_kept_rows_and_the_ranges) {
     host.ints["fullscreen"] = 2;
     host.ints["vsync"] = 1;
     host.ints["music_volume"] = 64;
-    host.ints["hero_light"] = 3;
+    host.ints["widescreen_mode"] = 2;
     host.ints["disable_dpad_movement"] = 1;
     host.w = 800;
     host.h = 600;
@@ -132,7 +132,7 @@ SH_TEST(settings_reset_leaves_the_kept_rows_and_the_ranges) {
     SH_CHECK(host.ints["fullscreen"] == 2 && host.w == 800 && host.h == 600);  // window mode and size stay
     SH_CHECK(host.ints["vsync"] == 0 && host.saved["mouse_sensitivity"] == "0.500");
     SH_CHECK(host.ints["music_volume"] == 64);  // a volume is the game's own audio setting
-    SH_CHECK(host.ints["hero_light"] == 0 && host.ints["disable_dpad_movement"] == 0);  // cycles and toggles
+    SH_CHECK(host.ints["widescreen_mode"] == 0 && host.ints["disable_dpad_movement"] == 0);  // cycles and toggles
     SH_CHECK(host.saved.count("map") == 0 && host.echoes.back() == l.reset_done);
 }
 
@@ -215,10 +215,20 @@ SH_TEST(settings_quick) {
     host.ints["crosshair_style"] = 5;
     SH_CHECK(pc.quick_label(*style_row, host) == "Dot and Ring");  // the Crosshair row above says whether it shows
 
-    const sc::QuickSetting* hero = pc.quick("hero_light");
-    host.ints["hero_light"] = 3;
-    pc.quick_adjust(*hero, 1, host);
-    SH_CHECK(host.errors == 1 && host.ints["hero_light"] == 3 && pc.quick_label(*hero, host) == "High");
+    // A cycle that does not wrap stops at its last value with the error sound.
+    std::string text = read("/gamedata/menu/settings.json");
+    text.replace(text.find("\"quick\": {"), 10,
+                 "\"quick\": {\"steps\": {\"kind\": \"cycle\", \"setting\": \"steps\", \"wrap\": false, "
+                 "\"label_table\": \"quick\", \"labels\": [\"Low\", \"High\"]},");
+    const sh::Result<sc::SettingsData> stepped = sc::parse_settings(text);
+    SH_CHECK(bool(stepped));
+    if (stepped) {
+        const sc::SettingsModel model(stepped.value());
+        const sc::QuickSetting* steps = model.quick("steps");
+        host.ints["steps"] = 1;
+        model.quick_adjust(*steps, 1, host);
+        SH_CHECK(host.errors == 1 && host.ints["steps"] == 1 && model.quick_label(*steps, host) == "High");
+    }
 
     const sc::QuickSetting* gap = pc.quick("cutscene_line_gap_ms");
     host.ints["cutscene_line_gap_ms"] = 300;

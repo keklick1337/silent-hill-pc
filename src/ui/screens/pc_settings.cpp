@@ -15,7 +15,6 @@
 #include "engine/platform/window.h"
 #include "engine/screens/screens_view.h"
 #include "media/fmv/movie_player.h"
-#include "render/geometry/hero_fill_light.h"
 #include "render/gpu/atmosphere_pass.h"
 #include "render/gpu/render_state.h"
 
@@ -24,7 +23,7 @@ namespace sh::ui::pc_settings {
 namespace {
 
 // How a setting applies besides its stored value and live copy.
-enum class Apply { None, Window, Vsync, Filter, Flashlight, Lighting, FpsHead };
+enum class Apply { None, Window, Vsync, Filter, Flashlight, FpsHead };
 
 struct IntSetting {
     const char* key;
@@ -86,8 +85,6 @@ const IntSetting kInts[] = {
     {"disable_dpad_movement", &g_PcConfig.disableDpadMovement, nullptr, false, Apply::None},
     {"crosshair_style", &g_PcConfig.crosshairStyle, nullptr, false, Apply::None},
     {"cutscene_line_gap_ms", &g_PcConfig.cutsceneLineGapMs, nullptr, false, Apply::None},
-    {"hero_light", &g_PcConfig.heroLight, nullptr, false, Apply::Lighting},
-    {"hero_light_flashlight", &g_PcConfig.heroLightWithFlashlight, nullptr, false, Apply::Lighting},
     {"crosshair_hide_melee", &g_PcConfig.crosshairHideMelee, nullptr, false, Apply::None},
     {"auto_reload", &g_PcConfig.autoReload, nullptr, false, Apply::None},
     {"aim_resume_after_inventory", &g_PcConfig.aimResumeAfterInventory, nullptr, false, Apply::None},
@@ -275,7 +272,6 @@ void set_int(const std::string& key, std::int32_t value, bool save)
         case Apply::Vsync: sh::platform::set_vsync(g_PcConfig.vsync != 0); break;
         case Apply::Filter: apply_filter(value); break;
         case Apply::Flashlight: Pc_FlashlightModeApply(value, 1); break;
-        case Apply::Lighting: sh::render::apply_hero_fill_light(); break;
         case Apply::FpsHead: sh::screens::set_fps_head_axis(s->axis, value); break;
         case Apply::None: break;
     }

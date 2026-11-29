@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <set>
 #include <string>
 
 namespace fx = sh::effects;
@@ -128,22 +129,29 @@ SH_TEST(map_lights_sun_ceilings) {
     SH_CHECK(!fx::parse_map_lights(R"({"sun": {"direction": [0, 1, 0], "ceilings": [{"rect": [0, 0, 1, 1]}]}})"));
 }
 
-SH_TEST(map_lights_lamp_glow_defaults_parse) {
-    std::ifstream in(std::string(SH_PROJECT_ROOT) + "/gamedata/effects/lamp_lights.json", std::ios::binary);
-    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    const sh::Result<fx::GlowLights> r = fx::parse_lamp_lights(text);
-    SH_CHECK(static_cast<bool>(r) && r.value().on && r.value().range > 0.0f);
-    const sh::Result<fx::MapLights> off = fx::parse_map_lights(R"({"glows": null})");
-    SH_CHECK(static_cast<bool>(off) && off.value().glows.has_value() && !off.value().glows->on);
+// "glows" is retired (the lamp glows give no light): a mod's file that still names it keeps its lights.
+SH_TEST(map_lights_retired_glows_key_is_ignored) {
+    const sh::Result<fx::MapLights> r =
+        fx::parse_map_lights(R"({"glows": null, "lights": [{"name": "A", "position": [0, 0, 0]}]})");
+    SH_CHECK(static_cast<bool>(r) && r.value().lights.size() == 1);
 }
 
-// Outdoors at night only the flashlight gives light: the streets that are dark at night switch the lamp glows off.
-SH_TEST(map_lights_dark_streets_have_no_lamp_glows) {
-    for (const char* map : {"map0_s00", "map2_s00", "map5_s01", "map6_s00", "map6_s02"}) {
-        std::ifstream in(std::string(SH_PROJECT_ROOT) + "/gamedata/maps/" + map + "/lights.json", std::ios::binary);
+// The base game adds no light the original does not show: a sun and a sky only on the streets by day, the match in
+// Harry's hand, and the two lamps the story switches on (the hospital's generator, the school's boiler switch).
+SH_TEST(map_lights_base_game_adds_only_its_own_lights) {
+    const std::set<std::string> sunny = {"map0_s00", "map2_s00", "map2_s02"};
+    const std::set<std::string> lit = {"map0_s00", "map1_s00", "map3_s01"};
+    for (const auto& map : std::filesystem::directory_iterator(std::string(SH_PROJECT_ROOT) + "/gamedata/maps")) {
+        const std::filesystem::path p = map.path() / "lights.json";
+        if (!std::filesystem::is_regular_file(p)) continue;
+        const std::string name = map.path().filename().string();
+        std::ifstream in(p, std::ios::binary);
         const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         const sh::Result<fx::MapLights> r = fx::parse_map_lights(text);
-        if (!r || !r.value().glows || r.value().glows->on) std::fprintf(stderr, "%s: lamp glows give light\n", map);
-        SH_CHECK(static_cast<bool>(r) && r.value().glows.has_value() && !r.value().glows->on);
+        if (!r) continue;
+        const bool sun_ok = !r.value().sun || sunny.count(name) != 0;
+        const bool lights_ok = r.value().lights.empty() || lit.count(name) != 0;
+        if (!sun_ok || !lights_ok) std::fprintf(stderr, "%s: a light the original does not have\n", name.c_str());
+        SH_CHECK(sun_ok && lights_ok);
     }
 }

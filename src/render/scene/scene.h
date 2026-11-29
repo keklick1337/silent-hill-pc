@@ -190,8 +190,6 @@ struct Frame {
     // The lamp whose glow lies mirrored on the water surface this frame (world units), and the glow's strength 0..1.
     std::array<float, 3> water_lamp{0, 0, 0};
     float water_glow = 0;
-    // The lamp glows of the drawn cells (the original's halo sprites): world xyz, kind. The map lights follow them.
-    std::vector<std::array<float, 4>> lamp_glows;
     std::vector<FrameLight> lights;
     FrameSun sun;
     // The falling snow and ash flakes drawn this frame: view xyz and radius (view units). Only particle_shadows

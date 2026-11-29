@@ -191,18 +191,6 @@
         "Long"
       ]
     },
-    "hero_light": {
-      "kind": "cycle",
-      "setting": "hero_light",
-      "wrap": false,
-      "label_table": "quick",
-      "labels": [
-        {"text": "Off", "table": "quick_menu"},
-        "Low",
-        "Medium",
-        "High"
-      ]
-    },
     "crosshair_style": {
       "kind": "cycle",
       "setting": "crosshair_style",

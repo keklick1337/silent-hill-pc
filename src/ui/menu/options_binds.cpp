@@ -145,7 +145,6 @@ int* int_field(s_PcConfig& c, std::string_view key)
     if (key == "soft_fog") return &c.softFog;
     if (key == "smooth_models") return &c.smoothModels;
     if (key == "foliage_edge") return &c.foliageEdge;
-    if (key == "hero_light") return &c.heroLight;
     if (key == "shadow_resolution") return &c.shadowMapSize;
     if (key == "shadow_filter") return &c.shadowFilter;
     if (key == "water_quality") return &c.waterQuality;
@@ -241,8 +240,8 @@ void apply_key(std::string_view key, float value, bool persist, bool live_only =
         }
         return;
     }
-    if (key == "tonemap" || key == "hero_light" || key == "shadow_resolution" || key == "shadow_filter" ||
-        key == "use_pgxp" || key == "post_process" || key == "msaa" || key == "ambient_occlusion" ||
+    if (key == "tonemap" || key == "shadow_resolution" || key == "shadow_filter" || key == "use_pgxp" ||
+        key == "post_process" || key == "msaa" || key == "ambient_occlusion" ||
         key == "map_lights" || key == "sun_shadows" || key == "volumetric_fog" || key == "god_rays" ||
         key == "particle_shadows") {
         sh::ui::pc_settings::set_int(k, i, !live_only);

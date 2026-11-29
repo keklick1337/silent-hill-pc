@@ -309,8 +309,6 @@ inline constexpr Setting kSettings[] = {
     keys::flag("dream_blur", &keys::C::dreamBlur, 1, "the dream ghosting blur").then(Hook::DreamBlur),
     keys::real("dream_blur_strength", &keys::C::dreamBlurStrength, 1.0, 0.0, 1.0, "feedback gain of that blur")
         .then(Hook::DreamBlurStrength),
-    keys::whole("hero_light", &keys::C::heroLight, 2, 0, 3, "fill light on characters: 0 off .. 3 high"),
-    keys::flag("hero_light_flashlight", &keys::C::heroLightWithFlashlight, 0, "keep the fill light while the flashlight is on"),
     keys::whole("brightness_level_bias", &keys::C::brightnessLevelBias, 3, 0, 7, "steps the Brightness Level is shifted down"),
     keys::whole("shadow_resolution", &keys::C::shadowMapSize, 1024, 256, 8192, "flashlight shadow map size"),
     keys::word_or_keep("water_quality", &keys::C::waterQuality, 1, keys::kWater, "low, medium or high; anything else keeps the preset's"),
