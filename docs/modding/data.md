@@ -152,6 +152,27 @@ The example [`examples/mods/frontier_arms/`](../../examples/mods/frontier_arms/)
 
 In the game: `give <Name>`, `equip <Name>`, `spawn Groaner`, and the damage shows in the enemy's health (`health` in the console).
 
+### A thing built on another: "extends"
+
+A mod's new item or weapon can be built on one that exists, so its file holds only what differs: `"extends": "<Name>"` (a thing of the base game, or the mod's own; `"<mod>:<Name>"` for another mod's) in `items/<Name>.json` or `weapons/<Name>.json` takes the data of that thing (its file and every change mods made to it before) and lays this file on top of it:
+
+- a key the file gives replaces the base's; a key it leaves out is the base's;
+- an object merges key by key (`inventory`, `muzzle_light`, `rig`, `rig.sounds`, ...);
+- the rows of `attacks` merge by their `input` (`tap`, `hold`, `multitap`): a row names only what differs, a row of an input the base lacks is added;
+- any other list of objects merges element by element, the n-th over the n-th (the rig's `clips` in their places: `{}` for a clip that stays as it is), elements past the base's end are added; a list of numbers or names replaces the base's;
+- `description` is the file's own, never the base's.
+
+```json
+{
+  "extends": "Handgun",
+  "item": "PolicePistol",
+  "attacks": [{"input": "tap", "power": 115, "spread_q12": 40}],
+  "reload_on_raise": false
+}
+```
+
+A weapon built this way names its own `item` (the base's would be the base's item). A chain is followed (a thing that extends one that extends another), also to a file of the mod that comes later. A thing that does not exist, or a chain that comes back to itself, leaves the file out with a line in the log that says why (`"extends": there is no weapon silenthill:Handgn`, `"extends" goes round in a circle: mymod:A -> mymod:B -> mymod:A`). `extends` makes a new thing: in a file that changes a thing of the game (a file of the same name) it is ignored with a warning. Without `extends` a file is read as before.
+
 ## Characters
 
 A folder per character: `chara/<Name>/character.json` (`Harry`, `Cheryl`, `Groaner`, `AirScreamer`, ...). A mod's file patches the character with only the keys it holds; a folder with a name the base does not have is a new character, `<mod>:<Name>`.

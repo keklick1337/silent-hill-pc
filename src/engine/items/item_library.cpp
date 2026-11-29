@@ -641,6 +641,105 @@ std::vector<fs::path> namespace_dirs(const fs::path& dir) {
     return dirs;
 }
 
+// ---- "extends": a mod's item or weapon file built on another one ----
+
+// `over` laid on `base`: objects merge key by key, the "attacks" rows of a weapon by their "input", other arrays of
+// objects element by element (the n-th over the n-th, the rest appended: a rig's clips by their place), anything
+// else replaces. `top`: the file's own level, whose "extends" is no data.
+void merge_extended(Value& base, const Value& over, bool top) {
+    const auto all_objects = [](const Value& v) {
+        return std::all_of(v.array().begin(), v.array().end(), [](const Value& e) { return e.is_object(); });
+    };
+    for (const auto& [key, value] : over.members()) {
+        if (top && key == "extends") {
+            continue;
+        }
+        Value* have = base.find_mut(key);
+        if (have != nullptr && have->is_object() && value.is_object()) {
+            merge_extended(*have, value, false);
+        } else if (have != nullptr && have->is_array() && value.is_array() && all_objects(*have) &&
+                   all_objects(value)) {
+            std::vector<Value>& rows = have->array_mut();
+            if (top && key == "attacks") {
+                const auto input = [](const Value& row) {
+                    const Value* v = row.find("input");
+                    return v != nullptr && v->is_string() ? v->string() : std::string();
+                };
+                for (const Value& row : value.array()) {
+                    auto it = std::find_if(rows.begin(), rows.end(), [&](const Value& r) { return input(r) == input(row); });
+                    if (it != rows.end()) {
+                        merge_extended(*it, row, false);
+                    } else {
+                        rows.push_back(row);
+                    }
+                }
+            } else {
+                for (std::size_t i = 0; i < value.array().size(); ++i) {
+                    if (i < rows.size()) {
+                        merge_extended(rows[i], value.array()[i], false);
+                    } else {
+                        rows.push_back(value.array()[i]);
+                    }
+                }
+            }
+        } else {
+            base.set(key, value);
+        }
+    }
+}
+
+// The documents of one kind of thing (items or weapons) by full id, as the files built them so far, for "extends".
+struct ThingDocs {
+    const char* kind;                       // "item", "weapon"
+    std::map<std::string, Value> docs;      // full id -> its data (base file, then every patch over it)
+    std::map<std::string, fs::path> files;  // full id -> a mod's file that adds it, not applied yet
+};
+
+// The data a file builds: itself, or with "extends" the thing it names (resolved, without its "description") with
+// the file laid on top. Fails with the reason (a missing thing, a circle) in `error`.
+bool resolve_extends(ThingDocs& things, const Value& doc, const std::string& ns, std::vector<std::string>& chain,
+                     Value& out, std::string& error) {
+    const Value* extends = doc.is_object() ? doc.find("extends") : nullptr;
+    if (extends == nullptr) {
+        out = doc;
+        return true;
+    }
+    if (!extends->is_string() || extends->string().empty()) {
+        error = "\"extends\" must name a " + std::string(things.kind) + " (\"Handgun\", \"<mod>:<Name>\")";
+        return false;
+    }
+    const std::string& name = extends->string();
+    std::string target = ids::qualify(name, ns);
+    if (name.find(':') == std::string::npos && !things.docs.contains(target) && !things.files.contains(target)) {
+        target = ids::qualify(name);
+    }
+    if (std::find(chain.begin(), chain.end(), target) != chain.end()) {
+        error = "\"extends\" goes round in a circle:";
+        for (const std::string& link : chain) {
+            error += " " + link + " ->";
+        }
+        error += " " + target;
+        return false;
+    }
+    chain.push_back(target);
+    Value base;
+    if (const auto it = things.docs.find(target); it != things.docs.end()) {
+        base = it->second;
+    } else if (const auto file = things.files.find(target); file != things.files.end()) {
+        if (!resolve_extends(things, read_json(file->second), std::string(ids::namespace_of(target)), chain, base,
+                             error)) {
+            return false;
+        }
+    } else {
+        error = "\"extends\": there is no " + std::string(things.kind) + " " + target;
+        return false;
+    }
+    base.erase("description");  // a file describes itself
+    merge_extended(base, doc, true);
+    out = std::move(base);
+    return true;
+}
+
 template <typename Def>
 Def* find_by_id(std::vector<Def>& list, std::string_view id) {
     for (Def& d : list) {
@@ -876,6 +975,9 @@ Result<ItemLibrary> ItemLibrary::load(const std::filesystem::path& gamedata_dir,
     bool legacy_keys = false;
     // Where each weapon's short item/ammo names resolve: the namespace of the file that set them.
     std::map<std::string, std::string> weapon_context;
+    // The data of every item and weapon by id, for a mod's file that "extends" one.
+    ThingDocs item_docs{"item", {}, {}};
+    ThingDocs weapon_docs{"weapon", {}, {}};
 
     // The base: the folders, else the old single files.
     const fs::path base_items = gamedata_dir / "items";
@@ -889,6 +991,7 @@ Result<ItemLibrary> ItemLibrary::load(const std::filesystem::path& gamedata_dir,
             const Value doc = read_json(file);
             note_numeric_keys(doc, file.string(), warnings);
             merge_item(doc, item);
+            item_docs.docs[item.id] = doc;
             library.items_.push_back(std::move(item));
         }
         for (const fs::path& file : weapon_files) {
@@ -897,6 +1000,7 @@ Result<ItemLibrary> ItemLibrary::load(const std::filesystem::path& gamedata_dir,
             const Value doc = read_json(file);
             note_numeric_keys(doc, file.string(), warnings);
             merge_weapon(doc, weapon, legacy_keys);
+            weapon_docs.docs[weapon.id] = doc;
             weapon_context[weapon.id] = std::string(ids::kBaseNamespace);
             library.weapons_.push_back(std::move(weapon));
         }
@@ -922,6 +1026,19 @@ Result<ItemLibrary> ItemLibrary::load(const std::filesystem::path& gamedata_dir,
         for (const std::string& w : mod_warnings) {
             warnings.push_back("mods: " + w);
         }
+        // The things the mods add (not the ones they change), so a file may extend one whose file comes later.
+        for (const mods::ModInfo& mod : found) {
+            const auto adds = [&](ThingDocs& things, const fs::path& dir) {
+                for (const fs::path& file : thing_files(dir)) {
+                    const std::string name = file.stem().string();
+                    if (ids::valid_local_name(name) && !things.docs.contains(ids::qualify(name))) {
+                        things.files.emplace(ids::qualify(name, mod.id), file);
+                    }
+                }
+            };
+            adds(item_docs, mod.root / "items");
+            adds(weapon_docs, mod.root / "weapons");
+        }
         for (const mods::ModInfo& mod : found) {
             const std::string ns = mod.id;
             const fs::path mod_items = mod.root / "items";
@@ -943,10 +1060,28 @@ Result<ItemLibrary> ItemLibrary::load(const std::filesystem::path& gamedata_dir,
             // items/<Name>.json: the base item of that name, else a new <ns>:<Name>.
             // items/<namespace>/<Name>.json: that namespace's item, which must exist.
             auto apply = [&](auto& list, const fs::path& dir, auto&& merge, bool weapons) {
+                ThingDocs& things = weapons ? weapon_docs : item_docs;
                 auto one = [&](const fs::path& file, const std::string& target, bool may_add) {
-                    const Value doc = read_json(file);
+                    Value doc = read_json(file);
                     note_numeric_keys(doc, file.string(), warnings);
                     auto* def = find_by_id(list, target);
+                    if (doc.is_object() && doc.find("extends") != nullptr) {
+                        if (def != nullptr) {
+                            warnings.push_back(file.string() + ": \"extends\" makes a new " + things.kind + "; " +
+                                               target + " exists and this file changes it (\"extends\" ignored)");
+                            doc.erase("extends");
+                        } else {
+                            std::vector<std::string> chain{target};
+                            Value built;
+                            std::string error;
+                            if (!resolve_extends(things, doc, ns, chain, built, error)) {
+                                warnings.push_back(file.string() + ": " + error + " (file ignored)");
+                                things.files.erase(target);
+                                return;
+                            }
+                            doc = std::move(built);
+                        }
+                    }
                     if (def == nullptr) {
                         if (!may_add) {
                             warnings.push_back(file.string() + ": no " + target + " to change (file ignored)");
@@ -955,7 +1090,11 @@ Result<ItemLibrary> ItemLibrary::load(const std::filesystem::path& gamedata_dir,
                         list.emplace_back();
                         def = &list.back();
                         def->id = target;
+                        things.docs[target] = doc;
+                    } else if (auto it = things.docs.find(target); it != things.docs.end()) {
+                        merge_extended(it->second, doc, true);
                     }
+                    things.files.erase(target);
                     merge(doc, *def);
                     if (weapons) {
                         weapon_context[target] = ns;

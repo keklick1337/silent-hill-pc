@@ -164,6 +164,8 @@ struct WeaponAttack {
     std::uint8_t spread_stride() const { return shape[5] >> 4; }    // sectors per pellet; 0: 16
 
     Input input_type() const { return input; }
+
+    bool operator==(const WeaponAttack&) const = default;
 };
 
 // The equip rig of a weapon: the animation block the equip pass installs for Harry (clips,
@@ -174,6 +176,8 @@ struct WeaponAttack {
 struct WeaponRigStatus {
     std::string anim;    // name in the character's "anims"
     bool active = false; // false: the blend phase, true: the playback phase
+
+    bool operator==(const WeaponRigStatus&) const = default;
 };
 
 struct WeaponRigClip {
@@ -184,6 +188,8 @@ struct WeaponRigClip {
     std::int32_t speed_q12 = 0;      // duration, keyframes per second in Q12 (negative: reverse)
     std::int32_t start_kf = -1;      // -1: none (NO_VALUE)
     std::int32_t end_kf = 0;
+
+    bool operator==(const WeaponRigClip&) const = default;
 };
 
 struct WeaponRigKeyframe {
@@ -192,6 +198,8 @@ struct WeaponRigKeyframe {
     std::uint8_t value = 0;  // nothing reads this byte; carried for the exact table image
     std::int16_t start_kf = 0;
     std::int16_t end_kf = 0;
+
+    bool operator==(const WeaponRigKeyframe&) const = default;
 };
 
 struct WeaponRig {
@@ -214,6 +222,8 @@ struct WeaponRig {
     // the alternate cameras (first person, other).
     std::array<std::int32_t, 2> follow_up_keyframes{-1, -1};
     std::array<std::int32_t, 2> aim_hold_keyframes{-1, -1};
+
+    bool operator==(const WeaponRig&) const = default;
 };
 
 // The bone a weapon without "held_bone" (and any attack that is no weapon's) is held on.
@@ -229,6 +239,8 @@ struct WeaponMuzzleLight {
     float fade = 0.5f;     // 0..1: the share of the intensity that is gone at the end of the flash
     bool casts_shadows = true;
     bool gi = true;
+
+    bool operator==(const WeaponMuzzleLight&) const = default;
 };
 
 // One player weapon, one gamedata/weapons/<Name>.json.
@@ -263,6 +275,8 @@ struct WeaponDef {
 
     const WeaponAttack* attack(WeaponAttack::Input input) const;
     bool is_gun() const { return cls == "gun"; }
+
+    bool operator==(const WeaponDef&) const = default;
 };
 
 // How the engine numbers things at run time. `item` gets the full id and the item's group and
