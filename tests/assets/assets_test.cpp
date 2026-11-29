@@ -582,5 +582,134 @@ SH_TEST(SkinDeriveManifest) {
     SH_CHECK(!sh::assets::read_skin_derive(write("up.model.json", R"({"derive": {"from": "../x.glb"}})"), d, error));
     SH_CHECK(!sh::assets::read_skin_derive(
         write("bad.model.json", R"({"derive": {"from": "a.glb", "parts": {"x": 1}}})"), d, error));
+    SH_CHECK(sh::assets::read_skin_derive(
+        write("edit.model.json", R"({"derive": {"from": "a.glb", "edits": [{"mesh": "11HOLDER", "primitive": 1,
+            "move_vertices": {"2": [0.5, 1.0, -0.25]}, "set_uv": {"4": [0.25, 0.75]}},
+            {"mesh": "x"}]}})"),
+        d, error));
+    SH_CHECK(d.edits.size() == 2 && d.edits[0].mesh == "11HOLDER" && d.edits[0].primitive == 1 &&
+             d.edits[1].primitive == -1);
+    SH_CHECK(d.edits[0].move_vertices.size() == 1 && d.edits[0].move_vertices[0].first == 2 &&
+             d.edits[0].move_vertices[0].second[2] == -0.25f);
+    SH_CHECK(d.edits[0].set_uv.size() == 1 && d.edits[0].set_uv[0].first == 4 &&
+             d.edits[0].set_uv[0].second[1] == 0.75f);
+    SH_CHECK(!sh::assets::read_skin_derive(
+        write("edit_uv.model.json", R"({"derive": {"from": "a.glb", "edits": [{"mesh": "m",
+            "set_uv": {"1": [0, 0, 0]}}]}})"),
+        d, error));
+    SH_CHECK(!sh::assets::read_skin_derive(
+        write("edit_bad.model.json", R"({"derive": {"from": "a.glb", "edits": [{"mesh": "m",
+            "move_vertices": {"two": [0, 0, 0]}}]}})"),
+        d, error));
+    SH_CHECK(!sh::assets::read_skin_derive(
+        write("edit_nomesh.model.json", R"({"derive": {"from": "a.glb", "edits": [{"set_uv": {}}]}})"), d, error));
+    fs::remove_all(dir, ec);
+}
+
+// A manifest that extends another: the base's keys with its own laid over them ("parts" merged by mesh, "edits"
+// appended, a scalar replaced); a missing base and a circle are errors.
+SH_TEST(SkinDeriveManifestExtends) {
+    const fs::path dir = fresh_dir("sh_assets_manifest_extends");
+    auto write = [&](const char* name, const char* text) {
+        fs::create_directories((dir / "models" / name).parent_path());
+        std::ofstream(dir / "models" / name) << text;
+        return dir / "models" / name;
+    };
+    const auto resolve = [&](const std::string& model) {
+        const fs::path file = dir / "models" / (model + ".model.json");
+        return fs::exists(file) ? file : fs::path();
+    };
+    write("m/BASE.model.json", R"({"format": "sh-model/1", "source": {"path": "CHARA/HERO.ILM", "kind": "ilm"},
+        "derive": {"from": "CHARA/SIBYL.glb", "proportions": "model", "parts": {"10RGUN": [], "11HOLDER": ["11HIP_TC"]},
+        "edits": [{"mesh": "a", "set_uv": {"0": [0, 0]}}]}})");
+    write("m/MID.model.json", R"({"extends": "m/BASE", "derive": {"parts": {"10RGUN": ["10RHAND"]},
+        "edits": [{"mesh": "b"}]}})");
+    const fs::path top = write("m/TOP.model.json", R"({"extends": "models/m/MID.glb", "description": "top",
+        "derive": {"proportions": "game", "edits": [{"mesh": "c", "primitive": 1}]}})");
+    sh::assets::SkinDerive d;
+    std::string error;
+    SH_CHECK(sh::assets::read_skin_derive(top, d, error, resolve, "m/TOP.glb"));
+    SH_CHECK(d.from == "CHARA/SIBYL.glb" && !d.own_proportions && d.parts.size() == 2);
+    SH_CHECK(d.parts.size() == 2 && d.parts[0].first == "10RGUN" && d.parts[0].second.size() == 1 &&
+             d.parts[1].second.size() == 1 && d.parts[1].second[0] == "11HIP_TC");
+    SH_CHECK(d.edits.size() == 3 && d.edits[0].mesh == "a" && d.edits[1].mesh == "b" && d.edits[2].primitive == 1);
+    const auto merged = sh::assets::read_model_manifest(top, resolve);
+    SH_CHECK(merged && merged.value().find("extends") == nullptr && merged.value().find("source") != nullptr);
+    // No resolver, a base that is not there, a name that leaves convert/models/: errors naming the cause.
+    SH_CHECK(!sh::assets::read_skin_derive(top, d, error) && error.find("m/MID") != std::string::npos);
+    const fs::path lost = write("m/LOST.model.json", R"({"extends": "m/NONE", "derive": {"from": "a.glb"}})");
+    SH_CHECK(!sh::assets::read_skin_derive(lost, d, error, resolve) && error.find("m/NONE") != std::string::npos);
+    const fs::path up = write("m/UP.model.json", R"({"extends": "../BASE", "derive": {"from": "a.glb"}})");
+    SH_CHECK(!sh::assets::read_skin_derive(up, d, error, resolve));
+    // A circle, through another manifest and back to itself.
+    write("m/A.model.json", R"({"extends": "m/B", "derive": {"from": "a.glb"}})");
+    const fs::path b = write("m/B.model.json", R"({"extends": "m/A"})");
+    SH_CHECK(!sh::assets::read_skin_derive(b, d, error, resolve, "m/B") && error.find("circle") != std::string::npos);
+    SH_CHECK(!sh::assets::read_skin_derive(b, d, error, resolve) && error.find("circle") != std::string::npos);
+    const fs::path self = write("m/SELF.model.json", R"({"extends": "m/SELF"})");
+    SH_CHECK(!sh::assets::read_skin_derive(self, d, error, resolve, "m/SELF.glb") &&
+             error.find("circle") != std::string::npos);
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
+// Edits of a derive manifest: a vertex moved in the file's bind pose and another shown at another place of the
+// picture, in one primitive of a mesh; the other primitive and a model read without the manifest stay as the file
+// has them.
+SH_TEST(SkinDeriveEditsMoveVerticesAndSetUv) {
+    namespace gl = sh::gltf;
+    gl::Document doc;
+    gl::Node root, body;
+    root.name = "bone00";
+    body.name = "part";
+    body.mesh = 0;
+    body.skin = 0;
+    doc.nodes = {root, body};
+    gl::Skin skin;
+    skin.joints = {0};
+    skin.inverse_bind = {{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}};
+    doc.skins = {skin};
+    gl::Primitive quad;
+    quad.positions = {0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0};
+    quad.joints = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    quad.weights = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0};
+    quad.texcoords = {0, 0, 1, 0, 1, 1, 0, 1};
+    quad.indices = {0, 1, 2, 0, 2, 3};
+    gl::Mesh mesh;
+    mesh.name = "part";
+    mesh.primitives = {quad, quad};
+    doc.meshes = {mesh};
+    const auto glb = gl::write_glb(doc);
+    SH_CHECK(glb);
+    if (!glb) {
+        return;
+    }
+    const fs::path dir = fresh_dir("sh_assets_derive_edits");
+    write_file(dir / "M.glb", glb.value());
+    sh::assets::SkinDerive d;
+    d.from = "M.glb";
+    sh::assets::SkinEdit edit;
+    edit.mesh = "part";
+    edit.primitive = 1;
+    edit.move_vertices = {{3, {0.5f, 0.5f, 0.25f}}, {99, {9, 9, 9}}};
+    edit.set_uv = {{2, {0.25f, 0.5f}}, {99, {1, 1}}};
+    d.edits = {edit};
+    std::vector<std::string> warnings;
+    const auto edited = sh::assets::load_skin_model(dir / "M.glb", nullptr, warnings, &d);
+    const auto plain = sh::assets::load_skin_model(dir / "M.glb", nullptr, warnings);
+    SH_CHECK(edited && plain);
+    if (!edited || !plain) {
+        return;
+    }
+    const auto& m = edited.value();
+    SH_CHECK(m.groups.size() == 2 && m.groups[0].indices.size() == 6 && m.groups[1].indices.size() == 6);
+    // Game axes: x = -256 x', y = -256 y', z = 256 z'.
+    const auto& moved = m.vertices[7].influence[0].local;
+    SH_CHECK(std::abs(moved[0] + 128) < 1e-3f && std::abs(moved[1] + 128) < 1e-3f && std::abs(moved[2] - 64) < 1e-3f);
+    SH_CHECK(std::abs(m.vertices[3].influence[0].local[1] + 256) < 1e-3f);
+    SH_CHECK(m.vertices[6].uv[0] == 0.25f && m.vertices[6].uv[1] == 0.5f && m.vertices[2].uv[0] == 1.0f);
+    SH_CHECK(std::abs(plain.value().vertices[7].influence[0].local[0]) < 1e-3f &&
+             plain.value().vertices[6].uv[0] == 1.0f);
+    std::error_code ec;
     fs::remove_all(dir, ec);
 }

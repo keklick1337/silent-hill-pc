@@ -149,7 +149,13 @@ std::unique_ptr<sh::assets::SkinModel> load(const std::string& key, std::string&
             return nullptr;
         }
         std::string error;
-        if (!sh::assets::read_skin_derive(host, derive, error)) {
+        // A manifest may extend another one of the same namespace (mods first, as every converted file).
+        const auto manifest_of = [](const std::string& model) {
+            char found[1024];
+            const std::string rel_manifest = "models/" + model + ".model.json";
+            return ShVfs_FindConverted(rel_manifest.c_str(), found, sizeof found) ? fs::path(found) : fs::path();
+        };
+        if (!sh::assets::read_skin_derive(host, derive, error, manifest_of, key)) {
             warn_once(host, std::string(host) + ": " + error + "; the character is drawn from its disc model");
             return nullptr;
         }

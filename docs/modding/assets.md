@@ -79,6 +79,24 @@ A mod may dress a character in another character's imported model without shippi
 
 It is used like a glb: `"model": "models/<mod>/<NAME>.glb"` in a `character.json`, `"as_player"` (below), or `sh.chara.model_override(type, "<mod>/<NAME>.glb")` while a script wants it. The skeletons must have the same bones (the humans of the game share one layout); the game's clips still turn the wearer's skeleton. The mesh is the import's own, so model upscaling treats it like the game's.
 
+`"edits"` in `"derive"` change a mesh of the import as it is read, so a mod alters a model of the game without shipping it. Each edit names the mesh node (`"mesh"`) and, optionally, which of its primitives (`"primitive"`, the index among that node's primitives in the glb's order; all of them without it). `"move_vertices"` puts vertices of the primitive elsewhere (`{"<vertex index>": [x, y, z]}`, metres of the glb's bind pose); `"set_uv"` shows them another place of the model's picture (`{"<vertex index>": [u, v]}`, glTF texture coordinates, `(texel + 0.5) / width` of the sheet). An index the primitive does not have is ignored. Find the indices by reading the import's glb (a glTF viewer, Blender or a short script).
+
+A manifest can build on another: `"extends": "<mod>/<NAME>"` (a model below `convert/models/`, found in the mods first as every converted file) reads that manifest first and lays this one over it. Objects merge key by key (`"derive"` and its `"parts"`, `"source"`), the `"edits"` lists append, any other value replaces. A base that is not there, or a chain that comes back to a manifest already in it, is an error in the log and the character is drawn from its disc model. A variant then holds only what differs, here the empty holster of a mod's Cybil (the pistol's grip pulled into the holster and painted with the holster's leather):
+
+```json
+{
+  "format": "sh-model/1",
+  "extends": "mymod/CYBIL_PLAYER",
+  "derive": {
+    "edits": [
+      { "mesh": "11HOLDER", "primitive": 1,
+        "move_vertices": { "2": [-0.1483, 1.0227, 0.0234], "3": [-0.1362, 1.0198, 0.0216] },
+        "set_uv": { "2": [0.91455, 0.14418], "3": [0.92139, 0.14434] } }
+    ]
+  }
+}
+```
+
 ### An item model of a mod
 
 A mod's item can have a model of its own: `"close_up_model": "<mod>/<NAME>.glb"` in `items/<Name>.json` names a glb below `convert/models/` (any node with a mesh, metres, +Y up, front +Z, its picture embedded as the base colour). The inventory, the pickup screen and the close-up draw it with its own picture; it is centred and scaled so its face (the mean of its two largest sides) matches the game's item models, and `display_tilt` turns it. `"display_scale": 1.25` draws it larger or smaller there, and `"display_center": {"x": 0, "y": 0.05, "z": 0}` (metres of the glb, +Y up) names the point of the model that sits at the middle of its place on the item screens, where the middle of its bounds would push a tall part's body (a radio under its antenna) out of the selection frame; the model turns about that point.

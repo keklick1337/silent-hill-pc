@@ -7,6 +7,7 @@
 
 #include "engine/chara/chara_library.h"
 
+#include "engine/assets/skin_model.h"
 #include "formats/common/json.h"
 
 #include <algorithm>
@@ -149,7 +150,26 @@ std::string ConvertedSources::disc_path(std::string_view converted) const {
     for (const std::filesystem::path& root : roots_) {
         std::string found;
         if (ends_with_nocase(path, ".glb")) {
-            found = manifest_string(root / (path.substr(0, path.size() - 4) + ".model.json"), {"source", "path"});
+            // A manifest that extends another one (skin_model.h read_model_manifest) may take its "source" from it.
+            const auto manifest_of = [this](const std::string& model) {
+                std::error_code ec;
+                for (const std::filesystem::path& r : roots_) {
+                    const std::filesystem::path file = r / "models" / (model + ".model.json");
+                    if (std::filesystem::is_regular_file(file, ec)) {
+                        return file;
+                    }
+                }
+                return std::filesystem::path();
+            };
+            const std::filesystem::path file = root / (path.substr(0, path.size() - 4) + ".model.json");
+            std::error_code ec;
+            if (std::filesystem::is_regular_file(file, ec)) {
+                if (const auto doc = sh::assets::read_model_manifest(file, manifest_of); doc) {
+                    const json::Value* source = doc.value().is_object() ? doc.value().find("source") : nullptr;
+                    const json::Value* at = source != nullptr && source->is_object() ? source->find("path") : nullptr;
+                    found = at != nullptr && at->is_string() ? at->string() : std::string();
+                }
+            }
         } else if (ends_with_nocase(path, ".anim.json")) {
             found = manifest_string(root / path, {"source", "path"});
         } else if (ends_with_nocase(path, ".png")) {

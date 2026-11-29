@@ -170,7 +170,7 @@ A patch of looks only (`model`, `textures`, `shadow`, `blend_mode`, `description
 { "model": "models/my_mod/HERO.glb" }
 ```
 
-as `mods/<mod>/chara/Harry/character.json` points the character at another glb. It is drawn from that file as long as a manifest `<FILE>.model.json` lies beside the glb and names, in `source.path`, the same skeleton file the character has (`CHARA/HERO.ILM`): the engine still reads the parts and bones from it. The file is looked up in all active mods, so models can live in one library mod and the patches in mods that depend on it. Making such a glb from your own model: [rig-transfer.md](rig-transfer.md); the rules a model must follow: [assets.md](assets.md#character-models).
+as `mods/<mod>/chara/Harry/character.json` points the character at another glb. It is drawn from that file as long as a manifest `<FILE>.model.json` lies beside the glb and names, in `source.path`, the same skeleton file the character has (`CHARA/HERO.ILM`; a manifest that `"extends"` another may take it from there, [assets.md](assets.md#a-model-of-the-import-on-another-skeleton)): the engine still reads the parts and bones from it. The file is looked up in all active mods, so models can live in one library mod and the patches in mods that depend on it. Making such a glb from your own model: [rig-transfer.md](rig-transfer.md); the rules a model must follow: [assets.md](assets.md#character-models).
 
 ### Type properties
 

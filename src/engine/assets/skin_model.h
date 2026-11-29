@@ -10,6 +10,7 @@
 // x = -256 x', y = -256 y', z = 256 z' of the glTF bind-local position), so posing is W_bone * local, the arithmetic
 // the game uses for the ILM vertices of the bone's part.
 
+#include "formats/common/json.h"
 #include "formats/common/status.h"
 
 #include <array>
@@ -17,6 +18,7 @@
 #include <filesystem>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace sh::assets {
@@ -135,13 +137,41 @@ bool reload_skin_texture(SkinTexture& tex);
 // ("parts": {"10RHAND": ["10RHAND", "10RHAND2"], "10RGUN": []}; a mesh not named stays under its own name). Its
 // meshes are matched to the wearer's parts by name, never by the part numbers of the model they came from. So a mod
 // dresses one character in another's imported model without shipping a file of the game.
+//
+// "edits" change the geometry of a mesh as it is read, so a mod alters a model of the import without shipping it
+// (an empty holster: the gun's grip pulled into the holster's mouth and painted with the holster's leather). Each
+// names the mesh node, optionally the primitive (its index among that node's primitives in file order; all of them
+// without it), vertices to place elsewhere ("move_vertices": {"<vertex index of the primitive>": [x, y, z]} in the
+// glb's metres of its bind pose) and vertices to show another place of the picture ("set_uv": {"<vertex index>":
+// [u, v]}, the glTF texture coordinates). An index past the primitive is ignored.
+struct SkinEdit {
+    std::string mesh;
+    int primitive = -1;  // -1: every primitive of the mesh
+    std::vector<std::pair<std::uint32_t, std::array<float, 3>>> move_vertices;
+    std::vector<std::pair<std::uint32_t, std::array<float, 2>>> set_uv;
+};
 struct SkinDerive {
     std::string from;  // below convert/models/: "CHARA/SIBYL.glb"
     bool own_proportions = false;
     std::vector<std::pair<std::string, std::vector<std::string>>> parts;
+    std::vector<SkinEdit> edits;
 };
-// The "derive" object of a manifest; false with `error` set when the file has none or it is malformed.
-bool read_skin_derive(const std::filesystem::path& manifest, SkinDerive& out, std::string& error);
+
+// The .model.json of a model below convert/models/ ("cybil_story/CYBIL_PLAYER"), or empty when there is none.
+using ManifestResolver = std::function<std::filesystem::path(const std::string& model)>;
+
+// A model manifest with its "extends" resolved: a manifest that names another one ("extends":
+// "cybil_story/CYBIL_PLAYER") is that one with its own keys laid over it; objects merge key by key ("derive" and
+// its "parts"), the "edits" lists append, any other value replaces. A base that is missing or a chain that comes
+// back to itself is an error. `self` is the manifest's own model name when it is known (a chain back to it is a
+// circle at once). Without "extends" the file as it is.
+Result<sh::json::Value> read_model_manifest(const std::filesystem::path& file, const ManifestResolver& resolve,
+                                            std::string_view self = {});
+
+// The "derive" object of a manifest (its "extends" resolved through `resolve`); false with `error` set when the file
+// has none or it is malformed.
+bool read_skin_derive(const std::filesystem::path& manifest, SkinDerive& out, std::string& error,
+                      const ManifestResolver& resolve = nullptr, std::string_view self = {});
 
 // A texture that does not decode is dropped (the material draws untextured) and named in `warnings`. With `derive`,
 // the file is read as that description says.

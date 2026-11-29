@@ -9,8 +9,10 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <fstream>
 #include <string>
+#include <type_traits>
 #include <iterator>
 #include <map>
 #include <optional>
@@ -254,14 +256,102 @@ void SkinModel::joint_shifts(const BoneRest* rest, int count, double unit,
     }
 }
 
-bool read_skin_derive(const fs::path& manifest, SkinDerive& out, std::string& error) {
-    std::ifstream in(manifest, std::ios::binary);
+namespace {
+
+// `over` laid on `base`: objects merge key by key (recursively), "edits" lists append, anything else replaces.
+void merge_manifest(sh::json::Value& base, const sh::json::Value& over) {
+    for (const auto& [key, value] : over.members()) {
+        if (key == "extends") {
+            continue;
+        }
+        sh::json::Value* have = base.find_mut(key);
+        if (have != nullptr && have->is_object() && value.is_object()) {
+            merge_manifest(*have, value);
+        } else if (have != nullptr && have->is_array() && value.is_array() && key == "edits") {
+            have->array_mut().insert(have->array_mut().end(), value.array().begin(), value.array().end());
+        } else {
+            base.set(key, value);
+        }
+    }
+}
+
+// The model a manifest's "extends" names, as "<dir>/<NAME>" below convert/models/ ("cybil_story/CYBIL_PLAYER";
+// "models/" before it and ".glb" or ".model.json" after it are allowed). Empty when it is not such a name.
+std::string extended_model(const std::string& name) {
+    std::string out = name;
+    if (out.starts_with("models/")) {
+        out.erase(0, 7);
+    }
+    for (const std::string_view ext : {std::string_view(".model.json"), std::string_view(".glb")}) {
+        if (out.size() > ext.size() && out.ends_with(ext)) {
+            out.erase(out.size() - ext.size());
+        }
+    }
+    if (out.empty() || out.find("..") != std::string::npos || out.front() == '/' ||
+        out.find('\\') != std::string::npos) {
+        return {};
+    }
+    return out;
+}
+
+Result<sh::json::Value> read_manifest_chain(const fs::path& file, const ManifestResolver& resolve,
+                                            std::vector<std::string>& chain) {
+    using Out = Result<sh::json::Value>;
+    std::ifstream in(file, std::ios::binary);
     if (!in) {
-        error = "cannot be read";
-        return false;
+        return Out::fail("cannot be read");
     }
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    const auto doc = sh::json::parse(text);
+    auto doc = sh::json::parse(text);
+    if (!doc) {
+        return Out::fail(doc.error());
+    }
+    const sh::json::Value* extends = doc.value().is_object() ? doc.value().find("extends") : nullptr;
+    if (extends == nullptr) {
+        return Out::ok(std::move(doc.value()));
+    }
+    const std::string name = extends->is_string() ? extended_model(extends->string()) : std::string();
+    if (name.empty()) {
+        return Out::fail("\"extends\" names a model manifest below convert/models/ (\"<dir>/<NAME>\")");
+    }
+    if (std::find(chain.begin(), chain.end(), name) != chain.end()) {
+        std::string cycle;
+        for (const std::string& link : chain) {
+            cycle += link + " -> ";
+        }
+        return Out::fail("\"extends\" goes round in a circle: " + cycle + name);
+    }
+    const fs::path base_file = resolve ? resolve(name) : fs::path();
+    if (base_file.empty()) {
+        return Out::fail("\"extends\": there is no model manifest models/" + name + ".model.json");
+    }
+    chain.push_back(name);
+    auto base = read_manifest_chain(base_file, resolve, chain);
+    if (!base) {
+        return Out::fail("\"extends\" " + name + ": " + base.error());
+    }
+    sh::json::Value merged = std::move(base.value());
+    if (!merged.is_object()) {
+        merged = sh::json::Value::empty_object();
+    }
+    merge_manifest(merged, doc.value());
+    return Out::ok(std::move(merged));
+}
+
+}  // namespace
+
+Result<sh::json::Value> read_model_manifest(const fs::path& file, const ManifestResolver& resolve,
+                                            std::string_view self) {
+    std::vector<std::string> chain;
+    if (!self.empty()) {
+        chain.push_back(extended_model(std::string(self)));
+    }
+    return read_manifest_chain(file, resolve, chain);
+}
+
+bool read_skin_derive(const fs::path& manifest, SkinDerive& out, std::string& error, const ManifestResolver& resolve,
+                      std::string_view self) {
+    const auto doc = read_model_manifest(manifest, resolve, self);
     if (!doc) {
         error = doc.error();
         return false;
@@ -301,6 +391,61 @@ bool read_skin_derive(const fs::path& manifest, SkinDerive& out, std::string& er
                 return false;
             }
             out.parts.emplace_back(mesh, std::move(list));
+        }
+    }
+    if (const sh::json::Value* edits = derive->find("edits"); edits != nullptr) {
+        if (!edits->is_array()) {
+            error = "\"derive\" \"edits\" is a list";
+            return false;
+        }
+        for (const sh::json::Value& e : edits->array()) {
+            const sh::json::Value* mesh = e.is_object() ? e.find("mesh") : nullptr;
+            if (mesh == nullptr || !mesh->is_string()) {
+                error = "\"derive\" \"edits\": every edit names its \"mesh\"";
+                return false;
+            }
+            SkinEdit edit;
+            edit.mesh = mesh->string();
+            if (const sh::json::Value* prim = e.find("primitive"); prim != nullptr) {
+                if (!prim->is_number() || prim->number() < 0) {
+                    error = "\"derive\" \"edits\" of " + edit.mesh + ": \"primitive\" is an index";
+                    return false;
+                }
+                edit.primitive = static_cast<int>(prim->number());
+            }
+            // {"<vertex index>": [n numbers]} of "move_vertices" (n = 3) and "set_uv" (n = 2).
+            auto per_vertex = [&](const char* key, std::size_t n, auto& list) {
+                const sh::json::Value* map = e.find(key);
+                if (map == nullptr) {
+                    return true;
+                }
+                error = "\"derive\" \"edits\" of " + edit.mesh + ": \"" + key + "\" maps vertex indices to " +
+                        (n == 3 ? "[x, y, z]" : "[u, v]");
+                if (!map->is_object()) {
+                    return false;
+                }
+                for (const auto& [index, at] : map->members()) {
+                    char* end = nullptr;
+                    const unsigned long v = std::strtoul(index.c_str(), &end, 10);
+                    if (index.empty() || end == nullptr || *end != '\0' || !at.is_array() || at.array().size() != n) {
+                        return false;
+                    }
+                    typename std::decay_t<decltype(list)>::value_type entry{static_cast<std::uint32_t>(v), {}};
+                    for (std::size_t k = 0; k < n; ++k) {
+                        if (!at.array()[k].is_number()) {
+                            return false;
+                        }
+                        entry.second[k] = static_cast<float>(at.array()[k].number());
+                    }
+                    list.push_back(entry);
+                }
+                error.clear();
+                return true;
+            };
+            if (!per_vertex("move_vertices", 3, edit.move_vertices) || !per_vertex("set_uv", 2, edit.set_uv)) {
+                return false;
+            }
+            out.edits.push_back(std::move(edit));
         }
     }
     return true;
@@ -413,7 +558,34 @@ Result<SkinModel> load_skin_model(const fs::path& file, const TextureResolver& r
     }
 
     constexpr double kUnits = 256.0;  // game units per metre
-    for (const sh::gltf::SkinPrimitiveData& p : g.primitives) {
+    static const std::vector<SkinEdit> kNoEdits;
+    const std::vector<SkinEdit>& edits = derive != nullptr ? derive->edits : kNoEdits;
+    std::map<std::string, int> primitive_of_node;
+    for (const sh::gltf::SkinPrimitiveData& read : g.primitives) {
+        const int in_node = primitive_of_node[read.node]++;
+        sh::gltf::SkinPrimitiveData edited;
+        bool is_edited = false;
+        for (const SkinEdit& e : edits) {
+            if (e.mesh != read.node || (e.primitive >= 0 && e.primitive != in_node)) {
+                continue;
+            }
+            if (!is_edited) {
+                edited = read;
+                is_edited = true;
+            }
+            for (const auto& [v, to] : e.move_vertices) {
+                if (static_cast<std::size_t>(v) * 3 + 2 < edited.positions.size()) {
+                    std::copy(to.begin(), to.end(), edited.positions.begin() + static_cast<std::ptrdiff_t>(v) * 3);
+                }
+            }
+            for (const auto& [v, uv] : e.set_uv) {
+                if (static_cast<std::size_t>(v) * 2 + 1 < edited.uvs.size()) {
+                    edited.uvs[static_cast<std::size_t>(v) * 2] = uv[0];
+                    edited.uvs[static_cast<std::size_t>(v) * 2 + 1] = uv[1];
+                }
+            }
+        }
+        const sh::gltf::SkinPrimitiveData& p = is_edited ? edited : read;
         const std::size_t n = p.positions.size() / 3;
         const auto base = static_cast<std::uint32_t>(model.vertices.size());
         for (std::size_t v = 0; v < n; ++v) {
