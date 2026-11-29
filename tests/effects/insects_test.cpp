@@ -79,7 +79,10 @@ public:
         return last_darkness;
     }
     void start_weather() override { weather++; }
-    void begin_view() override { views++; }
+    fx::Vec3 begin_view() override {
+        views++;
+        return fx::Vec3{};
+    }
     fx::ScreenPoint project(const fx::Vec3s& r) override { return fx::ScreenPoint{r.x, r.z, 64 + r.y}; }
     std::int32_t cone_size() override { return cone; }
     fx::Vec3 cone_origin() override { return cone_at; }

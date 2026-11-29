@@ -34,6 +34,15 @@ std::int16_t speed_from(std::int32_t trig, std::int32_t times, std::int32_t divi
     return s16(static_cast<std::int32_t>(static_cast<std::uint32_t>(trig * times) / static_cast<std::uint32_t>(divisor)));
 }
 
+// An insect's place for the projection. The original projected the world place itself in 16-bit
+// geometry units, which wraps in the alley (x -258 m is past -128 m); its view translation wrapped
+// the same way, so the two cancelled. The engine's view does not wrap: the place is taken relative
+// to a point near the camera instead, which is the same number while the offset fits 16 bits.
+Vec3s view_relative(const Vec3& p, const Vec3& origin) {
+    return Vec3s{s16((p.x >> 4) - (origin.x >> 4)), s16((p.y >> 4) - (origin.y >> 4)),
+                 s16((p.z >> 4) - (origin.z >> 4))};
+}
+
 bool contains(const std::vector<std::int32_t>& list, std::int32_t v) {
     return std::find(list.begin(), list.end(), v) != list.end();
 }
@@ -114,7 +123,7 @@ void InsectSwarms::update(InsectHost& host, int mode) {
     }
 
     measure_footprint(host);
-    host.begin_view();
+    view_origin_ = host.begin_view();
 
     for (std::size_t i = 0; i < crawlers_.size(); i++) {
         Crawler& c = crawlers_[i];
@@ -397,7 +406,7 @@ void InsectSwarms::draw_fly(InsectHost& host, int index, const Fly& f) const {
         p.rgb[0] = light;
     }
 
-    const ScreenPoint at = host.project(relative_q8(f.pos, Vec3{}));
+    const ScreenPoint at = host.project(view_relative(f.pos, view_origin_));
     const std::int32_t slot = at.depth >> 1;
     if (slot <= look.flies.min_slot || slot >= look.ordering_table_size / 2 - 1) {
         return;
@@ -420,7 +429,7 @@ void InsectSwarms::draw_crawler(InsectHost& host, int index, const Crawler& c) c
     p.semi_transparent = true;
     p.rgb[0] = Rgb{look.crawler_brightness, look.crawler_brightness, look.crawler_brightness};
 
-    const ScreenPoint at = host.project(relative_q8(c.pos, Vec3{}));
+    const ScreenPoint at = host.project(view_relative(c.pos, view_origin_));
     const std::int32_t slot = at.depth >> 1;
     if (slot <= look.crawlers.min_slot || slot >= look.ordering_table_size / 2 - 1) {
         return;

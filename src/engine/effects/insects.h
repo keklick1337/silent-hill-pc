@@ -113,8 +113,9 @@ public:
     virtual std::int32_t darkness(const Vec3& at) = 0;  // 0..255
     // The game's rain and snow for the map's light mode (once, when the insects start).
     virtual void start_weather() = 0;
-    // Puts the world at the origin of the view for the projections below.
-    virtual void begin_view() = 0;
+    // Puts the view at a point near the camera and returns it (Q12): the projections below take
+    // positions relative to it.
+    virtual Vec3 begin_view() = 0;
     virtual ScreenPoint project(const Vec3s& relative) = 0;
     // The light cone of the flashlight: its size (Q12), its place, and the rotation of a corner.
     virtual std::int32_t cone_size() = 0;
@@ -160,6 +161,7 @@ private:
     std::vector<Fly> flies_;
     std::vector<Crawler> crawlers_;
     std::int32_t footprint_corners_ = 0;
+    Vec3 view_origin_;  // the point begin_view returned this frame
 };
 
 // The corners of a convex outline of `n` points sorted by x, one point added at a time the

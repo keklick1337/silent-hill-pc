@@ -884,8 +884,12 @@ public:
         }
     }
 
-    // The view of the world itself: positions are projected as they are, Q8 from the origin.
-    void begin_view() override { anchor_view(projection_, kBeamAnchor, 0, 0, 0); }
+    // The view anchored at Harry: the insects are projected relative to him (see InsectSwarms).
+    fx::Vec3 begin_view() override {
+        const fx::Vec3 p = vec(::player().position);
+        anchor_view(projection_, kBeamAnchor, p.x >> 4, p.y >> 4, p.z >> 4);
+        return p;
+    }
 
     fx::ScreenPoint project(const fx::Vec3s& rel) override { return project_point(projection_.vp(), rel, true); }
 
