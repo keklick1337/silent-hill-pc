@@ -122,6 +122,17 @@ std::int16_t overlay_half_width() {
 // "This room is lit by the flashlight rather than by its own lighting": the game's own dark-room test, without the
 // term that asks whether the flashlight is out. Deliberately not the glow-halo enable, which reads 0 in genuinely dark
 // rooms. It gates a binary whole-scene dim, so a single frame where the raw bits disagree must not reach it.
+// The game's light hangs on the player's own bones: it is the flashlight the player carries, also while a script
+// owns the shot (a scene the player walks through, a camera of its own). A scene that takes the light off the player
+// to light itself (the light's bone detached, sh.light.bone_detach) keeps the original's look.
+bool light_on_player() {
+    const sh::game::SystemBlock& s = sh::game::session().system;
+    const auto& bones = s.characters.player_bones;
+    const auto at = reinterpret_cast<std::uintptr_t>(s.light_bone);
+    return at >= reinterpret_cast<std::uintptr_t>(&bones[0]) &&
+           at < reinterpret_cast<std::uintptr_t>(&bones[0] + std::size(bones));
+}
+
 bool room_lit_raw() {
     const sh::game::EnvironmentMix& env = sh::game::session().system.environment;
     return (env.current.preset.flags & (1 << 1)) &&
@@ -262,10 +273,12 @@ extern "C" void Gfx_2dEffectsDraw(void) {
     const sh::game::EnvironmentMix& env = sh::game::session().system.environment;
 
     // Per-pixel flashlight: once per frame the light is put in view space for the fragment-shader cone. Gated on
-    // the flashlight itself being on (the room's dynamic-light mode is on even with it stowed), on no scripted shot
-    // owning the camera and on the room being dark (the game's own test); otherwise the glow-halo path below runs.
+    // the flashlight itself being on (the room's dynamic-light mode is on even with it stowed), on the light being
+    // the player's flashlight when a scripted shot owns the camera, and on the room being dark (the game's own test);
+    // otherwise the glow-halo path below runs.
     const bool lit = roomLit.update(room_lit_raw());
-    const int dimOn = sh::render::flashlight().per_pixel && env.flashlight_on && !Pc_ScriptOwnsShot() && lit;
+    const int dimOn = sh::render::flashlight().per_pixel && env.flashlight_on &&
+                      (!Pc_ScriptOwnsShot() || light_on_player()) && lit;
 
     if (dimOn != prevDim && dimLogs < 40) {
         dimLogs++;
