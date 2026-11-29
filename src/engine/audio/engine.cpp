@@ -373,39 +373,54 @@ std::shared_ptr<const std::vector<std::int16_t>> AudioEngine::stream_pcm(const s
 }
 
 bool AudioEngine::voice_start(std::string_view track, std::uint32_t sector, std::uint32_t length_vblanks) {
+    // The line's stream is read and decoded before the mixer is locked: a stream WAV is up to 29 MB, and the
+    // output device's thread waits on that lock, so a load under it emptied the device's buffer (a skip).
+    std::shared_ptr<const std::vector<std::int16_t>> pcm;
+    int channels = 2;
+    std::uint32_t rate = 37800, first = 0, frames = 0;
+    {
+        std::lock_guard<std::mutex> streams_lock(streams_mutex_);
+        if (auto streams = track_by_name(track)) {
+            for (const VoiceTrackStream& s : *streams.value()) {
+                const std::int64_t ordinal = s.ordinal(sector);
+                if (ordinal < 0) {
+                    continue;
+                }
+                // The length of a line in sectors, as the game's player derives it from the authored length in
+                // VBlanks.
+                const std::uint32_t samples_per_vblank = s.rate / 60u;
+                const std::uint32_t samples_per_sector = s.channels == 2 ? 2016u : 4032u;
+                const std::uint32_t wanted =
+                    (samples_per_vblank * length_vblanks + samples_per_sector - 1) / samples_per_sector;
+                const std::uint32_t sectors =
+                    std::min<std::uint32_t>(wanted, s.sectors() - static_cast<std::uint32_t>(ordinal));
+                channels = s.channels;
+                rate = s.rate;
+                pcm = stream_pcm(s.wav, channels, rate);
+                first = static_cast<std::uint32_t>(ordinal) * s.frames_per_sector;
+                frames = sectors * s.frames_per_sector;
+                break;
+            }
+        }
+    }
+
     std::lock_guard<std::mutex> lock(mutex_);
     voice_.stop();
     voice_pcm_.reset();
     voice_frames_ = 0;
-    auto streams = track_by_name(track);
-    if (!streams) {
+    if (!pcm) {
         return false;
     }
-    for (const VoiceTrackStream& s : *streams.value()) {
-        const std::int64_t ordinal = s.ordinal(sector);
-        if (ordinal < 0) {
-            continue;
-        }
-        // The length of a line in sectors, as the game's player derives it from the authored length in VBlanks.
-        const std::uint32_t samples_per_vblank = s.rate / 60u;
-        const std::uint32_t samples_per_sector = s.channels == 2 ? 2016u : 4032u;
-        const std::uint32_t wanted = (samples_per_vblank * length_vblanks + samples_per_sector - 1) / samples_per_sector;
-        const std::uint32_t sectors = std::min<std::uint32_t>(wanted, s.sectors() - static_cast<std::uint32_t>(ordinal));
-        int channels = s.channels;
-        std::uint32_t rate = s.rate;
-        auto pcm = stream_pcm(s.wav, channels, rate);
-        if (!pcm) {
-            return false;
-        }
-        voice_pcm_ = pcm;
-        voice_channels_ = channels;
-        voice_rate_ = rate;
-        voice_first_ = static_cast<std::uint32_t>(ordinal) * s.frames_per_sector;
-        voice_frames_ = sectors * s.frames_per_sector;
-        voice_.start(pcm, channels, rate, voice_first_, voice_frames_);
-        return voice_.active();
-    }
-    return false;
+    voice_pcm_ = pcm;
+    voice_channels_ = channels;
+    voice_rate_ = rate;
+    voice_first_ = first;
+    voice_frames_ = frames;
+    voice_.start(std::move(pcm), channels, rate, first, frames);
+    // A line waits for its start delay: had the mixer run before the caller's pause, a piece of the line's start
+    // would sound early and the line resume after it.
+    voice_.set_paused(true);
+    return voice_.active();
 }
 
 void AudioEngine::voice_start_pcm(std::shared_ptr<const std::vector<std::int16_t>> pcm, int channels,
@@ -413,6 +428,8 @@ void AudioEngine::voice_start_pcm(std::shared_ptr<const std::vector<std::int16_t
     std::lock_guard<std::mutex> lock(mutex_);
     const std::uint32_t frames = pcm ? static_cast<std::uint32_t>(pcm->size() / static_cast<std::size_t>(channels == 1 ? 1 : 2)) : 0;
     (side ? side_ : voice_).start(std::move(pcm), channels, rate, 0, frames);
+    // Only a file over a line plays at once; the line player starts the main stream when its delay is over.
+    if (!side) voice_.set_paused(true);
 }
 
 void AudioEngine::voice_stop(bool side) {

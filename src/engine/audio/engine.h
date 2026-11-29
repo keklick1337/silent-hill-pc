@@ -105,9 +105,10 @@ public:
 
     // --- Voice lines -----------------------------------------------------------------------------------------
     // The line that starts at `sector` of voice track `track` ("XA/05_02152") and lasts `sectors` sectors of its
-    // stream; the stream is the one that holds `sector`. False when there is no such audio.
+    // stream; the stream is the one that holds `sector`. False when there is no such audio. The line starts paused.
     bool voice_start(std::string_view track, std::uint32_t sector, std::uint32_t length_vblanks);
-    // A loose file standing in for a line or played on its own: interleaved frames.
+    // A loose file standing in for a line or played on its own: interleaved frames. In place of a line it starts
+    // paused like one; over a line (`side`) it plays at once.
     void voice_start_pcm(std::shared_ptr<const std::vector<std::int16_t>> pcm, int channels, std::uint32_t rate,
                          bool side);
     void voice_stop(bool side);
@@ -154,6 +155,9 @@ private:
 
     std::map<std::string, std::shared_ptr<const SoundBank>> banks_;
     std::array<std::string, kBankSlots> slot_names_{};
+    // The voice streams have a lock of their own: they are read from disk on the game's thread, and the device's
+    // thread must not wait for that.
+    std::mutex streams_mutex_;
     std::map<std::string, std::vector<VoiceTrackStream>> tracks_;
     std::map<std::string, std::shared_ptr<const std::vector<std::int16_t>>> stream_cache_;
     std::vector<std::string> stream_order_;  // least recent first
