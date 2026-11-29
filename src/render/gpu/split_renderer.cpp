@@ -733,7 +733,8 @@ void SplitRenderer::note_world(const scene::Frame& frame, const scene::View& vie
         for (const rhi::RayTracer::View::Light& l : lights.mapLights) {
             if (in.lights >= rhi::kAtmosphereLights) break;
             in.lightPos[static_cast<std::size_t>(in.lights)] = l.position;
-            in.lightColor[static_cast<std::size_t>(in.lights)] = {l.color[0], l.color[1], l.color[2], 0.0f};
+            in.lightColor[static_cast<std::size_t>(in.lights)] = l.color;
+            in.lightDir[static_cast<std::size_t>(in.lights)] = l.direction;
             ++in.lights;
         }
     }

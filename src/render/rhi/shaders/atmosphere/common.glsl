@@ -25,7 +25,8 @@ layout(std140, set = 0, binding = 0) uniform Atmosphere {
     vec4 u_scatter;   // x: scattering, y: anisotropy, z: haze per view unit, w: shadow map on
     vec4 u_lightInfo;  // x: map lights (rt_lights, lights.json)
     vec4 u_lightPos[8];    // xyz: view space, w: range
-    vec4 u_lightColor[8];  // rgb
+    vec4 u_lightColor[8];  // rgb, w: a spot's inner cone cosine
+    vec4 u_lightDir[8];    // xyz: a spot's axis (zero: a point light), w: outer cone cosine
     vec4 u_sunDir;     // xyz: the way the sunlight travels (view space), w: the sun map's depth range (view units)
     vec4 u_sunColor;   // rgb, w: 1 god rays (the sun map is bound)
     mat4 u_sunMatrix;  // view space to the sun map's clip space

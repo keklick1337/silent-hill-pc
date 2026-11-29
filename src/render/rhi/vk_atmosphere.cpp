@@ -82,11 +82,12 @@ struct Block {
     float lightInfo[4];
     float lightPos[kAtmosphereLights][4];
     float lightColor[kAtmosphereLights][4];
+    float lightDir[kAtmosphereLights][4];
     float sunDir[4];
     float sunColor[4];
     float sunMatrix[16];
 };
-static_assert(sizeof(Block) == 4 * (4 * 6 + 128 + 4 * 4 + 16 + 4 * 3 + 4 + 8 * kAtmosphereLights + 4 * 2 + 16));
+static_assert(sizeof(Block) == 4 * (4 * 6 + 128 + 4 * 4 + 16 + 4 * 3 + 4 + 12 * kAtmosphereLights + 4 * 2 + 16));
 
 struct GpuImage {
     VkImage image = VK_NULL_HANDLE;
@@ -579,6 +580,7 @@ Result<void> VulkanAtmosphere::apply(const AtmosphereInputs& in) {
     for (int i = 0; i < lights; ++i) {
         std::memcpy(blk.lightPos[i], in.lightPos[static_cast<std::size_t>(i)].data(), sizeof blk.lightPos[i]);
         std::memcpy(blk.lightColor[i], in.lightColor[static_cast<std::size_t>(i)].data(), sizeof blk.lightColor[i]);
+        std::memcpy(blk.lightDir[i], in.lightDir[static_cast<std::size_t>(i)].data(), sizeof blk.lightDir[i]);
     }
     if (sunLit) {
         std::memcpy(blk.sunDir, in.sunDir.data(), sizeof blk.sunDir);

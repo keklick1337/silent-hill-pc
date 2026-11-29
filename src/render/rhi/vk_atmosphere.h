@@ -40,7 +40,8 @@ struct AtmosphereInputs {
     // rgb colour. The nearest kAtmosphereLights.
     int lights = 0;
     std::array<std::array<float, 4>, 8> lightPos{};
-    std::array<std::array<float, 4>, 8> lightColor{};
+    std::array<std::array<float, 4>, 8> lightColor{};  // w: a spot's inner cone cosine
+    std::array<std::array<float, 4>, 8> lightDir{};    // xyz: a spot's axis (zero: a point light), w: outer cosine
     // God rays (god_rays, RENDER.md 7.14): the sun scatters where its shadow map sees it. sunDir xyz the way the
     // light travels in view space, w the map's depth range; the matrix takes view space to the map's clip space.
     bool sun = false;

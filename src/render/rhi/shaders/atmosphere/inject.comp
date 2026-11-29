@@ -24,7 +24,8 @@ void main() {
         float phase = (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * c, 1e-4), 1.5);
         light = u_flColor.rgb * (beam * BeamShadow(p) * phase * u_scatter.x);
     }
-    // The map's lamps glow in the fog around them: the modern beam's windowed falloff, the same phase, unshadowed.
+    // The map's lamps glow in the fog around them: the modern beam's windowed falloff, the same phase, unshadowed. A
+    // spot (a carried flashlight) lights only the fog inside its cone, as it lights surfaces (scene.frag MapLights).
     for (int i = 0; i < int(u_lightInfo.x); ++i) {
         vec3 d = p - u_lightPos[i].xyz;
         float dist = length(d);
@@ -34,6 +35,8 @@ void main() {
         float window = clamp(1.0 - x * x * x * x, 0.0, 1.0);
         float r0 = 0.4 * range;
         float falloff = window * window / (1.0 + dist * dist / (r0 * r0));
+        if (dot(u_lightDir[i].xyz, u_lightDir[i].xyz) > 0.5)
+            falloff *= smoothstep(u_lightDir[i].w, u_lightColor[i].w, dot(d / max(dist, 1e-4), u_lightDir[i].xyz));
         float g = u_scatter.y;
         float c = dot(d / max(dist, 1e-4), normalize(-p));
         float phase = (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * c, 1e-4), 1.5);
