@@ -602,7 +602,7 @@ local function run_to_walk(kf)
     end
 end
 
-local function running_forward(ahead, travelled)
+local function running_forward(ahead)
     c.harry_exhaustion = c.harry_exhaustion + dt
     local zone = sh.world.speed_zone(c.pos_x, c.pos_z)
     if stick_y <= -64 then
@@ -640,8 +640,7 @@ local function running_forward(ahead, travelled)
                 run_to_walk(kf)
             end
         elseif ahead == RUN_FORWARD then
-            -- Only when the wall really stopped him (moved under half the step he meant to make).
-            if free_run and travelled < asr(h.intended_step, 1) then
+            if free_run then
                 h.lower_body = RUN_FORWARD_WALL_STOP
             else
                 run_to_walk(kf)
@@ -1390,7 +1389,7 @@ function update(_)
     elseif lower == WALK_FORWARD or lower == AIM_WALK_FORWARD then
         walking_forward(aimed, ahead)
     elseif lower == RUN_FORWARD then
-        running_forward(ahead, travelled)
+        running_forward(ahead)
     elseif lower == RUN_FORWARD_WALL_STOP then
         wall_stop()
     elseif lower == WALK_BACKWARD or lower == AIM_WALK_BACKWARD then
