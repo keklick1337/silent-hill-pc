@@ -100,6 +100,22 @@ std::string palette_png(const TimInfo& tim, int palette) {
     return base + ".p" + number + ".png";
 }
 
+std::array<int, 2> library_uv_shift(std::string_view library_path, std::string_view material) {
+    struct Placement {
+        std::string_view library;
+        std::string_view material;
+        std::array<int, 2> uv;
+    };
+    // NTSC placements; TIM00 of the item library is placed at u = v = 0 and needs no entry.
+    static constexpr std::array<Placement, 1> kPlacements = {{{"BG/BG_ITEM.PLM", "BG_ETC", {0, 192}}}};
+    for (const Placement& p : kPlacements) {
+        if (p.library == library_path && p.material == material) {
+            return p.uv;
+        }
+    }
+    return {0, 0};
+}
+
 std::string relative_uri(std::string_view from, std::string_view target) {
     std::string uri;
     for (const char c : from) {

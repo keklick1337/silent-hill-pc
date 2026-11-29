@@ -289,7 +289,15 @@ int add_library_nodes(GltfBuilder& builder, const LmFile& plm, std::string_view 
             if (auto it = built->find(plm.models[i].name); it != built->end()) mesh = it->second;
         }
         if (mesh == -2) {
-            mesh = builder.add_mesh(flatten_model(plm.models[i], plm.materials));
+            FlatModel flat = flatten_model(plm.models[i], plm.materials);
+            for (FlatMesh& m : flat.meshes) {
+                const std::array<int, 2> shift = library_uv_shift(game_path, m.material_name);
+                for (std::size_t k = 0; k + 1 < m.uvs.size(); k += 2) {
+                    m.uvs[k] += static_cast<float>(shift[0]);
+                    m.uvs[k + 1] += static_cast<float>(shift[1]);
+                }
+            }
+            mesh = builder.add_mesh(flat);
             if (built != nullptr) built->emplace(plm.models[i].name, mesh);
         }
         builder.add_node(library_node(plm.models[i], i, mesh), root_index);

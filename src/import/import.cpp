@@ -62,7 +62,9 @@ namespace fs = std::filesystem;
 // 13: convert/fonts/game.png draws the Latin-1 accents from the disc's own letters and the project's marks and
 //     signs (assets/font/glyphs/) instead of cells cut from the PAL disc's font; the cell numbers past the disc's
 //     84 change with it.
-constexpr int kImporterVersion = 13;
+// 14: maps/areas/BG_ITEM.glb draws the save pad (PAD_NEAR) from the notebook picture of TIM/BG_ETC.TIM: the item
+//     library's BG_ETC material is placed at v = 192 of the sheet, as the game's loader places it.
+constexpr int kImporterVersion = 14;
 constexpr std::size_t kChunkBytes = 1u << 20;
 // The converters see whole files; this caps how many bytes of them are in memory at once across the workers.
 constexpr std::uint64_t kConvertMemoryBudget = 256ull << 20;

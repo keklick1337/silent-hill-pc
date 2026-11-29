@@ -412,7 +412,7 @@ SH_TEST(import_real_image_full_import_is_complete_and_repeatable) {
     SH_CHECK((names_in(target) == std::vector<std::string>{"convert", "index.tsv", "raw", "version.cfg"}));
 
     const std::string version = read_text(target / "version.cfg");
-    SH_CHECK(contains(version, "importer = 13\n"));
+    SH_CHECK(contains(version, "importer = 14\n"));
     SH_CHECK(contains(version, "image_sha256 = cf975c962d8ecd7b57ed43127fb5ce41a693c713ae4917c14e79dabde5250794\n"));
     SH_CHECK(contains(version, "image_name = Silent Hill (v1.1).cue\n"));
     SH_CHECK(contains(version, "game = SLUS-007.07\n"));

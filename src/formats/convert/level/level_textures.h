@@ -12,10 +12,11 @@
 //    the material's CLUT base (LmMaterial::clut_base, 0 in every file of the image), counted inside the TIM's CLUT block: one row is
 //    `block width / palette size` palettes.
 //  * texture coordinates are relative to the material's UV base (uv_base) in the same way (also 0 in every file), so they are
-//    texels of the TIM picture.
+//    texels of the TIM picture, unless the loader places the image elsewhere in its page (library_uv_shift).
 
 #include "formats/common/status.h"
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -55,6 +56,13 @@ int palette_index(const TimInfo& tim, std::uint16_t primitive_clut, std::uint16_
 // "textures/BG/THR02H2F.png" for palette 0, "textures/BG/THR02H2F.p07.png" for palette 7: the naming of the texture
 // converter (tim_converter.h), with at least two digits and more when the TIM has 101 palettes or more.
 std::string palette_png(const TimInfo& tim, int palette);
+
+// Texel shift the game gives the primitives of material `material` in the stand-alone library `library_path`
+// ("BG/BG_ITEM.PLM"), or {0, 0}. Where a loader places a material's image with Lm_MaterialFsImageApply1, the u, v of
+// that image move the primitives' texture coordinates (Model_MaterialFlagsApply), so they are no longer texels of the
+// TIM picture: the item library's BG_ETC material (the save pad) samples the sheet from v = 192 on
+// (GameFs_CommonItemsTextureLoad), while the sheet itself is loaded at the page's origin (GameFs_BgEtcGfxLoad).
+std::array<int, 2> library_uv_shift(std::string_view library_path, std::string_view material);
 
 // A URI for `target` (a path in the converted tree) as seen from the file `from` (also a path in the converted tree):
 // glTF resolves relative URIs against the directory of the .glb. ("levels/BG/X.glb", "textures/BG/Y.png") ->
