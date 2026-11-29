@@ -14,7 +14,8 @@ unattended).
                                        the modding guide writes it when it does, else "name(...)";
                                        descriptions are written by hand afterwards and are never touched
   lua_api_docs.py markdown [--check]   writes docs/modding/lua-api.md, the reference of the modding guide, from
-                                       the file (needs no game); --check only says whether it is up to date
+                                       the file (needs no game); --check only says whether it is up to date, and
+                                       fails on an entry without a description or with a "name(...)" signature
 """
 
 import json
@@ -196,11 +197,9 @@ def reference_text():
         "its slot number: 0 the player, 1 and up the others. Items, flags, characters, sounds and messages are "
         "given by name.",
         "",
-        "**Coverage.** %d functions are listed, %d of them described. The rest are listed by signature under "
-        "\"Not described yet\": they exist and can be called, but nobody has written down what they do; nearly "
-        "all of them are helpers of the base game's own map and character scripts, and reading those scripts "
-        "(`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`) is the way to learn them. `...` in a "
-        "signature means the arguments have not been written down either."
+        "**Coverage.** %d functions are listed, %d of them described. A description that ends with \"Internal: "
+        "...\" names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, "
+        "`gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it."
         % (len(functions), described),
         "",
         "## Contents",
@@ -233,9 +232,19 @@ def reference_text():
     return "\n".join(out) + "\n"
 
 
+def undescribed():
+    return sorted(n for n, e in load()["functions"].items() if not (e.get("description") or "").strip()
+                  or (e.get("signature") or "").endswith("(...)") and n != "print")
+
+
 def markdown(check_only):
     text = reference_text()
     if check_only:
+        missing = undescribed()
+        for name in missing:
+            print("%s: no description or no signature in %s" % (name, DOCS.relative_to(ROOT)))
+        if missing:
+            return 1
         if not REFERENCE.exists() or REFERENCE.read_text(encoding="utf-8") != text:
             print("%s is not what lua_api_docs.py markdown writes" % REFERENCE.relative_to(ROOT))
             return 1

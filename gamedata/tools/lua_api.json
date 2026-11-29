@@ -115,7 +115,7 @@
     },
     "sh.bg_img_transition": {
       "signature": "sh.bg_img_transition(which, alpha)",
-      "description": ""
+      "description": "Draws this frame a cross-fade from the item inspection picture to the secondary event picture (a plate in its slot); alpha is Q12, 4096 fully the second picture. Only which 0 does anything. Used by the plate inserts of the school and the final map."
     },
     "sh.bgm": {
       "signature": "sh.bgm(track)",
@@ -134,8 +134,8 @@
       "description": "The camera's new turning speed towards a target angle."
     },
     "sh.camera.auto_return": {
-      "signature": "sh.camera.auto_return(...)",
-      "description": "Gives the camera back to the game's automatic control."
+      "signature": "sh.camera.auto_return(warp)",
+      "description": "Gives the camera back to the game's automatic control: ends the script's camera position and aim (sh.camera.position, sh.camera.look_at) and restores the projection, unless the letterbox zoom of the bars is running. warp true jumps to the automatic view at once, false glides there. Same as sh.camera_auto_return."
     },
     "sh.camera.exec": {
       "signature": "sh.camera.exec()",
@@ -150,40 +150,40 @@
       "description": "The point the event camera looks at: x, y, z in metres, the rest as camera_pos."
     },
     "sh.camera.look_at": {
-      "signature": "sh.camera.look_at(...)",
-      "description": "Sets the point the event camera looks at; a reference is a map variable name or a scratch vector."
+      "signature": "sh.camera.look_at(ref, x, y, z, accel_x, accel_y, max_speed_x, max_speed_y, warp)",
+      "description": "The event camera turns to look at ref's position plus x, y, z (ref a map variable name or a reference such as \"vec:1\" or \"pos:0\", Harry's position; nil: x, y, z is the point itself). The angular accelerations and speed limits are Q12, 0 takes the default; warp true turns there at once. Same binding as sh.camera.look_at_now."
     },
     "sh.camera.look_at_bone": {
-      "signature": "sh.camera.look_at_bone(...)",
-      "description": ""
+      "signature": "sh.camera.look_at_bone(bone_ref, rot_ref, pos_ref)",
+      "description": "For this frame the camera looks along a frame attached to a bone: the bone's world matrix composed with the local rotation (three Q12 angles in rot_ref, e.g. an svec:n) and offset (pos_ref, e.g. a vec:n). e.g. sh.camera.look_at_bone(\"player_bone:2\", \"svec:0\", \"vec:0\") for a view from Harry's head."
     },
     "sh.camera.look_at_height": {
       "signature": "sh.camera.look_at_height() -> q12",
       "description": "The height of the point the camera looks at."
     },
     "sh.camera.look_at_now": {
-      "signature": "sh.camera.look_at_now(...)",
-      "description": ""
+      "signature": "sh.camera.look_at_now(ref, x, y, z, accel_x, accel_y, max_speed_x, max_speed_y, warp)",
+      "description": "Same binding as sh.camera.look_at: the event camera turns to look at ref's position plus x, y, z (ref nil: x, y, z is the point itself); the angular accelerations and speed limits are Q12, 0 takes the default; warp true jumps there at once."
     },
     "sh.camera.look_at_point_update": {
-      "signature": "sh.camera.look_at_point_update(...)",
-      "description": ""
+      "signature": "sh.camera.look_at_point_update()",
+      "description": "For the next camera step the view is taken from Harry's head bone (5 cm up, 30 cm ahead, turned back toward the body) instead of the camera's own matrix."
     },
     "sh.camera.pos": {
       "signature": "sh.camera.pos(x, y, z, a0, a1, a2, a3, a4, a5, a6, warp)",
       "description": "The event camera's position: x, y, z in metres, a0..a6 the offsets, accelerations and speeds in Q12, warp jumps there at once."
     },
     "sh.camera.position": {
-      "signature": "sh.camera.position(...)",
-      "description": "Sets where the event camera moves to."
+      "signature": "sh.camera.position(ref, x, y, z, accel_xz, accel_y, max_speed_xz, max_speed_y, warp)",
+      "description": "The event camera moves to ref's position plus x, y, z (ref a map variable name or a reference such as \"vec:0\" or \"pos:0\", Harry's position; nil: x, y, z is the point itself). Accelerations and speed limits are Q12, 0 takes the default; warp true jumps there at once. Same binding as sh.camera.position_now."
     },
     "sh.camera.position_now": {
-      "signature": "sh.camera.position_now(...)",
-      "description": ""
+      "signature": "sh.camera.position_now(ref, x, y, z, accel_xz, accel_y, max_speed_xz, max_speed_y, warp)",
+      "description": "Same binding as sh.camera.position: the event camera moves to ref's position plus x, y, z (ref nil: x, y, z is the point itself); accelerations and speed limits are Q12, 0 takes the default; warp true jumps there at once."
     },
     "sh.camera.projection": {
-      "signature": "sh.camera.projection(...)",
-      "description": ""
+      "signature": "sh.camera.projection(distance)",
+      "description": "Sets the camera's projection distance (the screen distance, 16-bit; larger zooms in), as the projection value of a cutscene camera returns it."
     },
     "sh.camera.self_view_enabled": {
       "signature": "sh.camera.self_view_enabled()",
@@ -206,12 +206,12 @@
       "description": "The largest vertical speed of the script's camera."
     },
     "sh.camera.user_target": {
-      "signature": "sh.camera.user_target(...)",
-      "description": ""
+      "signature": "sh.camera.user_target(pos_ref[, params_ref[, warp]])",
+      "description": "Gives the camera to the script and sends it towards the position in pos_ref; params_ref nil uses the script camera's default speeds; warp true jumps there at once."
     },
     "sh.camera.user_watch": {
-      "signature": "sh.camera.user_watch(...)",
-      "description": ""
+      "signature": "sh.camera.user_watch(pos_ref[, params_ref[, warp]])",
+      "description": "The script's camera looks at the point in pos_ref; params_ref nil uses the default turn speeds; warp true turns there at once."
     },
     "sh.camera.view_button_active": {
       "signature": "sh.camera.view_button_active()",
@@ -290,8 +290,8 @@
       "description": "Unlocks the character's animation and plays the clip to its end."
     },
     "sh.chara_bones_init": {
-      "signature": "sh.chara_bones_init(idx)",
-      "description": ""
+      "signature": "sh.chara_bones_init(group)",
+      "description": "Sets up again the bones of NPC animation group group (0 is the first NPC group, the one after the player's) from its animation header, putting its skeleton back into the start pose."
     },
     "sh.chara_field_get": {
       "signature": "sh.chara_field_get(slot, field) -> value",
@@ -374,12 +374,12 @@
       "description": "The number of a scene state of a character by name."
     },
     "sh.collision.flag_bits_clear": {
-      "signature": "sh.collision.flag_bits_clear(...)",
-      "description": ""
+      "signature": "sh.collision.flag_bits_clear(bits)",
+      "description": "Disables the collision groups in the bit mask (16 bits); bit 0, the map geometry, always stays on. Used by maps to switch parts of their collision, e.g. sh.collision.flag_bits_clear(0xFFFF) before setting the groups of a state."
     },
     "sh.collision.flag_bits_set": {
-      "signature": "sh.collision.flag_bits_set(...)",
-      "description": ""
+      "signature": "sh.collision.flag_bits_set(bits)",
+      "description": "Enables the collision groups in the bit mask (16 bits; bit 0 the map geometry, the others parts of the map that switch on and off)."
     },
     "sh.combat.table_point_set": {
       "signature": "sh.combat.table_point_set(x, y, z, kind, value)",
@@ -430,20 +430,20 @@
       "description": "Removes a console command this script registered."
     },
     "sh.cursor_draw": {
-      "signature": "sh.cursor_draw(12 integers)",
-      "description": ""
+      "signature": "sh.cursor_draw(x, y, half_w, half_h, u, v, w, h, shade, palette_x, palette_y, page)",
+      "description": "Draws a puzzle's textured cursor for this frame: a quad centred on x, y (screen units from the centre) of half size half_w, half_h, from texels u, v, w, h of texture page page with the palette at palette_x, palette_y, tinted by shade (128 = as is). Also tells the mouse pointer where the cursor is. Same as sh.screen.cursor_draw."
     },
     "sh.cutscene.border_reset": {
-      "signature": "sh.cutscene.border_reset(...)",
-      "description": "Removes the cutscene's black bars."
+      "signature": "sh.cutscene.border_reset()",
+      "description": "Removes the cutscene's black bars at once, without a fade (border state 0, which then settles to idle). Same as sh.cutscene_border(0)."
     },
     "sh.cutscene.border_show": {
-      "signature": "sh.cutscene.border_show(...)",
-      "description": "Shows the cutscene's black bars."
+      "signature": "sh.cutscene.border_show()",
+      "description": "Shows the cutscene's black bars at once, without a fade (border state 20). Same as sh.cutscene_border(20)."
     },
     "sh.cutscene.border_state": {
-      "signature": "sh.cutscene.border_state(...)",
-      "description": ""
+      "signature": "sh.cutscene.border_state() -> state",
+      "description": "The state of the cutscene's black bars: 0 none, 18 fading in, 20 shown, 22 fading out (as sh.cutscene_border)."
     },
     "sh.cutscene.camera": {
       "signature": "sh.cutscene.camera(t, buf, pos_ref, look_ref)",
@@ -474,8 +474,8 @@
       "description": "Makes the cutscene read into a file buffer ready."
     },
     "sh.cutscene.set_border_state": {
-      "signature": "sh.cutscene.set_border_state(...)",
-      "description": ""
+      "signature": "sh.cutscene.set_border_state(state)",
+      "description": "Sets the state of the cutscene's black bars: 18 fades them in, 20 shows them at once, 22 fades them out, 0 removes them (as sh.cutscene_border)."
     },
     "sh.cutscene.timer_advance": {
       "signature": "sh.cutscene.timer_advance(timer_ref, rate, start, end, hold_at_end, advance_step)",
@@ -534,24 +534,24 @@
       "description": "Starts the cutscene that was read into the buffer."
     },
     "sh.effects.bolt_pool_attach": {
-      "signature": "sh.effects.bolt_pool_attach(...)",
-      "description": ""
+      "signature": "sh.effects.bolt_pool_attach(name, owner, x, z)",
+      "description": "Attaches a bolt pool of effects/bolt_pools.json to an owner of its \"owners\" list with its origin around the world point x, z (Q12); every live bolt ends. Map event step."
     },
     "sh.effects.bolt_pool_update": {
-      "signature": "sh.effects.bolt_pool_update(...)",
-      "description": ""
+      "signature": "sh.effects.bolt_pool_update(name)",
+      "description": "Runs and draws one frame of a bolt pool of effects/bolt_pools.json."
     },
     "sh.effects.fire_pool_attach": {
-      "signature": "sh.effects.fire_pool_attach(...)",
-      "description": ""
+      "signature": "sh.effects.fire_pool_attach(name)",
+      "description": "Puts one flame of a fire pool (effects/fire_pools.json) on each bone of the skeleton it burns; draw them with sh.effects.fire_pool_draw_attached."
     },
     "sh.effects.fire_pool_attached_reset": {
-      "signature": "sh.effects.fire_pool_attached_reset(...)",
-      "description": ""
+      "signature": "sh.effects.fire_pool_attached_reset(name)",
+      "description": "Clears the attached flames of a fire pool (effects/fire_pools.json)."
     },
     "sh.effects.fire_pool_draw_attached": {
-      "signature": "sh.effects.fire_pool_draw_attached(...)",
-      "description": ""
+      "signature": "sh.effects.fire_pool_draw_attached(name, slot)",
+      "description": "Draws the attached flames of a fire pool on the bones of the character in slot this frame (nothing when the slot has no skeleton). Used for Dahlia burning in the final map."
     },
     "sh.effects.glow_field_add_bones": {
       "signature": "sh.effects.glow_field_add_bones(name, pos_ref, bones_ref, timer_ref)",
@@ -598,20 +598,20 @@
       "description": "Resets a glow field."
     },
     "sh.effects.heat_field_spawn": {
-      "signature": "sh.effects.heat_field_spawn(...)",
-      "description": ""
+      "signature": "sh.effects.heat_field_spawn(name, dx, dy, dz, count)",
+      "description": "Throws up to count (0..4096) particles of a heat field (effects/heat_fields.json) around a point given relative to the field's origin."
     },
     "sh.effects.heat_field_start": {
-      "signature": "sh.effects.heat_field_start(...)",
-      "description": ""
+      "signature": "sh.effects.heat_field_start(name, x, y, z)",
+      "description": "Places a heat field of effects/heat_fields.json at a world point, clears it and throws its particles; run it each frame with sh.effects.heat_field_update."
     },
     "sh.effects.heat_field_start_between": {
-      "signature": "sh.effects.heat_field_start_between(...)",
-      "description": ""
+      "signature": "sh.effects.heat_field_start_between(name, x0, y0, z0, x1, y1, z1)",
+      "description": "Places a heat field of effects/heat_fields.json between two world points, turned from the first towards the second, and starts it."
     },
     "sh.effects.heat_field_update": {
-      "signature": "sh.effects.heat_field_update(...)",
-      "description": ""
+      "signature": "sh.effects.heat_field_update(name[, advance])",
+      "description": "Runs and draws one frame of a heat field; advance false (default true) keeps its particles still."
     },
     "sh.effects.slot_free": {
       "signature": "sh.effects.slot_free(type, count)",
@@ -634,12 +634,12 @@
       "description": "Whether a box is inside the camera's view."
     },
     "sh.entity.aim_assist_find": {
-      "signature": "sh.entity.aim_assist_find(...)",
-      "description": ""
+      "signature": "sh.entity.aim_assist_find(x, y, z, fx, fy, fz, range) -> npc, ax, ay, az",
+      "description": "The alternate (TPS) camera's aim assist: from the camera point along the Q12 unit forward vector, picks the live enemy within range whose body the aim snaps to. Returns its NPC game index (-1 none; 0..npc_slot_count-1, not a slot) and the aim point on its vertical axis."
     },
     "sh.entity.angles_between": {
-      "signature": "sh.entity.angles_between(...)",
-      "description": ""
+      "signature": "sh.entity.angles_between(ax, ay, az, bx, by, bz) -> packed",
+      "description": "The direction from point a to point b packed in one number: the low 16 bits are the heading (atan2 of dx, dz), the high 16 bits the elevation (atan2 of the horizontal distance and dy). Used by the Air Screamer's flight code."
     },
     "sh.entity.anim": {
       "signature": "sh.entity.anim(slot) -> clip, phase, keyframe, time",
@@ -654,8 +654,8 @@
       "description": "Sets the clip table status directly."
     },
     "sh.entity.anim_status_handover": {
-      "signature": "sh.entity.anim_status_handover(...)",
-      "description": ""
+      "signature": "sh.entity.anim_status_handover(slot, unused, pose, color)",
+      "description": "Lays the blood pool under the character's body for death pose pose (a row of \"body_pools\" in gamedata/effects/combat_effects.json) in blood colour kind color; the second argument is ignored. Nothing happens with the short blood option. Used by the Air Screamer's behaviour when it dies stunned."
     },
     "sh.entity.anim_status_set": {
       "signature": "sh.entity.anim_status_set(slot, status, kf)",
@@ -666,8 +666,8 @@
       "description": "One tick of the character's clip table entry."
     },
     "sh.entity.any_npc_active": {
-      "signature": "sh.entity.any_npc_active(...)",
-      "description": ""
+      "signature": "sh.entity.any_npc_active() -> 1 or 0",
+      "description": "1 when any enemy group currently has an NPC slot assigned (some NPC is busy in a group), else 0. Used by the Puppet Nurse and Stalker behaviours."
     },
     "sh.entity.attack": {
       "signature": "sh.entity.attack(slot, arm, weapon_attack, x, y, z, target, angle_y, angle_x) -> result",
@@ -678,8 +678,8 @@
       "description": "The row of config/attacks.json by its name (\"StalkerLunge\"); take it once when the script loads."
     },
     "sh.entity.attack_sound_class": {
-      "signature": "sh.entity.attack_sound_class(...)",
-      "description": ""
+      "signature": "sh.entity.attack_sound_class(attack) -> class",
+      "description": "The hurt-sound class of an attack row (0, 2, 4 or 5), which picks the damage sound Harry makes when the attack hits him; 0 for an unknown attack. Used by Harry's damage script."
     },
     "sh.entity.bone": {
       "signature": "sh.entity.bone(slot, i) -> x, y, z",
@@ -690,124 +690,124 @@
       "description": "The number of bones of the character's skeleton."
     },
     "sh.entity.bone_flag_set": {
-      "signature": "sh.entity.bone_flag_set(...)",
-      "description": ""
+      "signature": "sh.entity.bone_flag_set(slot, bone, value)",
+      "description": "Writes the bone's world-matrix cache word; 0 marks its world matrix stale so it is recomputed. Behaviours call it as bone_flag_set(slot, 0, 0) after placing the root bone."
     },
     "sh.entity.bone_matrix_scale": {
-      "signature": "sh.entity.bone_matrix_scale(...)",
-      "description": ""
+      "signature": "sh.entity.bone_matrix_scale(slot, bone, scale)",
+      "description": "Multiplies every element of the bone's local rotation matrix by the Q12 factor scale (4096 = unchanged), scaling the bone uniformly. Used by the Puppet Nurse behaviour to size the body from its stats entry."
     },
     "sh.entity.bone_multiply": {
-      "signature": "sh.entity.bone_multiply(...)",
-      "description": ""
+      "signature": "sh.entity.bone_multiply(slot, bone, m00, m01, m02, m10, m11, m12, m20, m21, m22)",
+      "description": "Turns a bone further: its rotation matrix is multiplied on the right by the 3x3 matrix m (row-major, Q12 with 4096 = 1.0, 16-bit entries). Used by the Air Screamer's behaviour to bend its wings and body."
     },
     "sh.entity.bone_point": {
-      "signature": "sh.entity.bone_point(...)",
-      "description": ""
+      "signature": "sh.entity.bone_point(slot, bone, x, y, z) -> wx, wy, wz",
+      "description": "Transforms the point (x, y, z) of the bone's own space into the world, both in geometry units (256 = 1 m); the bone's world matrix is brought up to date first. Works for Harry (slot 0) too, e.g. sh.entity.bone_point(0, bone, 0, 0, 0) for a hand's position."
     },
     "sh.entity.bone_points": {
-      "signature": "sh.entity.bone_points(...)",
-      "description": ""
+      "signature": "sh.entity.bone_points(slot, bone, n, x0, y0, z0[, x1, y1, z1]) -> x0, y0, z0[, x1, y1, z1]",
+      "description": "Transforms one or two (n) points from the bone's space (geometry units, 256 = 1 m) into world positions (Q12), recomputing the bone's world matrix if stale. Used by the Air Screamer behaviour."
     },
     "sh.entity.bone_rotate": {
-      "signature": "sh.entity.bone_rotate(...)",
-      "description": ""
+      "signature": "sh.entity.bone_rotate(slot, bone, rx, ry, rz)",
+      "description": "Turns the bone's local rotation further by the angles (order ZXY, as a character's rotation), on top of the clip's pose: a head, arm or spine that follows a target. Call it inside the character's behaviour after the pose is computed."
     },
     "sh.entity.bone_rotate_xyx": {
-      "signature": "sh.entity.bone_rotate_xyx(...)",
-      "description": ""
+      "signature": "sh.entity.bone_rotate_xyx(slot, bone, rx, ry, rz)",
+      "description": "Turns the bone's local rotation further in its own space by the matrix Rz * Ry * Rx of the three angles (the name is historical). Used by the Air Screamer behaviour."
     },
     "sh.entity.bone_rotation_set": {
-      "signature": "sh.entity.bone_rotation_set(...)",
-      "description": ""
+      "signature": "sh.entity.bone_rotation_set(slot, bone, rx, ry, rz)",
+      "description": "Replaces the bone's local rotation with the one built from the three angles (the game's ZXY order). Behaviours set the root bone (0) from the character's rotation with it."
     },
     "sh.entity.bone_scale": {
-      "signature": "sh.entity.bone_scale(...)",
-      "description": ""
+      "signature": "sh.entity.bone_scale(slot, bone, x, y, z)",
+      "description": "Scales the columns of the bone's local rotation matrix by the Q12 factors x, y, z (4096 = unchanged) and marks the skeleton's root stale so world matrices are recomputed."
     },
     "sh.entity.bone_scale_xyz": {
-      "signature": "sh.entity.bone_scale_xyz(...)",
-      "description": ""
+      "signature": "sh.entity.bone_scale_xyz(slot, bone, sx, sy, sz)",
+      "description": "Scales the rows of a bone's rotation matrix by sx, sy, sz (Q12, 4096 = 1.0), e.g. sh.entity.bone_scale_xyz(slot, 0, 4608, 4608, 4608) draws the model 1.125 times as large. Used by the Air Screamer's behaviour."
     },
     "sh.entity.bone_translation_set": {
-      "signature": "sh.entity.bone_translation_set(...)",
-      "description": ""
+      "signature": "sh.entity.bone_translation_set(slot, bone, x, y, z)",
+      "description": "Sets the bone's local translation in geometry units (256 = 1 m); behaviours place the root bone at the character's position shifted right by 4, e.g. sh.entity.bone_translation_set(slot, 0, x >> 4, y >> 4, z >> 4)."
     },
     "sh.entity.bone_turn": {
-      "signature": "sh.entity.bone_turn(...)",
-      "description": ""
+      "signature": "sh.entity.bone_turn(slot, bone, rx, ry, rz)",
+      "description": "Turns the bone's local rotation by the angles (ZXY order) in its parent's space (R * M), unlike sh.entity.bone_rotate which turns it in its own space. Used by the Romper behaviour to twist its body."
     },
     "sh.entity.bone_world_translation": {
-      "signature": "sh.entity.bone_world_translation(...)",
-      "description": ""
+      "signature": "sh.entity.bone_world_translation(slot, bone) -> x, y, z",
+      "description": "The bone's world position in geometry units (256 = 1 m) as last computed by the skeleton update; nothing is recomputed. Used by the Monster Cybil behaviour for its gun's aim point."
     },
     "sh.entity.boss_aim_lead": {
-      "signature": "sh.entity.boss_aim_lead(...)",
-      "description": ""
+      "signature": "sh.entity.boss_aim_lead() -> lead_x, lead_z",
+      "description": "The aim lead the last sh.entity.boss_fx_track computed: Harry's movement since the previous track scaled by the bolt pool's lead gain (x, z, Q12). Used by the Incubus and Unknown23 behaviours to aim bolts ahead of Harry."
     },
     "sh.entity.boss_fx_arc": {
-      "signature": "sh.entity.boss_fx_arc(...)",
-      "description": ""
+      "signature": "sh.entity.boss_fx_arc(x, y, z, to_x, to_y, to_z)",
+      "description": "Spawns a short lightning arc (spawner \"arc\" of the \"BossBolts\" pool, gamedata/effects/bolt_pools.json) from the point towards the target point. Does nothing unless the map's overlay.json lists the running behaviour's type in \"character_effects\" (map7_s03)."
     },
     "sh.entity.boss_fx_arc_wide": {
-      "signature": "sh.entity.boss_fx_arc_wide(...)",
-      "description": ""
+      "signature": "sh.entity.boss_fx_arc_wide(x, y, z, to_x, to_y, to_z)",
+      "description": "Spawns a wide lightning arc (spawner \"arc_wide\" of the \"BossBolts\" pool) from the point towards the target point. Does nothing unless the map's overlay.json lists the running behaviour's type in \"character_effects\" (map7_s03)."
     },
     "sh.entity.boss_fx_attach": {
-      "signature": "sh.entity.boss_fx_attach(...)",
-      "description": ""
+      "signature": "sh.entity.boss_fx_attach(slot)",
+      "description": "Makes the boss lightning and fire follow this character's position and bones, as the bolt pool owner named like the running behaviour's type (Incubus or Unknown23); every bolt ends and the \"BossFire\" pool starts empty. Does nothing unless the map's overlay.json lists the running behaviour's type in \"character_effects\" (map7_s03)."
     },
     "sh.entity.boss_fx_bolt": {
-      "signature": "sh.entity.boss_fx_bolt(...)",
-      "description": ""
+      "signature": "sh.entity.boss_fx_bolt(x, y, z, to_x, to_y, to_z)",
+      "description": "Spawns a lightning bolt (spawner \"bolt\" of the \"BossBolts\" pool) that lobs from the point and strikes the target point, with the pool's sounds. Does nothing unless the map's overlay.json lists the running behaviour's type in \"character_effects\" (map7_s03)."
     },
     "sh.entity.boss_fx_bolt_player": {
-      "signature": "sh.entity.boss_fx_bolt_player(...)",
-      "description": ""
+      "signature": "sh.entity.boss_fx_bolt_player(x, y, z, dx, dy, dz)",
+      "description": "Spawns a lightning bolt (spawner \"bolt_player\") from the point that strikes Harry's chest moved by (dx, dy, dz), e.g. the lead from sh.entity.boss_aim_lead. Does nothing unless the map's overlay.json lists the running behaviour's type in \"character_effects\" (map7_s03)."
     },
     "sh.entity.boss_fx_draw": {
-      "signature": "sh.entity.boss_fx_draw(...)",
-      "description": ""
+      "signature": "sh.entity.boss_fx_draw(armed)",
+      "description": "Steps and draws the boss lightning and fire for this tick; they run while the map variable boss_fx_time is not 0, and with armed = 1 also outside it. Does nothing unless the map's overlay.json lists the running behaviour's type in \"character_effects\" (map7_s03)."
     },
     "sh.entity.boss_fx_fire": {
-      "signature": "sh.entity.boss_fx_fire(...)",
-      "description": ""
+      "signature": "sh.entity.boss_fx_fire(x, y, z, palette, delay, scale)",
+      "description": "Spawns a fire glow of the \"BossFire\" pool (gamedata/effects/fire_pools.json) at the point; palette is the palette row offset, scale Q12 with 4096 = 1.0. Does nothing unless the map's overlay.json lists the running behaviour's type in \"character_effects\" (map7_s03)."
     },
     "sh.entity.boss_fx_flash": {
-      "signature": "sh.entity.boss_fx_flash(...)",
-      "description": ""
+      "signature": "sh.entity.boss_fx_flash(x, y, z)",
+      "description": "Spawns a lightning flash (spawner \"flash\" of the \"BossBolts\" pool) at the point. Does nothing unless the map's overlay.json lists the running behaviour's type in \"character_effects\" (map7_s03)."
     },
     "sh.entity.boss_fx_spark": {
-      "signature": "sh.entity.boss_fx_spark(...)",
-      "description": ""
+      "signature": "sh.entity.boss_fx_spark(x, y, z, bone)",
+      "description": "Spawns lightning crackling around the point (spawner \"spark\" of the \"BossBolts\" pool); bone is the owner's bone the closing arc returns to. Does nothing unless the map's overlay.json lists the running behaviour's type in \"character_effects\" (map7_s03)."
     },
     "sh.entity.boss_fx_track": {
-      "signature": "sh.entity.boss_fx_track(...)",
-      "description": ""
+      "signature": "sh.entity.boss_fx_track()",
+      "description": "Measures Harry's movement since the last call for the bolts' aim lead (read it with sh.entity.boss_aim_lead); call it once a tick. Does nothing unless the map's overlay.json lists the running behaviour's type in \"character_effects\" (map7_s03)."
     },
     "sh.entity.camera_look_at_y": {
-      "signature": "sh.entity.camera_look_at_y(...)",
-      "description": ""
+      "signature": "sh.entity.camera_look_at_y(y)",
+      "description": "Sets the height of the point the camera looks at. Used by the Incubus behaviour to follow the boss's chest."
     },
     "sh.entity.chara": {
       "signature": "sh.entity.chara(slot) -> id",
       "description": "The character type in the slot."
     },
     "sh.entity.chara_param_int": {
-      "signature": "sh.entity.chara_param_int(...)",
-      "description": ""
+      "signature": "sh.entity.chara_param_int(chara_id, name, fallback) -> value",
+      "description": "An integer parameter of a character type's data by name; fallback when the type has no such parameter. Integer counterpart of sh.entity.chara_param_q12."
     },
     "sh.entity.chara_param_q12": {
-      "signature": "sh.entity.chara_param_q12(...)",
-      "description": ""
+      "signature": "sh.entity.chara_param_q12(chara_id, name, fallback) -> value",
+      "description": "A parameter of a character type's data by name as Q12; fallback when the type has no such parameter. Same as sh.chara_param_q12."
     },
     "sh.entity.chara_spawn": {
-      "signature": "sh.entity.chara_spawn(...)",
-      "description": ""
+      "signature": "sh.entity.chara_spawn(chara_id, spawn_flags, x, z, yaw, state_step) -> slot",
+      "description": "Spawns a character like sh.chara_spawn, with spawn_flags masked to 0..31, after clearing bit spawn_flags of the scene's spawned-groups mask; returns the slot, -1 when it could not be placed. Used by the Air Screamer's behaviour to call reinforcements."
     },
     "sh.entity.clear_heading": {
-      "signature": "sh.entity.clear_heading(...)",
-      "description": ""
+      "signature": "sh.entity.clear_heading(slot, distance, heading) -> heading",
+      "description": "Probes fifteen headings around `heading` (one random draw each) and returns the clear one nearest to it, i.e. the smallest turn whose path of `distance` from the character meets no wall; 4096 when every candidate is blocked. Inside a character behaviour."
     },
     "sh.entity.clip": {
       "signature": "sh.entity.clip(slot, name) -> index",
@@ -826,48 +826,48 @@
       "description": "The last keyframe of a clip table entry."
     },
     "sh.entity.clip_end_set": {
-      "signature": "sh.entity.clip_end_set(...)",
-      "description": ""
+      "signature": "sh.entity.clip_end_set(slot, status, keyframe)",
+      "description": "Sets the last keyframe of the character's clip table entry `status` (0..255) in its active table; errors when it has no clip table. The counterpart of sh.entity.clip_start_set."
     },
     "sh.entity.clip_info": {
       "signature": "sh.entity.clip_info(slot, status) -> first, last, variable_speed, speed, link",
       "description": "A clip table entry."
     },
     "sh.entity.clip_link_set": {
-      "signature": "sh.entity.clip_link_set(...)",
-      "description": ""
+      "signature": "sh.entity.clip_link_set(slot, status, end_keyframe, link_status)",
+      "description": "Changes the character's clip table entry `status`: it now ends at `end_keyframe` and hands over to `link_status` (Harry's blend clip carries the legs into the next cycle this way). Errors on a bad slot, a missing clip table or a status out of range."
     },
     "sh.entity.clip_start": {
       "signature": "sh.entity.clip_start(slot, status) -> keyframe",
       "description": "The first keyframe of a clip table entry."
     },
     "sh.entity.clip_start_set": {
-      "signature": "sh.entity.clip_start_set(...)",
-      "description": ""
+      "signature": "sh.entity.clip_start_set(slot, status, keyframe)",
+      "description": "Sets the first keyframe of the character's clip table entry `status` (0..255) in its active table, e.g. so a recoil clip resumes from the keyframe a hit interrupted; errors when it has no clip table."
     },
     "sh.entity.clip_table_attach": {
-      "signature": "sh.entity.clip_table_attach(...)",
-      "description": ""
+      "signature": "sh.entity.clip_table_attach(slot[, index])",
+      "description": "Makes the character's type clip table its active one (dropping any map clip table); a type with several tables picks one by `index` (default 0). Called by enemy behaviours when they start; errors when the type has no clip table."
     },
     "sh.entity.clip_table_set": {
-      "signature": "sh.entity.clip_table_set(...)",
-      "description": ""
+      "signature": "sh.entity.clip_table_set(slot)",
+      "description": "Makes the character play from its own type's first clip table again; only the base table pointer changes, the map clip table stays. Used by the Monster Cybil behaviour."
     },
     "sh.entity.clip_variable": {
-      "signature": "sh.entity.clip_variable(...)",
-      "description": ""
+      "signature": "sh.entity.clip_variable(slot, status) -> 1 or 0",
+      "description": "1 when the clip table entry for status (in the character's active table) has a variable speed, which comes from a function its own behaviour installs, so only that behaviour can play it; errors on a status out of range."
     },
     "sh.entity.collide": {
       "signature": "sh.entity.collide(slot, dx, dy, dz)",
       "description": "Moves the character by a step against walls and other characters."
     },
     "sh.entity.collider_set": {
-      "signature": "sh.entity.collider_set(...)",
-      "description": ""
+      "signature": "sh.entity.collider_set(slot, i, x, y, z, bottom, top, radius)",
+      "description": "Sets extra collision cylinder i (0..3) attached with sh.entity.colliders_attach: its position, bottom and top (16-bit) and radius (16-bit). The cylinders are shared by every character that attached them. Used by the Twinfeeler behaviour."
     },
     "sh.entity.colliders_attach": {
-      "signature": "sh.entity.colliders_attach(...)",
-      "description": ""
+      "signature": "sh.entity.colliders_attach(slot, count)",
+      "description": "Gives the character count (0..15, at most 4 are set) extra collision cylinders that push Harry away, filled with sh.entity.collider_set. Used by the Twinfeeler behaviour."
     },
     "sh.entity.collision_state": {
       "signature": "sh.entity.collision_state(slot) -> state",
@@ -882,7 +882,7 @@
       "description": "How dark a point of the world is."
     },
     "sh.entity.effect_spawn": {
-      "signature": "sh.entity.effect_spawn(slot, x, y, z, kind, variant)",
+      "signature": "sh.entity.effect_spawn(slot, x, y, z, strength, color)",
       "description": "Spawns a character effect at a point."
     },
     "sh.entity.enemy_defeated": {
@@ -894,64 +894,64 @@
       "description": "1 when the engine created the character (console, menu, create), not the map's room spawner."
     },
     "sh.entity.event_npc": {
-      "signature": "sh.entity.event_npc(...)",
-      "description": ""
+      "signature": "sh.entity.event_npc(i) -> slot",
+      "description": "The NPC slot held in the scene's group NPC entry i (0..3): 0 the character grabbing Harry from the front, 1 from behind; -1 when none."
     },
     "sh.entity.exists": {
       "signature": "sh.entity.exists(slot) -> 1 or 0",
       "description": "1 when the slot holds a character."
     },
     "sh.entity.file_queue_ready": {
-      "signature": "sh.entity.file_queue_ready(...)",
-      "description": ""
+      "signature": "sh.entity.file_queue_ready() -> 1 or 0",
+      "description": "Reads the queued files (a bounded drain) and answers 1 once the file queue is empty, 0 while something is still pending. Same work as sh.load.chunks."
     },
     "sh.entity.floatstinger_acid": {
-      "signature": "sh.entity.floatstinger_acid(...)",
-      "description": ""
+      "signature": "sh.entity.floatstinger_acid(x0, y0, z0, x1, y1, z1)",
+      "description": "Spits an acid drop from the first point toward the second. Only maps whose header has the acid drawer (the Floatstinger boss maps) show it; elsewhere nothing happens. Internal: part of the Floatstinger's script; mods should not rely on it."
     },
     "sh.entity.floatstinger_flap_speed": {
-      "signature": "sh.entity.floatstinger_flap_speed(...)",
-      "description": ""
+      "signature": "sh.entity.floatstinger_flap_speed() -> speed",
+      "description": "The wing-flap speed of the Floatstinger's hover clip (keyframes per second, Q12); shared by every Floatstinger and kept across map loads. Internal: part of the Floatstinger's script; mods should not rely on it."
     },
     "sh.entity.floatstinger_set_flap_speed": {
-      "signature": "sh.entity.floatstinger_set_flap_speed(...)",
-      "description": ""
+      "signature": "sh.entity.floatstinger_set_flap_speed(speed)",
+      "description": "Sets the shared wing-flap speed of the Floatstinger's hover clip (keyframes per second, Q12), read back by sh.entity.floatstinger_flap_speed. Internal: part of the Floatstinger's script; mods should not rely on it."
     },
     "sh.entity.floatstinger_trail": {
-      "signature": "sh.entity.floatstinger_trail(...)",
-      "description": ""
+      "signature": "sh.entity.floatstinger_trail(i) -> x, y, z",
+      "description": "Entry i (0 newest .. 7 oldest) of the shared trail of Harry's positions on the last eight fighting ticks. Internal: part of the Floatstinger's script; mods should not rely on it."
     },
     "sh.entity.floatstinger_trail_push": {
-      "signature": "sh.entity.floatstinger_trail_push(...)",
-      "description": ""
+      "signature": "sh.entity.floatstinger_trail_push(x, y, z)",
+      "description": "Pushes a position as the newest entry of the shared eight-entry trail of Harry's positions; the oldest entry drops off. Internal: part of the Floatstinger's script; mods should not rely on it."
     },
     "sh.entity.flyby_active": {
-      "signature": "sh.entity.flyby_active(...)",
-      "description": ""
+      "signature": "sh.entity.flyby_active() -> flag",
+      "description": "The map variable air_screamer_flyby of map0_s01 (not 0 while the map's fly-by event moves the Air Screamer along its cutscene path); 0 on other maps."
     },
     "sh.entity.footstep_sfx": {
       "signature": "sh.entity.footstep_sfx(ground_type[, chara_id]) -> sound, walk_pitch, run_pitch",
       "description": "The footstep sound for a ground type from the data."
     },
     "sh.entity.footstep_sound": {
-      "signature": "sh.entity.footstep_sound(...)",
-      "description": ""
+      "signature": "sh.entity.footstep_sound(slot, ground_type, fallback) -> sfx",
+      "description": "The step sound of the character's type on a ground type from its footsteps table in the character data, or fallback when the table has none; nothing is played and no pitch jitter is drawn. Used by the Hanged Scratcher behaviour."
     },
     "sh.entity.get": {
       "signature": "sh.entity.get(slot, field) -> value",
       "description": "A field of the character's record by name (control_state, state_step, anim_status, pos_x, rot_y, move_speed, health, flags, ...)."
     },
     "sh.entity.grab_escape_count": {
-      "signature": "sh.entity.grab_escape_count(...)",
-      "description": ""
+      "signature": "sh.entity.grab_escape_count(kind) -> presses",
+      "description": "How many presses free Harry from a grab of that kind at the current difficulty (gamedata/config/gameplay.json): 0 on the floor, 1/2 pinned front/back, 3/4 torso, 5/6 legs, 7/8 neck."
     },
     "sh.entity.grab_fallback_playable": {
-      "signature": "sh.entity.grab_fallback_playable(...)",
-      "description": ""
+      "signature": "sh.entity.grab_fallback_playable(frontal) -> playable",
+      "description": "1 when the ordinary torso hit reaction that stands in for a refused grab has a row on the current map, else 0. frontal: 1 when the attack came from the front."
     },
     "sh.entity.grab_playable": {
-      "signature": "sh.entity.grab_playable(...)",
-      "description": ""
+      "signature": "sh.entity.grab_playable(attack, frontal) -> playable",
+      "description": "1 when every reaction animation of the grab chain `attack` starts has a row in the current map's table of Harry's reactions, else 0 (the grab should then fall back to an ordinary hit); an attack that is no grab is always 1. frontal: 1 when it came from the front."
     },
     "sh.entity.ground_at": {
       "signature": "sh.entity.ground_at(x, z) -> y",
@@ -970,152 +970,152 @@
       "description": "A value of Harry's state outside his record (lower_body, upper_body, state, aiming, weapon_attack, ammo, ...)."
     },
     "sh.entity.harry_anim_flags_set": {
-      "signature": "sh.entity.harry_anim_flags_set(...)",
-      "description": ""
+      "signature": "sh.entity.harry_anim_flags_set(flags)",
+      "description": "ORs the animation flags into both halves of Harry's model (legs and upper body); bit 0 is the unlocked flag that lets the clips advance. Harry only."
     },
     "sh.entity.harry_anim_playback_state": {
-      "signature": "sh.entity.harry_anim_playback_state(...)",
-      "description": ""
+      "signature": "sh.entity.harry_anim_playback_state() -> state",
+      "description": "How Harry's current clip plays, as answered by anim_playback_state of gamedata/chara/Harry/scripted.lua (1: it plays once, so a scene can wait for it); 0 when that script cannot run. Internal: part of Harry's script; mods should not rely on it."
     },
     "sh.entity.harry_bone_world": {
       "signature": "sh.entity.harry_bone_world(bone) -> x, y, z",
       "description": "The world position of one of Harry's bones."
     },
     "sh.entity.harry_clip_duration": {
-      "signature": "sh.entity.harry_clip_duration(...)",
-      "description": ""
+      "signature": "sh.entity.harry_clip_duration(status) -> duration",
+      "description": "The duration (speed) of Harry's clip `status` (Q12; negative plays backwards): statuses below 76 are the base table's, higher ones the map's own clips; 0 when there is no such entry."
     },
     "sh.entity.harry_clip_playback": {
-      "signature": "sh.entity.harry_clip_playback(...)",
-      "description": ""
+      "signature": "sh.entity.harry_clip_playback(status) -> kind, first, last",
+      "description": "How Harry's clip `status` plays (1 once, 2 linear blend, 0 other) and its first and last keyframes; statuses below 76 are the base table's, higher ones the map's own clips. 0, 0, 0 when there is no such entry."
     },
     "sh.entity.harry_collision_state_reset": {
-      "signature": "sh.entity.harry_collision_state_reset(...)",
-      "description": ""
+      "signature": "sh.entity.harry_collision_state_reset(restore)",
+      "description": "For map scripts: runs collision_state_reset of gamedata/chara/Harry/state.lua with restore as a boolean (1 or 0); errors when Harry's script cannot run it. Used by map6_s04's events."
     },
     "sh.entity.harry_cutscene_pose_update": {
-      "signature": "sh.entity.harry_cutscene_pose_update(...)",
-      "description": ""
+      "signature": "sh.entity.harry_cutscene_pose_update()",
+      "description": "Rebuilds the root matrix of Harry's cutscene skeleton from his rotation so the map's skeleton update reads it; does nothing outside the cutscene tick. Internal: part of Harry's script; mods should not rely on it."
     },
     "sh.entity.harry_cutscene_root_set": {
-      "signature": "sh.entity.harry_cutscene_root_set(...)",
-      "description": ""
+      "signature": "sh.entity.harry_cutscene_root_set(x, y, z)",
+      "description": "Places the root of Harry's cutscene skeleton at a world point (Q12 in, stored in geometry units); does nothing outside the cutscene tick. Internal: part of Harry's script; mods should not rely on it."
     },
     "sh.entity.harry_cutscene_weapon_effect": {
-      "signature": "sh.entity.harry_cutscene_weapon_effect(...)",
-      "description": ""
+      "signature": "sh.entity.harry_cutscene_weapon_effect(attack, angle_a, angle_b)",
+      "description": "Spawns the gun's shot effect (muzzle flash, smoke) of weapon attack `attack` at Harry's cutscene skeleton, the two angles turning the flash sprite (the cutscene script passes a pitch, then Harry's rot_y); does nothing outside the cutscene tick. Internal: part of Harry's script; mods should not rely on it."
     },
     "sh.entity.harry_damage_hook": {
-      "signature": "sh.entity.harry_damage_hook(...)",
-      "description": ""
+      "signature": "sh.entity.harry_damage_hook()",
+      "description": "Lets mods' player damage handlers see the hit about to be deducted (Harry's damage amount and attacker) and change or cancel it; the record's damage amount becomes what they decided. Without a handler nothing changes. Called by Harry's damage script."
     },
     "sh.entity.harry_damage_rumble": {
-      "signature": "sh.entity.harry_damage_rumble(...)",
-      "description": ""
+      "signature": "sh.entity.harry_damage_rumble(amount)",
+      "description": "Rumbles the pad for damage of that size (Q12 health)."
     },
     "sh.entity.harry_game_over": {
       "signature": "sh.entity.harry_game_over()",
       "description": "Ends the game: Harry is dead."
     },
     "sh.entity.harry_ground_tilt": {
-      "signature": "sh.entity.harry_ground_tilt(...)",
-      "description": ""
+      "signature": "sh.entity.harry_ground_tilt(x, z) -> tilt_x, tilt_z",
+      "description": "The ground's slope at the world point (x, z) as two angles (about X and about Z)."
     },
     "sh.entity.harry_held_item_attach": {
-      "signature": "sh.entity.harry_held_item_attach(...)",
-      "description": ""
+      "signature": "sh.entity.harry_held_item_attach(part, joint)",
+      "description": "Attaches the held item model to Harry's model bone part + joint * 16 (the low nibble is the mesh part, the joint above it); Harry's scene scripts pass joint 1."
     },
     "sh.entity.harry_held_item_hide": {
-      "signature": "sh.entity.harry_held_item_hide(...)",
-      "description": ""
+      "signature": "sh.entity.harry_held_item_hide()",
+      "description": "Hides the model of the item in Harry's hand."
     },
     "sh.entity.harry_held_item_previous": {
-      "signature": "sh.entity.harry_held_item_previous(...)",
-      "description": ""
+      "signature": "sh.entity.harry_held_item_previous()",
+      "description": "Sets the held item model back to the one of Harry's current weapon attack (after a scene showed another item)."
     },
     "sh.entity.harry_held_item_show": {
-      "signature": "sh.entity.harry_held_item_show(...)",
-      "description": ""
+      "signature": "sh.entity.harry_held_item_show()",
+      "description": "Shows the model of the item in Harry's hand."
     },
     "sh.entity.harry_light_angle": {
-      "signature": "sh.entity.harry_light_angle(...)",
-      "description": ""
+      "signature": "sh.entity.harry_light_angle() -> angle",
+      "description": "The yaw of the world light's direction (Q12 angle); Harry's idle state copies it into his quick-turn heading, as the original does."
     },
     "sh.entity.harry_path_angle": {
-      "signature": "sh.entity.harry_path_angle(...)",
-      "description": ""
+      "signature": "sh.entity.harry_path_angle() -> angle",
+      "description": "The end heading of the scripted walk while path_walk of Harry's scripted.lua runs; 0 otherwise. Internal: part of Harry's script; mods should not rely on it."
     },
     "sh.entity.harry_path_point": {
-      "signature": "sh.entity.harry_path_point(...)",
-      "description": ""
+      "signature": "sh.entity.harry_path_point(i) -> x, y, z",
+      "description": "Point i of the scripted walk while path_walk of Harry's scripted.lua runs (0, 0, 0 outside it). Like the original, reading one point past the last is allowed. Internal: part of Harry's script; mods should not rely on it."
     },
     "sh.entity.harry_pin_get": {
-      "signature": "sh.entity.harry_pin_get(...)",
-      "description": ""
+      "signature": "sh.entity.harry_pin_get() -> x, z, angle",
+      "description": "Where the grabbing monster holds Harry (x, z) and its facing, while pin_update of Harry's scripted.lua runs; 0, 0, 0 otherwise. Internal: part of Harry's script; mods should not rely on it."
     },
     "sh.entity.harry_pin_set": {
-      "signature": "sh.entity.harry_pin_set(...)",
-      "description": ""
+      "signature": "sh.entity.harry_pin_set(x, z)",
+      "description": "Moves the grabbing monster's pin to (x, z) (the monster follows), while pin_update of Harry's scripted.lua runs; does nothing otherwise. Internal: part of Harry's script; mods should not rely on it."
     },
     "sh.entity.harry_player_anim_lock": {
-      "signature": "sh.entity.harry_player_anim_lock(...)",
-      "description": ""
+      "signature": "sh.entity.harry_player_anim_lock()",
+      "description": "Locks Harry's clips (clears the unlocked animation flag on both model halves) through anim_lock of his scripted.lua; sh.entity.harry_anim_flags_set(1) unlocks them again."
     },
     "sh.entity.harry_pose_matrix_update": {
-      "signature": "sh.entity.harry_pose_matrix_update(...)",
-      "description": ""
+      "signature": "sh.entity.harry_pose_matrix_update()",
+      "description": "Rebuilds the local rotation of Harry's root bone from his rotation and marks its world matrix stale. Harry's tick calls it at the end of its update."
     },
     "sh.entity.harry_push_total": {
-      "signature": "sh.entity.harry_push_total(...)",
-      "description": ""
+      "signature": "sh.entity.harry_push_total() -> total",
+      "description": "The shove gathered so far by the Split Head's push (the boss map's own word, or the engine's own counter for a Split Head spawned off its maps); 0 when there is none. Internal: part of Harry's script; mods should not rely on it."
     },
     "sh.entity.harry_push_vector": {
-      "signature": "sh.entity.harry_push_vector(...)",
-      "description": ""
+      "signature": "sh.entity.harry_push_vector() -> x, z",
+      "description": "This tick's shove of the Split Head (x, z) while push_update of Harry's scripted.lua runs; 0, 0 otherwise. Internal: part of Harry's script; mods should not rely on it."
     },
     "sh.entity.harry_pusher": {
-      "signature": "sh.entity.harry_pusher(...)",
-      "description": ""
+      "signature": "sh.entity.harry_pusher() -> slot",
+      "description": "The slot of the character pushing Harry while push_update runs: 0 for the boss map's own push, else an engine-spawned Split Head off its maps. Internal: part of Harry's script; mods should not rely on it."
     },
     "sh.entity.harry_reaction_row": {
-      "signature": "sh.entity.harry_reaction_row(...)",
-      "description": ""
+      "signature": "sh.entity.harry_reaction_row(id) -> row, first, last",
+      "description": "Finds Harry's reaction `id` (packed anim << 1 | active) in the current map's table of reactions: its row index and first and last keyframes; -1, 0, 0 when the map has none. Used to check a grab can play (e.g. the Monster Cybil's neck grab)."
     },
     "sh.entity.harry_reactions_ensure": {
-      "signature": "sh.entity.harry_reactions_ensure(...)",
-      "description": ""
+      "signature": "sh.entity.harry_reactions_ensure(chara_id[, hostile]) -> missing",
+      "description": "Makes the Harry reactions a character type's attacks need (character.json \"harry_reactions\"; with reactions.json \"hostile\" when hostile is 1) playable on the current map by loading them from their own maps. Returns how many stay missing (0 all playable, -1 the data is unreadable)."
     },
     "sh.entity.harry_set_push_total": {
-      "signature": "sh.entity.harry_set_push_total(...)",
-      "description": ""
+      "signature": "sh.entity.harry_set_push_total(total)",
+      "description": "Sets the shove gathered so far by the Split Head's push (see sh.entity.harry_push_total). Internal: part of Harry's script; mods should not rely on it."
     },
     "sh.entity.harry_set_weapon_stash": {
-      "signature": "sh.entity.harry_set_weapon_stash(...)",
-      "description": ""
+      "signature": "sh.entity.harry_set_weapon_stash(attack)",
+      "description": "Stores the weapon attack put aside while a scene empties Harry's hand (one byte of the map; -1 none). Internal: part of Harry's script; mods should not rely on it."
     },
     "sh.entity.harry_state_reset": {
-      "signature": "sh.entity.harry_state_reset(...)",
-      "description": ""
+      "signature": "sh.entity.harry_state_reset()",
+      "description": "Resets Harry's state machine: state, upper and lower body back to none, the state steps, inputs, aiming, flex, pending attack, dead and damage-disabled flags cleared, the held weapon model reset."
     },
     "sh.entity.harry_wall_detect": {
-      "signature": "sh.entity.harry_wall_detect(...)",
-      "description": ""
+      "signature": "sh.entity.harry_wall_detect(dx, dy, dz[, own]) -> mx, my, mz, floor_height, floor_type",
+      "description": "Cuts Harry's move (dx, dy, dz) by the walls and returns the allowed move, the floor height and the floor type; own 1 keeps the result in the map's own result block (when it has one), else the shared one."
     },
     "sh.entity.harry_wall_floor_set": {
-      "signature": "sh.entity.harry_wall_floor_set(...)",
-      "description": ""
+      "signature": "sh.entity.harry_wall_floor_set(own, height)",
+      "description": "Overwrites the floor height kept in the wall result block that sh.entity.harry_wall_detect filled (own 1: the map's own block)."
     },
     "sh.entity.harry_weapon_clip": {
-      "signature": "sh.entity.harry_weapon_clip(...)",
-      "description": ""
+      "signature": "sh.entity.harry_weapon_clip(i) -> first, ready",
+      "description": "The first keyframe of Harry's weapon clip i and the keyframe it is ready at (aim up, swing done); 0, 0 for a clip past the table (a map's own clip in use)."
     },
     "sh.entity.harry_weapon_effect": {
-      "signature": "sh.entity.harry_weapon_effect(...)",
-      "description": ""
+      "signature": "sh.entity.harry_weapon_effect(attack, angle_a, angle_b)",
+      "description": "Spawns the weapon's effect (muzzle flash and smoke, the gas weapons' exhaust) at Harry's bones for weapon attack `attack`; the two angles turn the flash sprite (the combat script passes the clamped pitch, then the yaw). Nothing for a weapon without effect."
     },
     "sh.entity.harry_weapon_stash": {
-      "signature": "sh.entity.harry_weapon_stash(...)",
-      "description": ""
+      "signature": "sh.entity.harry_weapon_stash() -> attack",
+      "description": "The weapon attack put aside while a scene empties Harry's hand (signed byte of the map; -1 none). Internal: part of Harry's script; mods should not rely on it."
     },
     "sh.entity.has_ai": {
       "signature": "sh.entity.has_ai(slot) -> running, kind",
@@ -1130,24 +1130,24 @@
       "description": "The character's health."
     },
     "sh.entity.hyper_blaster_beam": {
-      "signature": "sh.entity.hyper_blaster_beam(...)",
-      "description": ""
+      "signature": "sh.entity.hyper_blaster_beam(x, y, z, yaw, pitch)",
+      "description": "Draws the Hyper Blaster's beam this frame from the point along yaw and pitch, as long as the current attack's reach, in the colour chosen by the special items picked up; nothing on a map without the beam effects."
     },
     "sh.entity.in_active_cell": {
       "signature": "sh.entity.in_active_cell(x, z) -> 1 or 0",
       "description": "Whether the point is in a loaded cell of the map."
     },
     "sh.entity.inventory_count_set": {
-      "signature": "sh.entity.inventory_count_set(...)",
-      "description": ""
+      "signature": "sh.entity.inventory_count_set(item, count)",
+      "description": "Sets the count of every inventory slot holding the item (its run-time number, see sh.entity.item_number)."
     },
     "sh.entity.inventory_slot_count": {
-      "signature": "sh.entity.inventory_slot_count(...)",
-      "description": ""
+      "signature": "sh.entity.inventory_slot_count(slot) -> count",
+      "description": "The count of the item in inventory slot `slot` (an index of the save's item list, not a character slot); errors when out of range."
     },
     "sh.entity.inventory_slot_count_set": {
-      "signature": "sh.entity.inventory_slot_count_set(...)",
-      "description": ""
+      "signature": "sh.entity.inventory_slot_count_set(slot, count)",
+      "description": "Sets the count of the item in inventory slot `slot` (an index of the save's item list, not a character slot); errors when out of range."
     },
     "sh.entity.item_number": {
       "signature": "sh.entity.item_number(name) -> number",
@@ -1158,8 +1158,8 @@
       "description": "1 when keyframe kf lies between from_time and the clip's current time."
     },
     "sh.entity.map_clip_start": {
-      "signature": "sh.entity.map_clip_start(...)",
-      "description": ""
+      "signature": "sh.entity.map_clip_start(i) -> keyframe",
+      "description": "The first keyframe of the current map's own clip i for Harry (status minus 76); 0 when the map has none."
     },
     "sh.entity.map_var": {
       "signature": "sh.entity.map_var(name) -> value",
@@ -1170,88 +1170,88 @@
       "description": "Harry's maximum health (gameplay.json)."
     },
     "sh.entity.max_saturation": {
-      "signature": "sh.entity.max_saturation(...)",
-      "description": ""
+      "signature": "sh.entity.max_saturation() -> saturation",
+      "description": "The cap of Harry's health saturation, the pool that keeps refilling his health after a health item (gamedata/config/gameplay.json player.max_saturation, Q12)."
     },
     "sh.entity.mod_attack": {
-      "signature": "sh.entity.mod_attack(...)",
-      "description": ""
+      "signature": "sh.entity.mod_attack(attack) -> weapon, input, gun",
+      "description": "Decodes a weapon attack: the weapon number a mod's weapon row belongs to (-1: an attack of the original game), its input (0 tap, 1 hold, 2 multitap) and 1 when it is a gun's row, else 0."
     },
     "sh.entity.model_bone_hide": {
-      "signature": "sh.entity.model_bone_hide(...)",
-      "description": ""
+      "signature": "sh.entity.model_bone_hide(slot, node)",
+      "description": "Stops drawing bone node node (0..55) of the character type's model, for every character of that type, until sh.entity.model_bones_show. Used by the Twinfeeler behaviour to hide segments under the floor."
     },
     "sh.entity.model_bones_show": {
-      "signature": "sh.entity.model_bones_show(...)",
-      "description": ""
+      "signature": "sh.entity.model_bones_show(slot)",
+      "description": "Draws every bone node of the character type's model again (undoes sh.entity.model_bone_hide for all characters of that type)."
     },
     "sh.entity.monster_cybil_anim_step": {
-      "signature": "sh.entity.monster_cybil_anim_step(...)",
-      "description": ""
+      "signature": "sh.entity.monster_cybil_anim_step(slot, part, bone_mask)",
+      "description": "Plays one tick of the boss's clip for one half: part 0 the legs (the character's own model), 1 the upper body model, limited to the bones set in bone_mask. Internal: part of Monster Cybil's script; mods should not rely on it."
     },
     "sh.entity.monster_cybil_upper": {
-      "signature": "sh.entity.monster_cybil_upper(...)",
-      "description": ""
+      "signature": "sh.entity.monster_cybil_upper(name) -> value",
+      "description": "A field of Monster Cybil's upper body model by name: \"control_state\", \"state_step\", \"anim_status\", \"anim_flags\", \"anim_time\" or \"anim_keyframe\". Internal: part of Monster Cybil's script; mods should not rely on it."
     },
     "sh.entity.monster_cybil_walk_durations": {
-      "signature": "sh.entity.monster_cybil_walk_durations(...)",
-      "description": ""
+      "signature": "sh.entity.monster_cybil_walk_durations(keyframe, wander, fight)",
+      "description": "Stores one row (keyframe 0..23, the clip's first keyframe) of Monster Cybil's walk speeds (keyframes per second, Q12) while wandering and while fighting; the call for keyframe 0 also points the clip table's variable-speed entries at them. Internal: part of Monster Cybil's script; mods should not rely on it."
     },
     "sh.entity.move": {
       "signature": "sh.entity.move(slot, push_x, push_z)",
       "description": "Moves the character along heading_angle by move_speed, with falling and walls."
     },
     "sh.entity.movement_update": {
-      "signature": "sh.entity.movement_update(...)",
-      "description": ""
+      "signature": "sh.entity.movement_update(slot) -> code",
+      "description": "Moves the character one tick by move_speed along heading_angle and by fall_speed, against walls and ground (sh.entity.move without a push); returns the wall response code."
     },
     "sh.entity.npc_index": {
-      "signature": "sh.entity.npc_index(...)",
-      "description": ""
+      "signature": "sh.entity.npc_index(slot) -> index",
+      "description": "The game's NPC index of the character: slot - 1 for an NPC, 120 (one past the NPC slots) for the player, -1 otherwise; compared with sh.entity.sys(\"target_npc\")."
     },
     "sh.entity.npc_mask": {
-      "signature": "sh.entity.npc_mask(...)",
-      "description": ""
+      "signature": "sh.entity.npc_mask() -> mask",
+      "description": "The scene's NPC mask: bit i is set while NPC slot i + 1 (the first 32) is in use."
     },
     "sh.entity.npc_slot_count": {
       "signature": "sh.entity.npc_slot_count() -> count",
       "description": "The number of character slots."
     },
     "sh.entity.overlay_anim_set": {
-      "signature": "sh.entity.overlay_anim_set(...)",
-      "description": ""
+      "signature": "sh.entity.overlay_anim_set(trigger)",
+      "description": "Like sh.entity.overlay_anim_start but jumps both halves of Harry's model to the row's next status at the row's start keyframe (the mid-reaction switch of the push scenes); does nothing while a reaction is already under way."
     },
     "sh.entity.overlay_anim_start": {
-      "signature": "sh.entity.overlay_anim_start(...)",
-      "description": ""
+      "signature": "sh.entity.overlay_anim_start(trigger)",
+      "description": "Starts the reaction clip of the current map's row whose trigger is `trigger` on both halves of Harry's model and remembers the row as his weapon clip, once per state (nothing while a reaction is under way)."
     },
     "sh.entity.overlay_row": {
-      "signature": "sh.entity.overlay_row(...)",
-      "description": ""
+      "signature": "sh.entity.overlay_row(i) -> status, trigger, time, last",
+      "description": "Row i of the current map's table of Harry's reaction clips: its clip status, trigger id, start keyframe and last keyframe; zeros when there is no such row."
     },
     "sh.entity.param": {
       "signature": "sh.entity.param(slot, name[, fallback_q12]) -> value",
       "description": "A parameter of the character's data (\"params\") as Q12."
     },
     "sh.entity.path_blocked": {
-      "signature": "sh.entity.path_blocked(...)",
-      "description": ""
+      "signature": "sh.entity.path_blocked(slot, distance, heading) -> blocked",
+      "description": "1 when level geometry lies within `distance` ahead of the character along `heading` at its own height, else 0 (characters are ignored; see sh.entity.path_hit)."
     },
     "sh.entity.path_hit": {
-      "signature": "sh.entity.path_hit(...)",
-      "description": ""
+      "signature": "sh.entity.path_hit(slot, distance, heading) -> blocked",
+      "description": "1 when anything, level geometry or another character, lies within `distance` ahead of the character along `heading` at its own height, else 0."
     },
     "sh.entity.pin_point": {
-      "signature": "sh.entity.pin_point(...)",
-      "description": ""
+      "signature": "sh.entity.pin_point(x, z, angle) -> x, z",
+      "description": "Where an attacker that pins Harry down at (x, z) facing angle ends up, with Harry's own collision taken into account by the map's player code; maps without it return the point unchanged. Used by the Romper behaviour."
     },
     "sh.entity.play": {
       "signature": "sh.entity.play(slot, clip[, blend]) -> 1 or 0",
       "description": "Plays a clip by its name in character.json (\"walk_forward\") or its index; blend 0 starts it without the transition."
     },
     "sh.entity.player_aim": {
-      "signature": "sh.entity.player_aim(...)",
-      "description": ""
+      "signature": "sh.entity.player_aim() -> aiming, aim_time",
+      "description": "aiming is 1 while Harry holds the aim, else 0; aim_time is Harry's attack timer while aiming (0 otherwise). Used by the Air Screamer's behaviour to pick its target."
     },
     "sh.entity.player_blocked": {
       "signature": "sh.entity.player_blocked(slot) -> 1 or 0",
@@ -1262,12 +1262,12 @@
       "description": "1 while the player has no control of Harry."
     },
     "sh.entity.player_damage_disable": {
-      "signature": "sh.entity.player_damage_disable(...)",
-      "description": ""
+      "signature": "sh.entity.player_damage_disable(disable) -> dead",
+      "description": "Harry takes no damage while disable is 1 (0 restores it); returns 1 when Harry is dead. Bosses use it when they die or the fight ends."
     },
     "sh.entity.player_long_gun_ammo": {
-      "signature": "sh.entity.player_long_gun_ammo(...)",
-      "description": ""
+      "signature": "sh.entity.player_long_gun_ammo() -> 1 or 0",
+      "description": "1 when Harry still has usable gun ammo by the items' \"usable_ammo\" keys (rounds loaded in the weapon in hand, or ammo for a carried gun), 0 otherwise. Used by the final bosses to run their fight timer once Harry is out of ammo."
     },
     "sh.entity.player_noise": {
       "signature": "sh.entity.player_noise(slot, dist, scale) -> 1 or 0",
@@ -1282,52 +1282,52 @@
       "description": "Whether the character sees Harry."
     },
     "sh.entity.player_weapon_model_set": {
-      "signature": "sh.entity.player_weapon_model_set(...)",
-      "description": ""
+      "signature": "sh.entity.player_weapon_model_set(held_attack, event)",
+      "description": "Sends an event to the powered weapons' motor (chainsaw, rock drill) for the packed held attack: -1 resets (silences its sounds), 0 powers on, 1 drill engage, 2 power down, 3 drill release, 4 sustain. Monster Cybil calls (0, -1) when she dies."
     },
     "sh.entity.position": {
       "signature": "sh.entity.position(slot) -> x, y, z",
       "description": "The character's position, Q12."
     },
     "sh.entity.props_clear": {
-      "signature": "sh.entity.props_clear(...)",
-      "description": ""
+      "signature": "sh.entity.props_clear(slot)",
+      "description": "Zeroes the character's type variable block (sixteen 32-bit words), as every enemy does when it starts."
     },
     "sh.entity.puppet_nurse_stats": {
-      "signature": "sh.entity.puppet_nurse_stats(...)",
-      "description": ""
+      "signature": "sh.entity.puppet_nurse_stats(slot) -> index",
+      "description": "The stats entry (0..3) the character's record points at, -1 when it points at none (a reused slot). Internal: part of the Puppet Nurse's script; mods should not rely on it."
     },
     "sh.entity.puppet_nurse_stats_set": {
-      "signature": "sh.entity.puppet_nurse_stats_set(...)",
-      "description": ""
+      "signature": "sh.entity.puppet_nurse_stats_set(slot, index)",
+      "description": "Points the character's record at stats entry index (0..3; the values live in the behaviour's Lua file). Internal: part of the Puppet Nurse's script; mods should not rely on it."
     },
     "sh.entity.ranged_attack": {
-      "signature": "sh.entity.ranged_attack(...)",
-      "description": ""
+      "signature": "sh.entity.ranged_attack(slot) -> hit_mask",
+      "description": "Advances the character's current attack through its hit window and resolves the hits this tick; returns the hit mask. Used by the Air Screamer's behaviour."
     },
     "sh.entity.ray_chara_blocked": {
-      "signature": "sh.entity.ray_chara_blocked(...)",
-      "description": ""
+      "signature": "sh.entity.ray_chara_blocked(slot, x, y, z, dx, dy, dz) -> 1 or 0",
+      "description": "1 when the ray from (x, y, z) along (dx, dy, dz) hits the world or a character other than slot's own. Used by the Floatstinger behaviour."
     },
     "sh.entity.ray_cylinder": {
-      "signature": "sh.entity.ray_cylinder(...)",
-      "description": ""
+      "signature": "sh.entity.ray_cylinder(x, y, z, dx, dy, dz) -> hit, x, y, z, distance",
+      "description": "Casts a probe ray (the cylinder-swept trace) from the point along the offset (dx, dy, dz) against the world; hit is 1 or 0, then the end or hit point and its distance."
     },
     "sh.entity.ray_hit_chara": {
-      "signature": "sh.entity.ray_hit_chara(...)",
-      "description": ""
+      "signature": "sh.entity.ray_hit_chara(slot, x, y, z, dx, dy, dz) -> hit, is_chara",
+      "description": "Traces a line-of-sight ray from (x, y, z) along (dx, dy, dz), skipping the character in slot when slot > 0; hit is 1 when it hit something and is_chara 1 when that was a character. Used by the Split Head behaviour."
     },
     "sh.entity.ray_los": {
-      "signature": "sh.entity.ray_los(...)",
-      "description": ""
+      "signature": "sh.entity.ray_los(slot, x, y, z, dx, dy, dz) -> blocked, has_hit, ground_type, x, y, z, distance, ground_height",
+      "description": "A line-of-sight trace from the point along the offset (dx, dy, dz), ignoring the character's own body; returns the same values as sh.entity.ray_trace (blocked and has_hit are 1 or 0)."
     },
     "sh.entity.ray_trace": {
       "signature": "sh.entity.ray_trace(x, y, z, tx, ty, tz)",
       "description": "Traces a ray through the world's collision."
     },
     "sh.entity.ray_trace_chara": {
-      "signature": "sh.entity.ray_trace_chara(...)",
-      "description": ""
+      "signature": "sh.entity.ray_trace_chara(slot, x, y, z, dx, dy, dz) -> hit, is_chara",
+      "description": "Traces a ray from (x, y, z) along (dx, dy, dz) against the world and every character but slot's own; hit is 1 when it hit something and is_chara 1 when that was a character. Used by the Monster Cybil behaviour."
     },
     "sh.entity.ray_trace_slot": {
       "signature": "sh.entity.ray_trace_slot(slot, x, y, z, dx, dy, dz) -> hit, slot, x, y, z",
@@ -1342,8 +1342,8 @@
       "description": "Removes the character of a slot."
     },
     "sh.entity.root_transform": {
-      "signature": "sh.entity.root_transform(...)",
-      "description": ""
+      "signature": "sh.entity.root_transform(slot)",
+      "description": "Places the character's root bone at its record position and rotation; errors when the character has no bones."
     },
     "sh.entity.rotation": {
       "signature": "sh.entity.rotation(slot) -> rx, ry, rz",
@@ -1370,8 +1370,8 @@
       "description": "Writes a map variable by name."
     },
     "sh.entity.set_monster_cybil_upper": {
-      "signature": "sh.entity.set_monster_cybil_upper(...)",
-      "description": ""
+      "signature": "sh.entity.set_monster_cybil_upper(name, value)",
+      "description": "Sets a field of Monster Cybil's upper body model by name (see sh.entity.monster_cybil_upper); map6_s04 resets \"state_step\" when the fight starts. Internal: part of Monster Cybil's script; mods should not rely on it."
     },
     "sh.entity.set_position": {
       "signature": "sh.entity.set_position(slot, x, y, z)",
@@ -1382,8 +1382,8 @@
       "description": "Turns the character, Q12 angles."
     },
     "sh.entity.set_stalker_track": {
-      "signature": "sh.entity.set_stalker_track(...)",
-      "description": ""
+      "signature": "sh.entity.set_stalker_track(name, index, value)",
+      "description": "Sets a value of the shared prediction of Harry's movement (see sh.entity.stalker_track); index selects the sample for \"speed\" and \"heading\", 0 otherwise. Internal: part of the Stalker's script; mods should not rely on it."
     },
     "sh.entity.set_sys": {
       "signature": "sh.entity.set_sys(name, v[, i])",
@@ -1410,20 +1410,20 @@
       "description": "Plays a sound at a position with flags."
     },
     "sh.entity.sfx_pitched": {
-      "signature": "sh.entity.sfx_pitched(...)",
-      "description": ""
+      "signature": "sh.entity.sfx_pitched(slot, sfx, vol_q8, pitch)",
+      "description": "Plays a sound at the character's position with a pitch offset; same as sh.entity.sfx_at."
     },
     "sh.entity.sfx_stop": {
       "signature": "sh.entity.sfx_stop(sfx)",
       "description": "Stops a sound."
     },
     "sh.entity.shape_offsets_update": {
-      "signature": "sh.entity.shape_offsets_update(...)",
-      "description": ""
+      "signature": "sh.entity.shape_offsets_update(slot)",
+      "description": "Rotates the XZ offsets of the character's collision box and cylinder by its facing (rot_y), in place; behaviours set the offsets in the character's own frame and call it right after."
     },
     "sh.entity.slope_force": {
-      "signature": "sh.entity.slope_force(...)",
-      "description": ""
+      "signature": "sh.entity.slope_force(x, z, dx, dz) -> distance, height",
+      "description": "Sweeps a planar step from (x, z) by (dx, dz) through the active height triggers: the distance covered before the first one and that trigger's height; 32 m and -16 m when none is met. Used by the Air Screamer's flight."
     },
     "sh.entity.sound": {
       "signature": "sh.entity.sound(slot, name[, fallback]) -> sound",
@@ -1434,156 +1434,156 @@
       "description": "Places a character (a folder name of chara/) at x, z: ai \"auto\", \"full\", \"fallback\" or \"none\"; state is the first step of its behaviour."
     },
     "sh.entity.spawn_flags": {
-      "signature": "sh.entity.spawn_flags(...)",
-      "description": ""
+      "signature": "sh.entity.spawn_flags(index) -> flags",
+      "description": "The flags of row index (0..31) of the map's spawn table: 0 for an unused row, otherwise the character's entry state."
     },
     "sh.entity.spawn_kind": {
       "signature": "sh.entity.spawn_kind(slot) -> kind",
       "description": "The character's spawn kind: 0 enemy, 1 boss, 2 actor, 3 prop."
     },
     "sh.entity.spawn_point": {
-      "signature": "sh.entity.spawn_point(...)",
-      "description": ""
+      "signature": "sh.entity.spawn_point(index) -> x, y, z",
+      "description": "The position of row index (0..31) of the map's spawn table, with y the ground height there."
     },
     "sh.entity.split_head_blood_drop": {
-      "signature": "sh.entity.split_head_blood_drop(...)",
-      "description": ""
+      "signature": "sh.entity.split_head_blood_drop(slot, x, y, z, speed, heading)",
+      "description": "A blood drop flying from the point (geometry units, 256 = 1 m) along heading at speed, drawn by the Split Head's boss maps; elsewhere nothing happens. Internal: part of the Split Head's script; mods should not rely on it."
     },
     "sh.entity.split_head_blood_strand": {
-      "signature": "sh.entity.split_head_blood_strand(...)",
-      "description": ""
+      "signature": "sh.entity.split_head_blood_strand(slot, kind, alpha, x0, y0, z0, x1, y1, z1)",
+      "description": "A blood strand of the given kind and alpha between two points (geometry units, 256 = 1 m), drawn by the Split Head's boss maps; elsewhere nothing happens. Internal: part of the Split Head's script; mods should not rely on it."
     },
     "sh.entity.split_head_move_offset": {
-      "signature": "sh.entity.split_head_move_offset(...)",
-      "description": ""
+      "signature": "sh.entity.split_head_move_offset(slot) -> dx, dz",
+      "description": "The move offset Harry's collision has given the Split Head since the last call (wraps as 16 bits), then clears it. Internal: part of the Split Head's script; mods should not rely on it."
     },
     "sh.entity.split_head_push_player": {
-      "signature": "sh.entity.split_head_push_player(...)",
-      "description": ""
+      "signature": "sh.entity.split_head_push_player(slot, x, z, vx, vy, vz)",
+      "description": "Pushes Harry by (x, z) with the knock vector (vx, vy, vz) through the boss map's push; off its maps the push still reaches Harry on his next tick. Internal: part of the Split Head's script; mods should not rely on it."
     },
     "sh.entity.sqrt_q12": {
-      "signature": "sh.entity.sqrt_q12(...)",
-      "description": ""
+      "signature": "sh.entity.sqrt_q12(v) -> root",
+      "description": "The square root of a Q12 value, in Q12, as the game's library computes it (a double root, truncated)."
     },
     "sh.entity.stalker_track": {
-      "signature": "sh.entity.stalker_track(...)",
-      "description": ""
+      "signature": "sh.entity.stalker_track(name[, index]) -> value",
+      "description": "A value of the prediction of Harry's movement every stalker of the map shares: \"samples\", \"prev_x\", \"prev_z\", \"speed\" and \"heading\" (index 0..4), \"predict_x\", \"predict_z\"; kept by the map. Internal: part of the Stalker's script; mods should not rely on it."
     },
     "sh.entity.sys": {
       "signature": "sh.entity.sys(name[, i]) -> value",
       "description": "An engine value by name: chara_group_flags, target_npc, map_effects, sys_state."
     },
     "sh.entity.tps_camera": {
-      "signature": "sh.entity.tps_camera(...)",
-      "description": ""
+      "signature": "sh.entity.tps_camera() -> x, y, z, fx, fy, fz",
+      "description": "The position of the PC's alternate (TPS/first person) camera and its forward unit vector (Q12)."
     },
     "sh.entity.twinfeeler_acid_throw": {
-      "signature": "sh.entity.twinfeeler_acid_throw(...)",
-      "description": ""
+      "signature": "sh.entity.twinfeeler_acid_throw(x, y, z, to_x, to_y, to_z)",
+      "description": "Spits an acid ball from the first point at the second. Does nothing unless the map's overlay.json lists the running behaviour's type in \"character_effects\" (map4_s03)."
     },
     "sh.entity.twinfeeler_dust": {
-      "signature": "sh.entity.twinfeeler_dust(...)",
-      "description": ""
+      "signature": "sh.entity.twinfeeler_dust(x, z, kind)",
+      "description": "A dust cloud of the kind on the floor at (x, z), from the ground effect set \"TwinfeelerBurrow\" (gamedata/effects/ground_fx.json). Does nothing unless the map's overlay.json lists the running behaviour's type in \"character_effects\" (map4_s03)."
     },
     "sh.entity.twinfeeler_dust_still": {
-      "signature": "sh.entity.twinfeeler_dust_still(...)",
-      "description": ""
+      "signature": "sh.entity.twinfeeler_dust_still(x, y, z)",
+      "description": "A \"TwinfeelerBurrow\" dust cloud that stays where it starts, as the map's cutscenes raise; nothing when every cloud is in use. Does nothing unless the map's overlay.json lists the running behaviour's type in \"character_effects\" (map4_s03)."
     },
     "sh.entity.twinfeeler_dust_trail": {
-      "signature": "sh.entity.twinfeeler_dust_trail(...)",
-      "description": ""
+      "signature": "sh.entity.twinfeeler_dust_trail(x, z, kind)",
+      "description": "The trail mark of the kind a \"TwinfeelerBurrow\" dust cloud leaves on the floor at (x, z). Does nothing unless the map's overlay.json lists the running behaviour's type in \"character_effects\" (map4_s03)."
     },
     "sh.entity.twinfeeler_effects_draw": {
-      "signature": "sh.entity.twinfeeler_effects_draw(...)",
-      "description": ""
+      "signature": "sh.entity.twinfeeler_effects_draw(slot)",
+      "description": "One tick of the \"TwinfeelerBurrow\" ground effects (holes, dust) and their drawing, viewed with the character's rotation. Does nothing unless the map's overlay.json lists the running behaviour's type in \"character_effects\" (map4_s03)."
     },
     "sh.entity.twinfeeler_effects_reset": {
-      "signature": "sh.entity.twinfeeler_effects_reset(...)",
-      "description": ""
+      "signature": "sh.entity.twinfeeler_effects_reset(slot)",
+      "description": "Starts the \"TwinfeelerBurrow\" ground effects over around the character: the effect grid snaps to its position and every hole and cloud clears. Does nothing unless the map's overlay.json lists the running behaviour's type in \"character_effects\" (map4_s03)."
     },
     "sh.entity.twinfeeler_hole": {
-      "signature": "sh.entity.twinfeeler_hole(...)",
-      "description": ""
+      "signature": "sh.entity.twinfeeler_hole(slot, kind)",
+      "description": "Opens a hole in the floor where the character stands: kind 0 bursting out, any other value diving in; nothing when every hole is busy. Does nothing unless the map's overlay.json lists the running behaviour's type in \"character_effects\" (map4_s03)."
     },
     "sh.entity.twinfeeler_textures_load": {
-      "signature": "sh.entity.twinfeeler_textures_load(...)",
-      "description": ""
+      "signature": "sh.entity.twinfeeler_textures_load()",
+      "description": "Queues the effect texture the Twinfeeler's dust clouds draw from. Does nothing unless the map's overlay.json lists the running behaviour's type in \"character_effects\" (map4_s03)."
     },
     "sh.entity.type_anim_step": {
-      "signature": "sh.entity.type_anim_step(...)",
-      "description": ""
+      "signature": "sh.entity.type_anim_step(slot, chara_id) -> 1 or 0",
+      "description": "One tick of the entry for the character's anim status in another type's first clip table; 1 when it played. For a record that plays another type's clips (Unknown23 run on the Incubator's record)."
     },
     "sh.entity.type_clip_table_attach": {
-      "signature": "sh.entity.type_clip_table_attach(...)",
-      "description": ""
+      "signature": "sh.entity.type_clip_table_attach(slot, chara_id)",
+      "description": "Makes the character play from type chara_id's first clip table and drops its map clip table. For a record that plays another type's clips (Unknown23 run on the Incubator's record)."
     },
     "sh.entity.unknown23_fx_clear": {
-      "signature": "sh.entity.unknown23_fx_clear(...)",
-      "description": ""
+      "signature": "sh.entity.unknown23_fx_clear()",
+      "description": "Stops the shock sparks (heat field \"ShockSparks\") when the fight starts, on maps that draw Unknown23's effects. Internal: part of Unknown23's script; mods should not rely on it."
     },
     "sh.entity.unknown23_fx_update": {
-      "signature": "sh.entity.unknown23_fx_update(...)",
-      "description": ""
+      "signature": "sh.entity.unknown23_fx_update()",
+      "description": "Steps and draws the shock sparks once a tick, on maps that draw Unknown23's effects. Internal: part of Unknown23's script; mods should not rely on it."
     },
     "sh.entity.unknown23_shock_fx": {
-      "signature": "sh.entity.unknown23_shock_fx(...)",
-      "description": ""
+      "signature": "sh.entity.unknown23_shock_fx(x, y, z, angle)",
+      "description": "A burst of shock sparks at the point flying along angle, on maps that draw Unknown23's effects (Harry hit by the shock). Internal: part of Unknown23's script; mods should not rely on it."
     },
     "sh.entity.update_variant": {
-      "signature": "sh.entity.update_variant(...)",
-      "description": ""
+      "signature": "sh.entity.update_variant() -> variant",
+      "description": "Which update of the type runs: 1 while the map runs its second update (set with sh.chara.update_variant_set), else 0. The Twinfeeler behaviour runs its intro for 1."
     },
     "sh.entity.vblanks": {
-      "signature": "sh.entity.vblanks(...)",
-      "description": ""
+      "signature": "sh.entity.vblanks() -> n",
+      "description": "The vertical blanks the last frame took. Same as sh.game.vblanks."
     },
     "sh.entity.wall_detect": {
       "signature": "sh.entity.wall_detect(slot, dx, dy, dz)",
       "description": "Tests a step of the character against the walls."
     },
     "sh.entity.wall_offset": {
-      "signature": "sh.entity.wall_offset(...)",
-      "description": ""
+      "signature": "sh.entity.wall_offset(slot, dx, dy, dz) -> ox, oy, oz",
+      "description": "The part of the move (dx, dy, dz) the walls let the character make; the character is not moved and no shared result block is written."
     },
     "sh.entity.weapon_attack_info": {
       "signature": "sh.entity.weapon_attack_info(attack) -> reach, hit_start, hit_length, clip",
       "description": "The reach, hit window and magazine of an attack."
     },
     "sh.entity.weapon_attack_reach": {
-      "signature": "sh.entity.weapon_attack_reach(...)",
-      "description": ""
+      "signature": "sh.entity.weapon_attack_reach(attack) -> reach",
+      "description": "How far an attack of the weapon attack table reaches."
     },
     "sh.entity.weapon_attack_stats": {
-      "signature": "sh.entity.weapon_attack_stats(...)",
-      "description": ""
+      "signature": "sh.entity.weapon_attack_stats(attack) -> power, hit_type",
+      "description": "The base damage and the hit type of an attack of the weapon attack table."
     },
     "sh.entity.weapon_beam": {
-      "signature": "sh.entity.weapon_beam(...)",
-      "description": ""
+      "signature": "sh.entity.weapon_beam(x0, y0, z0, x1, y1, z1)",
+      "description": "Draws this frame the powered weapons' spark line (chainsaw, rock drill) between the two points, lit by the map's light and the flashlight; nothing on a map without the beam effects."
     },
     "sh.entity.weapon_damage": {
       "signature": "sh.entity.weapon_damage(attack) -> damage",
       "description": "The damage of an attack of config/attacks.json."
     },
     "sh.entity.weapon_data": {
-      "signature": "sh.entity.weapon_data(...)",
-      "description": ""
+      "signature": "sh.entity.weapon_data(number) -> item, ammo, attack_sound, reload_sound, empty_sound",
+      "description": "What gamedata/weapons/<Name>.json says of the weapon with run-time number `number`: the item number it is carried as, its ammo item (-1 none), and its attack, reload and out-of-ammo sound ids (0 none). -1 everywhere for an unknown weapon."
     },
     "sh.entity.weapon_effect": {
-      "signature": "sh.entity.weapon_effect(...)",
-      "description": ""
+      "signature": "sh.entity.weapon_effect(attack, rot_y, rot_x[, bone])",
+      "description": "Spawns the shot effect (muzzle flash and light) of a gun attack, aimed by rot_y and rot_x, at entry bone (default 0) of the shared NPC bone buffer; nothing for an attack that is not a gun. Used by Cybil, Kaufmann and Monster Cybil."
     },
     "sh.entity.weapon_keyframes": {
-      "signature": "sh.entity.weapon_keyframes(...)",
-      "description": ""
+      "signature": "sh.entity.weapon_keyframes(number) -> follow_from, follow_to, hold_first_person, hold_other, like",
+      "description": "The keyframes of the weapon's rig \"anims\": the melee follow-up window and the aim hold keyframes of the first person and the other alternate camera (-1 none), and the number of the base weapon it is \"like\" (default the steel pipe or the handgun; -1 when that is no base weapon). -1 everywhere for an unknown weapon."
     },
     "sh.entity.weapon_reload_on_raise": {
       "signature": "sh.entity.weapon_reload_on_raise(number) -> 0 or 1",
       "description": "Whether the weapon numbered `number` is filled from the ammo carried as it comes up (the original's auto_reload 2): 1 unless its gamedata/weapons/<Name>.json says \"reload_on_raise\": false; 1 for an unknown number."
     },
     "sh.entity.weapon_model_set": {
-      "signature": "sh.entity.weapon_model_set(...)",
-      "description": ""
+      "signature": "sh.entity.weapon_model_set(attack, state)",
+      "description": "Sends an event to the powered weapon's motor and its sounds (chainsaw, rock drill) for weapon attack `attack`: -1 reset (silence, forget), 0 power on, 1 drill bit engages (rock drill only), 2 one frame of running down, 3 drill release, 4 one frame of keeping the motor going. Other values are ignored."
     },
     "sh.entity.weapon_number": {
       "signature": "sh.entity.weapon_number(name) -> number",
@@ -1594,32 +1594,32 @@
       "description": "A command of the background picture: 0 queue the read, 1 await it, 2 draw, 3 store, 4 queue the second, 5 draw the second, 6 restore, 7 all in turn."
     },
     "sh.event.bg_texture_fade_out": {
-      "signature": "sh.event.bg_texture_fade_out(...)",
-      "description": ""
+      "signature": "sh.event.bg_texture_fade_out(fade_from_black, fade_to_black)",
+      "description": "Event step: draws the background picture while the screen fades to black at the rate fade_to_black, then fades back from black at fade_from_black and advances the step. Rates in Q12. Same as sh.event_bg_texture_fade_out."
     },
     "sh.event.bg_texture_load_fade_in": {
-      "signature": "sh.event.bg_texture_load_fade_in(...)",
-      "description": ""
+      "signature": "sh.event.bg_texture_load_fade_in(file, fade_rate)",
+      "description": "Event step: starts a fade to black at fade_rate (Q12), loads and shows the background picture file (a game file name or number) through its own steps, then waits for the fade."
     },
     "sh.event.branch_on_flag": {
       "signature": "sh.event.branch_on_flag(flag, step_true, step_false, set_sub_step)",
       "description": "Sets the event step by a flag; step_true -1 keeps the default branch."
     },
     "sh.event.fade": {
-      "signature": "sh.event.fade(...)",
-      "description": "A screen fade as an event step."
+      "signature": "sh.event.fade(cmd, fade_out, kind, rate, sub)",
+      "description": "A screen fade or letterbox command of an event step: cmd 0 starts it, 1 waits for it and then advances the main step (the sub-step if sub), 2 does both in turn on the auto step. fade_out true fades to black or white (or brings the bars in), false fades back in (bars out); kind 0 black, 1 white, 2 the bars, 3 the bars marking a cutscene; rate is Q12 per second, 0 the default (about a third of a second). Same as sh.event.step_increment_after_fade."
     },
     "sh.event.flag": {
-      "signature": "sh.event.flag(...)",
-      "description": "Reads an event flag by name."
+      "signature": "sh.event.flag(flag) -> set",
+      "description": "Reads an event flag by name (gamedata/flags) or number: 1 when it is set, else 0. sh.flag.* is the full family."
     },
     "sh.event.flag_clear": {
-      "signature": "sh.event.flag_clear(...)",
-      "description": "Clears an event flag by name."
+      "signature": "sh.event.flag_clear(flag)",
+      "description": "Clears an event flag by name (gamedata/flags) or number; the flag is part of the save."
     },
     "sh.event.flag_set": {
-      "signature": "sh.event.flag_set(...)",
-      "description": "Sets an event flag by name."
+      "signature": "sh.event.flag_set(flag)",
+      "description": "Sets an event flag by name (gamedata/flags) or number; the flag is part of the save."
     },
     "sh.event.inv_item": {
       "signature": "sh.event.inv_item(cmd, item, count, inc_sub_step)",
@@ -1642,12 +1642,12 @@
       "description": "The active event's point of interest, Q12."
     },
     "sh.event.ramp_advance": {
-      "signature": "sh.event.ramp_advance(...)",
-      "description": ""
+      "signature": "sh.event.ramp_advance(target, duration, timer) -> value",
+      "description": "Advances ramp timer 0..5 by the frame time, held at duration, and returns target * t / duration: a linear ramp from 0 to target. Its timers are separate from sh.event.tween_linear's."
     },
     "sh.event.ramp_reset": {
-      "signature": "sh.event.ramp_reset(...)",
-      "description": ""
+      "signature": "sh.event.ramp_reset(timer)",
+      "description": "Restarts ramp timer 0..5 of sh.event.ramp_advance at 0."
     },
     "sh.event.set_state_timer": {
       "signature": "sh.event.set_state_timer(value)",
@@ -1670,8 +1670,8 @@
       "description": "The timer of the system state (the first step word of the event)."
     },
     "sh.event.step_increment": {
-      "signature": "sh.event.step_increment(...)",
-      "description": "Advances a step of the event's step machine."
+      "signature": "sh.event.step_increment(level)",
+      "description": "Advances one level of the event's step machine by one (0 the main step, 1 the sub-step, 2 the auto step) and resets the levels below it and their timers. Same as sh.event_step_increment."
     },
     "sh.event.step_increment_after_fade": {
       "signature": "sh.event.step_increment_after_fade(cmd, fade_out, fade_type, timestep, inc_sub_step)",
@@ -1682,8 +1682,8 @@
       "description": "Waits on the event's timer; the same function as sh.event.wait_timer."
     },
     "sh.event.step_reset": {
-      "signature": "sh.event.step_reset(...)",
-      "description": "Resets the steps of the event's step machine."
+      "signature": "sh.event.step_reset()",
+      "description": "Sets the event's main step to -1 and resets the sub-step, the auto step and the timers; the map scripts treat -1 as the closing branch that ends the event. Same as sh.event_step_reset."
     },
     "sh.event.step_set": {
       "signature": "sh.event.step_set(i, v)",
@@ -1714,8 +1714,8 @@
       "description": "Holds the event step until Harry stands still."
     },
     "sh.event.wait_timer": {
-      "signature": "sh.event.wait_timer(...)",
-      "description": "Waits for a time inside an event step."
+      "signature": "sh.event.wait_timer(delay, sub)",
+      "description": "Event step, called every tick: adds the frame time to the step's timer and advances the main step (the sub-step if sub) once the timer passes delay (Q12 seconds). Same as sh.event.step_increment_delayed and sh.event_wait_timer."
     },
     "sh.event_activation_type_get": {
       "signature": "sh.event_activation_type_get() -> type",
@@ -1730,8 +1730,8 @@
       "description": "Loads a background picture and fades it in."
     },
     "sh.event_bg_texture_fade_out": {
-      "signature": "sh.event_bg_texture_fade_out(...)",
-      "description": "Fades the background picture out."
+      "signature": "sh.event_bg_texture_fade_out(fade_from_black, fade_to_black)",
+      "description": "Event step: draws the background picture while the screen fades to black at the rate fade_to_black, then fades back from black at fade_from_black and advances the main step. Rates are Q12 per second, 0 the default. Same as sh.event.bg_texture_fade_out."
     },
     "sh.event_chara_anim": {
       "signature": "sh.event_chara_anim(cmd, slot, anim_state, inc_sub_step)",
@@ -2014,8 +2014,8 @@
       "description": "A step of the game state, level 0..2."
     },
     "sh.game.state_update": {
-      "signature": "sh.game.state_update(...)",
-      "description": ""
+      "signature": "sh.game.state_update()",
+      "description": "Outside a demo: writes the player's current state into the save record and copies the save into the autosave, so a later continue starts here. Same as sh.game_state_update."
     },
     "sh.game.stick_radius": {
       "signature": "sh.game.stick_radius() -> value",
@@ -2039,7 +2039,7 @@
     },
     "sh.game_state_update": {
       "signature": "sh.game_state_update()",
-      "description": ""
+      "description": "Same as sh.game.state_update: outside a demo, writes the player's state into the save record and copies the save into the autosave."
     },
     "sh.game_timer_update": {
       "signature": "sh.game_timer_update()",
@@ -2047,7 +2047,7 @@
     },
     "sh.game_warm_boot": {
       "signature": "sh.game_warm_boot()",
-      "description": ""
+      "description": "Soft reset to the title: stops sounds, vibration and a running demo, clears the file queue and the play state, loads the title graphics and switches to the main menu with a fade out. Used at the end of the prologue and the demos."
     },
     "sh.give_item": {
       "signature": "sh.give_item(item[, n])",
@@ -2058,8 +2058,8 @@
       "description": "True when the player carries the item."
     },
     "sh.held_item_attach": {
-      "signature": "sh.held_item_attach(...)",
-      "description": ""
+      "signature": "sh.held_item_attach(chara_id, selector)",
+      "description": "Shows and hides mesh parts of a character's model by the table gamedata/chara/<Name>/part_variants.json: selector packs one variant value per slot of the table (a slot's value 0 leaves it alone). chara_id is the character number, not the slot; nothing happens while the model is not loaded or without the file. e.g. sh.held_item_attach(id, variant | (index << 4))"
     },
     "sh.held_item_hide": {
       "signature": "sh.held_item_hide()",
@@ -2114,8 +2114,8 @@
       "description": "Clears the controls of this tick."
     },
     "sh.input.hyper_blaster_mode": {
-      "signature": "sh.input.hyper_blaster_mode()",
-      "description": ""
+      "signature": "sh.input.hyper_blaster_mode() -> mode",
+      "description": "How the Hyper Blaster works now: 0 not usable (it fires without aiming), 1 with the gun controller on the second pad (cross aims, square fires), 2 unlocked by an ending, an ordinary gun. Read by Harry's controller."
     },
     "sh.input.move_stick": {
       "signature": "sh.input.move_stick() -> x, y, up, down",
@@ -2150,8 +2150,8 @@
       "description": "Where the movement stick is."
     },
     "sh.input.tick30": {
-      "signature": "sh.input.tick30(site)",
-      "description": ""
+      "signature": "sh.input.tick30(site) -> ready",
+      "description": "The 30 Hz gate of Harry's controller: adds the frame's time step to the accumulator of site (\"forward\" or \"attack\") and returns 1 when a 1/30 s tick has passed (at most one per call, a long stall is dropped), else 0."
     },
     "sh.input.touch_prompt": {
       "signature": "sh.input.touch_prompt(control[, icon])",
@@ -2219,7 +2219,7 @@
     },
     "sh.item_view.model_rotate": {
       "signature": "sh.item_view.model_rotate(slot)",
-      "description": ""
+      "description": "Rebuilds the matrix of a close-up slot (0..9) from its rotation and scale, after sh.item_view.set changed them; an error when the slot has no linked model. Used by the Resort Area's combination lock."
     },
     "sh.item_view.models_clear": {
       "signature": "sh.item_view.models_clear()",
@@ -2231,7 +2231,7 @@
     },
     "sh.item_view.precise_depth": {
       "signature": "sh.item_view.precise_depth()",
-      "description": ""
+      "description": "This frame the close-up models are drawn with real per-pixel depth, as in the inventory, so their front faces hide their back faces; call it every frame of a puzzle close-up (the combination lock of the Resort Area)."
     },
     "sh.item_view.read": {
       "signature": "sh.item_view.read(tim, tmd)",
@@ -2258,8 +2258,8 @@
       "description": "Takes away the light id that sh.light.carry gave (every light of the calling mod without an id); true when one went."
     },
     "sh.light.flashlight_fix": {
-      "signature": "sh.light.flashlight_fix(...)",
-      "description": ""
+      "signature": "sh.light.flashlight_fix()",
+      "description": "Puts the flashlight light back on its normal rig: intensity, the bones of the light and the lens flare, position and rotation (after a scene moved it or the load-screen rig)."
     },
     "sh.light.flashlight_off": {
       "signature": "sh.light.flashlight_off()",
@@ -2346,24 +2346,24 @@
       "description": "Sets the intensity of the flashlight's light."
     },
     "sh.light_pos_set": {
-      "signature": "sh.light_pos_set(...)",
-      "description": ""
+      "signature": "sh.light_pos_set(x, y, z)",
+      "description": "Puts the scene light (the light rig a cutscene drives, the flashlight's spot) at a world position. Used with sh.light_rot_set for lamps in cutscenes and rooms."
     },
     "sh.light_rot_set": {
-      "signature": "sh.light_rot_set(...)",
-      "description": ""
+      "signature": "sh.light_rot_set(x, y, z)",
+      "description": "Sets the rotation of the scene light (the light rig a cutscene drives) about x, y and z, Q12 angles; e.g. sh.light_rot_set(-1024, 0, 0) points it straight down."
     },
     "sh.load.chunks": {
-      "signature": "sh.load.chunks(...)",
-      "description": ""
+      "signature": "sh.load.chunks() -> done",
+      "description": "Works the file queue (up to 500 steps, at once when fast loading is on) and returns 1 when it is empty, else 0. Polled by event steps that wait for queued reads."
     },
     "sh.load.chunks_init_done": {
-      "signature": "sh.load.chunks_init_done()",
-      "description": ""
+      "signature": "sh.load.chunks_init_done() -> done",
+      "description": "Sets the streamed map cells around the player again (as sh.load.close_range_chunks) and returns 1 when all of them are loaded, else 0."
     },
     "sh.load.close_range_chunks": {
-      "signature": "sh.load.close_range_chunks(...)",
-      "description": ""
+      "signature": "sh.load.close_range_chunks()",
+      "description": "Chooses the map cells to stream: around a point ahead of the player by his speed and around where the view looks (a small interior room keeps the player's own cell). Called after a scene moves the player."
     },
     "sh.load.file": {
       "signature": "sh.load.file(file, buf)",
@@ -2386,12 +2386,12 @@
       "description": "The number of reads still queued."
     },
     "sh.load.seek": {
-      "signature": "sh.load.seek(...)",
-      "description": ""
+      "signature": "sh.load.seek(file) -> ticket",
+      "description": "Queues a seek of the disc reader to a game file without reading it; the ticket can be tested with sh.load.is_loaded."
     },
     "sh.load.staff_roll": {
-      "signature": "sh.load.staff_roll(...)",
-      "description": ""
+      "signature": "sh.load.staff_roll()",
+      "description": "Queues the reads of the staff roll text (VIN/STF_ROLL.BIN) and of its 24-pixel font picture; wait with sh.load.wait(). Used before the credits of the endings."
     },
     "sh.load.tim": {
       "signature": "sh.load.tim(file, buf, image_ref)",
@@ -2414,48 +2414,48 @@
       "description": "Sets up the bolt pool; its sounds start from their gaps (final map)."
     },
     "sh.map.boss_fire_init": {
-      "signature": "sh.map.boss_fire_init(...)",
-      "description": ""
+      "signature": "sh.map.boss_fire_init()",
+      "description": "Resets the \"BossFire\" fire pool of the final fight. Internal: part of the final map's (map7_s03) script; mods should not rely on it."
     },
     "sh.map.boss_fire_resume": {
-      "signature": "sh.map.boss_fire_resume(...)",
-      "description": ""
+      "signature": "sh.map.boss_fire_resume()",
+      "description": "Unpauses the \"BossFire\" fire pool: its particles move and spawn again. Internal: part of the final map's (map7_s03) script; mods should not rely on it."
     },
     "sh.map.boss_fire_stop": {
-      "signature": "sh.map.boss_fire_stop(...)",
-      "description": ""
+      "signature": "sh.map.boss_fire_stop()",
+      "description": "Pauses the \"BossFire\" fire pool: its particles only animate and are drawn. Internal: part of the final map's (map7_s03) script; mods should not rely on it."
     },
     "sh.map.boss_fire_update": {
-      "signature": "sh.map.boss_fire_update(...)",
-      "description": ""
+      "signature": "sh.map.boss_fire_update()",
+      "description": "One frame of the \"BossFire\" fire pool; new fire sounds are paced by the thunder slots. Internal: part of the final map's (map7_s03) script; mods should not rely on it."
     },
     "sh.map.boss_fx_init": {
-      "signature": "sh.map.boss_fx_init(...)",
-      "description": ""
+      "signature": "sh.map.boss_fx_init()",
+      "description": "Sets up the two fans of light beams around the bosses from the map's beam table. Internal: part of the final map's (map7_s03) script; mods should not rely on it."
     },
     "sh.map.boss_fx_mode_set": {
       "signature": "sh.map.boss_fx_mode_set(mode)",
       "description": "Sets the mode of the light beams around the bosses (final map)."
     },
     "sh.map.boss_fx_update": {
-      "signature": "sh.map.boss_fx_update(...)",
-      "description": ""
+      "signature": "sh.map.boss_fx_update()",
+      "description": "One frame of the light beams around the bosses: they ease between patterns of the current mode, draw, and in some modes throw lightning strikes. Internal: part of the final map's (map7_s03) script; mods should not rely on it."
     },
     "sh.map.chara_anim_reset": {
       "signature": "sh.map.chara_anim_reset(slot, to_still)",
-      "description": ""
+      "description": "Ends a scripted character's current control: its walk counts as done and its animation is unlocked; to_still true blends its clip into the still pose from keyframe 0, false resets its control state and step to 0. Only on maps with a cast (an error elsewhere)."
     },
     "sh.map.chara_group_set": {
       "signature": "sh.map.chara_group_set(group, type)",
       "description": "Sets the character of a character group of the loaded map."
     },
     "sh.map.drain_splash_start": {
-      "signature": "sh.map.drain_splash_start(ref)",
-      "description": ""
+      "signature": "sh.map.drain_splash_start(pos_ref)",
+      "description": "Starts the drain splash of map5_s00's key ambush at the point in pos_ref (e.g. a vec:n): it waits its start delay, then throws its spray particles (numbers in effects/drain_splash.json). Only on map5_s00."
     },
     "sh.map.drain_splash_update": {
-      "signature": "sh.map.drain_splash_update(...)",
-      "description": ""
+      "signature": "sh.map.drain_splash_update()",
+      "description": "Runs and draws one frame of the drain splash started by sh.map.drain_splash_start. Only on map5_s00."
     },
     "sh.map.ending_cue_flags": {
       "signature": "sh.map.ending_cue_flags(scene, step, i)",
@@ -2479,19 +2479,19 @@
     },
     "sh.map.ground_morph_draw": {
       "signature": "sh.map.ground_morph_draw(level)",
-      "description": ""
+      "description": "Draws map6_s00's street turning into the Otherworld's at a morph level, each grid point through its four looks by its band of the map's ground_morph_bands table. Call every frame; only on map6_s00."
     },
     "sh.map.harry_fall_direction": {
       "signature": "sh.map.harry_fall_direction()",
       "description": "The fall direction Harry's script keeps."
     },
     "sh.map.lightning_bolt": {
-      "signature": "sh.map.lightning_bolt(...)",
-      "description": ""
+      "signature": "sh.map.lightning_bolt(unused)",
+      "description": "Throws a lightning bolt into the \"BossLightning\" cloud at a random point around its origin, with a thunder sound when the pacing allows; nothing while the lightning is stopped. Internal: part of the final map's (map7_s03) script; mods should not rely on it."
     },
     "sh.map.lightning_clear": {
-      "signature": "sh.map.lightning_clear(...)",
-      "description": ""
+      "signature": "sh.map.lightning_clear()",
+      "description": "Clears the \"BossLightning\" cloud and sets the thunder volume back to 255. Internal: part of the final map's (map7_s03) script; mods should not rely on it."
     },
     "sh.map.lightning_init": {
       "signature": "sh.map.lightning_init(slot)",
@@ -2510,8 +2510,8 @@
       "description": "No new lightning bolts (final map)."
     },
     "sh.map.lightning_update": {
-      "signature": "sh.map.lightning_update(...)",
-      "description": ""
+      "signature": "sh.map.lightning_update()",
+      "description": "One frame of the \"BossLightning\" cloud; its particles stay still while the lightning is stopped. Internal: part of the final map's (map7_s03) script; mods should not rely on it."
     },
     "sh.map.name": {
       "signature": "sh.map.name() -> name",
@@ -2519,11 +2519,11 @@
     },
     "sh.map.particle_emitter_start": {
       "signature": "sh.map.particle_emitter_start()",
-      "description": ""
+      "description": "Starts the map's particle emitter effect (its settings in the map state particle_emitter.*), as map1_s05, map3_s05 and map4_s01 use it."
     },
     "sh.map.particles_update": {
-      "signature": "sh.map.particles_update(unused, map, arg)",
-      "description": ""
+      "signature": "sh.map.particles_update(unused, map, phase)",
+      "description": "One update of the map's weather (snow or rain particles); phase 0 or -1 restarts the weather, anything else steps it. The first two arguments are ignored; scripts pass 0 and the map index."
     },
     "sh.map.plate_door_image_load": {
       "signature": "sh.map.plate_door_image_load()",
@@ -2535,11 +2535,11 @@
     },
     "sh.map.player_weapon_hide": {
       "signature": "sh.map.player_weapon_hide()",
-      "description": ""
+      "description": "On map0_s01 (the bar scene) Harry's held model becomes the handgun and is hidden; on other maps nothing (Harry/scripted.lua)."
     },
     "sh.map.player_weapon_unequip": {
       "signature": "sh.map.player_weapon_unequip()",
-      "description": ""
+      "description": "Harry puts the held weapon away, is frozen and takes the scene's locker clip (Harry/scripted.lua cutscene_weapon_unequip)."
     },
     "sh.map.set": {
       "signature": "sh.map.set(name, value[, i])",
@@ -2547,7 +2547,7 @@
     },
     "sh.map.smoke_emitter_start": {
       "signature": "sh.map.smoke_emitter_start()",
-      "description": ""
+      "description": "Starts the map's smoke column (its puffs in the map's effect slots). Only on map1_s01 (the locker room smoke scene)."
     },
     "sh.map.spawn_info_flags_set": {
       "signature": "sh.map.spawn_info_flags_set(row, idx, flags)",
@@ -2566,16 +2566,16 @@
       "description": "Runs the thunder pacing slots down (final map)."
     },
     "sh.map.ufo_ending_slide_in_draw": {
-      "signature": "sh.map.ufo_ending_slide_in_draw(...)",
-      "description": ""
+      "signature": "sh.map.ufo_ending_slide_in_draw(progress)",
+      "description": "Draws the two halves of the UFO ending's title sliding in, at progress Q12 0..4096. Only on map6_s02."
     },
     "sh.map.ufo_ending_sprite_draw": {
-      "signature": "sh.map.ufo_ending_sprite_draw(...)",
-      "description": ""
+      "signature": "sh.map.ufo_ending_sprite_draw(index)",
+      "description": "Draws sprite index of the UFO ending's ending_sprites table as a flat screen sprite this frame (index 4 shakes). Only on map6_s02."
     },
     "sh.map.ufo_glow_spawn": {
-      "signature": "sh.map.ufo_glow_spawn(ref, …)",
-      "description": ""
+      "signature": "sh.map.ufo_glow_spawn(pos_ref, size, spread, flags)",
+      "description": "A glow that lasts one frame at the point in pos_ref: four jittered sprites of size (Q12, 2048 = 0.5 m) scattered by spread (Q12); flags bit 0 copies the screen first. Used for the UFO lights."
     },
     "sh.map.water_drips_start": {
       "signature": "sh.map.water_drips_start(i)",
@@ -2590,8 +2590,8 @@
       "description": "Stops the stream of water."
     },
     "sh.map.weather_density_set": {
-      "signature": "sh.map.weather_density_set(n)",
-      "description": ""
+      "signature": "sh.map.weather_density_set(level) -> 1 or 0",
+      "description": "Requests a weather density level 0..8 (0 clear, 1..4 snow, 5..8 rain, the variant cycling with the level); 1 when it was taken, 0 while a previous change is still running."
     },
     "sh.map.weather_set": {
       "signature": "sh.map.weather_set(mode, arg)",
@@ -2602,40 +2602,40 @@
       "description": "Sets up (0) or rebuilds (1) the lake surface textures, on a map whose overlay.json declares the effect lake_surface."
     },
     "sh.map_box_outline_draw": {
-      "signature": "sh.map_box_outline_draw(a0..a8)",
-      "description": ""
+      "signature": "sh.map_box_outline_draw(t, from_x, from_y, from_w, from_h, to_x, to_y, to_w, to_h)",
+      "description": "Draws for this frame five nested outline rings moving from box from to box to (screen units: x, y, width, height); t > 0 animates them (Q12, the first ring arrives at 0.5, each next one 0.1 later), t <= 0 puts every ring -t of the way. The zoom onto a paper map spot in Old Silent Hill."
     },
     "sh.map_effects_init": {
-      "signature": "sh.map_effects_init(a, b)",
-      "description": ""
+      "signature": "sh.map_effects_init(preset_off, preset_on)",
+      "description": "Switches the map's environment (fog, light, colour) at once to two presets of config/map_info.json: preset_off while the flashlight is off, preset_on while it is on. Same function as sh.world.effects_update."
     },
     "sh.map_effects_update": {
-      "signature": "sh.map_effects_update(a, b, prim_type, \"var\", arg4, arg5)",
-      "description": ""
+      "signature": "sh.map_effects_update(preset_off, preset_on, value_type, \"var\", from, to)",
+      "description": "Blends the environment towards presets preset_off/preset_on (flashlight off/on) as map variable var goes from from to to; value_type is the variable's width: 0 at once, 1 s8, 2 u8, 3 s16, 4 u16, 5 s32. An error when var is not a variable of the loaded map."
     },
     "sh.map_event_set": {
       "signature": "sh.map_event_set(sys_state, param, map, complete_flag)",
       "description": "Queues a synthetic map event; the game picks it up on the next tick."
     },
     "sh.map_msg_audio": {
-      "signature": "sh.map_msg_audio(...)",
-      "description": ""
+      "signature": "sh.map_msg_audio(msg, idx, cmds) -> idx",
+      "description": "Shows a voiced map message as an event step: each time a page ends it plays voice command cmds[idx] and increments idx, a re-displayed page voiced again. idx is a u8 map variable name or a number, cmds the name of a list of voice commands; returns the index after the call. Same as sh.msg.play_with_audio."
     },
     "sh.map_name": {
       "signature": "sh.map_name() -> name",
       "description": "The name of the loaded map, like \"map1_s02\"."
     },
     "sh.map_screen_marking_draw": {
-      "signature": "sh.map_screen_marking_draw(mode, page, flag, …)",
-      "description": ""
+      "signature": "sh.map_screen_marking_draw(mode, page, pick, shade, left, top, scale) -> drawn",
+      "description": "Draws the marks of a paper map page for this frame: mode 0 all, 1 those whose event flag is set, 2 only the mark half whose flag is pick (a flag name, at shade 0..255). left, top and scale (Q12) place the page as in sh.map_screen_vertex_draw. False when the page has no marks."
     },
     "sh.map_screen_player_mark_draw": {
-      "signature": "sh.map_screen_player_mark_draw(a, b, c, d)",
-      "description": ""
+      "signature": "sh.map_screen_player_mark_draw(page, left, top, scale) -> point",
+      "description": "Draws Harry's arrow on a paper map page for this frame, placed by left, top and scale (Q12). Returns his point on the page packed as z << 16 plus x, 0 when he is not on this page."
     },
     "sh.map_screen_vertex_draw": {
-      "signature": "sh.map_screen_vertex_draw(a, b, c)",
-      "description": ""
+      "signature": "sh.map_screen_vertex_draw(left, top, scale)",
+      "description": "Draws the loaded paper map page for this frame, scrolled by left, top (page pixels) and scaled by scale, Q12 (4096 = 1:1, 2048 = half); also pauses the music as the map screen does."
     },
     "sh.math.atan2": {
       "signature": "sh.math.atan2(x, z) -> angle",
@@ -2654,8 +2654,8 @@
       "description": "The distance between two points on the ground plane."
     },
     "sh.math.point_from_angle": {
-      "signature": "sh.math.point_from_angle(...)",
-      "description": ""
+      "signature": "sh.math.point_from_angle(pos, size, color, delay)",
+      "description": "Despite the name, spawns a pool of blood on the ground at pos (a reference such as \"vec:0\") of size size, blood colour color and start delay delay (each unit 5 s of the effect's timer). Same as sh.math_point_from_angle."
     },
     "sh.math.segment_distance": {
       "signature": "sh.math.segment_distance(px, pz, ax, az, bx, bz) -> distance, t",
@@ -2686,8 +2686,8 @@
       "description": "Cosine of a Q12 angle from the game's table, Q12."
     },
     "sh.math_point_from_angle": {
-      "signature": "sh.math_point_from_angle(x, y, z, angle, a2, a3)",
-      "description": ""
+      "signature": "sh.math_point_from_angle(x, y, z, size, color, delay)",
+      "description": "Despite the name, spawns a pool of blood on the ground at x, y, z of size size, blood colour color and start delay delay (each unit 5 s of the effect's timer). Same as sh.math.point_from_angle with a position."
     },
     "sh.math_sin": {
       "signature": "sh.math_sin(angle) -> q12",
@@ -2798,40 +2798,40 @@
       "description": "Menu scripts: changes the pending choice; enabling also enables required dependencies."
     },
     "sh.mouse_cursor_puzzle_override": {
-      "signature": "sh.mouse_cursor_puzzle_override(\"x_var\", \"y_var\")",
-      "description": ""
+      "signature": "sh.mouse_cursor_puzzle_override(x_var, y_var)",
+      "description": "Lets the mouse or touchpad move a puzzle cursor this frame: writes into map variables x_var, y_var (32-bit, Q12 screen units from the centre). An error when they are not variables of the loaded map. Same as sh.screen.puzzle_cursor with variable names."
     },
     "sh.msg.draw": {
-      "signature": "sh.msg.draw(...)",
-      "description": "Draws a map message for this tick and returns its state."
+      "signature": "sh.msg.draw(msg) -> result",
+      "description": "Draws map message msg (a key such as \"map6_s02.sorry\" or a number) and runs its input for this tick, without touching the event's steps. result is -1 or 0 while it shows, 1 once it is closed (or the first entry was chosen), 2 or 3 for the second or third entry."
     },
     "sh.msg.play_with_audio": {
-      "signature": "sh.msg.play_with_audio(...)",
-      "description": ""
+      "signature": "sh.msg.play_with_audio(msg, idx, cmds)",
+      "description": "Shows a voiced map message as an event step: each time a page ends it plays voice command cmds[idx] and increments idx, and a re-displayed page is voiced again. idx and cmds are references (map variable names: a u8 index, a list of voice commands)."
     },
     "sh.msg.selection": {
-      "signature": "sh.msg.selection(...)",
-      "description": "Shows a choice and branches the event step on the answer."
+      "signature": "sh.msg.selection(has_choice, msg, step0, step1, step2, sub)",
+      "description": "Same binding as sh.msg.show: an event step that shows map message msg; once it closes, with has_choice true the main step (the sub-step if sub) jumps to step0, step1 or step2 by the entry chosen, otherwise it advances."
     },
     "sh.msg.set_silent_yes_selection": {
       "signature": "sh.msg.set_silent_yes_selection(value)",
       "description": "Sets: whether \"yes\" is selected without a sound."
     },
     "sh.msg.show": {
-      "signature": "sh.msg.show(...)",
-      "description": "Shows a map message as an event step."
+      "signature": "sh.msg.show(has_choice, msg, step0, step1, step2, sub)",
+      "description": "Event step, called every tick: shows map message msg (a key such as \"map5_s02.what_is_this_drugs\" or a number). Once it closes, the main step (the sub-step if sub) advances, or with has_choice true jumps to step0, step1 or step2 by the entry chosen."
     },
     "sh.msg.show_dimmed": {
-      "signature": "sh.msg.show_dimmed(...)",
-      "description": ""
+      "signature": "sh.msg.show_dimmed(file, fade0, fade1, msg1, msg2)",
+      "description": "An event step: fades to black (time step fade0), shows the full-screen picture of game file file, fades in (fade1), shows msg1 (0: waits for confirm instead), then msg2 over the dimmed picture, fades out and closes the picture. Same as sh.event_msg_dimmed_bg."
     },
     "sh.msg.show_with_audio": {
-      "signature": "sh.msg.show_with_audio(...)",
-      "description": ""
+      "signature": "sh.msg.show_with_audio(msg, idx, cmds)",
+      "description": "Shows a voiced map message as an event step: each time a page ends it plays voice command cmds[idx] and increments idx; a page that only re-displays the last one plays nothing. idx and cmds are references (map variable names: a u8 index, a list of voice commands)."
     },
     "sh.msg.show_with_sfx": {
-      "signature": "sh.msg.show_with_sfx(...)",
-      "description": ""
+      "signature": "sh.msg.show_with_sfx(msg, sound, pos)",
+      "description": "An event step: freezes the player, plays sound at pos (a reference such as \"vec:0\"), waits 0.2 s, shows the message, then lets the player go back to gameplay."
     },
     "sh.msg.silent_yes_selection": {
       "signature": "sh.msg.silent_yes_selection() -> value",
@@ -2894,8 +2894,8 @@
       "description": "Sets flag bits of a character's animation (slot 0 is the player)."
     },
     "sh.npc.anim_info_clear": {
-      "signature": "sh.npc.anim_info_clear(...)",
-      "description": ""
+      "signature": "sh.npc.anim_info_clear()",
+      "description": "Empties the map's three character group animation slots (1..3); Harry's slot is kept. Done before other characters' animations are loaded in a scene."
     },
     "sh.npc.anim_keyframe": {
       "signature": "sh.npc.anim_keyframe(slot) -> keyframe",
@@ -2942,12 +2942,12 @@
       "description": "The character type in a slot; -1 when the slot is empty."
     },
     "sh.npc.clear": {
-      "signature": "sh.npc.clear(...)",
-      "description": "Clears a character slot."
+      "signature": "sh.npc.clear(slot, 0, 0)",
+      "description": "Empties a character slot: its character type becomes 0 and its spawn group is released, so that group can spawn again this session. The last two arguments are unused (the scripts pass 0); nil slot does nothing."
     },
     "sh.npc.clear_all": {
-      "signature": "sh.npc.clear_all(...)",
-      "description": "Clears every character slot."
+      "signature": "sh.npc.clear_all()",
+      "description": "Empties every NPC slot and clears the NPC flags, the spawned-group mask and the character group flags; lying remains of killed monsters are handed over as when the room is left. The final Cybil fight uses it so no ambient enemy blocks the boss's spawn."
     },
     "sh.npc.collision_state": {
       "signature": "sh.npc.collision_state(slot) -> state",
@@ -2966,8 +2966,8 @@
       "description": "The character's death timer."
     },
     "sh.npc.effect_spawn": {
-      "signature": "sh.npc.effect_spawn(slot, x, y, z, kind, variant)",
-      "description": ""
+      "signature": "sh.npc.effect_spawn(slot, x, y, z, strength, color)",
+      "description": "Spawns the blood spray of a hit on the character of the slot at a world point; strength 0..9, color the blood colour kind. Same as sh.entity.effect_spawn."
     },
     "sh.npc.fall_speed": {
       "signature": "sh.npc.fall_speed(slot) -> speed",
@@ -2990,12 +2990,12 @@
       "description": "The character's health, Q12 (409600 = 100)."
     },
     "sh.npc.image_calc": {
-      "signature": "sh.npc.image_calc(...)",
-      "description": ""
+      "signature": "sh.npc.image_calc(img_ref, chara, model_slot)",
+      "description": "Writes into img_ref (an img:n scratch) where the texture of character type chara in model slot model_slot lies: texture pages, u, v and palette position."
     },
     "sh.npc.load": {
-      "signature": "sh.npc.load(slot, \"Dahlia\", …)",
-      "description": "Loads a character type into a slot of the scene."
+      "signature": "sh.npc.load(model_slot, chara, bones, free_mask, lm, tex) -> 1",
+      "description": "Loads character type chara (a name of chara/ or a number) into model slot model_slot (0-based) of the scene, with bones the bone buffer (\"npc_bone:N\") and free_mask a bit mask of the model slots freed first (255 all). lm and tex are where the model and its texture go (\"lm:2\", \"img:0\"), nil for the slot's own place; sh.npc.process_loads finishes the queued loads."
     },
     "sh.npc.material_set": {
       "signature": "sh.npc.material_set(chara, mode)",
@@ -3003,7 +3003,7 @@
     },
     "sh.npc.model_buffers_assign": {
       "signature": "sh.npc.model_buffers_assign(mask)",
-      "description": ""
+      "description": "Frees the character group models whose bit is set in mask (bit 0 group 1 .. bit 7; 0..255), then places the next model load after the models that stay."
     },
     "sh.npc.model_loaded": {
       "signature": "sh.npc.model_loaded(type)",
@@ -3047,7 +3047,7 @@
     },
     "sh.npc.remove_saved": {
       "signature": "sh.npc.remove_saved(slot)",
-      "description": ""
+      "description": "Empties the character slot and records the enemy as gone in the save so it does not come back (above Normal difficulty only by the rules' chance)."
     },
     "sh.npc.ride_horse": {
       "signature": "sh.npc.ride_horse(slot)",
@@ -3190,8 +3190,8 @@
       "description": "The number of character slots."
     },
     "sh.npc.spawn": {
-      "signature": "sh.npc.spawn(\"Kaufmann\", …)",
-      "description": "Spawns a character of the map's scene."
+      "signature": "sh.npc.spawn(chara, flags, x, z, angle, step) -> index",
+      "description": "Spawns character type chara (a name of chara/ or a number) in the first free NPC slot at x, z on the ground, facing angle, its behaviour starting at step. For monsters and Cybil, flags below 64 give a spawn group in the low 5 bits that spawns once per session (it returns the group's slot when already spawned, 0 when the room is full). Returns the NPC index (0 is character slot 1), 32 when no slot is free."
     },
     "sh.npc.spawn_position_set": {
       "signature": "sh.npc.spawn_position_set(type, spawn, x, z)",
@@ -3206,16 +3206,16 @@
       "description": "The step inside the character's behaviour state."
     },
     "sh.npc.transparent_set": {
-      "signature": "sh.npc.transparent_set(...)",
-      "description": "Makes a character drawn half transparent, or solid again."
+      "signature": "sh.npc.transparent_set(chara, enabled)",
+      "description": "Draws the loaded model of character type chara (a type number, e.g. sh.chara_id(\"BloodyIncubator\"), not a slot) half transparent, or solid again with false; every character of that type changes. Nothing happens when that type's model is not loaded."
     },
     "sh.overlay_screen_hide": {
       "signature": "sh.overlay_screen_hide(fade0, fade1)",
       "description": "Hides the full-screen texture, fading it out."
     },
     "sh.overlay_screen_set": {
-      "signature": "sh.overlay_screen_set(step, file, reset)",
-      "description": ""
+      "signature": "sh.overlay_screen_set(cmd, file, inc_sub_step)",
+      "description": "Same as sh.event_bg_texture_cmd with file a game file path (\"TIM/CONTINUE.TIM\"): 0 queue read, 1 await load, 2 draw, 3 store, 4 queue the second, 5 draw the second, 6 restore, 7 all in turn."
     },
     "sh.overlay_screen_show": {
       "signature": "sh.overlay_screen_show(file, fade0, fade1)",
@@ -3254,8 +3254,8 @@
       "description": "Turns the picked item's model; true once it faces the camera."
     },
     "sh.player.anim_something": {
-      "signature": "sh.player.anim_something(...)",
-      "description": ""
+      "signature": "sh.player.anim_something() -> keyframe",
+      "description": "The first keyframe of Harry's current body clip; anim_time // 4096 minus it is the frame within the clip."
     },
     "sh.player.damage_feet_front": {
       "signature": "sh.player.damage_feet_front()",
@@ -3263,7 +3263,7 @@
     },
     "sh.player.extra_anim_flags_set": {
       "signature": "sh.player.extra_anim_flags_set(flags)",
-      "description": ""
+      "description": "Sets flag bits (OR) in the animation flags of Harry's upper body."
     },
     "sh.player.facing": {
       "signature": "sh.player.facing() -> angle",
@@ -3275,7 +3275,7 @@
     },
     "sh.player.flex_rotation_reset": {
       "signature": "sh.player.flex_rotation_reset()",
-      "description": ""
+      "description": "Sets Harry's upper-body lean (flex rotation about Y) to 1, a hair to the side, so a scripted turn starts the head-and-torso lean from there."
     },
     "sh.player.freeze": {
       "signature": "sh.player.freeze(on)",
@@ -3306,8 +3306,8 @@
       "description": "Sets Harry's map clips from an animation table."
     },
     "sh.player.map_anim_load": {
-      "signature": "sh.player.map_anim_load(...)",
-      "description": ""
+      "signature": "sh.player.map_anim_load(map)",
+      "description": "Loads Harry's animation file of a map (by map index) and waits for it; the map's reaction clips and the guest sound banks of the previous visit are reset. e.g. sh.player.map_anim_load(sh.save.map_idx())"
     },
     "sh.player.map_anim_ranges_set": {
       "signature": "sh.player.map_anim_ranges_set(first, symbol, count)",
@@ -3398,8 +3398,8 @@
       "description": "Puts the equipped weapon away for a scene; player_weapon_restore brings it back."
     },
     "sh.render.ambient_light": {
-      "signature": "sh.render.ambient_light(...)",
-      "description": ""
+      "signature": "sh.render.ambient_light(r, g, b)",
+      "description": "Sets the ambient colour of the item close-ups, per channel Q12 (kept at 1/16 precision). Used by the Resort Area's combination lock."
     },
     "sh.render.background": {
       "signature": "sh.render.background{texture}",
@@ -3418,8 +3418,8 @@
       "description": "How far the screen has faded in: 4096 fully shown, 0 black."
     },
     "sh.render.flat_light": {
-      "signature": "sh.render.flat_light(...)",
-      "description": ""
+      "signature": "sh.render.flat_light(index, dx, dy, dz, r, g, b)",
+      "description": "Kept for the original lock puzzle: a directional light (index 0..2, direction and 0..255 colour) of the close-ups. It does nothing on PC, the close-ups are unlit."
     },
     "sh.render.frame_hold": {
       "signature": "sh.render.frame_hold{source, tint, blend, layer, offset}",
@@ -3434,8 +3434,8 @@
       "description": "Makes the held picture black."
     },
     "sh.render.light_mode": {
-      "signature": "sh.render.light_mode(...)",
-      "description": ""
+      "signature": "sh.render.light_mode(mode)",
+      "description": "Kept for the original lock puzzle: the close-up light mode 0..3. It does nothing on PC, the close-ups are unlit."
     },
     "sh.render.panel": {
       "signature": "sh.render.panel(ax, ay, az, bx, by, bz, u0, v0, u1, v1, shade, page, palette_x, palette_y, blend, split) -> panels",
@@ -3462,16 +3462,16 @@
       "description": "A rectangle of one colour; rect = {x, y, w, h} from the screen's centre."
     },
     "sh.render.ui_draw_mode": {
-      "signature": "sh.render.ui_draw_mode(...)",
-      "description": ""
+      "signature": "sh.render.ui_draw_mode(depth, blend[, page_x, page_y])",
+      "description": "Puts a draw mode into the menu layer at depth 0..15: the blend of translucent shapes (0..3: half, add, subtract, quarter) and the texture page at video memory page_x 0..1023, page_y 0..511 (default 0, 0)."
     },
     "sh.render.ui_frame": {
-      "signature": "sh.render.ui_frame(...)",
-      "description": ""
+      "signature": "sh.render.ui_frame()",
+      "description": "Marks this frame as a full-screen 2D picture, so the screen is cleared to black behind it (it holds for two frames). Call every frame of a 2D puzzle screen."
     },
     "sh.render.ui_gouraud": {
-      "signature": "sh.render.ui_gouraud(...)",
-      "description": ""
+      "signature": "sh.render.ui_gouraud(depth, semi, x1, y1, rgb1, x2, y2, rgb2, x3, y3, rgb3[, x4, y4, rgb4])",
+      "description": "Draws for this frame a Gouraud-shaded triangle (3 corners) or quad (4) in the HUD layer at depth 0..15; corners in screen units from the centre, colours 0xRRGGBB; semi true makes it translucent. e.g. the dial face of the Resort Area's lock."
     },
     "sh.render.vblank_interval": {
       "signature": "sh.render.vblank_interval(n)",
@@ -3578,12 +3578,12 @@
       "description": "Sets: bit 0 of the mode bits of the save: a Next Fear game."
     },
     "sh.savegame.enemy_state_get": {
-      "signature": "sh.savegame.enemy_state_get(...)",
-      "description": ""
+      "signature": "sh.savegame.enemy_state_get() -> bits",
+      "description": "The save's enemy state word of the current map: one bit per enemy of the map's spawn list, set while that enemy still appears (a fresh map has all bits set)."
     },
     "sh.savegame.enemy_state_set": {
-      "signature": "sh.savegame.enemy_state_set(...)",
-      "description": ""
+      "signature": "sh.savegame.enemy_state_set(bits)",
+      "description": "Writes the save's enemy state word of the current map (see sh.savegame.enemy_state_get); clearing a bit keeps that enemy from appearing again."
     },
     "sh.savegame_get": {
       "signature": "sh.savegame_get(field) -> value",
@@ -3594,12 +3594,12 @@
       "description": "Writes a field of the save (see savegame_get)."
     },
     "sh.screen.bg_draw": {
-      "signature": "sh.screen.bg_draw(...)",
-      "description": ""
+      "signature": "sh.screen.bg_draw(image)",
+      "description": "Draws a picture full-screen this frame (image: \"item_inspection_img\", \"bg_texture_img\" or a map variable), keeps the black clear behind it and puts the picture gamma back to 128 afterwards."
     },
     "sh.screen.bg_draw_alt": {
-      "signature": "sh.screen.bg_draw_alt(...)",
-      "description": ""
+      "signature": "sh.screen.bg_draw_alt(image)",
+      "description": "Draws a picture full-screen this frame like sh.screen.bg_draw, but as vertical strips behind the rest of the 2D layer, so sprites can be drawn over it. Used by the UFO ending."
     },
     "sh.screen.bg_gamma": {
       "signature": "sh.screen.bg_gamma() -> value",
@@ -3622,28 +3622,28 @@
       "description": "Starts the staff roll for an ending."
     },
     "sh.screen.credits_start": {
-      "signature": "sh.screen.credits_start(...)",
-      "description": ""
+      "signature": "sh.screen.credits_start()",
+      "description": "Starts the UFO ending's staff roll (the text rolling away in perspective); read it first with sh.load.staff_roll()."
     },
     "sh.screen.credits_update": {
-      "signature": "sh.screen.credits_update(...)",
-      "description": ""
+      "signature": "sh.screen.credits_update() -> finished",
+      "description": "Draws this frame's rows of the UFO ending's staff roll and the closing logo; 1 once the logo has gone, else 0."
     },
     "sh.screen.cursor_draw": {
-      "signature": "sh.screen.cursor_draw(...)",
-      "description": ""
+      "signature": "sh.screen.cursor_draw(x, y, half_w, half_h, u, v, w, h, shade, palette_x, palette_y, page)",
+      "description": "Draws a puzzle's textured cursor for this frame: a quad centred on x, y (screen units from the centre) of half size half_w, half_h, from texels u, v, w, h of texture page page with the palette at palette_x, palette_y, tinted by shade (128 = as is). Also tells the mouse pointer where the cursor is."
     },
     "sh.screen.debug_text_position": {
       "signature": "sh.screen.debug_text_position(x, y)",
-      "description": ""
+      "description": "Moves the start of the game's debug text lines to x, y (screen pixels from the top left; -1 keeps that coordinate)."
     },
     "sh.screen.fade_reset_timestep": {
-      "signature": "sh.screen.fade_reset_timestep(...)",
-      "description": ""
+      "signature": "sh.screen.fade_reset_timestep()",
+      "description": "Puts the screen fade's speed back to its default (fade status 4, the white bit dropped). Same as sh.screen_fade_reset_timestep."
     },
     "sh.screen.fade_start": {
-      "signature": "sh.screen.fade_start(...)",
-      "description": ""
+      "signature": "sh.screen.fade_start(restart, fade_in, white)",
+      "description": "Sets the screen fade going: out to black, or in when fade_in is true, to or from white when white is true; restart true starts the fade from its beginning, false continues it from where it is."
     },
     "sh.screen.fade_status": {
       "signature": "sh.screen.fade_status() -> value",
@@ -3654,8 +3654,8 @@
       "description": "Turns the model of a picked-up item towards the camera; true when it faces it."
     },
     "sh.screen.puzzle_cursor": {
-      "signature": "sh.screen.puzzle_cursor(...)",
-      "description": ""
+      "signature": "sh.screen.puzzle_cursor(x_ref, y_ref)",
+      "description": "Lets the mouse or touchpad move a puzzle cursor this frame: writes into the 32-bit references x_ref, y_ref (a map variable or \"vec:N\"), in Q12 screen units from the centre."
     },
     "sh.screen.set_bg_gamma": {
       "signature": "sh.screen.set_bg_gamma(value)",
@@ -3675,7 +3675,7 @@
     },
     "sh.screen_fade_status_set": {
       "signature": "sh.screen_fade_status_set(status)",
-      "description": ""
+      "description": "Writes the screen fade's status word: 0 reset, 1 none, 2 start a fade out, 3 fading out, 4 reset the speed, 5 faded out (keeps the screen black), 6 start a fade in, 7 fading in; plus 8 for white."
     },
     "sh.screen_fade_timestep_get": {
       "signature": "sh.screen_fade_timestep_get() -> q12",
@@ -3718,8 +3718,8 @@
       "description": "Plays a sound at a position in the world."
     },
     "sh.sfx_attributes_update": {
-      "signature": "sh.sfx_attributes_update(...)",
-      "description": ""
+      "signature": "sh.sfx_attributes_update(sound, balance[, vol[, pitch]])",
+      "description": "Changes a playing sound: stereo balance -128..127 (negative left), volume 0 loudest..255 silent (default 128) and pitch (default 0). Same as sh.sound.attributes."
     },
     "sh.sfx_falloff_pitch_play": {
       "signature": "sh.sfx_falloff_pitch_play(sound, x, y, z[, vol[, falloff[, pitch]]])",
@@ -3738,32 +3738,32 @@
       "description": "Plays a sound at a position with a pitch."
     },
     "sh.sfx_play_at_pos": {
-      "signature": "sh.sfx_play_at_pos(...)",
-      "description": ""
+      "signature": "sh.sfx_play_at_pos(sound, x[, y[, z[, vol[, pitch]]]])",
+      "description": "Plays a sound at a position with a pitch, as footsteps are played (vol 0 silent..255 full, default 128); the same as sh.sfx_pitch_play. Used for Cheryl's footsteps."
     },
     "sh.sfx_stop": {
       "signature": "sh.sfx_stop(sound)",
       "description": "Stops a sound."
     },
     "sh.sound.attributes": {
-      "signature": "sh.sound.attributes(...)",
-      "description": ""
+      "signature": "sh.sound.attributes(sound, balance, vol, pitch)",
+      "description": "Changes a playing sound: stereo balance -128..127 (negative left), volume 0 loudest..255 silent and pitch. Same as sh.sfx_attributes_update."
     },
     "sh.sound.bgm_change": {
       "signature": "sh.sound.bgm_change(idx)",
       "description": "Chooses the room's music track."
     },
     "sh.sound.bgm_crossfade": {
-      "signature": "sh.sound.bgm_crossfade(...)",
-      "description": ""
+      "signature": "sh.sound.bgm_crossfade(track)",
+      "description": "An event step that changes the music: mutes the map's mix, fades the song out fast, loads track once quiet and then advances the event step; at once when track already plays. Call it every tick until the step moves on."
     },
     "sh.sound.bgm_flags": {
-      "signature": "sh.sound.bgm_flags(...)",
-      "description": ""
+      "signature": "sh.sound.bgm_flags() -> flags",
+      "description": "The music status flags: 1 paused, 2 muted, 4 the radio plays, 8 ducked under dialogue, 0x80 a mute requested. Same as sh.bgm_status_flags_get."
     },
     "sh.sound.bgm_play_new": {
-      "signature": "sh.sound.bgm_play_new(...)",
-      "description": ""
+      "signature": "sh.sound.bgm_play_new(track)",
+      "description": "Loads and plays a music track at once, without a fade; nothing when it is already the track or not a real track."
     },
     "sh.sound.exists": {
       "signature": "sh.sound.exists(name) -> bool",
@@ -3794,36 +3794,36 @@
       "description": "Plays a sound."
     },
     "sh.sound.play_3d": {
-      "signature": "sh.sound.play_3d(...)",
-      "description": "Plays a sound at a position in the world."
+      "signature": "sh.sound.play_3d(sound, pos, vol, flags)",
+      "description": "Plays a sound (a name of gamedata/sounds or a number) at pos (a reference such as \"vec:0\" or a map variable, {x, y, z}, or nil) with volume 0 silent..255 full and flags: 1 mono, 2 no distance attenuation, 4 update a playing sound. The same call as sh.sound.play_with_flags."
     },
     "sh.sound.play_3d_falloff": {
       "signature": "sh.sound.play_3d_falloff(sfx, x, y, z, vol, falloff, pitch)",
       "description": "Plays a sound at a position with a distance falloff and a pitch."
     },
     "sh.sound.play_falloff": {
-      "signature": "sh.sound.play_falloff(...)",
-      "description": ""
+      "signature": "sh.sound.play_falloff(sound, pos, vol, falloff, pitch)",
+      "description": "Plays a sound at pos (a reference such as \"vec:1\" or a map variable, {x, y, z}, or nil) with volume 0 silent..255 full fading with the player's distance up to falloff (the distance it is heard within), and a pitch."
     },
     "sh.sound.play_with_flags": {
-      "signature": "sh.sound.play_with_flags(...)",
-      "description": ""
+      "signature": "sh.sound.play_with_flags(sound, pos, vol, flags)",
+      "description": "Plays a sound at pos (a reference such as \"vec:1\" or a map variable, {x, y, z}, or nil) with volume 0 silent..255 full and flags: 1 mono, 2 no distance attenuation, 4 update a playing sound."
     },
     "sh.sound.radio_npc_clear": {
-      "signature": "sh.sound.radio_npc_clear(...)",
-      "description": ""
+      "signature": "sh.sound.radio_npc_clear()",
+      "description": "Makes the radio forget the monsters it tracks, so its static starts over from the characters near now."
     },
     "sh.sound.radio_stop": {
-      "signature": "sh.sound.radio_stop(...)",
-      "description": "Stops the radio's static."
+      "signature": "sh.sound.radio_stop()",
+      "description": "Stops the radio's static on every radio channel and forgets which channel was playing."
     },
     "sh.sound.sd_call": {
-      "signature": "sh.sound.sd_call(...)",
-      "description": ""
+      "signature": "sh.sound.sd_call(sound)",
+      "description": "Sends a command to the sound driver: a sound of the registry by name (\"radio_static_loop\") or a command number."
     },
     "sh.sound.set_bgm_flags": {
-      "signature": "sh.sound.set_bgm_flags(...)",
-      "description": ""
+      "signature": "sh.sound.set_bgm_flags(flags)",
+      "description": "Sets the music status flags (see sh.sound.bgm_flags); e.g. sh.sound.set_bgm_flags(sh.sound.bgm_flags() | 1) pauses the music."
     },
     "sh.sound.sfx_mix_reset": {
       "signature": "sh.sound.sfx_mix_reset()",
@@ -3834,16 +3834,16 @@
       "description": "The positional music mix (the park's music box): pan and volume from the player's distance to the point; range is the distance it is heard within."
     },
     "sh.sound.stop": {
-      "signature": "sh.sound.stop(...)",
-      "description": "Stops a sound."
+      "signature": "sh.sound.stop(sound)",
+      "description": "Stops a playing sound, by its name of gamedata/sounds or its number."
     },
     "sh.sound.streaming": {
-      "signature": "sh.sound.streaming(...)",
-      "description": ""
+      "signature": "sh.sound.streaming() -> state",
+      "description": "The state of the streamed voice audio: 0 idle, 1 a line plays, 2 loading, 3 a line being positioned, 4 a line queued, 5 another task."
     },
     "sh.sound.xa_preload": {
-      "signature": "sh.sound.xa_preload(...)",
-      "description": ""
+      "signature": "sh.sound.xa_preload(sound)",
+      "description": "Queues the preload of a streamed voice line of the registry (\"phone_call_voice\") so that it starts without delay when played."
     },
     "sh.spawn": {
       "signature": "sh.spawn(fn)",
@@ -3950,8 +3950,8 @@
       "description": "Sets 16-bit scratch vector i, referenced as \"svec:i\"."
     },
     "sh.view.aabb_visible": {
-      "signature": "sh.view.aabb_visible(...)",
-      "description": ""
+      "signature": "sh.view.aabb_visible(x0, x1, y0, y1, z0, z1) -> 1 or 0",
+      "description": "Whether a world box (Q12) is on the screen, tested against the console's 4:3 screen plus 2 pixels whatever the window or graphics settings, so behaviour does not change with the PC view. Same as sh.entity.aabb_visible."
     },
     "sh.water_effect_disable": {
       "signature": "sh.water_effect_disable()",
@@ -3970,8 +3970,8 @@
       "description": "Places a world chunk in a cell; file is the number of an IPD file (sh.file_number(\"BG/X.IPD\"))."
     },
     "sh.world.collision_groups": {
-      "signature": "sh.world.collision_groups()",
-      "description": ""
+      "signature": "sh.world.collision_groups() -> mask",
+      "description": "The active collision group mask: bit 0 the map geometry, the other bits switchable parts of the map (sh.collision.flag_bits_set / flag_bits_clear)."
     },
     "sh.world.darkness_at": {
       "signature": "sh.world.darkness_at(x, y, z)",
@@ -3994,8 +3994,8 @@
       "description": "The flags of the environment preset: bit 0 a dark setting, bit 1 the flashlight matters."
     },
     "sh.world.effects_reset": {
-      "signature": "sh.world.effects_reset(...)",
-      "description": ""
+      "signature": "sh.world.effects_reset()",
+      "description": "Ends the map's running slot effects of the resettable kinds and clears the blood splats."
     },
     "sh.world.effects_track": {
       "signature": "sh.world.effects_track(cell, preset0, preset1, min, max)",
@@ -4006,8 +4006,8 @@
       "description": "Sets the value of a tracked cell of the map effects blend."
     },
     "sh.world.effects_update": {
-      "signature": "sh.world.effects_update(...)",
-      "description": ""
+      "signature": "sh.world.effects_update(preset_off, preset_on)",
+      "description": "Switches the map's lighting and fog at once to two environment presets: the first used with the flashlight off, the second with it on (equal presets mark the flashlight as making no difference)."
     },
     "sh.world.fog_floor_request": {
       "signature": "sh.world.fog_floor_request()",
@@ -4030,8 +4030,8 @@
       "description": "The nearest point with ground within radius (default 2 m, at most 16 m); nil when there is none."
     },
     "sh.world.object_add": {
-      "signature": "sh.world.object_add(...)",
-      "description": "Adds a world object of the map by name to this frame's objects."
+      "signature": "sh.world.object_add(object, pos, rot)",
+      "description": "Draws a world object of the map this frame only (call it every tick): object, pos and rot are references, a map variable such as \"kaufmann_bag\", \"kaufmann_bag.pos\", \"kaufmann_bag.rot\", or a scratch such as \"svec:0\" for the rotation."
     },
     "sh.world.object_draw": {
       "signature": "sh.world.object_draw(name, x, y, z, rx, ry, rz)",
@@ -4086,20 +4086,20 @@
       "description": "The speed zone of a point: 0 slow, 1 normal, 2 fast."
     },
     "sh.world.surface_get": {
-      "signature": "sh.world.surface_get(...)",
-      "description": ""
+      "signature": "sh.world.surface_get(ref, x, z)",
+      "description": "Writes the ground under x, z into a 12-byte reference (a vec:n): word 0 the ground height (8 m when there is none), then the slope along X and Z (16-bit each) and the ground type (a byte)."
     },
     "sh.world.walkable": {
       "signature": "sh.world.walkable(x, z[, from_x, from_z]) -> ok, ground_y",
       "description": "Whether the point has loaded ground; with from, also whether it can be walked to from there (height step and walls)."
     },
     "sh.world.water_disable": {
-      "signature": "sh.world.water_disable(...)",
-      "description": "Turns the water effect off."
+      "signature": "sh.world.water_disable()",
+      "description": "Despite the name, switches the light's lens flare back on (it ends what sh.world.water_enable did); the map scripts call it after dark scenes."
     },
     "sh.world.water_enable": {
-      "signature": "sh.world.water_enable(...)",
-      "description": "Turns the water effect on."
+      "signature": "sh.world.water_enable()",
+      "description": "Despite the name, switches the light's lens flare off (the game's own name for it); sh.world.water_disable turns it back on, and a new map turns it on again."
     },
     "sh.world_object.model_set": {
       "signature": "sh.world_object.model_set(name, model)",
@@ -4130,20 +4130,20 @@
       "description": "Adds a world object of the map by name to this frame's objects."
     },
     "sh.world_object_pos_get": {
-      "signature": "sh.world_object_pos_get(...)",
-      "description": ""
+      "signature": "sh.world_object_pos_get(name) -> found, x, y, z",
+      "description": "The position of a world object of the loaded map by its symbol name; found is 1 when the object exists, else 0 with 0, 0, 0."
     },
     "sh.world_object_pos_set": {
-      "signature": "sh.world_object_pos_set(...)",
-      "description": ""
+      "signature": "sh.world_object_pos_set(name, x, y, z) -> found",
+      "description": "Moves a world object of the loaded map, named by its symbol; 1 when the object exists, else 0."
     },
     "sh.world_object_rot_y_get": {
-      "signature": "sh.world_object_rot_y_get(...)",
-      "description": ""
+      "signature": "sh.world_object_rot_y_get(name) -> angle",
+      "description": "The rotation about y of a world object of the loaded map by its symbol name; 0 when it does not exist."
     },
     "sh.world_object_rot_y_set": {
-      "signature": "sh.world_object_rot_y_set(...)",
-      "description": ""
+      "signature": "sh.world_object_rot_y_set(name, angle) -> found",
+      "description": "Sets the rotation about y of a world object of the loaded map, named by its symbol; 1 when the object exists, else 0."
     },
     "sh.world_objects.call": {
       "signature": "sh.world_objects.call(name, a, b, c) -> 1 or 0",

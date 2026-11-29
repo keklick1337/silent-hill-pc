@@ -6,56 +6,56 @@ Every function a script can call, by table. The same text is what the in-game Lu
 
 **Units.** Positions and lengths are Q12 integers (4096 = 1 m, Y grows downwards), angles Q12 (4096 = a full turn), times Q12 seconds, health Q12 (409600 = 100), unless a line says otherwise. A character is its slot number: 0 the player, 1 and up the others. Items, flags, characters, sounds and messages are given by name.
 
-**Coverage.** 1081 functions are listed, 791 of them described. The rest are listed by signature under "Not described yet": they exist and can be called, but nobody has written down what they do; nearly all of them are helpers of the base game's own map and character scripts, and reading those scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`) is the way to learn them. `...` in a signature means the arguments have not been written down either.
+**Coverage.** 1081 functions are listed, 1081 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
 
 ## Contents
 
 - [`(globals)`](#globals) — 21 of 21 described
 - [`math`](#math) — 8 of 8 described
-- [`sh`](#sh) — 171 of 196 described
+- [`sh`](#sh) — 196 of 196 described
 - [`sh.assets`](#shassets) — 2 of 2 described
 - [`sh.audio`](#shaudio) — 3 of 3 described
-- [`sh.camera`](#shcamera) — 16 of 23 described
+- [`sh.camera`](#shcamera) — 23 of 23 described
 - [`sh.chara`](#shchara) — 10 of 10 described
-- [`sh.collision`](#shcollision) — 0 of 2 described
+- [`sh.collision`](#shcollision) — 2 of 2 described
 - [`sh.combat`](#shcombat) — 1 of 1 described
 - [`sh.config`](#shconfig) — 7 of 7 described
 - [`sh.console`](#shconsole) — 4 of 4 described
-- [`sh.cutscene`](#shcutscene) — 12 of 14 described
-- [`sh.effects`](#sheffects) — 14 of 23 described
+- [`sh.cutscene`](#shcutscene) — 14 of 14 described
+- [`sh.effects`](#sheffects) — 23 of 23 described
 - [`sh.engine`](#shengine) — 1 of 1 described
-- [`sh.entity`](#shentity) — 79 of 240 described
-- [`sh.event`](#shevent) — 30 of 34 described
+- [`sh.entity`](#shentity) — 240 of 240 described
+- [`sh.event`](#shevent) — 34 of 34 described
 - [`sh.flag`](#shflag) — 4 of 4 described
-- [`sh.game`](#shgame) — 29 of 30 described
+- [`sh.game`](#shgame) — 30 of 30 described
 - [`sh.hooks`](#shhooks) — 5 of 5 described
-- [`sh.input`](#shinput) — 13 of 15 described
+- [`sh.input`](#shinput) — 15 of 15 described
 - [`sh.item`](#shitem) — 4 of 4 described
-- [`sh.item_view`](#shitem_view) — 11 of 13 described
-- [`sh.light`](#shlight) — 22 of 23 described
-- [`sh.load`](#shload) — 8 of 13 described
-- [`sh.map`](#shmap) — 25 of 47 described
+- [`sh.item_view`](#shitem_view) — 13 of 13 described
+- [`sh.light`](#shlight) — 23 of 23 described
+- [`sh.load`](#shload) — 13 of 13 described
+- [`sh.map`](#shmap) — 47 of 47 described
 - [`sh.map6_s02`](#shmap6_s02) — 1 of 1 described
-- [`sh.math`](#shmath) — 9 of 10 described
+- [`sh.math`](#shmath) — 10 of 10 described
 - [`sh.menu`](#shmenu) — 14 of 14 described
 - [`sh.mods`](#shmods) — 20 of 20 described
-- [`sh.msg`](#shmsg) — 5 of 9 described
+- [`sh.msg`](#shmsg) — 9 of 9 described
 - [`sh.music`](#shmusic) — 5 of 5 described
-- [`sh.npc`](#shnpc) — 81 of 86 described
+- [`sh.npc`](#shnpc) — 86 of 86 described
 - [`sh.pad`](#shpad) — 3 of 3 described
-- [`sh.player`](#shplayer) — 20 of 24 described
-- [`sh.render`](#shrender) — 18 of 24 described
+- [`sh.player`](#shplayer) — 24 of 24 described
+- [`sh.render`](#shrender) — 24 of 24 described
 - [`sh.rng`](#shrng) — 4 of 4 described
 - [`sh.save`](#shsave) — 15 of 15 described
-- [`sh.savegame`](#shsavegame) — 0 of 2 described
-- [`sh.screen`](#shscreen) — 9 of 18 described
+- [`sh.savegame`](#shsavegame) — 2 of 2 described
+- [`sh.screen`](#shscreen) — 18 of 18 described
 - [`sh.session`](#shsession) — 2 of 2 described
-- [`sh.sound`](#shsound) — 15 of 26 described
+- [`sh.sound`](#shsound) — 26 of 26 described
 - [`sh.timer`](#shtimer) — 5 of 5 described
 - [`sh.ui`](#shui) — 3 of 3 described
 - [`sh.vec`](#shvec) — 4 of 4 described
-- [`sh.view`](#shview) — 0 of 1 described
-- [`sh.world`](#shworld) — 34 of 38 described
+- [`sh.view`](#shview) — 1 of 1 described
+- [`sh.world`](#shworld) — 38 of 38 described
 - [`sh.world_object`](#shworld_object) — 6 of 6 described
 - [`sh.world_objects`](#shworld_objects) — 1 of 1 described
 - [`string`](#string) — 12 of 12 described
@@ -111,6 +111,7 @@ Flat functions: the vocabulary the base game's map event scripts are written in.
 | `sh.ambient_sfx()` | Updates the map's ambient sounds. |
 | `sh.api_version() -> number` | The version of the script API (3). |
 | `sh.background_gamma(q8)` | Sets the brightness of the background picture. |
+| `sh.bg_img_transition(which, alpha)` | Draws this frame a cross-fade from the item inspection picture to the secondary event picture (a plate in its slot); alpha is Q12, 4096 fully the second picture. Only which 0 does anything. Used by the plate inserts of the school and the final map. |
 | `sh.bgm(track)` | Changes the music track. |
 | `sh.bgm_status_flags_get() -> flags` | The music status flags. |
 | `sh.bgm_status_flags_set(flags)` | Sets the music status flags. |
@@ -122,6 +123,7 @@ Flat functions: the vocabulary the base game's map event scripts are written in.
 | `sh.chara_anim_play_to_end(slot, state)` | Plays the character's clip to its end. |
 | `sh.chara_anim_start_keyframe_get(slot)` | The first keyframe of the character's active clip. |
 | `sh.chara_anim_unlock_play_to_end(slot)` | Unlocks the character's animation and plays the clip to its end. |
+| `sh.chara_bones_init(group)` | Sets up again the bones of NPC animation group group (0 is the first NPC group, the one after the player's) from its animation header, putting its skeleton back into the start pose. |
 | `sh.chara_field_get(slot, field) -> value` | A field of a character: health, move_speed, fall_speed, control_state, state_step, anim_time, anim_status, anim_keyframe, anim_flags, collision_state, flags, chara_id. |
 | `sh.chara_field_set(slot, field, v)` | Writes a field of a character (see chara_field_get). |
 | `sh.chara_id(name) -> id` | The number of a character type by its folder name in chara/; nil when unknown. |
@@ -142,6 +144,7 @@ Flat functions: the vocabulary the base game's map event scripts are written in.
 | `sh.chara_spawn_entry_set(entry, on)` | Marks an entry of the map's spawn table as in play, so the map's spawner leaves it alone. |
 | `sh.chara_spawn_flags_set(chara, idx, flags)` | Sets the flags of a placed spawn. |
 | `sh.chara_state(chara, name[, fallback]) -> state` | The number of a scene state of a character by name. |
+| `sh.cursor_draw(x, y, half_w, half_h, u, v, w, h, shade, palette_x, palette_y, page)` | Draws a puzzle's textured cursor for this frame: a quad centred on x, y (screen units from the centre) of half size half_w, half_h, from texels u, v, w, h of texture page page with the palette at palette_x, palette_y, tinted by shade (128 = as is). Also tells the mouse pointer where the cursor is. Same as sh.screen.cursor_draw. |
 | `sh.cutscene_border(state)` | The cutscene's black bars: 18 fades them in (about a second; outside a cutscene the view closes in a little with them, as in the game's own scenes in play), 20 shows them at once, 22 fades them out (and the view back), 0 ends them at once at the end of a cutscene. |
 | `sh.cutscene_flag(on)` | Sets or clears the cutscene flag. |
 | `sh.cutscene_timer_get() -> t` | The cutscene clock. |
@@ -156,7 +159,7 @@ Flat functions: the vocabulary the base game's map event scripts are written in.
 | `sh.event_activation_type_get() -> type` | How the active event was started (item use or inspection); -1 outside an event. |
 | `sh.event_bg_texture_cmd(cmd, file, inc_sub_step)` | Background picture step: 0 queue read, 1 await load, 2 draw, 3 store, 4 queue the second, 5 draw the second, 6 restore, 7 all in turn. |
 | `sh.event_bg_texture_fade_in(file, t0, t1)` | Loads a background picture and fades it in. |
-| `sh.event_bg_texture_fade_out(...)` | Fades the background picture out. |
+| `sh.event_bg_texture_fade_out(fade_from_black, fade_to_black)` | Event step: draws the background picture while the screen fades to black at the rate fade_to_black, then fades back from black at fade_from_black and advances the main step. Rates are Q12 per second, 0 the default. Same as sh.event.bg_texture_fade_out. |
 | `sh.event_chara_anim(cmd, slot, anim_state, inc_sub_step)` | Animation command for a character: 0 set state, 1 await the clip's end, 2 lock, 3 unlock, 4 reset. |
 | `sh.event_common_item_take(item, flag)` | The pickup of a common item (FirstAidKit, HealthDrink, Ampoule, HandgunBullets, RifleShells, ShotgunShells) with its standard question. |
 | `sh.event_fade_cmd(cmd, fade_out, fade_type, timestep, inc_sub_step)` | A screen fade as an event step. |
@@ -199,9 +202,12 @@ Flat functions: the vocabulary the base game's map event scripts are written in.
 | `sh.fs_read_dms(file)` | Queues the read of a cutscene file. |
 | `sh.fs_seek(file)` | Queues a seek to a game file. |
 | `sh.fs_wait()` | Waits for the file queue. |
+| `sh.game_state_update()` | Same as sh.game.state_update: outside a demo, writes the player's state into the save record and copies the save into the autosave. |
 | `sh.game_timer_update()` | Advances the played time. |
+| `sh.game_warm_boot()` | Soft reset to the title: stops sounds, vibration and a running demo, clears the file queue and the play state, loads the title graphics and switches to the main menu with a fade out. Used at the end of the prologue and the demos. |
 | `sh.give_item(item[, n])` | Adds n (default 1) of an item to the inventory; item is its name or number. |
 | `sh.has_item(item) -> bool` | True when the player carries the item. |
+| `sh.held_item_attach(chara_id, selector)` | Shows and hides mesh parts of a character's model by the table gamedata/chara/<Name>/part_variants.json: selector packs one variant value per slot of the table (a slot's value 0 leaves it alone). chara_id is the character number, not the slot; nothing happens while the model is not loaded or without the file. e.g. sh.held_item_attach(id, variant \| (index << 4)) |
 | `sh.held_item_hide()` | Hides the item in Harry's hand. |
 | `sh.held_item_prev()` | Puts back the item Harry held before held_item_set. |
 | `sh.held_item_set(item)` | Puts an item model in Harry's hand. |
@@ -213,16 +219,28 @@ Flat functions: the vocabulary the base game's map event scripts are written in.
 | `sh.light_bones_clear()` | Detaches the light from the bones it follows. |
 | `sh.light_intensity_get() -> intensity` | The intensity of the flashlight's light. |
 | `sh.light_intensity_set(intensity)` | Sets the intensity of the flashlight's light. |
+| `sh.light_pos_set(x, y, z)` | Puts the scene light (the light rig a cutscene drives, the flashlight's spot) at a world position. Used with sh.light_rot_set for lamps in cutscenes and rooms. |
+| `sh.light_rot_set(x, y, z)` | Sets the rotation of the scene light (the light rig a cutscene drives) about x, y and z, Q12 angles; e.g. sh.light_rot_set(-1024, 0, 0) points it straight down. |
 | `sh.log([level,] msg)` | Writes a line to the game log; level 1 makes it a warning. print(...) does the same. |
+| `sh.map_box_outline_draw(t, from_x, from_y, from_w, from_h, to_x, to_y, to_w, to_h)` | Draws for this frame five nested outline rings moving from box from to box to (screen units: x, y, width, height); t > 0 animates them (Q12, the first ring arrives at 0.5, each next one 0.1 later), t <= 0 puts every ring -t of the way. The zoom onto a paper map spot in Old Silent Hill. |
+| `sh.map_effects_init(preset_off, preset_on)` | Switches the map's environment (fog, light, colour) at once to two presets of config/map_info.json: preset_off while the flashlight is off, preset_on while it is on. Same function as sh.world.effects_update. |
+| `sh.map_effects_update(preset_off, preset_on, value_type, "var", from, to)` | Blends the environment towards presets preset_off/preset_on (flashlight off/on) as map variable var goes from from to to; value_type is the variable's width: 0 at once, 1 s8, 2 u8, 3 s16, 4 u16, 5 s32. An error when var is not a variable of the loaded map. |
 | `sh.map_event_set(sys_state, param, map, complete_flag)` | Queues a synthetic map event; the game picks it up on the next tick. |
+| `sh.map_msg_audio(msg, idx, cmds) -> idx` | Shows a voiced map message as an event step: each time a page ends it plays voice command cmds[idx] and increments idx, a re-displayed page voiced again. idx is a u8 map variable name or a number, cmds the name of a list of voice commands; returns the index after the call. Same as sh.msg.play_with_audio. |
 | `sh.map_name() -> name` | The name of the loaded map, like "map1_s02". |
+| `sh.map_screen_marking_draw(mode, page, pick, shade, left, top, scale) -> drawn` | Draws the marks of a paper map page for this frame: mode 0 all, 1 those whose event flag is set, 2 only the mark half whose flag is pick (a flag name, at shade 0..255). left, top and scale (Q12) place the page as in sh.map_screen_vertex_draw. False when the page has no marks. |
+| `sh.map_screen_player_mark_draw(page, left, top, scale) -> point` | Draws Harry's arrow on a paper map page for this frame, placed by left, top and scale (Q12). Returns his point on the page packed as z << 16 plus x, 0 when he is not on this page. |
+| `sh.map_screen_vertex_draw(left, top, scale)` | Draws the loaded paper map page for this frame, scrolled by left, top (page pixels) and scaled by scale, Q12 (4096 = 1:1, 2048 = half); also pauses the music as the map screen does. |
 | `sh.math_atan2(x, z) -> angle` | The Q12 angle of a direction, as the game computes it. |
 | `sh.math_cos(angle) -> q12` | Cosine of a Q12 angle from the game's table, Q12. |
+| `sh.math_point_from_angle(x, y, z, size, color, delay)` | Despite the name, spawns a pool of blood on the ground at x, y, z of size size, blood colour color and start delay delay (each unit 5 s of the effect's timer). Same as sh.math.point_from_angle with a position. |
 | `sh.math_sin(angle) -> q12` | Sine of a Q12 angle from the game's table, Q12. |
 | `sh.math_vec2_mag_q6(x, z) -> length` | The length of a 2D vector, computed in Q6 so large values do not overflow. |
+| `sh.mouse_cursor_puzzle_override(x_var, y_var)` | Lets the mouse or touchpad move a puzzle cursor this frame: writes into map variables x_var, y_var (32-bit, Q12 screen units from the centre). An error when they are not variables of the loaded map. Same as sh.screen.puzzle_cursor with variable names. |
 | `sh.msg_draw(msg) -> state` | Draws a message for this tick: 0 still showing, -1 finished, 1..3 the chosen answer. Call once a tick; msg is a text key or number (a message of the loaded map, or of text/<lang>/messages.json on any map). |
 | `sh.msg_index(key) -> index` | The number of a message key on the current map: looked up in the map's own messages, then in the common block, then in the messages of no map (text/<lang>/messages.json); -1 when there is none. The number is this map's and this session's: keep the key. |
 | `sh.overlay_screen_hide(fade0, fade1)` | Hides the full-screen texture, fading it out. |
+| `sh.overlay_screen_set(cmd, file, inc_sub_step)` | Same as sh.event_bg_texture_cmd with file a game file path ("TIM/CONTINUE.TIM"): 0 queue read, 1 await load, 2 draw, 3 store, 4 queue the second, 5 draw the second, 6 restore, 7 all in turn. |
 | `sh.overlay_screen_show(file, fade0, fade1)` | Shows a full-screen texture (a clock face, a boiler panel), fading it in. |
 | `sh.pad_effect(idx, level)` | Runs a vibration effect this tick (config/pad_vibration.json). |
 | `sh.paper_map_cmd(cmd, page)` | A command of the paper map screen for a page (a name of gamedata/paper_maps.json). |
@@ -248,6 +266,7 @@ Flat functions: the vocabulary the base game's map event scripts are written in.
 | `sh.savegame_set(field, v)` | Writes a field of the save (see savegame_get). |
 | `sh.screen_fade_finished() -> bool` | True when the screen fade has finished. |
 | `sh.screen_fade_reset_timestep()` | Puts the screen fade's speed back to its default. |
+| `sh.screen_fade_status_set(status)` | Writes the screen fade's status word: 0 reset, 1 none, 2 start a fade out, 3 fading out, 4 reset the speed, 5 faded out (keeps the screen black), 6 start a fade in, 7 fading in; plus 8 for white. |
 | `sh.screen_fade_timestep_get() -> q12` | The screen fade's time step. |
 | `sh.screen_fade_timestep_set(q12)` | Sets the screen fade's time step. |
 | `sh.sd_call(n)` | Sends a command number to the sound driver. |
@@ -256,10 +275,12 @@ Flat functions: the vocabulary the base game's map event scripts are written in.
 | `sh.sfx(sound)` | Plays a sound by registry name or number. |
 | `sh.sfx_3d(sound[, vol_q8])` | Plays a sound at the point of the active map event. |
 | `sh.sfx_3d_at(sound, x, y, z[, vol_q8])` | Plays a sound at a position in the world. |
+| `sh.sfx_attributes_update(sound, balance[, vol[, pitch]])` | Changes a playing sound: stereo balance -128..127 (negative left), volume 0 loudest..255 silent (default 128) and pitch (default 0). Same as sh.sound.attributes. |
 | `sh.sfx_falloff_pitch_play(sound, x, y, z[, vol[, falloff[, pitch]]])` | Plays a sound at a position with a distance falloff and a pitch. |
 | `sh.sfx_flags_pitch_play(sound, x, y, z, vol, flags, pitch)` | sfx_flags_play with a pitch. |
 | `sh.sfx_flags_play(sound, x, y, z[, vol[, flags]])` | Plays a sound at a position with flags: 1 mono, 2 no distance attenuation, 4 update attributes. |
 | `sh.sfx_pitch_play(sound, x, y, z[, vol[, pitch]])` | Plays a sound at a position with a pitch. |
+| `sh.sfx_play_at_pos(sound, x[, y[, z[, vol[, pitch]]]])` | Plays a sound at a position with a pitch, as footsteps are played (vol 0 silent..255 full, default 128); the same as sh.sfx_pitch_play. Used for Cheryl's footsteps. |
 | `sh.sfx_stop(sound)` | Stops a sound. |
 | `sh.spawn(fn)` | Starts fn as a coroutine the host steps every tick (up to 256 alive); inside it use wait(), wait_frames() and wait_until(). |
 | `sh.state_set(sys_state)` | The next system state; 0 returns to gameplay and ends the handler. |
@@ -278,9 +299,11 @@ Flat functions: the vocabulary the base game's map event scripts are written in.
 | `sh.water_effect_disable()` | Turns the water effect off. |
 | `sh.water_effect_enable()` | Turns the water effect on. |
 | `sh.world_object_add(name)` | Adds a world object of the map by name to this frame's objects. |
+| `sh.world_object_pos_get(name) -> found, x, y, z` | The position of a world object of the loaded map by its symbol name; found is 1 when the object exists, else 0 with 0, 0, 0. |
+| `sh.world_object_pos_set(name, x, y, z) -> found` | Moves a world object of the loaded map, named by its symbol; 1 when the object exists, else 0. |
+| `sh.world_object_rot_y_get(name) -> angle` | The rotation about y of a world object of the loaded map by its symbol name; 0 when it does not exist. |
+| `sh.world_object_rot_y_set(name, angle) -> found` | Sets the rotation about y of a world object of the loaded map, named by its symbol; 1 when the object exists, else 0. |
 | `sh.xa_preload(idx)` | Prepares a streamed voice line for playing. |
-
-Not described yet: `sh.bg_img_transition(which, alpha)`, `sh.chara_bones_init(idx)`, `sh.cursor_draw(12 integers)`, `sh.game_state_update()`, `sh.game_warm_boot()`, `sh.held_item_attach(...)`, `sh.light_pos_set(...)`, `sh.light_rot_set(...)`, `sh.map_box_outline_draw(a0..a8)`, `sh.map_effects_init(a, b)`, `sh.map_effects_update(a, b, prim_type, "var", arg4, arg5)`, `sh.map_msg_audio(...)`, `sh.map_screen_marking_draw(mode, page, flag, …)`, `sh.map_screen_player_mark_draw(a, b, c, d)`, `sh.map_screen_vertex_draw(a, b, c)`, `sh.math_point_from_angle(x, y, z, angle, a2, a3)`, `sh.mouse_cursor_puzzle_override("x_var", "y_var")`, `sh.overlay_screen_set(step, file, reset)`, `sh.screen_fade_status_set(status)`, `sh.sfx_attributes_update(...)`, `sh.sfx_play_at_pos(...)`, `sh.world_object_pos_get(...)`, `sh.world_object_pos_set(...)`, `sh.world_object_rot_y_get(...)`, `sh.world_object_rot_y_set(...)`.
 
 ## sh.assets
 
@@ -306,23 +329,28 @@ The event camera and the camera's own state.
 | Function | What it does |
 | --- | --- |
 | `sh.camera.angle_speed_to_target(speed, angle, target, accel, max_speed, decel)` | The camera's new turning speed towards a target angle. |
-| `sh.camera.auto_return(...)` | Gives the camera back to the game's automatic control. |
+| `sh.camera.auto_return(warp)` | Gives the camera back to the game's automatic control: ends the script's camera position and aim (sh.camera.position, sh.camera.look_at) and restores the projection, unless the letterbox zoom of the bars is running. warp true jumps to the automatic view at once, false glides there. Same as sh.camera_auto_return. |
 | `sh.camera.exec()` | Runs one step of the camera now. |
 | `sh.camera.is_chase() -> bool` | True while the camera follows Harry on its own. |
 | `sh.camera.look(x, y, z, a0, a1, a2, a3, a4, a5, a6, warp)` | The point the event camera looks at: x, y, z in metres, the rest as camera_pos. |
-| `sh.camera.look_at(...)` | Sets the point the event camera looks at; a reference is a map variable name or a scratch vector. |
+| `sh.camera.look_at(ref, x, y, z, accel_x, accel_y, max_speed_x, max_speed_y, warp)` | The event camera turns to look at ref's position plus x, y, z (ref a map variable name or a reference such as "vec:1" or "pos:0", Harry's position; nil: x, y, z is the point itself). The angular accelerations and speed limits are Q12, 0 takes the default; warp true turns there at once. Same binding as sh.camera.look_at_now. |
+| `sh.camera.look_at_bone(bone_ref, rot_ref, pos_ref)` | For this frame the camera looks along a frame attached to a bone: the bone's world matrix composed with the local rotation (three Q12 angles in rot_ref, e.g. an svec:n) and offset (pos_ref, e.g. a vec:n). e.g. sh.camera.look_at_bone("player_bone:2", "svec:0", "vec:0") for a view from Harry's head. |
 | `sh.camera.look_at_height() -> q12` | The height of the point the camera looks at. |
+| `sh.camera.look_at_now(ref, x, y, z, accel_x, accel_y, max_speed_x, max_speed_y, warp)` | Same binding as sh.camera.look_at: the event camera turns to look at ref's position plus x, y, z (ref nil: x, y, z is the point itself); the angular accelerations and speed limits are Q12, 0 takes the default; warp true jumps there at once. |
+| `sh.camera.look_at_point_update()` | For the next camera step the view is taken from Harry's head bone (5 cm up, 30 cm ahead, turned back toward the body) instead of the camera's own matrix. |
 | `sh.camera.pos(x, y, z, a0, a1, a2, a3, a4, a5, a6, warp)` | The event camera's position: x, y, z in metres, a0..a6 the offsets, accelerations and speeds in Q12, warp jumps there at once. |
-| `sh.camera.position(...)` | Sets where the event camera moves to. |
+| `sh.camera.position(ref, x, y, z, accel_xz, accel_y, max_speed_xz, max_speed_y, warp)` | The event camera moves to ref's position plus x, y, z (ref a map variable name or a reference such as "vec:0" or "pos:0", Harry's position; nil: x, y, z is the point itself). Accelerations and speed limits are Q12, 0 takes the default; warp true jumps there at once. Same binding as sh.camera.position_now. |
+| `sh.camera.position_now(ref, x, y, z, accel_xz, accel_y, max_speed_xz, max_speed_y, warp)` | Same binding as sh.camera.position: the event camera moves to ref's position plus x, y, z (ref nil: x, y, z is the point itself); accelerations and speed limits are Q12, 0 takes the default; warp true jumps there at once. |
+| `sh.camera.projection(distance)` | Sets the camera's projection distance (the screen distance, 16-bit; larger zooms in), as the projection value of a cutscene camera returns it. |
 | `sh.camera.self_view_enabled()` | True when the "view mode" option is Self View. |
 | `sh.camera.set_user_max_speed_xz(value)` | Sets: the largest horizontal speed of the script's camera. |
 | `sh.camera.set_user_max_speed_y(value)` | Sets: the largest vertical speed of the script's camera. |
 | `sh.camera.user_max_speed_xz() -> value` | The largest horizontal speed of the script's camera. |
 | `sh.camera.user_max_speed_y() -> value` | The largest vertical speed of the script's camera. |
+| `sh.camera.user_target(pos_ref[, params_ref[, warp]])` | Gives the camera to the script and sends it towards the position in pos_ref; params_ref nil uses the script camera's default speeds; warp true jumps there at once. |
+| `sh.camera.user_watch(pos_ref[, params_ref[, warp]])` | The script's camera looks at the point in pos_ref; params_ref nil uses the default turn speeds; warp true turns there at once. |
 | `sh.camera.view_button_active()` | The look-view request of this frame ("view control: reverse" flips the held button). |
 | `sh.camera.view_button_was_active()` | The look-view request of the frame before. |
-
-Not described yet: `sh.camera.look_at_bone(...)`, `sh.camera.look_at_now(...)`, `sh.camera.look_at_point_update(...)`, `sh.camera.position_now(...)`, `sh.camera.projection(...)`, `sh.camera.user_target(...)`, `sh.camera.user_watch(...)`.
 
 ## sh.chara
 
@@ -343,7 +371,10 @@ Character types of the loaded map: spawning, their loads and behaviours.
 
 ## sh.collision
 
-Not described yet: `sh.collision.flag_bits_clear(...)`, `sh.collision.flag_bits_set(...)`.
+| Function | What it does |
+| --- | --- |
+| `sh.collision.flag_bits_clear(bits)` | Disables the collision groups in the bit mask (16 bits); bit 0, the map geometry, always stays on. Used by maps to switch parts of their collision, e.g. sh.collision.flag_bits_clear(0xFFFF) before setting the groups of a state. |
+| `sh.collision.flag_bits_set(bits)` | Enables the collision groups in the bit mask (16 bits; bit 0 the map geometry, the others parts of the map that switch on and off). |
 
 ## sh.combat
 
@@ -382,8 +413,9 @@ Cutscenes: the letterbox, the tracks of a cutscene file, the cutscene clock.
 
 | Function | What it does |
 | --- | --- |
-| `sh.cutscene.border_reset(...)` | Removes the cutscene's black bars. |
-| `sh.cutscene.border_show(...)` | Shows the cutscene's black bars. |
+| `sh.cutscene.border_reset()` | Removes the cutscene's black bars at once, without a fade (border state 0, which then settles to idle). Same as sh.cutscene_border(0). |
+| `sh.cutscene.border_show()` | Shows the cutscene's black bars at once, without a fade (border state 20). Same as sh.cutscene_border(20). |
+| `sh.cutscene.border_state() -> state` | The state of the cutscene's black bars: 0 none, 18 fading in, 20 shown, 22 fading out (as sh.cutscene_border). |
 | `sh.cutscene.camera(t, buf, pos_ref, look_ref)` | Moves the camera as the cutscene has it at time t. |
 | `sh.cutscene.camera_target(pos_ref, look_ref, angle_ref, t, buf) -> projection` | Writes the cutscene camera's position and look-at point at time t into references. |
 | `sh.cutscene.chara(slot, name, t, buf)` | Puts a character in the pose of a cutscene track at time t. |
@@ -391,11 +423,10 @@ Cutscenes: the letterbox, the tracks of a cutscene file, the cutscene clock.
 | `sh.cutscene.light(t, buf[, light, target])` | The light follows the cutscene's light tracks at time t ("LIGHT" and "L_INT" unless named). |
 | `sh.cutscene.load(path, buf) -> 1 or 0` | Loads convert/cutscenes/<path>.dms.json into a buffer slot to play at once (a mod's own cutscene). |
 | `sh.cutscene.prepare(buf)` | Makes the cutscene read into a file buffer ready. |
+| `sh.cutscene.set_border_state(state)` | Sets the state of the cutscene's black bars: 18 fades them in, 20 shows them at once, 22 fades them out, 0 removes them (as sh.cutscene_border). |
 | `sh.cutscene.timer_advance(timer_ref, rate, start, end, hold_at_end, advance_step)` | Runs a cutscene clock inside a window; past its end the event steps on when advance_step is set. |
 | `sh.cutscene.transform(name, t, buf) -> x, y, z, rx, ry, rz` | The pose of a cutscene track at time t. |
 | `sh.cutscene.transform_to(pos_ref, rot_ref, name, t, buf)` | Writes a track's position and rotation at time t into two references. |
-
-Not described yet: `sh.cutscene.border_state(...)`, `sh.cutscene.set_border_state(...)`.
 
 ## sh.effects
 
@@ -403,6 +434,11 @@ Effect pools and glow fields of the maps.
 
 | Function | What it does |
 | --- | --- |
+| `sh.effects.bolt_pool_attach(name, owner, x, z)` | Attaches a bolt pool of effects/bolt_pools.json to an owner of its "owners" list with its origin around the world point x, z (Q12); every live bolt ends. Map event step. |
+| `sh.effects.bolt_pool_update(name)` | Runs and draws one frame of a bolt pool of effects/bolt_pools.json. |
+| `sh.effects.fire_pool_attach(name)` | Puts one flame of a fire pool (effects/fire_pools.json) on each bone of the skeleton it burns; draw them with sh.effects.fire_pool_draw_attached. |
+| `sh.effects.fire_pool_attached_reset(name)` | Clears the attached flames of a fire pool (effects/fire_pools.json). |
+| `sh.effects.fire_pool_draw_attached(name, slot)` | Draws the attached flames of a fire pool on the bones of the character in slot this frame (nothing when the slot has no skeleton). Used for Dahlia burning in the final map. |
 | `sh.effects.glow_field_add_bones(name, pos_ref, bones_ref, timer_ref)` | Adds an emitter that follows bones to a glow field. |
 | `sh.effects.glow_field_add_flash(name, timer_ref)` | Adds a flash driven by a timer to a glow field. |
 | `sh.effects.glow_field_add_point(name, pos_ref, rot_ref)` | Adds a point emitter to a glow field of effects/glow_fields.json. |
@@ -414,11 +450,13 @@ Effect pools and glow fields of the maps.
 | `sh.effects.glow_field_emit(name)` | Runs a glow field's emitters. |
 | `sh.effects.glow_field_remove(name, kind)` | Removes the emitters of one kind from a glow field. |
 | `sh.effects.glow_field_reset(name)` | Resets a glow field. |
+| `sh.effects.heat_field_spawn(name, dx, dy, dz, count)` | Throws up to count (0..4096) particles of a heat field (effects/heat_fields.json) around a point given relative to the field's origin. |
+| `sh.effects.heat_field_start(name, x, y, z)` | Places a heat field of effects/heat_fields.json at a world point, clears it and throws its particles; run it each frame with sh.effects.heat_field_update. |
+| `sh.effects.heat_field_start_between(name, x0, y0, z0, x1, y1, z1)` | Places a heat field of effects/heat_fields.json between two world points, turned from the first towards the second, and starts it. |
+| `sh.effects.heat_field_update(name[, advance])` | Runs and draws one frame of a heat field; advance false (default true) keeps its particles still. |
 | `sh.effects.slot_free(type, count)` | Frees the slots of an effect type among the first count slots. |
 | `sh.effects.slot_y_add(type, dy, count)` | Moves the slots of an effect type among the first count slots up by dy. |
 | `sh.effects.smoke_column_start()` | Starts the map's smoke column. |
-
-Not described yet: `sh.effects.bolt_pool_attach(...)`, `sh.effects.bolt_pool_update(...)`, `sh.effects.fire_pool_attach(...)`, `sh.effects.fire_pool_attached_reset(...)`, `sh.effects.fire_pool_draw_attached(...)`, `sh.effects.heat_field_spawn(...)`, `sh.effects.heat_field_start(...)`, `sh.effects.heat_field_start_between(...)`, `sh.effects.heat_field_update(...)`.
 
 ## sh.engine
 
@@ -435,86 +473,245 @@ Characters as the behaviour scripts of `gamedata/chara/` see them: spawning, bon
 | Function | What it does |
 | --- | --- |
 | `sh.entity.aabb_visible(x0, x1, y0, y1, z0, z1) -> 1 or 0` | Whether a box is inside the camera's view. |
+| `sh.entity.aim_assist_find(x, y, z, fx, fy, fz, range) -> npc, ax, ay, az` | The alternate (TPS) camera's aim assist: from the camera point along the Q12 unit forward vector, picks the live enemy within range whose body the aim snaps to. Returns its NPC game index (-1 none; 0..npc_slot_count-1, not a slot) and the aim point on its vertical axis. |
+| `sh.entity.angles_between(ax, ay, az, bx, by, bz) -> packed` | The direction from point a to point b packed in one number: the low 16 bits are the heading (atan2 of dx, dz), the high 16 bits the elevation (atan2 of the horizontal distance and dy). Used by the Air Screamer's flight code. |
 | `sh.entity.anim(slot) -> clip, phase, keyframe, time` | The state of the character's clip. |
 | `sh.entity.anim_play(slot[, frozen])` | Steps the clip; frozen steps it without time passing. |
 | `sh.entity.anim_set(slot, status[, time])` | Sets the clip table status directly. |
+| `sh.entity.anim_status_handover(slot, unused, pose, color)` | Lays the blood pool under the character's body for death pose pose (a row of "body_pools" in gamedata/effects/combat_effects.json) in blood colour kind color; the second argument is ignored. Nothing happens with the short blood option. Used by the Air Screamer's behaviour when it dies stunned. |
 | `sh.entity.anim_status_set(slot, status, kf)` | Switches the character to a clip status at a keyframe. |
 | `sh.entity.anim_step(slot)` | One tick of the character's clip table entry. |
+| `sh.entity.any_npc_active() -> 1 or 0` | 1 when any enemy group currently has an NPC slot assigned (some NPC is busy in a group), else 0. Used by the Puppet Nurse and Stalker behaviours. |
 | `sh.entity.attack(slot, arm, weapon_attack, x, y, z, target, angle_y, angle_x) -> result` | An attack the engine resolves; -1 when it misses. |
 | `sh.entity.attack_number(name) -> number` | The row of config/attacks.json by its name ("StalkerLunge"); take it once when the script loads. |
+| `sh.entity.attack_sound_class(attack) -> class` | The hurt-sound class of an attack row (0, 2, 4 or 5), which picks the damage sound Harry makes when the attack hits him; 0 for an unknown attack. Used by Harry's damage script. |
 | `sh.entity.bone(slot, i) -> x, y, z` | The world position of a bone in geometry units (256 = 1 m). |
 | `sh.entity.bone_count(slot) -> count` | The number of bones of the character's skeleton. |
+| `sh.entity.bone_flag_set(slot, bone, value)` | Writes the bone's world-matrix cache word; 0 marks its world matrix stale so it is recomputed. Behaviours call it as bone_flag_set(slot, 0, 0) after placing the root bone. |
+| `sh.entity.bone_matrix_scale(slot, bone, scale)` | Multiplies every element of the bone's local rotation matrix by the Q12 factor scale (4096 = unchanged), scaling the bone uniformly. Used by the Puppet Nurse behaviour to size the body from its stats entry. |
+| `sh.entity.bone_multiply(slot, bone, m00, m01, m02, m10, m11, m12, m20, m21, m22)` | Turns a bone further: its rotation matrix is multiplied on the right by the 3x3 matrix m (row-major, Q12 with 4096 = 1.0, 16-bit entries). Used by the Air Screamer's behaviour to bend its wings and body. |
+| `sh.entity.bone_point(slot, bone, x, y, z) -> wx, wy, wz` | Transforms the point (x, y, z) of the bone's own space into the world, both in geometry units (256 = 1 m); the bone's world matrix is brought up to date first. Works for Harry (slot 0) too, e.g. sh.entity.bone_point(0, bone, 0, 0, 0) for a hand's position. |
+| `sh.entity.bone_points(slot, bone, n, x0, y0, z0[, x1, y1, z1]) -> x0, y0, z0[, x1, y1, z1]` | Transforms one or two (n) points from the bone's space (geometry units, 256 = 1 m) into world positions (Q12), recomputing the bone's world matrix if stale. Used by the Air Screamer behaviour. |
+| `sh.entity.bone_rotate(slot, bone, rx, ry, rz)` | Turns the bone's local rotation further by the angles (order ZXY, as a character's rotation), on top of the clip's pose: a head, arm or spine that follows a target. Call it inside the character's behaviour after the pose is computed. |
+| `sh.entity.bone_rotate_xyx(slot, bone, rx, ry, rz)` | Turns the bone's local rotation further in its own space by the matrix Rz * Ry * Rx of the three angles (the name is historical). Used by the Air Screamer behaviour. |
+| `sh.entity.bone_rotation_set(slot, bone, rx, ry, rz)` | Replaces the bone's local rotation with the one built from the three angles (the game's ZXY order). Behaviours set the root bone (0) from the character's rotation with it. |
+| `sh.entity.bone_scale(slot, bone, x, y, z)` | Scales the columns of the bone's local rotation matrix by the Q12 factors x, y, z (4096 = unchanged) and marks the skeleton's root stale so world matrices are recomputed. |
+| `sh.entity.bone_scale_xyz(slot, bone, sx, sy, sz)` | Scales the rows of a bone's rotation matrix by sx, sy, sz (Q12, 4096 = 1.0), e.g. sh.entity.bone_scale_xyz(slot, 0, 4608, 4608, 4608) draws the model 1.125 times as large. Used by the Air Screamer's behaviour. |
+| `sh.entity.bone_translation_set(slot, bone, x, y, z)` | Sets the bone's local translation in geometry units (256 = 1 m); behaviours place the root bone at the character's position shifted right by 4, e.g. sh.entity.bone_translation_set(slot, 0, x >> 4, y >> 4, z >> 4). |
+| `sh.entity.bone_turn(slot, bone, rx, ry, rz)` | Turns the bone's local rotation by the angles (ZXY order) in its parent's space (R * M), unlike sh.entity.bone_rotate which turns it in its own space. Used by the Romper behaviour to twist its body. |
+| `sh.entity.bone_world_translation(slot, bone) -> x, y, z` | The bone's world position in geometry units (256 = 1 m) as last computed by the skeleton update; nothing is recomputed. Used by the Monster Cybil behaviour for its gun's aim point. |
+| `sh.entity.boss_aim_lead() -> lead_x, lead_z` | The aim lead the last sh.entity.boss_fx_track computed: Harry's movement since the previous track scaled by the bolt pool's lead gain (x, z, Q12). Used by the Incubus and Unknown23 behaviours to aim bolts ahead of Harry. |
+| `sh.entity.boss_fx_arc(x, y, z, to_x, to_y, to_z)` | Spawns a short lightning arc (spawner "arc" of the "BossBolts" pool, gamedata/effects/bolt_pools.json) from the point towards the target point. Does nothing unless the map's overlay.json lists the running behaviour's type in "character_effects" (map7_s03). |
+| `sh.entity.boss_fx_arc_wide(x, y, z, to_x, to_y, to_z)` | Spawns a wide lightning arc (spawner "arc_wide" of the "BossBolts" pool) from the point towards the target point. Does nothing unless the map's overlay.json lists the running behaviour's type in "character_effects" (map7_s03). |
+| `sh.entity.boss_fx_attach(slot)` | Makes the boss lightning and fire follow this character's position and bones, as the bolt pool owner named like the running behaviour's type (Incubus or Unknown23); every bolt ends and the "BossFire" pool starts empty. Does nothing unless the map's overlay.json lists the running behaviour's type in "character_effects" (map7_s03). |
+| `sh.entity.boss_fx_bolt(x, y, z, to_x, to_y, to_z)` | Spawns a lightning bolt (spawner "bolt" of the "BossBolts" pool) that lobs from the point and strikes the target point, with the pool's sounds. Does nothing unless the map's overlay.json lists the running behaviour's type in "character_effects" (map7_s03). |
+| `sh.entity.boss_fx_bolt_player(x, y, z, dx, dy, dz)` | Spawns a lightning bolt (spawner "bolt_player") from the point that strikes Harry's chest moved by (dx, dy, dz), e.g. the lead from sh.entity.boss_aim_lead. Does nothing unless the map's overlay.json lists the running behaviour's type in "character_effects" (map7_s03). |
+| `sh.entity.boss_fx_draw(armed)` | Steps and draws the boss lightning and fire for this tick; they run while the map variable boss_fx_time is not 0, and with armed = 1 also outside it. Does nothing unless the map's overlay.json lists the running behaviour's type in "character_effects" (map7_s03). |
+| `sh.entity.boss_fx_fire(x, y, z, palette, delay, scale)` | Spawns a fire glow of the "BossFire" pool (gamedata/effects/fire_pools.json) at the point; palette is the palette row offset, scale Q12 with 4096 = 1.0. Does nothing unless the map's overlay.json lists the running behaviour's type in "character_effects" (map7_s03). |
+| `sh.entity.boss_fx_flash(x, y, z)` | Spawns a lightning flash (spawner "flash" of the "BossBolts" pool) at the point. Does nothing unless the map's overlay.json lists the running behaviour's type in "character_effects" (map7_s03). |
+| `sh.entity.boss_fx_spark(x, y, z, bone)` | Spawns lightning crackling around the point (spawner "spark" of the "BossBolts" pool); bone is the owner's bone the closing arc returns to. Does nothing unless the map's overlay.json lists the running behaviour's type in "character_effects" (map7_s03). |
+| `sh.entity.boss_fx_track()` | Measures Harry's movement since the last call for the bolts' aim lead (read it with sh.entity.boss_aim_lead); call it once a tick. Does nothing unless the map's overlay.json lists the running behaviour's type in "character_effects" (map7_s03). |
+| `sh.entity.camera_look_at_y(y)` | Sets the height of the point the camera looks at. Used by the Incubus behaviour to follow the boss's chest. |
 | `sh.entity.chara(slot) -> id` | The character type in the slot. |
+| `sh.entity.chara_param_int(chara_id, name, fallback) -> value` | An integer parameter of a character type's data by name; fallback when the type has no such parameter. Integer counterpart of sh.entity.chara_param_q12. |
+| `sh.entity.chara_param_q12(chara_id, name, fallback) -> value` | A parameter of a character type's data by name as Q12; fallback when the type has no such parameter. Same as sh.chara_param_q12. |
+| `sh.entity.chara_spawn(chara_id, spawn_flags, x, z, yaw, state_step) -> slot` | Spawns a character like sh.chara_spawn, with spawn_flags masked to 0..31, after clearing bit spawn_flags of the scene's spawned-groups mask; returns the slot, -1 when it could not be placed. Used by the Air Screamer's behaviour to call reinforcements. |
+| `sh.entity.clear_heading(slot, distance, heading) -> heading` | Probes fifteen headings around `heading` (one random draw each) and returns the clear one nearest to it, i.e. the smallest turn whose path of `distance` from the character meets no wall; 4096 when every candidate is blocked. Inside a character behaviour. |
 | `sh.entity.clip(slot, name) -> index` | The index of a clip by name; -1 when the character has none. |
 | `sh.entity.clip_duration(slot, status) -> q12` | The duration of a clip table entry. |
 | `sh.entity.clip_duration_set(slot, status, q12)` | Sets the duration of a clip table entry. |
 | `sh.entity.clip_end(slot, status) -> keyframe` | The last keyframe of a clip table entry. |
+| `sh.entity.clip_end_set(slot, status, keyframe)` | Sets the last keyframe of the character's clip table entry `status` (0..255) in its active table; errors when it has no clip table. The counterpart of sh.entity.clip_start_set. |
 | `sh.entity.clip_info(slot, status) -> first, last, variable_speed, speed, link` | A clip table entry. |
+| `sh.entity.clip_link_set(slot, status, end_keyframe, link_status)` | Changes the character's clip table entry `status`: it now ends at `end_keyframe` and hands over to `link_status` (Harry's blend clip carries the legs into the next cycle this way). Errors on a bad slot, a missing clip table or a status out of range. |
 | `sh.entity.clip_start(slot, status) -> keyframe` | The first keyframe of a clip table entry. |
+| `sh.entity.clip_start_set(slot, status, keyframe)` | Sets the first keyframe of the character's clip table entry `status` (0..255) in its active table, e.g. so a recoil clip resumes from the keyframe a hit interrupted; errors when it has no clip table. |
+| `sh.entity.clip_table_attach(slot[, index])` | Makes the character's type clip table its active one (dropping any map clip table); a type with several tables picks one by `index` (default 0). Called by enemy behaviours when they start; errors when the type has no clip table. |
+| `sh.entity.clip_table_set(slot)` | Makes the character play from its own type's first clip table again; only the base table pointer changes, the map clip table stays. Used by the Monster Cybil behaviour. |
+| `sh.entity.clip_variable(slot, status) -> 1 or 0` | 1 when the clip table entry for status (in the character's active table) has a variable speed, which comes from a function its own behaviour installs, so only that behaviour can play it; errors on a status out of range. |
 | `sh.entity.collide(slot, dx, dy, dz)` | Moves the character by a step against walls and other characters. |
+| `sh.entity.collider_set(slot, i, x, y, z, bottom, top, radius)` | Sets extra collision cylinder i (0..3) attached with sh.entity.colliders_attach: its position, bottom and top (16-bit) and radius (16-bit). The cylinders are shared by every character that attached them. Used by the Twinfeeler behaviour. |
+| `sh.entity.colliders_attach(slot, count)` | Gives the character count (0..15, at most 4 are set) extra collision cylinders that push Harry away, filled with sh.entity.collider_set. Used by the Twinfeeler behaviour. |
 | `sh.entity.collision_state(slot) -> state` | The character's 4-bit collision state. |
 | `sh.entity.create(chara, x, z, rot_y[, state[, ai]]) -> slot` | Creates a character on the ground at x, z; -1 when it cannot be placed. ai is "auto", "full", "fallback" or "none". |
 | `sh.entity.darkness_at(x, y, z) -> 0..255` | How dark a point of the world is. |
-| `sh.entity.effect_spawn(slot, x, y, z, kind, variant)` | Spawns a character effect at a point. |
+| `sh.entity.effect_spawn(slot, x, y, z, strength, color)` | Spawns a character effect at a point. |
 | `sh.entity.enemy_defeated(slot)` | Marks the enemy as defeated: it does not come back. |
 | `sh.entity.engine_spawn(slot) -> 1 or 0` | 1 when the engine created the character (console, menu, create), not the map's room spawner. |
+| `sh.entity.event_npc(i) -> slot` | The NPC slot held in the scene's group NPC entry i (0..3): 0 the character grabbing Harry from the front, 1 from behind; -1 when none. |
 | `sh.entity.exists(slot) -> 1 or 0` | 1 when the slot holds a character. |
+| `sh.entity.file_queue_ready() -> 1 or 0` | Reads the queued files (a bounded drain) and answers 1 once the file queue is empty, 0 while something is still pending. Same work as sh.load.chunks. |
+| `sh.entity.floatstinger_acid(x0, y0, z0, x1, y1, z1)` | Spits an acid drop from the first point toward the second. Only maps whose header has the acid drawer (the Floatstinger boss maps) show it; elsewhere nothing happens. Internal: part of the Floatstinger's script; mods should not rely on it. |
+| `sh.entity.floatstinger_flap_speed() -> speed` | The wing-flap speed of the Floatstinger's hover clip (keyframes per second, Q12); shared by every Floatstinger and kept across map loads. Internal: part of the Floatstinger's script; mods should not rely on it. |
+| `sh.entity.floatstinger_set_flap_speed(speed)` | Sets the shared wing-flap speed of the Floatstinger's hover clip (keyframes per second, Q12), read back by sh.entity.floatstinger_flap_speed. Internal: part of the Floatstinger's script; mods should not rely on it. |
+| `sh.entity.floatstinger_trail(i) -> x, y, z` | Entry i (0 newest .. 7 oldest) of the shared trail of Harry's positions on the last eight fighting ticks. Internal: part of the Floatstinger's script; mods should not rely on it. |
+| `sh.entity.floatstinger_trail_push(x, y, z)` | Pushes a position as the newest entry of the shared eight-entry trail of Harry's positions; the oldest entry drops off. Internal: part of the Floatstinger's script; mods should not rely on it. |
+| `sh.entity.flyby_active() -> flag` | The map variable air_screamer_flyby of map0_s01 (not 0 while the map's fly-by event moves the Air Screamer along its cutscene path); 0 on other maps. |
 | `sh.entity.footstep_sfx(ground_type[, chara_id]) -> sound, walk_pitch, run_pitch` | The footstep sound for a ground type from the data. |
+| `sh.entity.footstep_sound(slot, ground_type, fallback) -> sfx` | The step sound of the character's type on a ground type from its footsteps table in the character data, or fallback when the table has none; nothing is played and no pitch jitter is drawn. Used by the Hanged Scratcher behaviour. |
 | `sh.entity.get(slot, field) -> value` | A field of the character's record by name (control_state, state_step, anim_status, pos_x, rot_y, move_speed, health, flags, ...). |
+| `sh.entity.grab_escape_count(kind) -> presses` | How many presses free Harry from a grab of that kind at the current difficulty (gamedata/config/gameplay.json): 0 on the floor, 1/2 pinned front/back, 3/4 torso, 5/6 legs, 7/8 neck. |
+| `sh.entity.grab_fallback_playable(frontal) -> playable` | 1 when the ordinary torso hit reaction that stands in for a refused grab has a row on the current map, else 0. frontal: 1 when the attack came from the front. |
+| `sh.entity.grab_playable(attack, frontal) -> playable` | 1 when every reaction animation of the grab chain `attack` starts has a row in the current map's table of Harry's reactions, else 0 (the grab should then fall back to an ordinary hit); an attack that is no grab is always 1. frontal: 1 when it came from the front. |
 | `sh.entity.ground_at(x, z) -> y` | The ground under a point. |
 | `sh.entity.ground_height(x, z) -> y` | The height of the ground under a point. |
 | `sh.entity.ground_kind(x, z) -> kind` | The kind of the collision cell under a point. |
 | `sh.entity.harry(name) -> value` | A value of Harry's state outside his record (lower_body, upper_body, state, aiming, weapon_attack, ammo, ...). |
+| `sh.entity.harry_anim_flags_set(flags)` | ORs the animation flags into both halves of Harry's model (legs and upper body); bit 0 is the unlocked flag that lets the clips advance. Harry only. |
+| `sh.entity.harry_anim_playback_state() -> state` | How Harry's current clip plays, as answered by anim_playback_state of gamedata/chara/Harry/scripted.lua (1: it plays once, so a scene can wait for it); 0 when that script cannot run. Internal: part of Harry's script; mods should not rely on it. |
 | `sh.entity.harry_bone_world(bone) -> x, y, z` | The world position of one of Harry's bones. |
+| `sh.entity.harry_clip_duration(status) -> duration` | The duration (speed) of Harry's clip `status` (Q12; negative plays backwards): statuses below 76 are the base table's, higher ones the map's own clips; 0 when there is no such entry. |
+| `sh.entity.harry_clip_playback(status) -> kind, first, last` | How Harry's clip `status` plays (1 once, 2 linear blend, 0 other) and its first and last keyframes; statuses below 76 are the base table's, higher ones the map's own clips. 0, 0, 0 when there is no such entry. |
+| `sh.entity.harry_collision_state_reset(restore)` | For map scripts: runs collision_state_reset of gamedata/chara/Harry/state.lua with restore as a boolean (1 or 0); errors when Harry's script cannot run it. Used by map6_s04's events. |
+| `sh.entity.harry_cutscene_pose_update()` | Rebuilds the root matrix of Harry's cutscene skeleton from his rotation so the map's skeleton update reads it; does nothing outside the cutscene tick. Internal: part of Harry's script; mods should not rely on it. |
+| `sh.entity.harry_cutscene_root_set(x, y, z)` | Places the root of Harry's cutscene skeleton at a world point (Q12 in, stored in geometry units); does nothing outside the cutscene tick. Internal: part of Harry's script; mods should not rely on it. |
+| `sh.entity.harry_cutscene_weapon_effect(attack, angle_a, angle_b)` | Spawns the gun's shot effect (muzzle flash, smoke) of weapon attack `attack` at Harry's cutscene skeleton, the two angles turning the flash sprite (the cutscene script passes a pitch, then Harry's rot_y); does nothing outside the cutscene tick. Internal: part of Harry's script; mods should not rely on it. |
+| `sh.entity.harry_damage_hook()` | Lets mods' player damage handlers see the hit about to be deducted (Harry's damage amount and attacker) and change or cancel it; the record's damage amount becomes what they decided. Without a handler nothing changes. Called by Harry's damage script. |
+| `sh.entity.harry_damage_rumble(amount)` | Rumbles the pad for damage of that size (Q12 health). |
 | `sh.entity.harry_game_over()` | Ends the game: Harry is dead. |
+| `sh.entity.harry_ground_tilt(x, z) -> tilt_x, tilt_z` | The ground's slope at the world point (x, z) as two angles (about X and about Z). |
+| `sh.entity.harry_held_item_attach(part, joint)` | Attaches the held item model to Harry's model bone part + joint * 16 (the low nibble is the mesh part, the joint above it); Harry's scene scripts pass joint 1. |
+| `sh.entity.harry_held_item_hide()` | Hides the model of the item in Harry's hand. |
+| `sh.entity.harry_held_item_previous()` | Sets the held item model back to the one of Harry's current weapon attack (after a scene showed another item). |
+| `sh.entity.harry_held_item_show()` | Shows the model of the item in Harry's hand. |
+| `sh.entity.harry_light_angle() -> angle` | The yaw of the world light's direction (Q12 angle); Harry's idle state copies it into his quick-turn heading, as the original does. |
+| `sh.entity.harry_path_angle() -> angle` | The end heading of the scripted walk while path_walk of Harry's scripted.lua runs; 0 otherwise. Internal: part of Harry's script; mods should not rely on it. |
+| `sh.entity.harry_path_point(i) -> x, y, z` | Point i of the scripted walk while path_walk of Harry's scripted.lua runs (0, 0, 0 outside it). Like the original, reading one point past the last is allowed. Internal: part of Harry's script; mods should not rely on it. |
+| `sh.entity.harry_pin_get() -> x, z, angle` | Where the grabbing monster holds Harry (x, z) and its facing, while pin_update of Harry's scripted.lua runs; 0, 0, 0 otherwise. Internal: part of Harry's script; mods should not rely on it. |
+| `sh.entity.harry_pin_set(x, z)` | Moves the grabbing monster's pin to (x, z) (the monster follows), while pin_update of Harry's scripted.lua runs; does nothing otherwise. Internal: part of Harry's script; mods should not rely on it. |
+| `sh.entity.harry_player_anim_lock()` | Locks Harry's clips (clears the unlocked animation flag on both model halves) through anim_lock of his scripted.lua; sh.entity.harry_anim_flags_set(1) unlocks them again. |
+| `sh.entity.harry_pose_matrix_update()` | Rebuilds the local rotation of Harry's root bone from his rotation and marks its world matrix stale. Harry's tick calls it at the end of its update. |
+| `sh.entity.harry_push_total() -> total` | The shove gathered so far by the Split Head's push (the boss map's own word, or the engine's own counter for a Split Head spawned off its maps); 0 when there is none. Internal: part of Harry's script; mods should not rely on it. |
+| `sh.entity.harry_push_vector() -> x, z` | This tick's shove of the Split Head (x, z) while push_update of Harry's scripted.lua runs; 0, 0 otherwise. Internal: part of Harry's script; mods should not rely on it. |
+| `sh.entity.harry_pusher() -> slot` | The slot of the character pushing Harry while push_update runs: 0 for the boss map's own push, else an engine-spawned Split Head off its maps. Internal: part of Harry's script; mods should not rely on it. |
+| `sh.entity.harry_reaction_row(id) -> row, first, last` | Finds Harry's reaction `id` (packed anim << 1 \| active) in the current map's table of reactions: its row index and first and last keyframes; -1, 0, 0 when the map has none. Used to check a grab can play (e.g. the Monster Cybil's neck grab). |
+| `sh.entity.harry_reactions_ensure(chara_id[, hostile]) -> missing` | Makes the Harry reactions a character type's attacks need (character.json "harry_reactions"; with reactions.json "hostile" when hostile is 1) playable on the current map by loading them from their own maps. Returns how many stay missing (0 all playable, -1 the data is unreadable). |
+| `sh.entity.harry_set_push_total(total)` | Sets the shove gathered so far by the Split Head's push (see sh.entity.harry_push_total). Internal: part of Harry's script; mods should not rely on it. |
+| `sh.entity.harry_set_weapon_stash(attack)` | Stores the weapon attack put aside while a scene empties Harry's hand (one byte of the map; -1 none). Internal: part of Harry's script; mods should not rely on it. |
+| `sh.entity.harry_state_reset()` | Resets Harry's state machine: state, upper and lower body back to none, the state steps, inputs, aiming, flex, pending attack, dead and damage-disabled flags cleared, the held weapon model reset. |
+| `sh.entity.harry_wall_detect(dx, dy, dz[, own]) -> mx, my, mz, floor_height, floor_type` | Cuts Harry's move (dx, dy, dz) by the walls and returns the allowed move, the floor height and the floor type; own 1 keeps the result in the map's own result block (when it has one), else the shared one. |
+| `sh.entity.harry_wall_floor_set(own, height)` | Overwrites the floor height kept in the wall result block that sh.entity.harry_wall_detect filled (own 1: the map's own block). |
+| `sh.entity.harry_weapon_clip(i) -> first, ready` | The first keyframe of Harry's weapon clip i and the keyframe it is ready at (aim up, swing done); 0, 0 for a clip past the table (a map's own clip in use). |
+| `sh.entity.harry_weapon_effect(attack, angle_a, angle_b)` | Spawns the weapon's effect (muzzle flash and smoke, the gas weapons' exhaust) at Harry's bones for weapon attack `attack`; the two angles turn the flash sprite (the combat script passes the clamped pitch, then the yaw). Nothing for a weapon without effect. |
+| `sh.entity.harry_weapon_stash() -> attack` | The weapon attack put aside while a scene empties Harry's hand (signed byte of the map; -1 none). Internal: part of Harry's script; mods should not rely on it. |
 | `sh.entity.has_ai(slot) -> running, kind` | 1 when the slot runs a behaviour this tick; kind: 1 the map's AI, 2 its own, 3 the fallback, 4 none, 0 a character of the map. |
 | `sh.entity.heading_toward(slot, dist, x, z, span, nearest) -> angle` | A heading towards a point that avoids obstacles. |
 | `sh.entity.health(slot) -> q12` | The character's health. |
+| `sh.entity.hyper_blaster_beam(x, y, z, yaw, pitch)` | Draws the Hyper Blaster's beam this frame from the point along yaw and pitch, as long as the current attack's reach, in the colour chosen by the special items picked up; nothing on a map without the beam effects. |
 | `sh.entity.in_active_cell(x, z) -> 1 or 0` | Whether the point is in a loaded cell of the map. |
+| `sh.entity.inventory_count_set(item, count)` | Sets the count of every inventory slot holding the item (its run-time number, see sh.entity.item_number). |
+| `sh.entity.inventory_slot_count(slot) -> count` | The count of the item in inventory slot `slot` (an index of the save's item list, not a character slot); errors when out of range. |
+| `sh.entity.inventory_slot_count_set(slot, count)` | Sets the count of the item in inventory slot `slot` (an index of the save's item list, not a character slot); errors when out of range. |
 | `sh.entity.item_number(name) -> number` | The number of an item by name. |
 | `sh.entity.keyframe_passed(slot, from_time, kf) -> 1 or 0` | 1 when keyframe kf lies between from_time and the clip's current time. |
+| `sh.entity.map_clip_start(i) -> keyframe` | The first keyframe of the current map's own clip i for Harry (status minus 76); 0 when the map has none. |
 | `sh.entity.map_var(name) -> value` | A map variable by name. |
 | `sh.entity.max_health() -> q12` | Harry's maximum health (gameplay.json). |
+| `sh.entity.max_saturation() -> saturation` | The cap of Harry's health saturation, the pool that keeps refilling his health after a health item (gamedata/config/gameplay.json player.max_saturation, Q12). |
+| `sh.entity.mod_attack(attack) -> weapon, input, gun` | Decodes a weapon attack: the weapon number a mod's weapon row belongs to (-1: an attack of the original game), its input (0 tap, 1 hold, 2 multitap) and 1 when it is a gun's row, else 0. |
+| `sh.entity.model_bone_hide(slot, node)` | Stops drawing bone node node (0..55) of the character type's model, for every character of that type, until sh.entity.model_bones_show. Used by the Twinfeeler behaviour to hide segments under the floor. |
+| `sh.entity.model_bones_show(slot)` | Draws every bone node of the character type's model again (undoes sh.entity.model_bone_hide for all characters of that type). |
+| `sh.entity.monster_cybil_anim_step(slot, part, bone_mask)` | Plays one tick of the boss's clip for one half: part 0 the legs (the character's own model), 1 the upper body model, limited to the bones set in bone_mask. Internal: part of Monster Cybil's script; mods should not rely on it. |
+| `sh.entity.monster_cybil_upper(name) -> value` | A field of Monster Cybil's upper body model by name: "control_state", "state_step", "anim_status", "anim_flags", "anim_time" or "anim_keyframe". Internal: part of Monster Cybil's script; mods should not rely on it. |
+| `sh.entity.monster_cybil_walk_durations(keyframe, wander, fight)` | Stores one row (keyframe 0..23, the clip's first keyframe) of Monster Cybil's walk speeds (keyframes per second, Q12) while wandering and while fighting; the call for keyframe 0 also points the clip table's variable-speed entries at them. Internal: part of Monster Cybil's script; mods should not rely on it. |
 | `sh.entity.move(slot, push_x, push_z)` | Moves the character along heading_angle by move_speed, with falling and walls. |
+| `sh.entity.movement_update(slot) -> code` | Moves the character one tick by move_speed along heading_angle and by fall_speed, against walls and ground (sh.entity.move without a push); returns the wall response code. |
+| `sh.entity.npc_index(slot) -> index` | The game's NPC index of the character: slot - 1 for an NPC, 120 (one past the NPC slots) for the player, -1 otherwise; compared with sh.entity.sys("target_npc"). |
+| `sh.entity.npc_mask() -> mask` | The scene's NPC mask: bit i is set while NPC slot i + 1 (the first 32) is in use. |
 | `sh.entity.npc_slot_count() -> count` | The number of character slots. |
+| `sh.entity.overlay_anim_set(trigger)` | Like sh.entity.overlay_anim_start but jumps both halves of Harry's model to the row's next status at the row's start keyframe (the mid-reaction switch of the push scenes); does nothing while a reaction is already under way. |
+| `sh.entity.overlay_anim_start(trigger)` | Starts the reaction clip of the current map's row whose trigger is `trigger` on both halves of Harry's model and remembers the row as his weapon clip, once per state (nothing while a reaction is under way). |
+| `sh.entity.overlay_row(i) -> status, trigger, time, last` | Row i of the current map's table of Harry's reaction clips: its clip status, trigger id, start keyframe and last keyframe; zeros when there is no such row. |
 | `sh.entity.param(slot, name[, fallback_q12]) -> value` | A parameter of the character's data ("params") as Q12. |
+| `sh.entity.path_blocked(slot, distance, heading) -> blocked` | 1 when level geometry lies within `distance` ahead of the character along `heading` at its own height, else 0 (characters are ignored; see sh.entity.path_hit). |
+| `sh.entity.path_hit(slot, distance, heading) -> blocked` | 1 when anything, level geometry or another character, lies within `distance` ahead of the character along `heading` at its own height, else 0. |
+| `sh.entity.pin_point(x, z, angle) -> x, z` | Where an attacker that pins Harry down at (x, z) facing angle ends up, with Harry's own collision taken into account by the map's player code; maps without it return the point unchanged. Used by the Romper behaviour. |
 | `sh.entity.play(slot, clip[, blend]) -> 1 or 0` | Plays a clip by its name in character.json ("walk_forward") or its index; blend 0 starts it without the transition. |
+| `sh.entity.player_aim() -> aiming, aim_time` | aiming is 1 while Harry holds the aim, else 0; aim_time is Harry's attack timer while aiming (0 otherwise). Used by the Air Screamer's behaviour to pick its target. |
 | `sh.entity.player_blocked(slot) -> 1 or 0` | Whether something stands between the character and Harry. |
 | `sh.entity.player_control_disabled() -> 1 or 0` | 1 while the player has no control of Harry. |
+| `sh.entity.player_damage_disable(disable) -> dead` | Harry takes no damage while disable is 1 (0 restores it); returns 1 when Harry is dead. Bosses use it when they die or the fight ends. |
+| `sh.entity.player_long_gun_ammo() -> 1 or 0` | 1 when Harry still has usable gun ammo by the items' "usable_ammo" keys (rounds loaded in the weapon in hand, or ammo for a carried gun), 0 otherwise. Used by the final bosses to run their fight timer once Harry is out of ammo. |
 | `sh.entity.player_noise(slot, dist, scale) -> 1 or 0` | Whether the character hears Harry. |
 | `sh.entity.player_state() -> state` | Harry's state. |
 | `sh.entity.player_visible(slot, n, dist, step) -> 1 or 0` | Whether the character sees Harry. |
+| `sh.entity.player_weapon_model_set(held_attack, event)` | Sends an event to the powered weapons' motor (chainsaw, rock drill) for the packed held attack: -1 resets (silences its sounds), 0 powers on, 1 drill engage, 2 power down, 3 drill release, 4 sustain. Monster Cybil calls (0, -1) when she dies. |
 | `sh.entity.position(slot) -> x, y, z` | The character's position, Q12. |
+| `sh.entity.props_clear(slot)` | Zeroes the character's type variable block (sixteen 32-bit words), as every enemy does when it starts. |
+| `sh.entity.puppet_nurse_stats(slot) -> index` | The stats entry (0..3) the character's record points at, -1 when it points at none (a reused slot). Internal: part of the Puppet Nurse's script; mods should not rely on it. |
+| `sh.entity.puppet_nurse_stats_set(slot, index)` | Points the character's record at stats entry index (0..3; the values live in the behaviour's Lua file). Internal: part of the Puppet Nurse's script; mods should not rely on it. |
+| `sh.entity.ranged_attack(slot) -> hit_mask` | Advances the character's current attack through its hit window and resolves the hits this tick; returns the hit mask. Used by the Air Screamer's behaviour. |
+| `sh.entity.ray_chara_blocked(slot, x, y, z, dx, dy, dz) -> 1 or 0` | 1 when the ray from (x, y, z) along (dx, dy, dz) hits the world or a character other than slot's own. Used by the Floatstinger behaviour. |
+| `sh.entity.ray_cylinder(x, y, z, dx, dy, dz) -> hit, x, y, z, distance` | Casts a probe ray (the cylinder-swept trace) from the point along the offset (dx, dy, dz) against the world; hit is 1 or 0, then the end or hit point and its distance. |
+| `sh.entity.ray_hit_chara(slot, x, y, z, dx, dy, dz) -> hit, is_chara` | Traces a line-of-sight ray from (x, y, z) along (dx, dy, dz), skipping the character in slot when slot > 0; hit is 1 when it hit something and is_chara 1 when that was a character. Used by the Split Head behaviour. |
+| `sh.entity.ray_los(slot, x, y, z, dx, dy, dz) -> blocked, has_hit, ground_type, x, y, z, distance, ground_height` | A line-of-sight trace from the point along the offset (dx, dy, dz), ignoring the character's own body; returns the same values as sh.entity.ray_trace (blocked and has_hit are 1 or 0). |
 | `sh.entity.ray_trace(x, y, z, tx, ty, tz)` | Traces a ray through the world's collision. |
+| `sh.entity.ray_trace_chara(slot, x, y, z, dx, dy, dz) -> hit, is_chara` | Traces a ray from (x, y, z) along (dx, dy, dz) against the world and every character but slot's own; hit is 1 when it hit something and is_chara 1 when that was a character. Used by the Monster Cybil behaviour. |
 | `sh.entity.ray_trace_slot(slot, x, y, z, dx, dy, dz) -> hit, slot, x, y, z` | Traces a ray from a character: what it hit and where. |
 | `sh.entity.ray_world(x0, y0, z0, x1, y1, z1)` | Traces a segment against the world's geometry. |
 | `sh.entity.remove(slot) -> 1 or 0` | Removes the character of a slot. |
+| `sh.entity.root_transform(slot)` | Places the character's root bone at its record position and rotation; errors when the character has no bones. |
 | `sh.entity.rotation(slot) -> rx, ry, rz` | The character's rotation, Q12 angles. |
 | `sh.entity.set(slot, field, v)` | Writes a field of the character's record by name. |
 | `sh.entity.set_collision_state(slot, v)` | Sets the character's collision state. |
 | `sh.entity.set_harry(name, v)` | Writes a value of Harry's state (a read-only one is an error). |
 | `sh.entity.set_health(slot, q12)` | Sets the character's health. |
 | `sh.entity.set_map_var(name, v)` | Writes a map variable by name. |
+| `sh.entity.set_monster_cybil_upper(name, value)` | Sets a field of Monster Cybil's upper body model by name (see sh.entity.monster_cybil_upper); map6_s04 resets "state_step" when the fight starts. Internal: part of Monster Cybil's script; mods should not rely on it. |
 | `sh.entity.set_position(slot, x, y, z)` | Moves the character, Q12. |
 | `sh.entity.set_rotation(slot, rx, ry, rz)` | Turns the character, Q12 angles. |
+| `sh.entity.set_stalker_track(name, index, value)` | Sets a value of the shared prediction of Harry's movement (see sh.entity.stalker_track); index selects the sample for "speed" and "heading", 0 otherwise. Internal: part of the Stalker's script; mods should not rely on it. |
 | `sh.entity.set_sys(name, v[, i])` | Writes an engine value by name (see sys). |
 | `sh.entity.sfx_3d(slot, sfx, vol, kind)` | Plays a positioned sound of the character. |
 | `sh.entity.sfx_at(slot, sfx, vol_q8, pitch)` | Plays a sound at the character's position. |
 | `sh.entity.sfx_falloff(slot, sfx, vol, falloff, pitch)` | Plays a sound at the character's position with a distance falloff. |
 | `sh.entity.sfx_flags(slot, sfx, vol_q8, flags)` | Plays a sound at the character's position with flags. |
 | `sh.entity.sfx_flags_at(sfx, x, y, z, vol, flags)` | Plays a sound at a position with flags. |
+| `sh.entity.sfx_pitched(slot, sfx, vol_q8, pitch)` | Plays a sound at the character's position with a pitch offset; same as sh.entity.sfx_at. |
 | `sh.entity.sfx_stop(sfx)` | Stops a sound. |
+| `sh.entity.shape_offsets_update(slot)` | Rotates the XZ offsets of the character's collision box and cylinder by its facing (rot_y), in place; behaviours set the offsets in the character's own frame and call it right after. |
+| `sh.entity.slope_force(x, z, dx, dz) -> distance, height` | Sweeps a planar step from (x, z) by (dx, dz) through the active height triggers: the distance covered before the first one and that trigger's height; 32 m and -16 m when none is met. Used by the Air Screamer's flight. |
 | `sh.entity.sound(slot, name[, fallback]) -> sound` | The sound of the character's "sounds" slot by name. |
 | `sh.entity.spawn{chara, x, z, rot, ai, state} -> slot or nil, err` | Places a character (a folder name of chara/) at x, z: ai "auto", "full", "fallback" or "none"; state is the first step of its behaviour. |
+| `sh.entity.spawn_flags(index) -> flags` | The flags of row index (0..31) of the map's spawn table: 0 for an unused row, otherwise the character's entry state. |
 | `sh.entity.spawn_kind(slot) -> kind` | The character's spawn kind: 0 enemy, 1 boss, 2 actor, 3 prop. |
+| `sh.entity.spawn_point(index) -> x, y, z` | The position of row index (0..31) of the map's spawn table, with y the ground height there. |
+| `sh.entity.split_head_blood_drop(slot, x, y, z, speed, heading)` | A blood drop flying from the point (geometry units, 256 = 1 m) along heading at speed, drawn by the Split Head's boss maps; elsewhere nothing happens. Internal: part of the Split Head's script; mods should not rely on it. |
+| `sh.entity.split_head_blood_strand(slot, kind, alpha, x0, y0, z0, x1, y1, z1)` | A blood strand of the given kind and alpha between two points (geometry units, 256 = 1 m), drawn by the Split Head's boss maps; elsewhere nothing happens. Internal: part of the Split Head's script; mods should not rely on it. |
+| `sh.entity.split_head_move_offset(slot) -> dx, dz` | The move offset Harry's collision has given the Split Head since the last call (wraps as 16 bits), then clears it. Internal: part of the Split Head's script; mods should not rely on it. |
+| `sh.entity.split_head_push_player(slot, x, z, vx, vy, vz)` | Pushes Harry by (x, z) with the knock vector (vx, vy, vz) through the boss map's push; off its maps the push still reaches Harry on his next tick. Internal: part of the Split Head's script; mods should not rely on it. |
+| `sh.entity.sqrt_q12(v) -> root` | The square root of a Q12 value, in Q12, as the game's library computes it (a double root, truncated). |
+| `sh.entity.stalker_track(name[, index]) -> value` | A value of the prediction of Harry's movement every stalker of the map shares: "samples", "prev_x", "prev_z", "speed" and "heading" (index 0..4), "predict_x", "predict_z"; kept by the map. Internal: part of the Stalker's script; mods should not rely on it. |
 | `sh.entity.sys(name[, i]) -> value` | An engine value by name: chara_group_flags, target_npc, map_effects, sys_state. |
+| `sh.entity.tps_camera() -> x, y, z, fx, fy, fz` | The position of the PC's alternate (TPS/first person) camera and its forward unit vector (Q12). |
+| `sh.entity.twinfeeler_acid_throw(x, y, z, to_x, to_y, to_z)` | Spits an acid ball from the first point at the second. Does nothing unless the map's overlay.json lists the running behaviour's type in "character_effects" (map4_s03). |
+| `sh.entity.twinfeeler_dust(x, z, kind)` | A dust cloud of the kind on the floor at (x, z), from the ground effect set "TwinfeelerBurrow" (gamedata/effects/ground_fx.json). Does nothing unless the map's overlay.json lists the running behaviour's type in "character_effects" (map4_s03). |
+| `sh.entity.twinfeeler_dust_still(x, y, z)` | A "TwinfeelerBurrow" dust cloud that stays where it starts, as the map's cutscenes raise; nothing when every cloud is in use. Does nothing unless the map's overlay.json lists the running behaviour's type in "character_effects" (map4_s03). |
+| `sh.entity.twinfeeler_dust_trail(x, z, kind)` | The trail mark of the kind a "TwinfeelerBurrow" dust cloud leaves on the floor at (x, z). Does nothing unless the map's overlay.json lists the running behaviour's type in "character_effects" (map4_s03). |
+| `sh.entity.twinfeeler_effects_draw(slot)` | One tick of the "TwinfeelerBurrow" ground effects (holes, dust) and their drawing, viewed with the character's rotation. Does nothing unless the map's overlay.json lists the running behaviour's type in "character_effects" (map4_s03). |
+| `sh.entity.twinfeeler_effects_reset(slot)` | Starts the "TwinfeelerBurrow" ground effects over around the character: the effect grid snaps to its position and every hole and cloud clears. Does nothing unless the map's overlay.json lists the running behaviour's type in "character_effects" (map4_s03). |
+| `sh.entity.twinfeeler_hole(slot, kind)` | Opens a hole in the floor where the character stands: kind 0 bursting out, any other value diving in; nothing when every hole is busy. Does nothing unless the map's overlay.json lists the running behaviour's type in "character_effects" (map4_s03). |
+| `sh.entity.twinfeeler_textures_load()` | Queues the effect texture the Twinfeeler's dust clouds draw from. Does nothing unless the map's overlay.json lists the running behaviour's type in "character_effects" (map4_s03). |
+| `sh.entity.type_anim_step(slot, chara_id) -> 1 or 0` | One tick of the entry for the character's anim status in another type's first clip table; 1 when it played. For a record that plays another type's clips (Unknown23 run on the Incubator's record). |
+| `sh.entity.type_clip_table_attach(slot, chara_id)` | Makes the character play from type chara_id's first clip table and drops its map clip table. For a record that plays another type's clips (Unknown23 run on the Incubator's record). |
+| `sh.entity.unknown23_fx_clear()` | Stops the shock sparks (heat field "ShockSparks") when the fight starts, on maps that draw Unknown23's effects. Internal: part of Unknown23's script; mods should not rely on it. |
+| `sh.entity.unknown23_fx_update()` | Steps and draws the shock sparks once a tick, on maps that draw Unknown23's effects. Internal: part of Unknown23's script; mods should not rely on it. |
+| `sh.entity.unknown23_shock_fx(x, y, z, angle)` | A burst of shock sparks at the point flying along angle, on maps that draw Unknown23's effects (Harry hit by the shock). Internal: part of Unknown23's script; mods should not rely on it. |
+| `sh.entity.update_variant() -> variant` | Which update of the type runs: 1 while the map runs its second update (set with sh.chara.update_variant_set), else 0. The Twinfeeler behaviour runs its intro for 1. |
+| `sh.entity.vblanks() -> n` | The vertical blanks the last frame took. Same as sh.game.vblanks. |
 | `sh.entity.wall_detect(slot, dx, dy, dz)` | Tests a step of the character against the walls. |
+| `sh.entity.wall_offset(slot, dx, dy, dz) -> ox, oy, oz` | The part of the move (dx, dy, dz) the walls let the character make; the character is not moved and no shared result block is written. |
 | `sh.entity.weapon_attack_info(attack) -> reach, hit_start, hit_length, clip` | The reach, hit window and magazine of an attack. |
+| `sh.entity.weapon_attack_reach(attack) -> reach` | How far an attack of the weapon attack table reaches. |
+| `sh.entity.weapon_attack_stats(attack) -> power, hit_type` | The base damage and the hit type of an attack of the weapon attack table. |
+| `sh.entity.weapon_beam(x0, y0, z0, x1, y1, z1)` | Draws this frame the powered weapons' spark line (chainsaw, rock drill) between the two points, lit by the map's light and the flashlight; nothing on a map without the beam effects. |
 | `sh.entity.weapon_damage(attack) -> damage` | The damage of an attack of config/attacks.json. |
+| `sh.entity.weapon_data(number) -> item, ammo, attack_sound, reload_sound, empty_sound` | What gamedata/weapons/<Name>.json says of the weapon with run-time number `number`: the item number it is carried as, its ammo item (-1 none), and its attack, reload and out-of-ammo sound ids (0 none). -1 everywhere for an unknown weapon. |
+| `sh.entity.weapon_effect(attack, rot_y, rot_x[, bone])` | Spawns the shot effect (muzzle flash and light) of a gun attack, aimed by rot_y and rot_x, at entry bone (default 0) of the shared NPC bone buffer; nothing for an attack that is not a gun. Used by Cybil, Kaufmann and Monster Cybil. |
+| `sh.entity.weapon_keyframes(number) -> follow_from, follow_to, hold_first_person, hold_other, like` | The keyframes of the weapon's rig "anims": the melee follow-up window and the aim hold keyframes of the first person and the other alternate camera (-1 none), and the number of the base weapon it is "like" (default the steel pipe or the handgun; -1 when that is no base weapon). -1 everywhere for an unknown weapon. |
+| `sh.entity.weapon_model_set(attack, state)` | Sends an event to the powered weapon's motor and its sounds (chainsaw, rock drill) for weapon attack `attack`: -1 reset (silence, forget), 0 power on, 1 drill bit engages (rock drill only), 2 one frame of running down, 3 drill release, 4 one frame of keeping the motor going. Other values are ignored. |
 | `sh.entity.weapon_number(name) -> number` | The number of a weapon by name. |
 | `sh.entity.weapon_reload_on_raise(number) -> 0 or 1` | Whether the weapon numbered `number` is filled from the ammo carried as it comes up (the original's auto_reload 2): 1 unless its gamedata/weapons/<Name>.json says "reload_on_raise": false; 1 for an unknown number. |
-
-Not described yet: `sh.entity.aim_assist_find(...)`, `sh.entity.angles_between(...)`, `sh.entity.anim_status_handover(...)`, `sh.entity.any_npc_active(...)`, `sh.entity.attack_sound_class(...)`, `sh.entity.bone_flag_set(...)`, `sh.entity.bone_matrix_scale(...)`, `sh.entity.bone_multiply(...)`, `sh.entity.bone_point(...)`, `sh.entity.bone_points(...)`, `sh.entity.bone_rotate(...)`, `sh.entity.bone_rotate_xyx(...)`, `sh.entity.bone_rotation_set(...)`, `sh.entity.bone_scale(...)`, `sh.entity.bone_scale_xyz(...)`, `sh.entity.bone_translation_set(...)`, `sh.entity.bone_turn(...)`, `sh.entity.bone_world_translation(...)`, `sh.entity.boss_aim_lead(...)`, `sh.entity.boss_fx_arc(...)`, `sh.entity.boss_fx_arc_wide(...)`, `sh.entity.boss_fx_attach(...)`, `sh.entity.boss_fx_bolt(...)`, `sh.entity.boss_fx_bolt_player(...)`, `sh.entity.boss_fx_draw(...)`, `sh.entity.boss_fx_fire(...)`, `sh.entity.boss_fx_flash(...)`, `sh.entity.boss_fx_spark(...)`, `sh.entity.boss_fx_track(...)`, `sh.entity.camera_look_at_y(...)`, `sh.entity.chara_param_int(...)`, `sh.entity.chara_param_q12(...)`, `sh.entity.chara_spawn(...)`, `sh.entity.clear_heading(...)`, `sh.entity.clip_end_set(...)`, `sh.entity.clip_link_set(...)`, `sh.entity.clip_start_set(...)`, `sh.entity.clip_table_attach(...)`, `sh.entity.clip_table_set(...)`, `sh.entity.clip_variable(...)`, `sh.entity.collider_set(...)`, `sh.entity.colliders_attach(...)`, `sh.entity.event_npc(...)`, `sh.entity.file_queue_ready(...)`, `sh.entity.floatstinger_acid(...)`, `sh.entity.floatstinger_flap_speed(...)`, `sh.entity.floatstinger_set_flap_speed(...)`, `sh.entity.floatstinger_trail(...)`, `sh.entity.floatstinger_trail_push(...)`, `sh.entity.flyby_active(...)`, `sh.entity.footstep_sound(...)`, `sh.entity.grab_escape_count(...)`, `sh.entity.grab_fallback_playable(...)`, `sh.entity.grab_playable(...)`, `sh.entity.harry_anim_flags_set(...)`, `sh.entity.harry_anim_playback_state(...)`, `sh.entity.harry_clip_duration(...)`, `sh.entity.harry_clip_playback(...)`, `sh.entity.harry_collision_state_reset(...)`, `sh.entity.harry_cutscene_pose_update(...)`, `sh.entity.harry_cutscene_root_set(...)`, `sh.entity.harry_cutscene_weapon_effect(...)`, `sh.entity.harry_damage_hook(...)`, `sh.entity.harry_damage_rumble(...)`, `sh.entity.harry_ground_tilt(...)`, `sh.entity.harry_held_item_attach(...)`, `sh.entity.harry_held_item_hide(...)`, `sh.entity.harry_held_item_previous(...)`, `sh.entity.harry_held_item_show(...)`, `sh.entity.harry_light_angle(...)`, `sh.entity.harry_path_angle(...)`, `sh.entity.harry_path_point(...)`, `sh.entity.harry_pin_get(...)`, `sh.entity.harry_pin_set(...)`, `sh.entity.harry_player_anim_lock(...)`, `sh.entity.harry_pose_matrix_update(...)`, `sh.entity.harry_push_total(...)`, `sh.entity.harry_push_vector(...)`, `sh.entity.harry_pusher(...)`, `sh.entity.harry_reaction_row(...)`, `sh.entity.harry_reactions_ensure(...)`, `sh.entity.harry_set_push_total(...)`, `sh.entity.harry_set_weapon_stash(...)`, `sh.entity.harry_state_reset(...)`, `sh.entity.harry_wall_detect(...)`, `sh.entity.harry_wall_floor_set(...)`, `sh.entity.harry_weapon_clip(...)`, `sh.entity.harry_weapon_effect(...)`, `sh.entity.harry_weapon_stash(...)`, `sh.entity.hyper_blaster_beam(...)`, `sh.entity.inventory_count_set(...)`, `sh.entity.inventory_slot_count(...)`, `sh.entity.inventory_slot_count_set(...)`, `sh.entity.map_clip_start(...)`, `sh.entity.max_saturation(...)`, `sh.entity.mod_attack(...)`, `sh.entity.model_bone_hide(...)`, `sh.entity.model_bones_show(...)`, `sh.entity.monster_cybil_anim_step(...)`, `sh.entity.monster_cybil_upper(...)`, `sh.entity.monster_cybil_walk_durations(...)`, `sh.entity.movement_update(...)`, `sh.entity.npc_index(...)`, `sh.entity.npc_mask(...)`, `sh.entity.overlay_anim_set(...)`, `sh.entity.overlay_anim_start(...)`, `sh.entity.overlay_row(...)`, `sh.entity.path_blocked(...)`, `sh.entity.path_hit(...)`, `sh.entity.pin_point(...)`, `sh.entity.player_aim(...)`, `sh.entity.player_damage_disable(...)`, `sh.entity.player_long_gun_ammo(...)`, `sh.entity.player_weapon_model_set(...)`, `sh.entity.props_clear(...)`, `sh.entity.puppet_nurse_stats(...)`, `sh.entity.puppet_nurse_stats_set(...)`, `sh.entity.ranged_attack(...)`, `sh.entity.ray_chara_blocked(...)`, `sh.entity.ray_cylinder(...)`, `sh.entity.ray_hit_chara(...)`, `sh.entity.ray_los(...)`, `sh.entity.ray_trace_chara(...)`, `sh.entity.root_transform(...)`, `sh.entity.set_monster_cybil_upper(...)`, `sh.entity.set_stalker_track(...)`, `sh.entity.sfx_pitched(...)`, `sh.entity.shape_offsets_update(...)`, `sh.entity.slope_force(...)`, `sh.entity.spawn_flags(...)`, `sh.entity.spawn_point(...)`, `sh.entity.split_head_blood_drop(...)`, `sh.entity.split_head_blood_strand(...)`, `sh.entity.split_head_move_offset(...)`, `sh.entity.split_head_push_player(...)`, `sh.entity.sqrt_q12(...)`, `sh.entity.stalker_track(...)`, `sh.entity.tps_camera(...)`, `sh.entity.twinfeeler_acid_throw(...)`, `sh.entity.twinfeeler_dust(...)`, `sh.entity.twinfeeler_dust_still(...)`, `sh.entity.twinfeeler_dust_trail(...)`, `sh.entity.twinfeeler_effects_draw(...)`, `sh.entity.twinfeeler_effects_reset(...)`, `sh.entity.twinfeeler_hole(...)`, `sh.entity.twinfeeler_textures_load(...)`, `sh.entity.type_anim_step(...)`, `sh.entity.type_clip_table_attach(...)`, `sh.entity.unknown23_fx_clear(...)`, `sh.entity.unknown23_fx_update(...)`, `sh.entity.unknown23_shock_fx(...)`, `sh.entity.update_variant(...)`, `sh.entity.vblanks(...)`, `sh.entity.wall_offset(...)`, `sh.entity.weapon_attack_reach(...)`, `sh.entity.weapon_attack_stats(...)`, `sh.entity.weapon_beam(...)`, `sh.entity.weapon_data(...)`, `sh.entity.weapon_effect(...)`, `sh.entity.weapon_keyframes(...)`, `sh.entity.weapon_model_set(...)`.
 
 ## sh.event
 
@@ -523,16 +720,20 @@ The step machine of a map event and its per-tick steppers.
 | Function | What it does |
 | --- | --- |
 | `sh.event.bg_texture(cmd, file, inc_sub_step)` | A command of the background picture: 0 queue the read, 1 await it, 2 draw, 3 store, 4 queue the second, 5 draw the second, 6 restore, 7 all in turn. |
+| `sh.event.bg_texture_fade_out(fade_from_black, fade_to_black)` | Event step: draws the background picture while the screen fades to black at the rate fade_to_black, then fades back from black at fade_from_black and advances the step. Rates in Q12. Same as sh.event_bg_texture_fade_out. |
+| `sh.event.bg_texture_load_fade_in(file, fade_rate)` | Event step: starts a fade to black at fade_rate (Q12), loads and shows the background picture file (a game file name or number) through its own steps, then waits for the fade. |
 | `sh.event.branch_on_flag(flag, step_true, step_false, set_sub_step)` | Sets the event step by a flag; step_true -1 keeps the default branch. |
-| `sh.event.fade(...)` | A screen fade as an event step. |
-| `sh.event.flag(...)` | Reads an event flag by name. |
-| `sh.event.flag_clear(...)` | Clears an event flag by name. |
-| `sh.event.flag_set(...)` | Sets an event flag by name. |
+| `sh.event.fade(cmd, fade_out, kind, rate, sub)` | A screen fade or letterbox command of an event step: cmd 0 starts it, 1 waits for it and then advances the main step (the sub-step if sub), 2 does both in turn on the auto step. fade_out true fades to black or white (or brings the bars in), false fades back in (bars out); kind 0 black, 1 white, 2 the bars, 3 the bars marking a cutscene; rate is Q12 per second, 0 the default (about a third of a second). Same as sh.event.step_increment_after_fade. |
+| `sh.event.flag(flag) -> set` | Reads an event flag by name (gamedata/flags) or number: 1 when it is set, else 0. sh.flag.* is the full family. |
+| `sh.event.flag_clear(flag)` | Clears an event flag by name (gamedata/flags) or number; the flag is part of the save. |
+| `sh.event.flag_set(flag)` | Sets an event flag by name (gamedata/flags) or number; the flag is part of the save. |
 | `sh.event.inv_item(cmd, item, count, inc_sub_step)` | A pickup with the inspection view: 0 queue the load, 1 await it, 3 add the item. |
 | `sh.event.item_used()` | True when the event was started by using an item. |
 | `sh.event.path_point_set(abs, slot, idx, angle, x, z)` | Sets a point of the event's path. |
 | `sh.event.path_walk_player(anim, count, inc_sub_step)` | Walks Harry along the event's path points. |
 | `sh.event.point_position()` | The active event's point of interest, Q12. |
+| `sh.event.ramp_advance(target, duration, timer) -> value` | Advances ramp timer 0..5 by the frame time, held at duration, and returns target * t / duration: a linear ramp from 0 to target. Its timers are separate from sh.event.tween_linear's. |
+| `sh.event.ramp_reset(timer)` | Restarts ramp timer 0..5 of sh.event.ramp_advance at 0. |
 | `sh.event.run(fn) -> bool` | Runs fn as the handler of an event of the script's own: from the next tick the game is in the event state (no other event starts, the world stands still while fn draws a paper map or holds the music) and calls fn() once a tick inside its update, where the event steppers (sh.event_step_get, sh.event_step_increment_after_fade, sh.event_msg, sh.event_waypoint_player) and the drawing of a map event (sh.map_screen_vertex_draw) work as in a handler of maps/<map>/events.lua. The event ends when fn returns true, or fails. It starts once no other event runs and the player is free (not frozen); false when an event of a script is asked for or runs already. A coroutine waits for it with sh.event.running(). Example: sh.event.run(function() if sh.event_step_get(0) == 0 then sh.event_step_increment_after_fade(2, true, 0, 0, false) return false end return true end). |
 | `sh.event.running() -> bool` | True while an event started with sh.event.run is asked for or runs. |
 | `sh.event.set_state_timer(value)` | Sets: the timer of the system state (the first step word of the event). |
@@ -540,10 +741,10 @@ The step machine of a map event and its per-tick steppers.
 | `sh.event.set_sys_state(value)` | Sets: the system state the game is in. |
 | `sh.event.state_set_next(sys_state)` | Sets the next system state. |
 | `sh.event.state_timer() -> value` | The timer of the system state (the first step word of the event). |
-| `sh.event.step_increment(...)` | Advances a step of the event's step machine. |
+| `sh.event.step_increment(level)` | Advances one level of the event's step machine by one (0 the main step, 1 the sub-step, 2 the auto step) and resets the levels below it and their timers. Same as sh.event_step_increment. |
 | `sh.event.step_increment_after_fade(cmd, fade_out, fade_type, timestep, inc_sub_step)` | A screen fade command of the event; the same function as sh.event.fade. |
 | `sh.event.step_increment_delayed(duration, inc_sub_step)` | Waits on the event's timer; the same function as sh.event.wait_timer. |
-| `sh.event.step_reset(...)` | Resets the steps of the event's step machine. |
+| `sh.event.step_reset()` | Sets the event's main step to -1 and resets the sub-step, the auto step and the timers; the map scripts treat -1 as the closing branch that ends the event. Same as sh.event_step_reset. |
 | `sh.event.step_set(i, v)` | Sets step i of the event's step machine and resets the lower steps and the timers. |
 | `sh.event.step_timer() -> value` | The timer of the event's step (the second step word of the event). |
 | `sh.event.sys_state() -> value` | The system state the game is in. |
@@ -551,9 +752,7 @@ The step machine of a map event and its per-tick steppers.
 | `sh.event.tween_reset(timer)` | Resets the timer of a tween. |
 | `sh.event.used_item_is(item)` | True when the item that started the event is this one. |
 | `sh.event.wait_player_stop()` | Holds the event step until Harry stands still. |
-| `sh.event.wait_timer(...)` | Waits for a time inside an event step. |
-
-Not described yet: `sh.event.bg_texture_fade_out(...)`, `sh.event.bg_texture_load_fade_in(...)`, `sh.event.ramp_advance(...)`, `sh.event.ramp_reset(...)`.
+| `sh.event.wait_timer(delay, sub)` | Event step, called every tick: adds the frame time to the step's timer and advances the main step (the sub-step if sub) once the timer passes delay (Q12 seconds). Same as sh.event.step_increment_delayed and sh.event_wait_timer. |
 
 ## sh.flag
 
@@ -596,13 +795,12 @@ The state of the game: screens, difficulty, timing.
 | `sh.game.set_sys_flags(value)` | Sets: the system flag word of the game process. |
 | `sh.game.state() -> name` | The game state by name ("Gameplay", "GamePaused", ...). |
 | `sh.game.state_step([level]) -> step` | A step of the game state, level 0..2. |
+| `sh.game.state_update()` | Outside a demo: writes the player's current state into the save record and copies the save into the autosave, so a later continue starts here. Same as sh.game_state_update. |
 | `sh.game.stick_radius() -> value` | The config option stick_radius (read only). |
 | `sh.game.sys_flags() -> value` | The system flag word of the game process. |
 | `sh.game.tick30() -> value` | The frame loop's 30 Hz tick word (read only). |
 | `sh.game.timer_update()` | Advances the played time. |
 | `sh.game.vblanks() -> n` | The vertical blanks the last frame took. |
-
-Not described yet: `sh.game.state_update(...)`.
 
 ## sh.hooks
 
@@ -626,6 +824,7 @@ Controls as the game reads them.
 | `sh.input.axis(stick, axis) -> value` | A stick axis, -128..127. |
 | `sh.input.control(name) -> value` | A control of this tick as Harry's controller reads it: forward, back, turn_left, turn_right, run, aim, attack, action_pressed, ... |
 | `sh.input.controls_clear()` | Clears the controls of this tick. |
+| `sh.input.hyper_blaster_mode() -> mode` | How the Hyper Blaster works now: 0 not usable (it fires without aiming), 1 with the gun controller on the second pad (cross aims, square fires), 2 unlocked by an ending, an ordinary gun. Read by Harry's controller. |
 | `sh.input.move_stick() -> x, y, up, down` | The movement stick, -128..127 (forward is negative y). |
 | `sh.input.pad_button(button, mode[, pad]) -> bits` | The pad bits of a button; pad 1 is the second pad. |
 | `sh.input.pad_direction(dir, mode) -> bits` | The pad bits of a direction; test with ~= 0. |
@@ -634,9 +833,8 @@ Controls as the game reads them.
 | `sh.input.set_control(name, v)` | Overrides a control of this tick. |
 | `sh.input.set_player_flag(name, v)` | Sets one of the controller's output flags for this tick. |
 | `sh.input.stick_zone() -> outside, turn_left, turn_right, forward, back` | Where the movement stick is. |
+| `sh.input.tick30(site) -> ready` | The 30 Hz gate of Harry's controller: adds the frame's time step to the accumulator of site ("forward" or "attack") and returns 1 when a 1/30 s tick has passed (at most one per call, a long stall is dropped), else 0. |
 | `sh.input.touch_prompt(control[, icon])` | Asks a touch screen for an on-screen control this tick ("struggle", or "attack" shown with the weapon down), with the picture of gamedata/ui/touch/<icon>.svg; renewed every tick the moment lasts. Only the touch controls read it. |
-
-Not described yet: `sh.input.hyper_blaster_mode()`, `sh.input.tick30(site)`.
 
 ## sh.item
 
@@ -662,12 +860,12 @@ Close-ups built from the models of the item screen.
 | `sh.item_view.model_draw(slot[, mode])` | Draws the model of a slot. |
 | `sh.item_view.model_link(slot, object)` | Links a slot (0..9) to an object of the read model file. |
 | `sh.item_view.model_linked(slot)` | True when the slot is linked to a model. |
+| `sh.item_view.model_rotate(slot)` | Rebuilds the matrix of a close-up slot (0..9) from its rotation and scale, after sh.item_view.set changed them; an error when the slot has no linked model. Used by the Resort Area's combination lock. |
 | `sh.item_view.models_clear()` | Clears the close-up's model slots. |
 | `sh.item_view.models_map()` | Maps the read models into the close-up's slots. |
+| `sh.item_view.precise_depth()` | This frame the close-up models are drawn with real per-pixel depth, as in the inventory, so their front faces hide their back faces; call it every frame of a puzzle close-up (the combination lock of the Resort Area). |
 | `sh.item_view.read(tim, tmd)` | Queues the texture and model of an item close-up; wait with sh.load.wait(). |
 | `sh.item_view.set(slot, field, x, y, z)` | Writes rotation, scale, translation or position of a slot. |
-
-Not described yet: `sh.item_view.model_rotate(slot)`, `sh.item_view.precise_depth()`.
 
 ## sh.light
 
@@ -679,6 +877,7 @@ The flashlight and its light.
 | `sh.light.bone_detach()` | The light no longer follows a bone. |
 | `sh.light.carry(id, {slot, bone, position, direction, cone, color, intensity, range, radius, shadows, gi}) -> true \| nil, err` | Gives the character in slot (0 the player, the default) a light that follows one of its bones until sh.light.drop or a map change: a flashlight for a character of a scene. bone is a bone index of the character's skeleton or a bone name of the player's ("Torso", the default); position {x, y, z} is in metres in the bone's space (y down), direction {x, y, z} the beam's axis there (none: a point light), cone the beam's half-angle in degrees or {inner, outer}; color {r, g, b} linear, intensity, range and radius in metres as in maps/<map>/lights.json; shadows and gi (true) are for ray tracing. Rendering only: shaded per pixel by every renderer whatever the light settings, without a shadow map of its own. |
 | `sh.light.drop([id]) -> bool` | Takes away the light id that sh.light.carry gave (every light of the calling mod without an id); true when one went. |
+| `sh.light.flashlight_fix()` | Puts the flashlight light back on its normal rig: intensity, the bones of the light and the lens flare, position and rotation (after a scene moved it or the load-screen rig). |
 | `sh.light.flashlight_off()` | Turns the flashlight off. |
 | `sh.light.flashlight_on()` | Turns the flashlight on. |
 | `sh.light.intensity() -> intensity` | The intensity of the flashlight's light. |
@@ -698,24 +897,25 @@ The flashlight and its light.
 | `sh.light.set_rot_y(value)` | Sets: the flashlight light's rotation about Y. |
 | `sh.light.set_rot_z(value)` | Sets: the flashlight light's rotation about Z. |
 
-Not described yet: `sh.light.flashlight_fix(...)`.
-
 ## sh.load
 
 The file queue: reading files of the game into buffers.
 
 | Function | What it does |
 | --- | --- |
+| `sh.load.chunks() -> done` | Works the file queue (up to 500 steps, at once when fast loading is on) and returns 1 when it is empty, else 0. Polled by event steps that wait for queued reads. |
+| `sh.load.chunks_init_done() -> done` | Sets the streamed map cells around the player again (as sh.load.close_range_chunks) and returns 1 when all of them are loaded, else 0. |
+| `sh.load.close_range_chunks()` | Chooses the map cells to stream: around a point ahead of the player by his speed and around where the view looks (a small interior room keeps the player's own cell). Called after a scene moves the player. |
 | `sh.load.file(file, buf)` | Queues the read of a game file into a buffer. |
 | `sh.load.flame_texture()` | Loads the flame texture of the effects. |
 | `sh.load.is_loaded(q) -> bool` | True when a queued read has finished. |
 | `sh.load.loading_screen_image(file)` | The background of the next loading screen. |
 | `sh.load.queue_length() -> n` | The number of reads still queued. |
+| `sh.load.seek(file) -> ticket` | Queues a seek of the disc reader to a game file without reading it; the ticket can be tested with sh.load.is_loaded. |
+| `sh.load.staff_roll()` | Queues the reads of the staff roll text (VIN/STF_ROLL.BIN) and of its 24-pixel font picture; wait with sh.load.wait(). Used before the credits of the endings. |
 | `sh.load.tim(file, buf, image_ref)` | Reads a picture file into a file buffer and an image reference. |
 | `sh.load.tim_at(file, buf, page, u, v, palette_x, palette_y)` | Reads a picture file through file buffer 0..2 onto a texture page, position and palette place. |
 | `sh.load.wait()` | Waits for the file queue. |
-
-Not described yet: `sh.load.chunks(...)`, `sh.load.chunks_init_done()`, `sh.load.close_range_chunks(...)`, `sh.load.seek(...)`, `sh.load.staff_roll(...)`.
 
 ## sh.map
 
@@ -724,32 +924,52 @@ Map variables and the effects single maps start.
 | Function | What it does |
 | --- | --- |
 | `sh.map.boss_bolts_load()` | Sets up the bolt pool; its sounds start from their gaps (final map). |
+| `sh.map.boss_fire_init()` | Resets the "BossFire" fire pool of the final fight. Internal: part of the final map's (map7_s03) script; mods should not rely on it. |
+| `sh.map.boss_fire_resume()` | Unpauses the "BossFire" fire pool: its particles move and spawn again. Internal: part of the final map's (map7_s03) script; mods should not rely on it. |
+| `sh.map.boss_fire_stop()` | Pauses the "BossFire" fire pool: its particles only animate and are drawn. Internal: part of the final map's (map7_s03) script; mods should not rely on it. |
+| `sh.map.boss_fire_update()` | One frame of the "BossFire" fire pool; new fire sounds are paced by the thunder slots. Internal: part of the final map's (map7_s03) script; mods should not rely on it. |
+| `sh.map.boss_fx_init()` | Sets up the two fans of light beams around the bosses from the map's beam table. Internal: part of the final map's (map7_s03) script; mods should not rely on it. |
 | `sh.map.boss_fx_mode_set(mode)` | Sets the mode of the light beams around the bosses (final map). |
+| `sh.map.boss_fx_update()` | One frame of the light beams around the bosses: they ease between patterns of the current mode, draw, and in some modes throw lightning strikes. Internal: part of the final map's (map7_s03) script; mods should not rely on it. |
+| `sh.map.chara_anim_reset(slot, to_still)` | Ends a scripted character's current control: its walk counts as done and its animation is unlocked; to_still true blends its clip into the still pose from keyframe 0, false resets its control state and step to 0. Only on maps with a cast (an error elsewhere). |
 | `sh.map.chara_group_set(group, type)` | Sets the character of a character group of the loaded map. |
+| `sh.map.drain_splash_start(pos_ref)` | Starts the drain splash of map5_s00's key ambush at the point in pos_ref (e.g. a vec:n): it waits its start delay, then throws its spray particles (numbers in effects/drain_splash.json). Only on map5_s00. |
+| `sh.map.drain_splash_update()` | Runs and draws one frame of the drain splash started by sh.map.drain_splash_start. Only on map5_s00. |
 | `sh.map.ending_cue_flags(scene, step, i)` | A cue of the ending scenes (maps/map7_s03/ending_cues.json): -1 when the step has no cue i, else bit 0 another cue follows, bit 1 once per step. |
 | `sh.map.ending_cue_play(scene, step, i)` | Fires a cue of the ending scenes. |
 | `sh.map.ending_flare_draw(n)` | Draws the glow at fixed point n (0..2) this frame (final map). |
 | `sh.map.get(name[, i]) -> value` | A map variable by name (maps/<map>/map_vars.json, config/map_vars.json); i picks an element. |
 | `sh.map.glass_shatter(from_ref, to_ref, a, b, c, d, e, group)` | A pane of glass bursts into shards: two corner points, then size, spread, speed and the shard group. |
+| `sh.map.ground_morph_draw(level)` | Draws map6_s00's street turning into the Otherworld's at a morph level, each grid point through its four looks by its band of the map's ground_morph_bands table. Call every frame; only on map6_s00. |
 | `sh.map.harry_fall_direction()` | The fall direction Harry's script keeps. |
+| `sh.map.lightning_bolt(unused)` | Throws a lightning bolt into the "BossLightning" cloud at a random point around its origin, with a thunder sound when the pacing allows; nothing while the lightning is stopped. Internal: part of the final map's (map7_s03) script; mods should not rely on it. |
+| `sh.map.lightning_clear()` | Clears the "BossLightning" cloud and sets the thunder volume back to 255. Internal: part of the final map's (map7_s03) script; mods should not rely on it. |
 | `sh.map.lightning_init(slot)` | Sets up the lightning cloud around the character of the slot (final map). |
 | `sh.map.lightning_resume()` | New lightning bolts again (final map). |
 | `sh.map.lightning_sfx_volume_set(v)` | Sets the thunder volume, 0..255 (final map). |
 | `sh.map.lightning_stop()` | No new lightning bolts (final map). |
+| `sh.map.lightning_update()` | One frame of the "BossLightning" cloud; its particles stay still while the lightning is stopped. Internal: part of the final map's (map7_s03) script; mods should not rely on it. |
 | `sh.map.name() -> name` | The name of the loaded map. |
+| `sh.map.particle_emitter_start()` | Starts the map's particle emitter effect (its settings in the map state particle_emitter.*), as map1_s05, map3_s05 and map4_s01 use it. |
+| `sh.map.particles_update(unused, map, phase)` | One update of the map's weather (snow or rain particles); phase 0 or -1 restarts the weather, anything else steps it. The first two arguments are ignored; scripts pass 0 and the map index. |
 | `sh.map.plate_door_image_load()` | Queues the plate door's picture into the inspection image; returns the queue index. |
 | `sh.map.player_fall_backward()` | Makes Harry fall backwards (map0_s01). |
+| `sh.map.player_weapon_hide()` | On map0_s01 (the bar scene) Harry's held model becomes the handgun and is hidden; on other maps nothing (Harry/scripted.lua). |
+| `sh.map.player_weapon_unequip()` | Harry puts the held weapon away, is frozen and takes the scene's locker clip (Harry/scripted.lua cutscene_weapon_unequip). |
 | `sh.map.set(name, value[, i])` | Writes a map variable by name. |
+| `sh.map.smoke_emitter_start()` | Starts the map's smoke column (its puffs in the map's effect slots). Only on map1_s01 (the locker room smoke scene). |
 | `sh.map.spawn_info_flags_set(row, idx, flags)` | Sets the spawn flags of entry idx of spawn row 0 or 1. |
 | `sh.map.spawn_variants_apply()` | Chooses the map's spawn variant again. |
 | `sh.map.thunder_gaps_reset()` | Clears the thunder pacing slots (final map). |
 | `sh.map.thunder_gaps_tick()` | Runs the thunder pacing slots down (final map). |
+| `sh.map.ufo_ending_slide_in_draw(progress)` | Draws the two halves of the UFO ending's title sliding in, at progress Q12 0..4096. Only on map6_s02. |
+| `sh.map.ufo_ending_sprite_draw(index)` | Draws sprite index of the UFO ending's ending_sprites table as a flat screen sprite this frame (index 4 shakes). Only on map6_s02. |
+| `sh.map.ufo_glow_spawn(pos_ref, size, spread, flags)` | A glow that lasts one frame at the point in pos_ref: four jittered sprites of size (Q12, 2048 = 0.5 m) scattered by spread (Q12); flags bit 0 copies the screen first. Used for the UFO lights. |
 | `sh.map.water_drips_start(i)` | Spawns the splashes of water drip i; returns their count. |
 | `sh.map.water_stream_start()` | Starts the stream of water: its drops spawned, ripples reset. |
 | `sh.map.water_stream_stop()` | Stops the stream of water. |
+| `sh.map.weather_density_set(level) -> 1 or 0` | Requests a weather density level 0..8 (0 clear, 1..4 snow, 5..8 rain, the variant cycling with the level); 1 when it was taken, 0 while a previous change is still running. |
 | `sh.map.weather_set(mode, arg)` | Sets the map's weather environment. |
-
-Not described yet: `sh.map.boss_fire_init(...)`, `sh.map.boss_fire_resume(...)`, `sh.map.boss_fire_stop(...)`, `sh.map.boss_fire_update(...)`, `sh.map.boss_fx_init(...)`, `sh.map.boss_fx_update(...)`, `sh.map.chara_anim_reset(slot, to_still)`, `sh.map.drain_splash_start(ref)`, `sh.map.drain_splash_update(...)`, `sh.map.ground_morph_draw(level)`, `sh.map.lightning_bolt(...)`, `sh.map.lightning_clear(...)`, `sh.map.lightning_update(...)`, `sh.map.particle_emitter_start()`, `sh.map.particles_update(unused, map, arg)`, `sh.map.player_weapon_hide()`, `sh.map.player_weapon_unequip()`, `sh.map.smoke_emitter_start()`, `sh.map.ufo_ending_slide_in_draw(...)`, `sh.map.ufo_ending_sprite_draw(...)`, `sh.map.ufo_glow_spawn(ref, …)`, `sh.map.weather_density_set(n)`.
 
 ## sh.map6_s02
 
@@ -767,13 +987,12 @@ The game's integer math, bit-exact.
 | `sh.math.bone_point(bone_ref, x, y, z) -> x, y, z` | A point of a bone's space in the world, in geometry units (256 = 1 m). |
 | `sh.math.cos(angle) -> q12` | Cosine of a Q12 angle from the game's table, Q12. |
 | `sh.math.distance_2d(x1, z1, x2, z2) -> distance` | The distance between two points on the ground plane. |
+| `sh.math.point_from_angle(pos, size, color, delay)` | Despite the name, spawns a pool of blood on the ground at pos (a reference such as "vec:0") of size size, blood colour color and start delay delay (each unit 5 s of the effect's timer). Same as sh.math_point_from_angle. |
 | `sh.math.segment_distance(px, pz, ax, az, bx, bz) -> distance, t` | The distance from a point to a segment and where along the segment the nearest point is. |
 | `sh.math.sin(angle) -> q12` | Sine of a Q12 angle from the game's table, Q12. |
 | `sh.math.sqrt(v) -> root` | The game's integer square root. |
 | `sh.math.vec2_len_q6(x, z) -> length` | The length of a 2D vector, computed in Q6 so large values do not overflow. |
 | `sh.math.vector_length(x, y, z) -> length` | The length of a 3D vector. |
-
-Not described yet: `sh.math.point_from_angle(...)`.
 
 ## sh.menu
 
@@ -829,13 +1048,15 @@ Map messages and selections.
 
 | Function | What it does |
 | --- | --- |
-| `sh.msg.draw(...)` | Draws a map message for this tick and returns its state. |
-| `sh.msg.selection(...)` | Shows a choice and branches the event step on the answer. |
+| `sh.msg.draw(msg) -> result` | Draws map message msg (a key such as "map6_s02.sorry" or a number) and runs its input for this tick, without touching the event's steps. result is -1 or 0 while it shows, 1 once it is closed (or the first entry was chosen), 2 or 3 for the second or third entry. |
+| `sh.msg.play_with_audio(msg, idx, cmds)` | Shows a voiced map message as an event step: each time a page ends it plays voice command cmds[idx] and increments idx, and a re-displayed page is voiced again. idx and cmds are references (map variable names: a u8 index, a list of voice commands). |
+| `sh.msg.selection(has_choice, msg, step0, step1, step2, sub)` | Same binding as sh.msg.show: an event step that shows map message msg; once it closes, with has_choice true the main step (the sub-step if sub) jumps to step0, step1 or step2 by the entry chosen, otherwise it advances. |
 | `sh.msg.set_silent_yes_selection(value)` | Sets: whether "yes" is selected without a sound. |
-| `sh.msg.show(...)` | Shows a map message as an event step. |
+| `sh.msg.show(has_choice, msg, step0, step1, step2, sub)` | Event step, called every tick: shows map message msg (a key such as "map5_s02.what_is_this_drugs" or a number). Once it closes, the main step (the sub-step if sub) advances, or with has_choice true jumps to step0, step1 or step2 by the entry chosen. |
+| `sh.msg.show_dimmed(file, fade0, fade1, msg1, msg2)` | An event step: fades to black (time step fade0), shows the full-screen picture of game file file, fades in (fade1), shows msg1 (0: waits for confirm instead), then msg2 over the dimmed picture, fades out and closes the picture. Same as sh.event_msg_dimmed_bg. |
+| `sh.msg.show_with_audio(msg, idx, cmds)` | Shows a voiced map message as an event step: each time a page ends it plays voice command cmds[idx] and increments idx; a page that only re-displays the last one plays nothing. idx and cmds are references (map variable names: a u8 index, a list of voice commands). |
+| `sh.msg.show_with_sfx(msg, sound, pos)` | An event step: freezes the player, plays sound at pos (a reference such as "vec:0"), waits 0.2 s, shows the message, then lets the player go back to gameplay. |
 | `sh.msg.silent_yes_selection() -> value` | Whether "yes" is selected without a sound. |
-
-Not described yet: `sh.msg.play_with_audio(...)`, `sh.msg.show_dimmed(...)`, `sh.msg.show_with_audio(...)`, `sh.msg.show_with_sfx(...)`.
 
 ## sh.music
 
@@ -862,6 +1083,7 @@ Character slots: 0 the player, 1 and up the other characters.
 | `sh.npc.anim_flag_bits(slot) -> bits` | The flag bits of the character's animation. |
 | `sh.npc.anim_flags_clear(slot, flags)` | Clears flag bits of a character's animation (slot 0 is the player). |
 | `sh.npc.anim_flags_set(slot, flags)` | Sets flag bits of a character's animation (slot 0 is the player). |
+| `sh.npc.anim_info_clear()` | Empties the map's three character group animation slots (1..3); Harry's slot is kept. Done before other characters' animations are loaded in a scene. |
 | `sh.npc.anim_keyframe(slot) -> keyframe` | The keyframe the character's animation is at. |
 | `sh.npc.anim_play_to_end(slot, state)` | Plays the character's clip to its end. |
 | `sh.npc.anim_playback_state(slot)` | 1 when the character's clip has played to its end. |
@@ -873,19 +1095,22 @@ Character slots: 0 the player, 1 and up the other characters.
 | `sh.npc.aux_timer(slot) -> t` | The character's spare timer. |
 | `sh.npc.behavior_update(slot)` | One update of the character's Lua behaviour now. |
 | `sh.npc.chara_id(slot) -> id` | The character type in a slot; -1 when the slot is empty. |
-| `sh.npc.clear(...)` | Clears a character slot. |
-| `sh.npc.clear_all(...)` | Clears every character slot. |
+| `sh.npc.clear(slot, 0, 0)` | Empties a character slot: its character type becomes 0 and its spawn group is released, so that group can spawn again this session. The last two arguments are unused (the scripts pass 0); nil slot does nothing. |
+| `sh.npc.clear_all()` | Empties every NPC slot and clears the NPC flags, the spawned-group mask and the character group flags; lying remains of killed monsters are handed over as when the room is left. The final Cybil fight uses it so no ambient enemy blocks the boss's spawn. |
 | `sh.npc.collision_state(slot) -> state` | The character's collision state. |
 | `sh.npc.control_request(slot, state)` | A running behaviour takes the state on its next tick; one not started yet reads it on its first. |
 | `sh.npc.control_state(slot) -> state` | The state of the character's behaviour. |
 | `sh.npc.death_timer(slot) -> t` | The character's death timer. |
+| `sh.npc.effect_spawn(slot, x, y, z, strength, color)` | Spawns the blood spray of a hit on the character of the slot at a world point; strength 0..9, color the blood colour kind. Same as sh.entity.effect_spawn. |
 | `sh.npc.fall_speed(slot) -> speed` | The character's fall speed. |
 | `sh.npc.flags(slot) -> flags` | The character's flag word. |
 | `sh.npc.group_anim_chara(group)` | The character whose animations the animation slot of a character group holds. |
 | `sh.npc.heading_angle(slot) -> angle` | The direction the character moves in. |
 | `sh.npc.health(slot) -> health` | The character's health, Q12 (409600 = 100). |
-| `sh.npc.load(slot, "Dahlia", …)` | Loads a character type into a slot of the scene. |
+| `sh.npc.image_calc(img_ref, chara, model_slot)` | Writes into img_ref (an img:n scratch) where the texture of character type chara in model slot model_slot lies: texture pages, u, v and palette position. |
+| `sh.npc.load(model_slot, chara, bones, free_mask, lm, tex) -> 1` | Loads character type chara (a name of chara/ or a number) into model slot model_slot (0-based) of the scene, with bones the bone buffer ("npc_bone:N") and free_mask a bit mask of the model slots freed first (255 all). lm and tex are where the model and its texture go ("lm:2", "img:0"), nil for the slot's own place; sh.npc.process_loads finishes the queued loads. |
 | `sh.npc.material_set(chara, mode)` | Sets the blend mode of a character type's model. |
+| `sh.npc.model_buffers_assign(mask)` | Frees the character group models whose bit is set in mask (bit 0 group 1 .. bit 7; 0..255), then places the next model load after the models that stay. |
 | `sh.npc.model_loaded(type)` | 1 when a model slot holds the type's model. |
 | `sh.npc.move_speed(slot) -> speed` | The character's movement speed. |
 | `sh.npc.palette_idx(slot) -> idx` | The palette of the character's model. |
@@ -896,6 +1121,7 @@ Character slots: 0 the player, 1 and up the other characters.
 | `sh.npc.pos_z(slot) -> z` | The character's position along Z, Q12. |
 | `sh.npc.process_loads()` | Works through the queued character loads. |
 | `sh.npc.record_reset(slot, type)` | Clears the slot's record to an idle character of the type. |
+| `sh.npc.remove_saved(slot)` | Empties the character slot and records the enemy as gone in the save so it does not come back (above Normal difficulty only by the rules' chance). |
 | `sh.npc.ride_horse(slot)` | The carousel horse the character rides. |
 | `sh.npc.ride_state(slot)` | The carousel state of the character's legs clip (12 = riding). |
 | `sh.npc.rot_x(slot) -> angle` | The character's rotation about the X axis. |
@@ -931,13 +1157,11 @@ Character slots: 0 the player, 1 and up the other characters.
 | `sh.npc.set_scratcher_flags_lo(slot, bits)` | Sets: the low flags of the Hanged Scratcher's own state. |
 | `sh.npc.set_state_step(slot, step)` | Sets the step inside the character's behaviour state. |
 | `sh.npc.slot_count()` | The number of character slots. |
-| `sh.npc.spawn("Kaufmann", …)` | Spawns a character of the map's scene. |
+| `sh.npc.spawn(chara, flags, x, z, angle, step) -> index` | Spawns character type chara (a name of chara/ or a number) in the first free NPC slot at x, z on the ground, facing angle, its behaviour starting at step. For monsters and Cybil, flags below 64 give a spawn group in the low 5 bits that spawns once per session (it returns the group's slot when already spawned, 0 when the room is full). Returns the NPC index (0 is character slot 1), 32 when no slot is free. |
 | `sh.npc.spawn_position_set(type, spawn, x, z)` | Sets the spawn point of the map's spawn row of that character. |
 | `sh.npc.split_head_flags(slot)` | The Split Head's state flags. |
 | `sh.npc.state_step(slot) -> step` | The step inside the character's behaviour state. |
-| `sh.npc.transparent_set(...)` | Makes a character drawn half transparent, or solid again. |
-
-Not described yet: `sh.npc.anim_info_clear(...)`, `sh.npc.effect_spawn(slot, x, y, z, kind, variant)`, `sh.npc.image_calc(...)`, `sh.npc.model_buffers_assign(mask)`, `sh.npc.remove_saved(slot)`.
+| `sh.npc.transparent_set(chara, enabled)` | Draws the loaded model of character type chara (a type number, e.g. sh.chara_id("BloodyIncubator"), not a slot) half transparent, or solid again with false; every character of that type changes. Nothing happens when that type's model is not loaded. |
 
 ## sh.pad
 
@@ -953,9 +1177,12 @@ Harry.
 
 | Function | What it does |
 | --- | --- |
+| `sh.player.anim_something() -> keyframe` | The first keyframe of Harry's current body clip; anim_time // 4096 minus it is the frame within the clip. |
 | `sh.player.damage_feet_front()` | Harry's reaction to the floor giving way. |
+| `sh.player.extra_anim_flags_set(flags)` | Sets flag bits (OR) in the animation flags of Harry's upper body. |
 | `sh.player.facing() -> angle` | The direction Harry faces, a Q12 angle 0..4095. |
 | `sh.player.flashlight(on)` | Turns the flashlight on or off. |
+| `sh.player.flex_rotation_reset()` | Sets Harry's upper-body lean (flex rotation about Y) to 1, a hair to the side, so a scripted turn starts the head-and-torso lean from there. |
 | `sh.player.freeze(on)` | Takes the control of Harry away from the player (true) or gives it back. |
 | `sh.player.held_item_hide()` | Hides the item in Harry's hand. |
 | `sh.player.held_item_prev()` | The item Harry held before. |
@@ -963,6 +1190,7 @@ Harry.
 | `sh.player.held_item_show()` | Shows the item in Harry's hand. |
 | `sh.player.item_remove(item, n)` | Removes n of an item, frees its slot and sorts the inventory. |
 | `sh.player.map_anim_infos_set(first, table, count)` | Sets Harry's map clips from an animation table. |
+| `sh.player.map_anim_load(map)` | Loads Harry's animation file of a map (by map index) and waits for it; the map's reaction clips and the guest sound banks of the previous visit are reset. e.g. sh.player.map_anim_load(sh.save.map_idx()) |
 | `sh.player.map_anim_ranges_set(first, symbol, count)` | Sets Harry's map keyframe ranges from an array of the loaded map's tables. |
 | `sh.player.map_anims_append()` | Adds the map's extra animations to Harry's base table. |
 | `sh.player.pos()` | Harry's position in Q12 (4096 = 1 m, y grows downwards). |
@@ -974,34 +1202,36 @@ Harry.
 | `sh.player.weapon_restore()` | Gives back the weapon put away by weapon_stash. |
 | `sh.player.weapon_stash()` | Puts Harry's weapon away for a scene. |
 
-Not described yet: `sh.player.anim_something(...)`, `sh.player.extra_anim_flags_set(flags)`, `sh.player.flex_rotation_reset()`, `sh.player.map_anim_load(...)`.
-
 ## sh.render
 
 Screen effects and panels an event script draws.
 
 | Function | What it does |
 | --- | --- |
+| `sh.render.ambient_light(r, g, b)` | Sets the ambient colour of the item close-ups, per channel Q12 (kept at 1/16 precision). Used by the Resort Area's combination lock. |
 | `sh.render.background{texture}` | Fills the screen with the named picture this frame. |
 | `sh.render.display_init{width = 320, interlaced = false}` | Sets the display up again (width 256, 320, 368, 512 or 640). |
 | `sh.render.display_swap()` | Swaps the display buffers now. |
 | `sh.render.fade_in_level() -> q12` | How far the screen has faded in: 4096 fully shown, 0 black. |
+| `sh.render.flat_light(index, dx, dy, dz, r, g, b)` | Kept for the original lock puzzle: a directional light (index 0..2, direction and 0..255 colour) of the close-ups. It does nothing on PC, the close-ups are unlit. |
 | `sh.render.frame_hold{source, tint, blend, layer, offset}` | Draws a frame over the new one for this tick: source "previous" (a trail), "held" or "current"; blend none, half, add, sub or quarter. |
 | `sh.render.held_capture()` | Copies the frame at the end of the world pass into the held picture. |
 | `sh.render.held_clear()` | Makes the held picture black. |
+| `sh.render.light_mode(mode)` | Kept for the original lock puzzle: the close-up light mode 0..3. It does nothing on PC, the close-ups are unlit. |
 | `sh.render.panel(ax, ay, az, bx, by, bz, u0, v0, u1, v1, shade, page, palette_x, palette_y, blend, split) -> panels` | Draws an upright textured rectangle in the world from corner a (top) to corner b (bottom), in geometry units from the panel view. |
 | `sh.render.panel_view(x, y, z)` | Sets the world point (Q12) the panels drawn after it are relative to. |
 | `sh.render.picture_screen(on)` | PC: the frames are a flat full-screen picture (4:3 with black side bars). |
 | `sh.render.sprite{texture, rect, uv, tint, blend, layer} or {texture, uv, sprites = {...}}` | Draws rectangles 1:1 from a named texture ("background"); up to 64 per call. |
 | `sh.render.texture_load{file, texture, buffer}` | Loads a TIM picture into a named texture ("background", "paper_map"); wait with sh.load.wait(). |
 | `sh.render.tile{rect, colour, blend, layer, tpage, dither}` | A rectangle of one colour; rect = {x, y, w, h} from the screen's centre. |
+| `sh.render.ui_draw_mode(depth, blend[, page_x, page_y])` | Puts a draw mode into the menu layer at depth 0..15: the blend of translucent shapes (0..3: half, add, subtract, quarter) and the texture page at video memory page_x 0..1023, page_y 0..511 (default 0, 0). |
+| `sh.render.ui_frame()` | Marks this frame as a full-screen 2D picture, so the screen is cleared to black behind it (it holds for two frames). Call every frame of a 2D puzzle screen. |
+| `sh.render.ui_gouraud(depth, semi, x1, y1, rgb1, x2, y2, rgb2, x3, y3, rgb3[, x4, y4, rgb4])` | Draws for this frame a Gouraud-shaded triangle (3 corners) or quad (4) in the HUD layer at depth 0..15; corners in screen units from the centre, colours 0xRRGGBB; semi true makes it translucent. e.g. the dial face of the Resort Area's lock. |
 | `sh.render.vblank_interval(n)` | Makes a frame last at least n vertical blanks (1..8). |
 | `sh.render.vram_restore{rect = {x, y, w, h}, buffer}` | Copies a backup buffer back into the video memory. |
 | `sh.render.vram_save{rect = {x, y, w, h}, buffer}` | Copies a part of the video memory into a backup buffer. |
 | `sh.render.world_quads{points, quads, texture, blend, depth_bias, clip} -> count` | Textured quads in the world from an effect slot's draw hook; points are x, y, z in Q12. |
 | `sh.render.world_redirect{layers = {{offset, tint, blend}, ...}}` | This frame the world is drawn into the held picture and shown as 1..8 layers. |
-
-Not described yet: `sh.render.ambient_light(...)`, `sh.render.flat_light(...)`, `sh.render.light_mode(...)`, `sh.render.ui_draw_mode(...)`, `sh.render.ui_frame(...)`, `sh.render.ui_gouraud(...)`.
 
 ## sh.rng
 
@@ -1038,7 +1268,10 @@ Values kept in the save.
 
 ## sh.savegame
 
-Not described yet: `sh.savegame.enemy_state_get(...)`, `sh.savegame.enemy_state_set(...)`.
+| Function | What it does |
+| --- | --- |
+| `sh.savegame.enemy_state_get() -> bits` | The save's enemy state word of the current map: one bit per enemy of the map's spawn list, set while that enemy still appears (a fresh map has all bits set). |
+| `sh.savegame.enemy_state_set(bits)` | Writes the save's enemy state word of the current map (see sh.savegame.enemy_state_get); clearing a bit keeps that enemy from appearing again. |
 
 ## sh.screen
 
@@ -1046,17 +1279,24 @@ Full-screen pictures, fades, the staff roll.
 
 | Function | What it does |
 | --- | --- |
+| `sh.screen.bg_draw(image)` | Draws a picture full-screen this frame (image: "item_inspection_img", "bg_texture_img" or a map variable), keeps the black clear behind it and puts the picture gamma back to 128 afterwards. |
+| `sh.screen.bg_draw_alt(image)` | Draws a picture full-screen this frame like sh.screen.bg_draw, but as vertical strips behind the rest of the 2D layer, so sprites can be drawn over it. Used by the UFO ending. |
 | `sh.screen.bg_gamma() -> value` | The gamma the background picture is drawn with. |
 | `sh.screen.bg_transition(from, to, alpha)` | Cross-fades between two pictures (item_inspection_img, bg_texture_img or a map variable). |
 | `sh.screen.credits_roll_finish()` | Ends the staff roll. |
 | `sh.screen.credits_roll_music_started()` | True when the music of the staff roll has started. |
 | `sh.screen.credits_roll_start(ending)` | Starts the staff roll for an ending. |
+| `sh.screen.credits_start()` | Starts the UFO ending's staff roll (the text rolling away in perspective); read it first with sh.load.staff_roll(). |
+| `sh.screen.credits_update() -> finished` | Draws this frame's rows of the UFO ending's staff roll and the closing logo; 1 once the logo has gone, else 0. |
+| `sh.screen.cursor_draw(x, y, half_w, half_h, u, v, w, h, shade, palette_x, palette_y, page)` | Draws a puzzle's textured cursor for this frame: a quad centred on x, y (screen units from the centre) of half size half_w, half_h, from texels u, v, w, h of texture page page with the palette at palette_x, palette_y, tinted by shade (128 = as is). Also tells the mouse pointer where the cursor is. |
+| `sh.screen.debug_text_position(x, y)` | Moves the start of the game's debug text lines to x, y (screen pixels from the top left; -1 keeps that coordinate). |
+| `sh.screen.fade_reset_timestep()` | Puts the screen fade's speed back to its default (fade status 4, the white bit dropped). Same as sh.screen_fade_reset_timestep. |
+| `sh.screen.fade_start(restart, fade_in, white)` | Sets the screen fade going: out to black, or in when fade_in is true, to or from white when white is true; restart true starts the fade from its beginning, false continues it from where it is. |
 | `sh.screen.fade_status() -> value` | The status word of the screen fade. |
 | `sh.screen.pickup_animate(item) -> bool` | Turns the model of a picked-up item towards the camera; true when it faces it. |
+| `sh.screen.puzzle_cursor(x_ref, y_ref)` | Lets the mouse or touchpad move a puzzle cursor this frame: writes into the 32-bit references x_ref, y_ref (a map variable or "vec:N"), in Q12 screen units from the centre. |
 | `sh.screen.set_bg_gamma(value)` | Sets: the gamma the background picture is drawn with. |
 | `sh.screen.set_fade_status(value)` | Sets: the status word of the screen fade. |
-
-Not described yet: `sh.screen.bg_draw(...)`, `sh.screen.bg_draw_alt(...)`, `sh.screen.credits_start(...)`, `sh.screen.credits_update(...)`, `sh.screen.cursor_draw(...)`, `sh.screen.debug_text_position(x, y)`, `sh.screen.fade_reset_timestep(...)`, `sh.screen.fade_start(...)`, `sh.screen.puzzle_cursor(...)`.
 
 ## sh.session
 
@@ -1071,7 +1311,11 @@ Sounds by registry name: playing, positions, the sound driver.
 
 | Function | What it does |
 | --- | --- |
+| `sh.sound.attributes(sound, balance, vol, pitch)` | Changes a playing sound: stereo balance -128..127 (negative left), volume 0 loudest..255 silent and pitch. Same as sh.sfx_attributes_update. |
 | `sh.sound.bgm_change(idx)` | Chooses the room's music track. |
+| `sh.sound.bgm_crossfade(track)` | An event step that changes the music: mutes the map's mix, fades the song out fast, loads track once quiet and then advances the event step; at once when track already plays. Call it every tick until the step moves on. |
+| `sh.sound.bgm_flags() -> flags` | The music status flags: 1 paused, 2 muted, 4 the radio plays, 8 ducked under dialogue, 0x80 a mute requested. Same as sh.bgm_status_flags_get. |
+| `sh.sound.bgm_play_new(track)` | Loads and plays a music track at once, without a fade; nothing when it is already the track or not a real track. |
 | `sh.sound.exists(name) -> bool` | True when the registry has the sound. |
 | `sh.sound.fade(sound, level[, seconds[, stop]]) -> bool` | Moves a sound that plays a file (a "file" entry of sounds/*.json, or sh.sound.swap) to level of its volume (0 silent, 1 as it plays, up to 4) over seconds (0 or left out: at once), evenly in the mix, so there is no step in what is heard; with stop it ends when it gets there. A sound that is not playing keeps the level for its next play: sh.sound.fade(name, 0), sh.sound.play(name, 0, 0), sh.sound.fade(name, 1, 1.5) is a fade-in from silence. True when the sound was playing. The game's bank sounds are not changed. Example: sh.sound.fade("mymod:hum", 0, 2.0, true). |
 | `sh.sound.id(name) -> id` | The number of a sound by registry name; an unknown name is an error. |
@@ -1079,15 +1323,20 @@ Sounds by registry name: playing, positions, the sound driver.
 | `sh.sound.music_layer_volume_set(layer, vol)` | Sets the driver's volume of one music layer (0..255) at once. |
 | `sh.sound.name(id) -> name` | The registry name of a sound number. |
 | `sh.sound.play("menu_confirm", 0, 0)` | Plays a sound. |
-| `sh.sound.play_3d(...)` | Plays a sound at a position in the world. |
+| `sh.sound.play_3d(sound, pos, vol, flags)` | Plays a sound (a name of gamedata/sounds or a number) at pos (a reference such as "vec:0" or a map variable, {x, y, z}, or nil) with volume 0 silent..255 full and flags: 1 mono, 2 no distance attenuation, 4 update a playing sound. The same call as sh.sound.play_with_flags. |
 | `sh.sound.play_3d_falloff(sfx, x, y, z, vol, falloff, pitch)` | Plays a sound at a position with a distance falloff and a pitch. |
-| `sh.sound.radio_stop(...)` | Stops the radio's static. |
+| `sh.sound.play_falloff(sound, pos, vol, falloff, pitch)` | Plays a sound at pos (a reference such as "vec:1" or a map variable, {x, y, z}, or nil) with volume 0 silent..255 full fading with the player's distance up to falloff (the distance it is heard within), and a pitch. |
+| `sh.sound.play_with_flags(sound, pos, vol, flags)` | Plays a sound at pos (a reference such as "vec:1" or a map variable, {x, y, z}, or nil) with volume 0 silent..255 full and flags: 1 mono, 2 no distance attenuation, 4 update a playing sound. |
+| `sh.sound.radio_npc_clear()` | Makes the radio forget the monsters it tracks, so its static starts over from the characters near now. |
+| `sh.sound.radio_stop()` | Stops the radio's static on every radio channel and forgets which channel was playing. |
+| `sh.sound.sd_call(sound)` | Sends a command to the sound driver: a sound of the registry by name ("radio_static_loop") or a command number. |
+| `sh.sound.set_bgm_flags(flags)` | Sets the music status flags (see sh.sound.bgm_flags); e.g. sh.sound.set_bgm_flags(sh.sound.bgm_flags() \| 1) pauses the music. |
 | `sh.sound.sfx_mix_reset()` | Resets the positional music mix. |
 | `sh.sound.sfx_mix_update(sfx, x, y, z, volume, range, mode)` | The positional music mix (the park's music box): pan and volume from the player's distance to the point; range is the distance it is heard within. |
-| `sh.sound.stop(...)` | Stops a sound. |
+| `sh.sound.stop(sound)` | Stops a playing sound, by its name of gamedata/sounds or its number. |
+| `sh.sound.streaming() -> state` | The state of the streamed voice audio: 0 idle, 1 a line plays, 2 loading, 3 a line being positioned, 4 a line queued, 5 another task. |
 | `sh.sound.swap([sound[, file[, {volume, pitch, loop}]]]) -> bool` | While set, every call of the game's sound (a registry name or number) plays a file of the active mods instead (a path inside the mod folder, "sounds/mymod/hiss.wav" or a .opus file; volume 1, pitch 0 semitones and loop true by default); the sound stops first if it plays. sh.sound.swap(sound) ends it, sh.sound.swap() ends every one. Not saved: set it again after a load (a map.load hook). false when no active mod has the file. Example: sh.sound.swap("radio_static_loop", "sounds/mymod/static.wav", {volume = 0.9}). |
-
-Not described yet: `sh.sound.attributes(...)`, `sh.sound.bgm_crossfade(...)`, `sh.sound.bgm_flags(...)`, `sh.sound.bgm_play_new(...)`, `sh.sound.play_falloff(...)`, `sh.sound.play_with_flags(...)`, `sh.sound.radio_npc_clear(...)`, `sh.sound.sd_call(...)`, `sh.sound.set_bgm_flags(...)`, `sh.sound.streaming(...)`, `sh.sound.xa_preload(...)`.
+| `sh.sound.xa_preload(sound)` | Queues the preload of a streamed voice line of the registry ("phone_call_voice") so that it starts without delay when played. |
 
 ## sh.timer
 
@@ -1120,7 +1369,9 @@ The game's timers.
 
 ## sh.view
 
-Not described yet: `sh.view.aabb_visible(...)`.
+| Function | What it does |
+| --- | --- |
+| `sh.view.aabb_visible(x0, x1, y0, y1, z0, z1) -> 1 or 0` | Whether a world box (Q12) is on the screen, tested against the console's 4:3 screen plus 2 pixels whatever the window or graphics settings, so behaviour does not change with the PC view. Same as sh.entity.aabb_visible. |
 
 ## sh.world
 
@@ -1130,13 +1381,16 @@ The loaded world: ground, rays, walkable points, pickups, effect slots.
 | --- | --- |
 | `sh.world.cell(x, z)` | The map cell of a point. |
 | `sh.world.chunk_set(file, cell_x, cell_z)` | Places a world chunk in a cell; file is the number of an IPD file (sh.file_number("BG/X.IPD")). |
+| `sh.world.collision_groups() -> mask` | The active collision group mask: bit 0 the map geometry, the other bits switchable parts of the map (sh.collision.flag_bits_set / flag_bits_clear). |
 | `sh.world.darkness_at(x, y, z)` | How dark a point of the world is, 0..255. |
 | `sh.world.effect_slot_alloc(type)` | Takes a map effect slot for an effect type; -1 when none is free. |
 | `sh.world.effect_slot_get(slot, field)` | Reads a field of a map effect slot: x, z, y, type, variant, s32_0..1, s16_0..3, u16_0..3, u8_0..7. |
 | `sh.world.effect_slot_set(slot, field, v)` | Writes a field of a map effect slot; the write keeps the field's width. |
 | `sh.world.effects_flags() -> flags` | The flags of the environment preset: bit 0 a dark setting, bit 1 the flashlight matters. |
+| `sh.world.effects_reset()` | Ends the map's running slot effects of the resettable kinds and clears the blood splats. |
 | `sh.world.effects_track(cell, preset0, preset1, min, max)` | The map effects blend from preset0 to preset1 as the value of tracked cell (0..3) goes from min to max. |
 | `sh.world.effects_track_set(cell, value)` | Sets the value of a tracked cell of the map effects blend. |
+| `sh.world.effects_update(preset_off, preset_on)` | Switches the map's lighting and fog at once to two environment presets: the first used with the flashlight off, the second with it on (equal presets mark the flashlight as making no difference). |
 | `sh.world.fog_floor_request()` | Raises the live fog to at least the stock level for this frame. |
 | `sh.world.ground(x, z)` | The ground under a point. |
 | `sh.world.ground_height(x, z)` | The height of the ground under a point. |
@@ -1145,7 +1399,7 @@ The loaded world: ground, rays, walkable points, pickups, effect slots.
 | `sh.world.mark(id, {x, z, r, label, kind})` | A place of the script's story (a trigger zone of its own, a save point, a door it shuts, a monster waiting to come) that the modding tools' overlay draws: x, z and the radius r in metres, a label and a free kind text. Nothing in the game sees it. Gone at a map change: mark the places again in a map.load hook. Example: sh.world.mark("lever", {x = 12.5, z = -3.0, r = 1.5, label = "the lever", kind = "action"}). |
 | `sh.world.message(key) -> true or nil, err` | Shows a message (its text key or number) as soon as Harry is free, the world stopped, like the map's own message events. The key is a message of the loaded map (a mod adds one with a text file that has "map") or a message of no map from text/<lang>/messages.json, which every map can show. |
 | `sh.world.nearest_walkable(x, z[, radius[, from_x, from_z]]) -> x, z, y` | The nearest point with ground within radius (default 2 m, at most 16 m); nil when there is none. |
-| `sh.world.object_add(...)` | Adds a world object of the map by name to this frame's objects. |
+| `sh.world.object_add(object, pos, rot)` | Draws a world object of the map this frame only (call it every tick): object, pos and rot are references, a map variable such as "kaufmann_bag", "kaufmann_bag.pos", "kaufmann_bag.rot", or a scratch such as "svec:0" for the rotation. |
 | `sh.world.object_draw(name, x, y, z, rx, ry, rz)` | Draws a "script" world object once more this tick at another place. |
 | `sh.world.object_model_name_set(name, model)` | Gives a world object another model. |
 | `sh.world.pickup_create{item, x, y, z, rot, id, flag, count, message, model, units} -> id or nil, err` | Puts a real pickup on the loaded map; flag (from the mod's flags.json) marks it taken. Call it at every map load. model is a world model name of the map (8 characters at most), the item's world_model by default, or false: nothing is drawn for it (the mod shows the thing as a world object of its own model) and it is still taken up there. message is the key of the prompt: a message of the map or of text/<lang>/messages.json. |
@@ -1158,12 +1412,11 @@ The loaded world: ground, rays, walkable points, pickups, effect slots.
 | `sh.world.saying() -> bool` | True while the message of sh.world.say still shows. |
 | `sh.world.script_call(name, a, b, c) -> 1 or 0` | Calls a global function of the map's world_objects.lua. |
 | `sh.world.speed_zone(x, z)` | The speed zone of a point: 0 slow, 1 normal, 2 fast. |
+| `sh.world.surface_get(ref, x, z)` | Writes the ground under x, z into a 12-byte reference (a vec:n): word 0 the ground height (8 m when there is none), then the slope along X and Z (16-bit each) and the ground type (a byte). |
 | `sh.world.unmark([id]) -> bool` | Removes one of the script's marks (sh.world.mark), or every one of them without an id; true when one went. |
 | `sh.world.walkable(x, z[, from_x, from_z]) -> ok, ground_y` | Whether the point has loaded ground; with from, also whether it can be walked to from there (height step and walls). |
-| `sh.world.water_disable(...)` | Turns the water effect off. |
-| `sh.world.water_enable(...)` | Turns the water effect on. |
-
-Not described yet: `sh.world.collision_groups()`, `sh.world.effects_reset(...)`, `sh.world.effects_update(...)`, `sh.world.surface_get(...)`.
+| `sh.world.water_disable()` | Despite the name, switches the light's lens flare back on (it ends what sh.world.water_enable did); the map scripts call it after dark scenes. |
+| `sh.world.water_enable()` | Despite the name, switches the light's lens flare off (the game's own name for it); sh.world.water_disable turns it back on, and a new map turns it on again. |
 
 ## sh.world_object
 
