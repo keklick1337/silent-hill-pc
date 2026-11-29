@@ -492,10 +492,13 @@ int import_from(const ImportContext& context, ui::ImageCheck image, sh::first_ru
     const fs::path& gamedata = context.gamedata;
     const bool ready = context.ready;
     sh::import_tool::Options options = context.options;
-    {
+    // A document the Android picker gave is a link to the open descriptor (/proc/self/fd/N): only the link reads it,
+    // and resolving it gives the provider's own path, which the app may not see (Android's libc++ then returns an
+    // empty path without an error).
+    if (!sh::first_run::is_picked_document(u8(image.path))) {
         std::error_code ec;
         const fs::path real = fs::weakly_canonical(image.path, ec);
-        if (!ec) {
+        if (!ec && !real.empty()) {
             image.path = real;
         }
     }
