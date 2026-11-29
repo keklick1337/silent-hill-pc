@@ -1058,6 +1058,22 @@ const WeaponDef* ItemLibrary::find_weapon(std::string_view name, std::string_vie
     return resolve(weapons_, name, context);
 }
 
+const WeaponDef* ItemLibrary::base_weapon(const WeaponDef& weapon) const {
+    if (ids::is_base(weapon.id)) {
+        return &weapon;
+    }
+    const std::string_view like = !weapon.like.empty() ? std::string_view(weapon.like)
+                                  : weapon.is_gun()    ? std::string_view("Handgun")
+                                                       : std::string_view("SteelPipe");
+    const WeaponDef* base = find_weapon(like, weapon.id);
+    return base != nullptr && ids::is_base(base->id) ? base : nullptr;
+}
+
+const WeaponDef* ItemLibrary::base_weapon(int number) const {
+    const WeaponDef* weapon = find_weapon(number);
+    return weapon != nullptr ? base_weapon(*weapon) : nullptr;
+}
+
 const WeaponDef* ItemLibrary::weapon_of_item(int item_number) const {
     // Number 0 is every item the numbering left out.
     const ItemDef* item = item_number != 0 ? find_item(item_number) : nullptr;

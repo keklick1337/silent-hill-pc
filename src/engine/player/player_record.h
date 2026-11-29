@@ -105,6 +105,9 @@ public:
     virtual void load_weapon_animation(int weapon_attack) = 0;
     // The weapon's number name (gamedata/weapons/<Name>.json) for its packed attack; empty when none.
     virtual const char* weapon_name(int weapon_attack) const = 0;
+    // The name of the base game's weapon it stands for where only those are known (the ready sound that loads the
+    // weapon's sound bank): a mod's weapon's "like" (ItemLibrary::base_weapon), a base weapon its own name.
+    virtual const char* base_weapon_name(int weapon_attack) const { return weapon_name(weapon_attack); }
     // A mod's weapon packs its attacks into rows past the original's table (sh::ids::mod_attack_weapon): the
     // weapon number owning the row, -1 for the original's packed attacks (decoded by their arithmetic).
     virtual int mod_attack_weapon(int weapon_attack) const {

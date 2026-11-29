@@ -146,12 +146,8 @@ int call(std::string_view fn, const Args& a, long long* out, char* err, int errC
             out[0] = w->rig.follow_up_keyframes[0], out[1] = w->rig.follow_up_keyframes[1];
             out[2] = w->rig.aim_hold_keyframes[0], out[3] = w->rig.aim_hold_keyframes[1];
             // "like" (a base weapon), by default the steel pipe or the handgun; a base weapon is its own.
-            std::string like = w->like;
-            if (like.empty() && !sh::ids::is_base(w->id)) {
-                like = w->is_gun() ? "Handgun" : "SteelPipe";
-            }
-            const sh::items::WeaponDef* base = like.empty() ? w : library->find_weapon(like, w->id);
-            out[4] = base != nullptr && sh::ids::is_base(base->id) ? base->number : -1;
+            const sh::items::WeaponDef* base = library->base_weapon(*w);
+            out[4] = base != nullptr ? base->number : -1;
             return count;
         }
         const auto item = [](const std::string& id) { return id.empty() ? -1 : sh::ids::item_number(id.c_str()); };

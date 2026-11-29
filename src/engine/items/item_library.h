@@ -319,6 +319,13 @@ public:
     const WeaponDef* find_weapon(int number) const;
     const WeaponDef* find_weapon(std::string_view name, std::string_view context = {}) const;
 
+    // The weapon of the base game a weapon stands for wherever the engine knows only the base game's weapons (the
+    // sound bank loaded as it comes into the hand, the muzzle flash of a gun): a base weapon is its own; a mod's is
+    // its "like" (by default the handgun for a gun, the steel pipe for anything else). nullptr when "like" names no
+    // weapon of the base game.
+    const WeaponDef* base_weapon(const WeaponDef& weapon) const;
+    const WeaponDef* base_weapon(int number) const;
+
     // The weapon carried as the item numbered `item_number`; nullptr when none is.
     const WeaponDef* weapon_of_item(int item_number) const;
 

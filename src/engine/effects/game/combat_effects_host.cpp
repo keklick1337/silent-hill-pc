@@ -11,6 +11,7 @@
 #include "engine/chara/runtime/chara_data.h"
 #include "engine/effects/combat_effects.h"
 #include "engine/effects/game/slot_hosts.h"
+#include "engine/ids/game_numbers.h"
 #include "engine/inventory/item_catalog.h"
 #include "engine/log/sh_log.h"
 #include "engine/mods/data_reload.h"
@@ -62,6 +63,21 @@ const char* gun_name(std::int32_t attack) {
         case 2: return "RockDrill";
         default: return nullptr;
     }
+}
+
+// The weapon of a mod's gun shot (the tap row of a mod's gun), nullptr for any other attack.
+const sh::items::WeaponDef* mod_gun_of(const sh::items::ItemLibrary* library, std::int32_t attack) {
+    const int number = sh::ids::mod_attack_weapon(attack);
+    if (library == nullptr || number < 0 || !sh::ids::attack_is_gun(attack) || sh::ids::mod_attack_input(attack) != 0) {
+        return nullptr;
+    }
+    return library->find_weapon(number);
+}
+
+// The local name of an id ("cybil_story:PolicePistol" -> "PolicePistol").
+std::string local_name(const std::string& id) {
+    const std::size_t colon = id.find(':');
+    return colon == std::string::npos ? id : id.substr(colon + 1);
 }
 
 const sh::entities::CharacterRecord& record(const void* chara) {
@@ -117,17 +133,32 @@ void Math_PointFromAngleCalc(const std::int32_t* at, std::int16_t size, std::int
 
 void Combat_WeaponEffectSpawn(std::int32_t weaponAttack, std::int16_t rotY, std::int16_t rotX,
                               sh::entities::BoneCoord* bones) {
-    const char* name = gun_name(weaponAttack);
     const fx::CombatEffectParams* params = hosts::combat_params();
-    if (name == nullptr || params == nullptr) return;
+    if (params == nullptr) return;
+    const sh::items::ItemLibrary* library = sh::inventory::item_catalog().library();
+    // A mod's gun: its own entry of effects/combat_effects.json "guns" (by its local name) when a mod gives it one,
+    // else the entry of the base gun it is like (weapons/<Name>.json "like", by default the handgun).
+    const char* base_name = gun_name(weaponAttack);
+    const sh::items::WeaponDef* own = base_name == nullptr ? mod_gun_of(library, weaponAttack) : nullptr;
+    std::string name = base_name != nullptr ? base_name : "";
+    if (own != nullptr) {
+        name = local_name(own->id);
+        if (params->guns.find(name) == params->guns.end()) {
+            const sh::items::WeaponDef* base = library->base_weapon(*own);
+            name = base != nullptr ? local_name(base->id) : "";
+        }
+    }
+    if (name.empty()) return;
     const auto gun = params->guns.find(name);
     if (gun == params->guns.end()) return;
     hosts::s_muzzleBones[static_cast<int>(gun->second.bones)] = bones;
     if (gun->second.flash && *gun->second.flash >= 0 &&
         static_cast<std::size_t>(*gun->second.flash) < hosts::s_flashLights.size()) {
-        const sh::items::ItemLibrary* library = sh::inventory::item_catalog().library();
         const sh::items::WeaponDef* weapon = library ? library->find_weapon(name) : nullptr;
         std::optional<sh::items::WeaponMuzzleLight> light = weapon ? weapon->muzzle_light : std::nullopt;
+        if (own != nullptr && own->muzzle_light) {
+            light = own->muzzle_light;  // a mod's gun's own light of its flash, when it gives one
+        }
         if (!weapon && gun->second.light) {
             const fx::GunLight& g = *gun->second.light;
             light =

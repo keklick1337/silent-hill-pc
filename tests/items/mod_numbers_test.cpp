@@ -174,3 +174,36 @@ SH_TEST(mod_pickup_once_item_gets_a_flag) {
     SH_CHECK(sh::ids::flag_number(sh::ids::pickup_once_flag_name("arms:Blaster").c_str()) == -1);
     sh::ids::configure({}, {});
 }
+
+// The base weapon a mod's weapon stands for where the engine knows only the base game's (the sound bank of its
+// ready sound, its muzzle flash): its "like", by default the handgun for a gun and the steel pipe for melee.
+SH_TEST(mod_weapon_stands_for_its_like) {
+    Scratch dir("like");
+    write_gun_mod(dir);
+    dir.write("mods/arms/items/Boomstick.json", R"({"group": "guns", "inventory": {"command": "EquipReload"}})");
+    dir.write("mods/arms/weapons/Boomstick.json", R"({"class": "gun", "item": "Boomstick", "clip": 2,
+        "like": "Shotgun", "attacks": [{"input": "tap", "hit_type": 3, "power": 300, "keyframe_length": 5,
+        "pellets": 6}]})");
+    dir.write("mods/arms/items/Twin.json", R"({"group": "guns", "inventory": {"command": "EquipReload"}})");
+    dir.write("mods/arms/weapons/Twin.json", R"({"class": "gun", "item": "Twin", "clip": 2, "like": "arms:Blaster",
+        "attacks": [{"input": "tap", "hit_type": 3, "power": 300, "keyframe_length": 5, "pellets": 1}]})");
+    std::vector<std::string> warnings;
+    const auto loaded = ItemLibrary::load(repo_gamedata(), dir.root / "mods", warnings);
+    SH_CHECK(loaded);
+    const ItemLibrary& lib = loaded.value();
+    const auto base_of = [&](const char* id) -> std::string {
+        const sh::items::WeaponDef* w = lib.find_weapon(id);
+        const sh::items::WeaponDef* b = w != nullptr ? lib.base_weapon(*w) : nullptr;
+        return b != nullptr ? b->id : "";
+    };
+    SH_CHECK(base_of("arms:Blaster") == "silenthill:Handgun");      // a gun with no "like"
+    SH_CHECK(base_of("arms:Cleaver") == "silenthill:SteelPipe");    // melee with no "like"
+    SH_CHECK(base_of("arms:Boomstick") == "silenthill:Shotgun");    // its "like"
+    SH_CHECK(base_of("arms:Twin") == "");                            // like another mod's weapon: none of the base
+    SH_CHECK(base_of("silenthill:HuntingRifle") == "silenthill:HuntingRifle");  // a base weapon is its own
+    // By number, as the engine asks with a packed tap attack.
+    const sh::items::WeaponDef* blaster = lib.find_weapon("arms:Blaster");
+    SH_CHECK(blaster != nullptr && lib.base_weapon(blaster->number) == lib.find_weapon("Handgun"));
+    SH_CHECK(lib.base_weapon(32) == lib.find_weapon("Handgun"));
+    SH_CHECK(lib.base_weapon(-1) == nullptr);
+}

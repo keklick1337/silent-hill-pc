@@ -585,6 +585,15 @@ public:
         const std::size_t colon = w->id.find(':');
         return w->id.c_str() + (colon == std::string::npos ? 0 : colon + 1);
     }
+    const char* base_weapon_name(int attack) const override {
+        const sh::items::ItemLibrary* library = sh::inventory::item_catalog().library();
+        const sh::items::WeaponDef* w = library != nullptr ? library->base_weapon(attack) : nullptr;
+        if (w == nullptr) {
+            return nullptr;
+        }
+        const std::size_t colon = w->id.find(':');
+        return w->id.c_str() + (colon == std::string::npos ? 0 : colon + 1);
+    }
     int mod_attack_weapon(int attack) const override { return sh::ids::mod_attack_weapon(attack); }
     bool mod_attack_gun(int attack) const override { return sh::ids::attack_is_gun(attack); }
     void sound_command(int command) override { SD_Call(static_cast<std::uint32_t>(command)); }

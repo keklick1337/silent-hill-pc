@@ -264,8 +264,9 @@ bool Player::gun_attack(std::int64_t weapon_attack) const {
 }
 
 void Player::play_ready_sound(int weapon_attack) {
-    // Only a tap-packed attack is a weapon's own number; hold and multitap attacks name no weapon.
-    const char* name = r_.weapon_name(weapon_attack);
+    // Only a tap-packed attack is a weapon's own number; hold and multitap attacks name no weapon. A mod's weapon
+    // loads the bank of the base weapon it is like, whose sounds it plays.
+    const char* name = r_.base_weapon_name(weapon_attack);
     if (name == nullptr) {
         return;
     }
