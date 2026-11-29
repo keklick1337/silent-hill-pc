@@ -185,6 +185,7 @@ typedef struct {
     int menuFilter;
     int shadowMapSize;
     int waterQuality;
+    int waterReflections;  // 0: nothing is mirrored in the water, whatever water_quality draws
     int modelUpscaling;  // 0 off, 1 tessellation, 2 mesh shaders (renderer = vulkan only)
     int shadowFilter;
     int fpsDisplay;
@@ -308,6 +309,8 @@ int PcConfig_GraphicsChosen(void);
 void PcConfig_SaveKeyValue(const char* key, const char* value);
 void PcConfig_SaveKeyValues(const char* const* keys, const char* const* values, int count);
 void PcConfig_SaveMapName(const char* mapName);
+// 1 and the value of the key's last line in the file (as the reader takes it), 0 when the file has no such line.
+int PcConfig_ReadKeyValue(const char* key, char* value, int size);
 // Turns the lines of the keys into comments, so the keys fall back to their defaults on the next start.
 void PcConfig_RemoveKeys(const char* const* keys, int count);
 // Replaces the custom bind section (`bind ...` lines) with these lines, written as typed.

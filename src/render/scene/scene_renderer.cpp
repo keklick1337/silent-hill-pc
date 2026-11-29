@@ -939,7 +939,7 @@ struct SceneRenderer::Impl {
         b.glow = {w.glow_color[0] * w.glow_strength, w.glow_color[1] * w.glow_strength, w.glow_color[2] * w.glow_strength,
                   aspect};
         b.glow_size = {24.0f * w.glow_size * std::abs(view.ortho[0]), 48.0f * w.glow_size * std::abs(view.ortho[5]), 0, 0};
-        if (frame.water_glow > 0.0f) {
+        if (frame.water_glow > 0.0f && sh::render::graphics().water_reflections != 0) {
             double v[3];
             for (std::size_t r = 0; r < 3; ++r) {
                 v[r] = cam.trans[r];
@@ -1861,7 +1861,7 @@ bool SceneRenderer::reflect(CommandList& cmd, const Frame& frame, const View& vi
     Impl& im = *impl_;
     im.reflect_valid = false;
     const WaterSurface& w = water_surface();
-    const int lines = water_quality().reflection_lines;
+    const int lines = sh::render::graphics().water_reflections != 0 ? water_quality().reflection_lines : 0;
     if (lines <= 0 || w.reflection_strength <= 0.0f || view.pixel_w <= 0.0f || view.pixel_h <= 0.0f) return false;
     const std::optional<float> height = im.water_plane(frame);
     if (!height) return false;

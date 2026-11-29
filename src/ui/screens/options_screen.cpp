@@ -253,8 +253,12 @@ void run_controller();
 // ---- The options tree: the engine menu shown in place of the main list -----------------------------------------
 
 // What a row of the tree asked the screen for; the screen acts on it after the menu's step.
-enum class TreeRequest { None, Brightness, Leave };
+enum class TreeRequest { None, Brightness, Leave, Title, Quit };
 TreeRequest s_tree_request = TreeRequest::None;
+// Where the screen goes once it has faded out: Return to Title and Quit Game leave as the pause's Exit does, after
+// the fade.
+enum class LeaveTo { Previous, Title, Quit };
+LeaveTo s_leave_to = LeaveTo::Previous;
 bool s_tree_opening = false;
 // The console's `options <page>`: the tree's page to show once the screen is up ("-" the first page).
 std::string s_console_page;
@@ -471,6 +475,7 @@ public:
         // Every visit starts at the tree's first page.
         tree().close();
         s_tree_request = TreeRequest::None;
+        s_leave_to = LeaveTo::Previous;
         const bool from_game = game().game.game_state_previous == kGameStateInGame;
         sc::wait_frame_done(!from_game);
         game().game.clear_color.r = 0;
@@ -484,6 +489,17 @@ public:
     // Back to the state the screen was opened from (the two game states swap).
     void leave_screen() override
     {
+        if (s_leave_to == LeaveTo::Quit) {
+            // The window's close button's way out: every setting is already in config.cfg.
+            SH_LOG("[MENU] options: quit the game");
+            sh::platform::exit_game();
+        }
+        if (s_leave_to == LeaveTo::Title) {
+            // The warm reset lifts the pause's mute and drops its pending return (warm_boot.cpp); until it runs the
+            // screen stays faded out.
+            gs::request_warm_reset();
+            return;
+        }
         game().return_to_previous_screen();
         game().game.game_steps[0] = static_cast<std::int32_t>(sc::OptionsState::EnterMain);
     }
@@ -662,6 +678,9 @@ void OptionsHostImpl::update_tree(bool active)
         load_submenu(sc::Submenu::Brightness);
         set_fade_state({sc::FadeState::OutStart, false});
         set_screen_state(sc::OptionsState::EnterBrightness);
+    } else if (req == TreeRequest::Title || req == TreeRequest::Quit) {
+        s_leave_to = req == TreeRequest::Title ? LeaveTo::Title : LeaveTo::Quit;
+        set_screen_state(sc::OptionsState::Leave);
     } else if (req == TreeRequest::Leave || !c.is_open()) {
         set_screen_state(sc::OptionsState::Leave);
     }
@@ -1020,6 +1039,9 @@ void Pc_OptionsGame_Register(void)
     }
     reg.native_action("options.brightness", []() { s_tree_request = TreeRequest::Brightness; });
     reg.native_action("options.exit", []() { s_tree_request = TreeRequest::Leave; });
+    reg.native_action("options.return_to_title", []() { s_tree_request = TreeRequest::Title; });
+    reg.native_visible("options.return_to_title", []() { return s_host.from_gameplay(); });
+    reg.native_action("options.quit_game", []() { s_tree_request = TreeRequest::Quit; });
     // A session in play keeps the mods it started with: the Mods page edits only in Options opened from the title.
     sh::mods::set_edit_gate([]() { return s_host.from_title(); });
 }

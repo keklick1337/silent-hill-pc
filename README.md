@@ -127,7 +127,7 @@ Defaults; everything can be rebound in *Options > Controls*. A controller uses t
 | Console | `` ` `` |
 | Modding tools (when enabled) | F2 |
 
-The controller mapping and the control styles are in *Options > Controls*.
+The controller mapping and the control styles are in *Options > Controls*. In play Esc opens the pause menu (Continue, Save, Load, Option, Exit); *Options > Gameplay* has rows for it (*Pause Menu on Back*, and *Pause Menu*, a gameplay change that gives the Pause button the same menu and stops the clock). The last rows of *Options* are *Return to Title* (in play) and *Quit Game*.
 
 ### Touch controls
 

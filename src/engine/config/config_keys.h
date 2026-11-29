@@ -312,6 +312,7 @@ inline constexpr Setting kSettings[] = {
     keys::whole("brightness_level_bias", &keys::C::brightnessLevelBias, 3, 0, 7, "steps the Brightness Level is shifted down"),
     keys::whole("shadow_resolution", &keys::C::shadowMapSize, 1024, 256, 8192, "flashlight shadow map size"),
     keys::word_or_keep("water_quality", &keys::C::waterQuality, 1, keys::kWater, "low, medium or high; anything else keeps the preset's"),
+    keys::flag("water_reflections", &keys::C::waterReflections, 1, "characters and the lamp's glow mirrored in water"),
     keys::whole("shadow_filter", &keys::C::shadowFilter, 1, 0, 2, "shadow edge filter: 2x2, 3x3, 5x5"),
     keys::word("model_upscaling", &keys::C::modelUpscaling, 0, keys::kUpscaling, 0, "off, tessellation or mesh_shaders (renderer = vulkan)"),
     keys::whole("fps_display", &keys::C::fpsDisplay, 0, 0, 4, "FPS counter corner, 0 = off"),

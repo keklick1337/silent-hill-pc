@@ -21,6 +21,7 @@ struct GraphicsSettings {
     int load_screen_trail = 2;  // 0 off, 1 the PS1 5-bit fade, 2 a short smooth afterimage (load_screen_trail)
     int soft_highlights = 0;
     int water_quality = 1;  // 0 low, 1 medium, 2 high: the level of water.json "quality" (water_quality)
+    int water_reflections = 1;  // 0: no mirrored characters and no mirrored lamp glow (water_reflections)
     int model_upscaling = 0;  // 0 off, 1 tessellation, 2 mesh shaders (model_upscaling; native Vulkan only)
     int msaa_samples = 0;
     int depth_buffer = 1;  // pgxp_zbuffer: 3D prims test and write depth

@@ -91,8 +91,10 @@ void PauseMenu::note_entry() {
     entered_by_back_ = g_PcConfig.pauseMenuOnBack != 0 && by_back;
 }
 
+// A screen the menu opened comes back to the menu even if Options turned pause_menu off meanwhile: the blinking
+// PAUSED would leave the menu's return and mute pending.
 bool PauseMenu::replaces_pause() const {
-    return g_PcConfig.pauseMenu != 0 || entered_by_back_ || debug_menu_wanted();
+    return g_PcConfig.pauseMenu != 0 || entered_by_back_ || return_pending_ || debug_menu_wanted();
 }
 
 bool PauseMenu::stops_clock() const { return g_PcConfig.pauseMenu != 0 || debug_menu_wanted(); }

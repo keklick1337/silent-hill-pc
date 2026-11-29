@@ -648,6 +648,22 @@ void PcConfig_SaveMapName(const char* mapName) {
     if (mapName && mapName[0] != '\0') PcConfig_SaveKeyValue("map", mapName);
 }
 
+int PcConfig_ReadKeyValue(const char* key, char* value, int size) {
+    if (!key || !value || size <= 0) return 0;
+    std::vector<std::string> lines;
+    if (!read_lines(lines)) return 0;
+    int found = 0;
+    for (const std::string& line : lines) {
+        std::size_t eq = 0;
+        if (!is_line_key(line) || line_key(line, &eq) != key) continue;
+        const std::string_view raw = skip_blanks(line).substr(eq + 1);
+        const std::string_view text = trim(raw.substr(0, raw.size() < 127 ? raw.size() : 127));
+        std::snprintf(value, static_cast<std::size_t>(size), "%.*s", static_cast<int>(text.size()), text.data());
+        found = 1;
+    }
+    return found;
+}
+
 void PcConfig_RemoveKeys(const char* const* keys, int count) {
     if (!keys || count <= 0) return;
     std::vector<std::string> lines;

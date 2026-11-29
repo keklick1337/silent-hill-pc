@@ -187,6 +187,9 @@ sh.menu.define{
         advanced(vulkan(setting("fog_scatter"))),
         advanced(vulkan(setting("god_rays"))),
         setting("fog_strength"),
+        -- The sewer water: the level (Auto follows the preset) and, apart from it, what it mirrors.
+        advanced(setting("water_quality")),
+        advanced(setting("water_reflections")),
         advanced(setting("post_process")),
         advanced(setting("bullet_decals")),
         advanced(setting("persistent_remains")),
@@ -316,6 +319,9 @@ sh.menu.define{
         advanced(setting("aim_resume_after_inventory")),
         desktop(setting("quick_save_instant")),
         desktop(setting("quick_save_keys")),
+        -- The pause button's menu (a GAMEPLAY CHANGE: the clock stops) and Back's, which the original lacks.
+        setting("pause_menu"),
+        advanced(setting("pause_menu_on_back")),
         game("weapon_control"),
         game("blood_color"),
         game("view_control"),
@@ -398,6 +404,23 @@ sh.menu.define{
             help = "ui.options.reset_defaults.help",
             native = "options.reset_defaults",
             confirm = "ui.options.reset_defaults.confirm",
+        },
+        -- The safe ways out, last: to the title from a game in play (as the pause's Exit), and out of the game.
+        {
+            kind = "action",
+            id = "tail.return_to_title",
+            label = "ui.options.return_to_title",
+            help = "ui.options.return_to_title.help",
+            native = "options.return_to_title",
+            confirm = "ui.options.return_to_title.confirm",
+        },
+        {
+            kind = "action",
+            id = "tail.quit_game",
+            label = "ui.options.quit_game",
+            help = "ui.options.quit_game.help",
+            native = "options.quit_game",
+            confirm = "ui.options.quit_game.confirm",
         },
     },
 }

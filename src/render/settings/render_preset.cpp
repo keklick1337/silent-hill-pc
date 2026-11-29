@@ -475,6 +475,7 @@ extern "C" void RenderSettings_Push(void)
     sh::render::flashlight().shadow_map_size   = g_PcConfig.shadowMapSize;
     sh::render::flashlight().shadow_filter     = g_PcConfig.shadowFilter;
     sh::render::graphics().water_quality       = g_PcConfig.waterQuality;
+    sh::render::graphics().water_reflections   = g_PcConfig.waterReflections ? 1 : 0;
     sh::render::graphics().model_upscaling     = g_PcConfig.modelUpscaling;
     sh::render::precise().smooth_models = g_PcConfig.smoothModels ? 1 : 0;
     sh::render::graphics().foliage_aa          = g_PcConfig.foliageEdge;

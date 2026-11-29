@@ -300,6 +300,29 @@ int detect_preset()
                              current_getter());
 }
 
+// -1 until read: 1 while config.cfg has no valid water_quality line, so the level follows graphics_preset.
+int g_water_auto = -1;
+
+bool water_follows_preset()
+{
+    if (g_water_auto < 0) {
+        char value[32] = {};
+        const bool named = PcConfig_ReadKeyValue("water_quality", value, sizeof value) != 0;
+        const std::string_view v(value);
+        g_water_auto =
+            named && (v == "low" || v == "medium" || v == "high" || v == "0" || v == "1" || v == "2") ? 0 : 1;
+    }
+    return g_water_auto != 0;
+}
+
+// The level graphics_preset gives the water (what Auto stands for).
+int preset_water_quality()
+{
+    s_PcConfig target = g_PcConfig;
+    RenderPreset_Apply(g_PcConfig.graphicsPreset, &target);
+    return target.waterQuality;
+}
+
 // Makes the preset's keys follow graphics_preset again: live values from the preset's table,
 // explicit lines in config.cfg commented out. Flashlight and Lighting take the preset's look.
 // keep_resolution leaves native_resolution as it is (Reset to Defaults keeps the resolution).
@@ -342,6 +365,7 @@ void apply_preset(int preset, bool keep_resolution)
         keys.push_back(k);
     }
     PcConfig_RemoveKeys(keys.data(), static_cast<int>(keys.size()));
+    g_water_auto = 1;
 }
 
 std::string preset_label(int preset)
@@ -459,6 +483,39 @@ void register_grouped(sh::menu::Registry& reg)
     };
     filter.texts = value_labels({"low", "medium", "high"});
     reg.native_setting("setting.shadow_filter", std::move(filter));
+
+    // Auto / Low / Medium / High: Auto leaves water_quality to graphics_preset (no line in config.cfg), the others
+    // name the level. Low is the console look.
+    sh::menu::NativeSetting water;
+    water.step = [](int dir) {
+        const int at = water_follows_preset() ? 0 : std::clamp(g_PcConfig.waterQuality, 0, 2) + 1;
+        const int next = pr::step_choice(at, 4, dir);
+        if (next == 0) {
+            apply_key("water_quality", static_cast<float>(preset_water_quality()), false);
+            const char* key = "water_quality";
+            PcConfig_RemoveKeys(&key, 1);
+        } else {
+            apply_key("water_quality", static_cast<float>(next - 1), true);
+        }
+        g_water_auto = next == 0 ? 1 : 0;
+    };
+    water.text = []() {
+        static const char* const kNames[] = {"low_original", "medium", "high"};
+        return value_label(water_follows_preset() ? "auto" : kNames[std::clamp(g_PcConfig.waterQuality, 0, 2)]);
+    };
+    water.texts = value_labels({"auto", "low_original", "medium", "high"});
+    reg.native_setting("setting.water_quality", std::move(water));
+
+    // Off draws nothing mirrored in the water (the characters and the lamp's glow) at any water_quality.
+    sh::menu::NativeSetting reflections;
+    reflections.step = [](int) {
+        g_PcConfig.waterReflections = g_PcConfig.waterReflections != 0 ? 0 : 1;
+        sh::render::graphics().water_reflections = g_PcConfig.waterReflections;
+        save_int("water_reflections", g_PcConfig.waterReflections);
+    };
+    reflections.text = []() { return on_off(g_PcConfig.waterReflections != 0); };
+    reflections.texts = on_off_labels();
+    reg.native_setting("setting.water_reflections", std::move(reflections));
 
     // Scene resolution against the window, 50..200 % in steps of 25; above 100 % it is supersampling.
     sh::menu::NativeSetting scale;
@@ -788,6 +845,26 @@ void register_interface(sh::menu::Registry& reg)
     remains.texts = on_off_labels();
     reg.native_setting("setting.persistent_remains", std::move(remains));
 
+    // GAMEPLAY CHANGE, off by default: the pause button opens the pause menu and the clock stops. Read at every
+    // pause (pause_menu.cpp), so the next pause follows the row.
+    sh::menu::NativeSetting pause;
+    pause.step = [](int) {
+        g_PcConfig.pauseMenu = g_PcConfig.pauseMenu != 0 ? 0 : 1;
+        save_int("pause_menu", g_PcConfig.pauseMenu);
+    };
+    pause.text = []() { return on_off(g_PcConfig.pauseMenu != 0); };
+    pause.texts = on_off_labels();
+    reg.native_setting("setting.pause_menu", std::move(pause));
+
+    sh::menu::NativeSetting pause_back;
+    pause_back.step = [](int) {
+        g_PcConfig.pauseMenuOnBack = g_PcConfig.pauseMenuOnBack != 0 ? 0 : 1;
+        save_int("pause_menu_on_back", g_PcConfig.pauseMenuOnBack);
+    };
+    pause_back.text = []() { return on_off(g_PcConfig.pauseMenuOnBack != 0); };
+    pause_back.texts = on_off_labels();
+    reg.native_setting("setting.pause_menu_on_back", std::move(pause_back));
+
     sh::menu::NativeSetting weapons;
     weapons.step = [](int) {
         g_PcQuickWeaponsEnabled = g_PcQuickWeaponsEnabled != 0 ? 0 : 1;
@@ -959,6 +1036,13 @@ extern "C" void Pc_OptionsBinds_Register(void)
         save_int("quick_save_instant", g_PcConfig.quickSaveInstant);
         g_PcConfig.persistentRemains = PcConfig_Defaults()->persistentRemains;
         save_int("persistent_remains", g_PcConfig.persistentRemains);
+        g_PcConfig.pauseMenu = PcConfig_Defaults()->pauseMenu;
+        save_int("pause_menu", g_PcConfig.pauseMenu);
+        g_PcConfig.pauseMenuOnBack = PcConfig_Defaults()->pauseMenuOnBack;
+        save_int("pause_menu_on_back", g_PcConfig.pauseMenuOnBack);
+        g_PcConfig.waterReflections = PcConfig_Defaults()->waterReflections;
+        sh::render::graphics().water_reflections = g_PcConfig.waterReflections;
+        save_int("water_reflections", g_PcConfig.waterReflections);
         g_PcConfig.textureUpscale = PcConfig_Defaults()->textureUpscale;
         save_int("texture_upscale", g_PcConfig.textureUpscale);
         sh::app::apply_texture_upscale(g_PcConfig.textureUpscale);
