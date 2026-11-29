@@ -3,6 +3,8 @@
 
 #include "engine/world/held_items.h"
 
+#include <array>
+
 #include "formats/common/json.h"
 
 namespace sh::world {
@@ -71,6 +73,27 @@ bool text(const Value& parent, const char* key, std::string& out, std::string& e
     return true;
 }
 
+// An optional [x, y, z] of numbers.
+bool vec3(const Value& parent, const char* key, std::array<double, 3>& out, std::string& error) {
+    const Value* v = parent.find(key);
+    if (v == nullptr) {
+        return true;
+    }
+    if (!v->is_array() || v->array().size() != 3) {
+        error = at(*v) + "\"" + key + "\" is [x, y, z]";
+        return false;
+    }
+    for (std::size_t i = 0; i < 3; ++i) {
+        const Value& c = v->array()[i];
+        if (!c.is_number()) {
+            error = at(c) + "\"" + key + "\" holds numbers";
+            return false;
+        }
+        out[i] = c.number();
+    }
+    return true;
+}
+
 }  // namespace
 
 Result<HeldItems> HeldItems::parse(std::string_view json_text) {
@@ -116,6 +139,15 @@ Result<HeldItems> HeldItems::parse(std::string_view json_text) {
             return Result<HeldItems>::fail(at(v) + name + ": \"hand\" is \"right\" or \"left\"");
         }
         def.left_hand = hand == "left";
+        if (!vec3(v, "offset", def.offset, error) || !vec3(v, "rotation", def.rotation, error)) {
+            return Result<HeldItems>::fail(name + ": " + error);
+        }
+        if (const Value* scale = v.find("scale")) {
+            if (!scale->is_number() || scale->number() <= 0.0 || scale->number() > 4.0) {
+                return Result<HeldItems>::fail(at(*scale) + name + ": \"scale\" is a number above 0, at most 4");
+            }
+            def.scale = scale->number();
+        }
         if (out.find(name) != nullptr) {
             return Result<HeldItems>::fail(at(v) + name + ": listed twice");
         }

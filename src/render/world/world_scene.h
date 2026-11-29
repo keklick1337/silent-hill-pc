@@ -28,7 +28,13 @@ bool draw_object(int library, std::string_view name, const Pose& pose, int shift
 bool has_object(int library, std::string_view name);
 
 // The held item: the first model of `model_file` ("ITEM/HANDGUN.PLM") from its converted glb, at the hand's pose.
-bool draw_held_item(std::string_view model_file, const Pose& pose, int shift);
+// A held model's own turn, scale and move before the hand's frame: rows of a 3x3 (model space, scale included) and a
+// move in the model's units, both in the game's axes.
+struct HeldPlacement {
+    double rot[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    double t[3] = {0, 0, 0};
+};
+bool draw_held_item(std::string_view model_file, const Pose& pose, int shift, const HeldPlacement* placement = nullptr);
 
 // A world object drawn from an item model file ("ITEM/UNQ46.TMD"): the first model of its converted glb at the
 // pose, `scale` times its size, lit like any other world object.

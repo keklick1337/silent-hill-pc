@@ -134,12 +134,8 @@ std::uint32_t group_base(int group) {
 
 // Poses the library model in the world and puts its scene entry where the PS1 mesh drawer put the model's prims: the
 // group's base bucket plus the view depth of the model's origin over 2^(shift + 2).
-bool draw_model(const std::string& file, const std::string& name, const Pose& pose, int shift, double scale = 1.0) {
-    double rot[9], trans[3];
-    for (int r = 0; r < 3; r++) {
-        for (int c = 0; c < 3; c++) rot[r * 3 + c] = pose.m[r][c] / 4096.0 * scale;
-        trans[r] = static_cast<double>(pose.t[r]);
-    }
+bool draw_model_raw(const std::string& file, const std::string& name, const double* rot, const double* trans,
+                    int shift) {
     int group = 0;
     const unsigned code = ShScene_AddObject(file.c_str(), name.c_str(), rot, trans, &group);
     if (code == 0) return false;
@@ -153,6 +149,15 @@ bool draw_model(const std::string& file, const std::string& name, const Pose& po
     const std::uint32_t slot = std::min(group_base(group) + depth, kWorldSlots - 1);
     frame::submit_keyed(frame::Kind::Scene, code, {frame::Layer::World, slot});
     return true;
+}
+
+bool draw_model(const std::string& file, const std::string& name, const Pose& pose, int shift, double scale = 1.0) {
+    double rot[9], trans[3];
+    for (int r = 0; r < 3; r++) {
+        for (int c = 0; c < 3; c++) rot[r * 3 + c] = pose.m[r][c] / 4096.0 * scale;
+        trans[r] = static_cast<double>(pose.t[r]);
+    }
+    return draw_model_raw(file, name, rot, trans, shift);
 }
 
 }  // namespace
@@ -223,14 +228,27 @@ bool has_object(int library, std::string_view name) {
     return object_model(library, name, file, model) && sh::scene::find_model(file, model, false) != nullptr;
 }
 
-bool draw_held_item(std::string_view model_file, const Pose& pose, int shift) {
+bool draw_held_item(std::string_view model_file, const Pose& pose, int shift, const HeldPlacement* placement) {
     if (model_file.empty()) return false;
     ensure_reader();
     std::string path(model_file);
     if (const std::size_t dot = path.rfind('.'); dot != std::string::npos) path.resize(dot);
     const std::size_t slash = path.rfind('/');
     const std::string stem = slash == std::string::npos ? path : path.substr(slash + 1);
-    return draw_model("convert/models/" + path + ".glb", stem + "/#0", pose, shift);
+    const std::string file = "convert/models/" + path + ".glb";
+    if (placement == nullptr) return draw_model(file, stem + "/#0", pose, shift);
+    // The hand's frame times the placement: the model turned and moved in its own space first.
+    double rot[9], trans[3];
+    for (int r = 0; r < 3; r++) {
+        trans[r] = static_cast<double>(pose.t[r]);
+        for (int c = 0; c < 3; c++) {
+            double sum = 0.0;
+            for (int k = 0; k < 3; k++) sum += pose.m[r][k] / 4096.0 * placement->rot[k * 3 + c];
+            rot[r * 3 + c] = sum;
+            trans[r] += pose.m[r][c] / 4096.0 * placement->t[c];
+        }
+    }
+    return draw_model_raw(file, stem + "/#0", rot, trans, shift);
 }
 
 bool draw_item_model(std::string_view model_file, const Pose& pose, double scale, int shift) {

@@ -1,6 +1,7 @@
 #include "render/world/world_objects_draw.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <deque>
 #include <map>
@@ -176,6 +177,35 @@ void* model_buffer(int file) {
     return buffers.back().data();
 }
 
+// The table's placement (the model file's axes: metres, degrees about x, then y, then z) in the game's model space:
+// the converter turned the file 180 degrees about z and wrote 256 units a metre.
+const HeldPlacement& held_placement(const world::HeldItemDef& def) {
+    static HeldPlacement out;
+    constexpr double kDegree = 3.14159265358979323846 / 180.0;
+    const double cx = std::cos(def.rotation[0] * kDegree), sx = std::sin(def.rotation[0] * kDegree);
+    const double cy = std::cos(def.rotation[1] * kDegree), sy = std::sin(def.rotation[1] * kDegree);
+    const double cz = std::cos(def.rotation[2] * kDegree), sz = std::sin(def.rotation[2] * kDegree);
+    const double rx[9] = {1, 0, 0, 0, cx, -sx, 0, sx, cx};
+    const double ry[9] = {cy, 0, sy, 0, 1, 0, -sy, 0, cy};
+    const double rz[9] = {cz, -sz, 0, sz, cz, 0, 0, 0, 1};
+    const auto mul = [](const double* a, const double* b, double* o) {
+        for (int r = 0; r < 3; r++)
+            for (int c = 0; c < 3; c++)
+                o[r * 3 + c] = a[r * 3] * b[c] + a[r * 3 + 1] * b[3 + c] + a[r * 3 + 2] * b[6 + c];
+    };
+    double zy[9], file[9];
+    mul(rz, ry, zy);
+    mul(zy, rx, file);
+    // diag(-1, -1, 1) on both sides: the same turn in the game's axes.
+    constexpr double kFlip[3] = {-1.0, -1.0, 1.0};
+    constexpr double kUnitsPerMetre = 256.0;
+    for (int r = 0; r < 3; r++) {
+        for (int c = 0; c < 3; c++) out.rot[r * 3 + c] = kFlip[r] * file[r * 3 + c] * kFlip[c] * def.scale;
+        out.t[r] = kFlip[r] * def.offset[r] * kUnitsPerMetre;
+    }
+    return out;
+}
+
 }  // namespace
 
 void object_add(world::ObjectModel& model, const world::ObjectPosition& pos, const world::ObjectRotation& rot) {
@@ -239,7 +269,12 @@ void draw_held_item_in_hand() {
     if (Pc_GltfChara_BoneShift(source::chara_skeleton(kPlayerChara), bones, bone, shift) != 0) {
         for (int c = 0; c < 3; ++c) world.t[c] += shift[c];
     }
-    if (def != nullptr && !def->model.empty()) draw_held_item(def->model, scene_pose(world), 1);
+    if (def == nullptr || def->model.empty()) return;
+    if (!def->placed()) {
+        draw_held_item(def->model, scene_pose(world), 1);
+        return;
+    }
+    draw_held_item(def->model, scene_pose(world), 1, &held_placement(*def));
 }
 
 bool common_pickup_in_range(std::int32_t x, std::int32_t y, std::int32_t z) {

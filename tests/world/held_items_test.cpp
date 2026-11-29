@@ -18,7 +18,7 @@ const char* kFile = R"({
     "Handgun": {"texture_name": "HERO", "model": "ITEM/HANDGUN.PLM"},
     "CutscenePhone": {"texture_name": "PHONE", "texture": "ITEM/PHONE.TIM", "model": "ITEM/PHONE.PLM", "hand": "left"},
     "Bare": {},
-    "mymod:Baton": {"model": "mymod/baton.glb"}
+    "mymod:Baton": {"model": "mymod/baton.glb", "offset": [0.01, -0.02, 0.1], "rotation": [0, 90, 0], "scale": 1.5}
   }
 })";
 
@@ -42,6 +42,10 @@ SH_TEST(held_items_parse_and_find) {
     // A mod's .glb is drawn as it is; a game file is read first.
     const HeldItemDef* baton = h.find("mymod:Baton");
     SH_CHECK(baton != nullptr && baton->own_model() && gun != nullptr && !gun->own_model() && !bare->own_model());
+    // Its placement in the hand; the game's models keep theirs as the file has it.
+    SH_CHECK(baton != nullptr && baton->placed() && baton->offset[2] == 0.1 && baton->rotation[1] == 90.0 &&
+             baton->scale == 1.5);
+    SH_CHECK(gun != nullptr && !gun->placed() && gun->scale == 1.0);
     SH_CHECK(&h.image_for(nullptr) == &h.image_shared);
 }
 
@@ -58,4 +62,14 @@ SH_TEST(held_items_rejects_bad_files) {
       "image_own":{"tpage":[0,27],"u":0,"v":0,"clut_x":0,"clut_y":0},
       "items":{}})";
     SH_CHECK(!HeldItems::parse(bad_u));
+    const char* bad_place = R"({"format":"sh-held-items",
+      "image_shared":{"tpage":[0,27],"u":0,"v":0,"clut_x":0,"clut_y":0},
+      "image_own":{"tpage":[0,27],"u":0,"v":0,"clut_x":0,"clut_y":0},
+      "items":{"X":{"offset":[0,1]}}})";
+    SH_CHECK(!HeldItems::parse(bad_place));
+    const char* bad_scale = R"({"format":"sh-held-items",
+      "image_shared":{"tpage":[0,27],"u":0,"v":0,"clut_x":0,"clut_y":0},
+      "image_own":{"tpage":[0,27],"u":0,"v":0,"clut_x":0,"clut_y":0},
+      "items":{"X":{"scale":0}}})";
+    SH_CHECK(!HeldItems::parse(bad_scale));
 }

@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -33,6 +34,14 @@ struct HeldItemDef {
     std::string texture;                       // game file of the texture; empty: none to read
     std::string model;                         // game file of the model or a mod's .glb; empty: nothing drawn
     bool left_hand = false;
+    // How the model sits in the hand, in the model file's own axes (metres, degrees): turned about x, then y, then z,
+    // scaled, then moved. The default leaves it as the file has it (the game's models are made for the hand).
+    std::array<double, 3> offset{0.0, 0.0, 0.0};
+    std::array<double, 3> rotation{0.0, 0.0, 0.0};
+    double scale = 1.0;
+    bool placed() const {
+        return scale != 1.0 || offset != std::array<double, 3>{} || rotation != std::array<double, 3>{};
+    }
 
     // A mod's own model (a .glb of its convert/models/): drawn as it is, no game file is read for it.
     bool own_model() const { return model.ends_with(".glb"); }
