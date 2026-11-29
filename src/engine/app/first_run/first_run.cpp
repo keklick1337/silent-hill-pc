@@ -832,23 +832,31 @@ int run(const PcFirstRunArgs& args, PcFirstRunResult& result) {
 
     const bool ready = ui::Controller::gamedata_ready(gamedata);
     bool again = args.reimport != 0 || (applied && options.overwrite);
+    // An import of an older layout (importer < current, e.g. palette PNG copies of every TIM) is redone from the disc
+    // image recorded in version.cfg, else one named or found as on the first start. Without one the window asks for
+    // it again; skipped, or with nobody to ask, the old layout keeps working (the readers accept both).
+    bool outdated = false;
+    std::string old_version;
+    std::string recorded_path;
+    std::optional<ui::ImageCheck> recorded_image;
     if (ready && !again) {
-        // An import of an older layout (importer < current, e.g. palette PNG copies of every TIM) is redone when the
-        // disc image it came from is still there; without it the old layout keeps working (the readers accept both).
-        const std::string version = read_key(gamedata / "version.cfg", "importer");
-        const std::string recorded = read_key(gamedata / "version.cfg", "image_path");
-        if (std::atoi(version.c_str()) < sh::import::importer_version() && !recorded.empty() &&
-            ui::check_image(recorded).ok()) {
-            std::fprintf(stderr, "first run: the import in %s is older (importer %s, now %d); importing again\n",
-                         u8(gamedata).c_str(), version.c_str(), sh::import::importer_version());
-            again = true;
+        old_version = read_key(gamedata / "version.cfg", "importer");
+        if (std::atoi(old_version.c_str()) < sh::import::importer_version()) {
+            outdated = true;
+            recorded_path = read_key(gamedata / "version.cfg", "image_path");
+            if (!recorded_path.empty()) {
+                ui::ImageCheck check = ui::check_image(recorded_path);
+                if (check.ok()) {
+                    recorded_image = std::move(check);
+                }
+            }
         }
     }
     if (!applied) {
         std::fprintf(stderr, "warning: %s: %s\n", u8(config_path).c_str(), applied.error().c_str());
     }
-    if (ready && !again) {
-        // Already imported: only the disc path is needed, for the readers that take the disc directly.
+    // Already imported: only the disc path is needed, for the readers that take the disc directly.
+    const auto play_imported = [&] {
         const std::string recorded = read_key(gamedata / "version.cfg", "image_path");
         std::optional<ui::ImageCheck> image;
         if (!recorded.empty()) {
@@ -864,9 +872,15 @@ int run(const PcFirstRunArgs& args, PcFirstRunResult& result) {
             std::snprintf(result.disc_image, sizeof result.disc_image, "%s", u8(image->bin).c_str());
         }
         return 0;
+    };
+    if (ready && !again && !outdated) {
+        return play_imported();
     }
 
     if (!applied) {
+        if (outdated && !recorded_image) {
+            return play_imported();
+        }
         report(true, ui::format(lang, ui::Str::SettingsDialogTitle),
                u8(config_path) + ": " + applied.error());
         return 1;
@@ -885,6 +899,26 @@ int run(const PcFirstRunArgs& args, PcFirstRunResult& result) {
     const bool windowed = window.open();
     const bool can_pick = windowed && window.can_pick();
     ImageChoice choice = choose_image(image_arg, config_image, search_dirs, lang);
+    if (outdated) {
+        if (!choice.image && recorded_image) {
+            choice = ImageChoice{recorded_image, {}};
+        }
+        if (choice.image) {
+            std::fprintf(stderr, "first run: the import in %s is older (importer %s, now %d); importing again\n",
+                         u8(gamedata).c_str(), old_version.c_str(), sh::import::importer_version());
+        } else if (!can_pick) {
+            std::fprintf(stderr,
+                         "first run: the import in %s is older (importer %s, now %d) and no disc image is there to "
+                         "update it; playing it as it is\n",
+                         u8(gamedata).c_str(), old_version.c_str(), sh::import::importer_version());
+            window.close();
+            return play_imported();
+        } else {
+            std::fprintf(stderr,
+                         "first run: the import in %s is older (importer %s, now %d); asking for the disc image\n",
+                         u8(gamedata).c_str(), old_version.c_str(), sh::import::importer_version());
+        }
+    }
     if (!choice.image && !can_pick) {
         std::string text;
         if (!choice.error.empty()) {
@@ -897,13 +931,30 @@ int run(const PcFirstRunArgs& args, PcFirstRunResult& result) {
         return 1;
     }
     const fs::path named = !image_arg.empty() ? image_arg : config_image;
-    ui::ImagePicker picker(lang, choice.error.empty() ? std::string() : u8(named), choice.error);
+    std::string picker_text = choice.error.empty() ? std::string() : u8(named);
+    std::string picker_error = choice.error;
+    if (outdated && choice.error.empty() && !recorded_path.empty() && !kScopedStorage) {
+        // The recorded image and why it no longer serves; a phone's field shows only what Browse chose.
+        picker_text = recorded_path;
+        picker_error = ui::describe(lang, ui::check_image(recorded_path));
+    }
+    ui::ImagePicker picker(lang, std::move(picker_text), std::move(picker_error));
+    if (outdated) {
+        picker.set_purpose(ui::ImagePicker::Purpose::Update);
+    }
     const ImportContext context{lang, exe_dir, gamedata, ready, options};
     std::optional<ui::ImageCheck> image = choice.image;
     bool picked = false;
     for (;;) {
         if (!image) {
             window.pick(picker, lang, u8(gamedata));
+            if (picker.state() == ui::ImagePicker::State::Skipped) {
+                std::fprintf(stderr, "first run: the update was skipped; the import in %s plays as it is\n",
+                             u8(gamedata).c_str());
+                window.close();
+                sh::first_run::forget_picked_documents();
+                return play_imported();
+            }
             if (picker.state() != ui::ImagePicker::State::ImportRequested) {
                 std::fprintf(stderr, "first run: no disc image was chosen\n");
                 return 2;

@@ -114,4 +114,10 @@ void ImagePicker::fail(std::string error) {
 
 void ImagePicker::quit() { state_ = State::Quit; }
 
+void ImagePicker::back() {
+    if (state_ == State::Picking) {
+        state_ = purpose_ == Purpose::Update ? State::Skipped : State::Quit;
+    }
+}
+
 }  // namespace sh::import::ui

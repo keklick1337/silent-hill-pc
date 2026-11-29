@@ -75,6 +75,10 @@
     "ui.import.err_empty_touch": "Aún no se ha elegido ningún archivo. Toca Examinar y elige el .zip de la imagen de tu disco.",
     "ui.import.picker_opening": "Leyendo {0}... Un archivo grande puede tardar unos minutos.",
     "ui.import.err_document_unreadable": "No se puede abrir el archivo elegido {0}. Elígelo de nuevo con Examinar; si está en la nube, descárgalo antes al dispositivo.",
-    "ui.import.err_no_access_touch": "No se puede abrir {0}: en Android el juego solo lee archivos de su propia carpeta. Elige el archivo con Examinar."
+    "ui.import.err_no_access_touch": "No se puede abrir {0}: en Android el juego solo lee archivos de su propia carpeta. Elige el archivo con Examinar.",
+    "ui.import.update_title": "Actualización de los datos del juego",
+    "ui.import.update_body": "Esta versión corrige los datos del juego importados de tu disco. Elige de nuevo tu imagen de disco para actualizarlos en {0}; las partidas guardadas, los mods y los ajustes se conservan. «Omitir» juega con los datos actuales, y la actualización se ofrecerá de nuevo en el próximo inicio.",
+    "ui.import.action_update": "Actualizar",
+    "ui.import.action_skip": "Omitir"
   }
 }

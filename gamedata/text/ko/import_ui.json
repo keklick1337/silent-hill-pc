@@ -75,6 +75,10 @@
     "ui.import.err_empty_touch": "아직 파일을 고르지 않았습니다. 찾아보기를 눌러 디스크 이미지의 .zip 파일을 고르세요.",
     "ui.import.picker_opening": "{0} 읽는 중... 큰 파일은 몇 분이 걸릴 수 있습니다.",
     "ui.import.err_document_unreadable": "고른 파일 {0}을(를) 열 수 없습니다. 찾아보기로 다시 고르세요. 클라우드에 있는 파일이라면 먼저 기기에 내려받으세요.",
-    "ui.import.err_no_access_touch": "{0}을(를) 열 수 없습니다: Android에서는 게임이 자기 폴더의 파일만 읽을 수 있습니다. 찾아보기로 파일을 고르세요."
+    "ui.import.err_no_access_touch": "{0}을(를) 열 수 없습니다: Android에서는 게임이 자기 폴더의 파일만 읽을 수 있습니다. 찾아보기로 파일을 고르세요.",
+    "ui.import.update_title": "게임 데이터 업데이트",
+    "ui.import.update_body": "이 버전은 디스크에서 가져온 게임 데이터를 수정합니다. {0}의 데이터를 업데이트하려면 디스크 이미지를 다시 선택하세요. 저장 파일, 모드, 설정은 그대로 유지됩니다. '건너뛰기'를 누르면 현재 데이터로 플레이하며, 다음 실행 때 업데이트를 다시 안내합니다.",
+    "ui.import.action_update": "업데이트",
+    "ui.import.action_skip": "건너뛰기"
   }
 }

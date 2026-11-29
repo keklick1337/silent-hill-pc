@@ -114,6 +114,13 @@ constexpr std::array<Entry, static_cast<std::size_t>(Str::Count_)> kTable = {{
      "Cannot open the chosen file {0}. Choose it again with Browse; if it is kept in a cloud, download it to the device first."},
     {"ui.import.err_no_access_touch",
      "Cannot open {0}: on Android the game reads files only in its own folder. Choose the file with Browse."},
+    {"ui.import.update_title", "Updating the game data"},
+    {"ui.import.update_body",
+     "This version fixes the game data imported from your disc. Choose your disc image again to update it in {0}; "
+     "saves, mods and settings are kept. Skip plays with the current data, and the update is offered again on the "
+     "next start."},
+    {"ui.import.action_update", "Update"},
+    {"ui.import.action_skip", "Skip"},
 }};
 
 // The Local text, by Str; empty where the translation has no string.

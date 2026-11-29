@@ -502,8 +502,11 @@ float ProgressWindow::Screen::picker_body(float y, bool paint) {
     const float start = y;
     const float x0 = column_x0(), x1 = column_x1();
     y += 18.0f;
-    heading(iu::format(lang_, iu::Str::Title), iu::format(lang_, iu::Str::PickerTitle), y, paint);
-    paragraph(iu::format(lang_, iu::Str::IntroNeedImage, {gamedata_dir_}), y, 14.0f, 20.0f, kBody, paint);
+    const bool update = picker_ && picker_->purpose() == iu::ImagePicker::Purpose::Update;
+    heading(iu::format(lang_, update ? iu::Str::UpdateTitle : iu::Str::Title), iu::format(lang_, iu::Str::PickerTitle),
+            y, paint);
+    paragraph(iu::format(lang_, update ? iu::Str::UpdateBody : iu::Str::IntroNeedImage, {gamedata_dir_}), y, 14.0f,
+              20.0f, kBody, paint);
     y += 8.0f;
     const iu::Str hint = touch_screen() ? iu::Str::PickerHintTouch : iu::Str::PickerHint;
     paragraph(iu::format(lang_, hint), y, 14.0f, 20.0f, kBody, paint);
@@ -622,9 +625,11 @@ void ProgressWindow::Screen::draw_picker() {
         stops_ = {Target::Field, Target::Browse, Target::Import, Target::Quit};
     const float h = paint_.view().height;
     // The footer first: it sets where the body ends.
+    // Updating, the second button is Skip: the game data already there still plays.
+    const bool update = picker_ && picker_->purpose() == iu::ImagePicker::Purpose::Update;
     const std::vector<std::pair<Target, std::string>> buttons{
-        {Target::Import, iu::format(lang_, iu::Str::ActionImport)},
-        {Target::Quit, iu::format(lang_, iu::Str::ActionQuit)}};
+        {Target::Import, iu::format(lang_, update ? iu::Str::ActionUpdate : iu::Str::ActionImport)},
+        {Target::Quit, iu::format(lang_, update ? iu::Str::ActionSkip : iu::Str::ActionQuit)}};
     body_px_ = {0, 0, static_cast<float>(pixel_w_), paint_.sy(h)};
     footer(buttons, {true, true});
     const float body_bottom = (body_px_.y1 - paint_.view().origin_y) / paint_.scale();
@@ -725,7 +730,7 @@ void ProgressWindow::Screen::activate(Target t) {
             submit();
             break;
         case Target::Quit:
-            if (picker_) picker_->quit();
+            if (picker_) picker_->back();
             break;
         case Target::Cancel:
             stop_ = true;
@@ -854,7 +859,7 @@ void ProgressWindow::Screen::handle_picker(const SDL_Event& e) {
             switch (e.key.key) {
                 case SDLK_ESCAPE:
                 case SDLK_AC_BACK:
-                    picker_->quit();
+                    picker_->back();
                     break;
                 case SDLK_TAB:
                     move_focus((e.key.mod & SDL_KMOD_SHIFT) ? -1 : 1);
@@ -936,7 +941,7 @@ void ProgressWindow::Screen::handle_picker(const SDL_Event& e) {
                     activate(focus_ == Target::Field || focus_ == Target::None ? Target::Browse : focus_);
                     break;
                 case SDL_GAMEPAD_BUTTON_EAST:
-                    picker_->quit();
+                    picker_->back();
                     break;
                 case SDL_GAMEPAD_BUTTON_START:
                     activate(Target::Import);
@@ -964,8 +969,9 @@ void ProgressWindow::Screen::handle_picker(const SDL_Event& e) {
 }
 
 // The script's verbs for the picker: text <path>, drop <path>, key tab|up|down|left|right|enter|back, focus
-// field|browse|import|quit, size <w>x<h> (the window), shot <file.bmp>, import, quit. Once the import runs, the
-// rest of the script goes to the progress screen (run_progress_command).
+// field|browse|import|quit|skip, size <w>x<h> (the window), shot <file.bmp>, import, quit, skip (the second button:
+// Skip while updating, else Quit). Once the import runs, the rest of the script goes to the progress screen
+// (run_progress_command).
 void ProgressWindow::Screen::run_picker_command(const kit::ScriptCommand& c) {
     std::fprintf(stderr, "import screen script: %s %s\n", c.verb.c_str(), c.arg.c_str());
     const auto fail = [&](const char* why) {
@@ -987,8 +993,11 @@ void ProgressWindow::Screen::run_picker_command(const kit::ScriptCommand& c) {
         if (e.key.key == 0) return fail("unknown key");
         handle_picker(e);
     } else if (c.verb == "focus") {
-        const std::pair<const char*, Target> targets[] = {
-            {"field", Target::Field}, {"browse", Target::Browse}, {"import", Target::Import}, {"quit", Target::Quit}};
+        const std::pair<const char*, Target> targets[] = {{"field", Target::Field},
+                                                          {"browse", Target::Browse},
+                                                          {"import", Target::Import},
+                                                          {"quit", Target::Quit},
+                                                          {"skip", Target::Quit}};
         for (const auto& [name, t] : targets)
             if (c.arg == name) set_focus(t);
     } else if (c.verb == "size") {
@@ -1003,6 +1012,8 @@ void ProgressWindow::Screen::run_picker_command(const kit::ScriptCommand& c) {
         submit();
     } else if (c.verb == "quit") {
         picker_->quit();
+    } else if (c.verb == "skip") {
+        picker_->back();
     } else {
         fail("unknown command");
     }
@@ -1016,7 +1027,9 @@ void ProgressWindow::Screen::pick(iu::ImagePicker& picker, iu::Lang lang, const 
     picker_ = &picker;
     lang_ = lang;
     gamedata_dir_ = gamedata_dir;
-    SDL_SetWindowTitle(window_, ("Silent Hill - " + iu::format(lang, iu::Str::Title)).c_str());
+    const bool update = picker.purpose() == iu::ImagePicker::Purpose::Update;
+    SDL_SetWindowTitle(window_,
+                       ("Silent Hill - " + iu::format(lang, update ? iu::Str::UpdateTitle : iu::Str::Title)).c_str());
     title_.clear();
     std::fprintf(stderr, "first run: the disc image picker is open\n");
     std::fflush(stderr);

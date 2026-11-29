@@ -147,3 +147,36 @@ SH_TEST(import_ui_picker_document_answers) {
     SH_CHECK(failed.text() == bin.string() && failed.note().empty());
     SH_CHECK(failed.submit());
 }
+
+SH_TEST(import_ui_picker_back_skips_only_an_update) {
+    // The first import cannot be skipped: without its data the game cannot start.
+    ImagePicker first(Lang::En);
+    SH_CHECK(first.purpose() == ImagePicker::Purpose::Import);
+    first.back();
+    SH_CHECK(first.state() == ImagePicker::State::Quit);
+
+    ImagePicker update(Lang::En, "/gone/Silent Hill.cue", "File not found: /gone/Silent Hill.cue");
+    update.set_purpose(ImagePicker::Purpose::Update);
+    update.back();
+    SH_CHECK(update.state() == ImagePicker::State::Skipped);
+
+    // Closing the window still quits; Back after Import changes nothing.
+    ImagePicker closed(Lang::En);
+    closed.set_purpose(ImagePicker::Purpose::Update);
+    closed.quit();
+    SH_CHECK(closed.state() == ImagePicker::State::Quit);
+
+    const fs::path bin = write_file(work_dir("picker_update") / "game.bin", 20 * kRaw, true);
+    ImagePicker chosen(Lang::En);
+    chosen.set_purpose(ImagePicker::Purpose::Update);
+    chosen.choose(bin.string());
+    SH_CHECK(chosen.submit());
+    chosen.back();
+    SH_CHECK(chosen.state() == ImagePicker::State::ImportRequested);
+}
+
+SH_TEST(import_ui_update_strings) {
+    SH_CHECK(format(Lang::En, Str::ActionSkip) == "Skip");
+    SH_CHECK(format(Lang::En, Str::ActionUpdate) == "Update");
+    SH_CHECK(format(Lang::En, Str::UpdateBody, {"/data"}).find("/data") != std::string::npos);
+}

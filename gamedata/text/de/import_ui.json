@@ -75,6 +75,10 @@
     "ui.import.err_empty_touch": "Noch keine Datei gewählt. Tippe auf „Durchsuchen“ und wähle die .zip-Datei deines Disc-Images.",
     "ui.import.picker_opening": "{0} wird gelesen... Bei einer großen Datei kann das einige Minuten dauern.",
     "ui.import.err_document_unreadable": "Die gewählte Datei {0} kann nicht geöffnet werden. Wähle sie erneut mit „Durchsuchen“; liegt sie in einer Cloud, lade sie zuerst auf das Gerät herunter.",
-    "ui.import.err_no_access_touch": "{0} kann nicht geöffnet werden: Unter Android liest das Spiel Dateien nur aus seinem eigenen Ordner. Wähle die Datei mit „Durchsuchen“."
+    "ui.import.err_no_access_touch": "{0} kann nicht geöffnet werden: Unter Android liest das Spiel Dateien nur aus seinem eigenen Ordner. Wähle die Datei mit „Durchsuchen“.",
+    "ui.import.update_title": "Spieldaten aktualisieren",
+    "ui.import.update_body": "Diese Version korrigiert die von deiner Disc importierten Spieldaten. Wähle dein Disc-Image erneut, um sie in {0} zu aktualisieren; Spielstände, Mods und Einstellungen bleiben erhalten. „Überspringen“ startet mit den bisherigen Daten, und die Aktualisierung wird beim nächsten Start erneut angeboten.",
+    "ui.import.action_update": "Aktualisieren",
+    "ui.import.action_skip": "Überspringen"
   }
 }

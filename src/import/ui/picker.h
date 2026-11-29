@@ -23,9 +23,15 @@ PickAnswer parse_pick_answer(std::string_view answer);
 
 class ImagePicker {
 public:
-    enum class State { Picking, ImportRequested, Quit };
+    enum class State { Picking, ImportRequested, Quit, Skipped };
+    // Import: the first import, without which the game cannot start. Update: the game data of an older importer is
+    // there and its disc image is not; the image is asked for again, and Skip plays with the data as it is.
+    enum class Purpose { Import, Update };
 
     explicit ImagePicker(Lang lang, std::string text = {}, std::string error = {});
+
+    void set_purpose(Purpose purpose) { purpose_ = purpose; }
+    Purpose purpose() const { return purpose_; }
 
     // A phone: the file comes only from the system's picker, so the errors name Browse instead of a path to type.
     void set_touch(bool touch) { touch_ = touch; }
@@ -39,6 +45,8 @@ public:
     void apply(const PickAnswer& answer);             // the activity's answer, by its kind
     void fail(std::string error);     // the import did not succeed: back to Picking with its reason
     void quit();
+    // The second button, Esc and Back: Skip while updating, else Quit.
+    void back();
 
     State state() const { return state_; }
     const std::string& text() const { return text_; }
@@ -57,6 +65,7 @@ private:
     std::string error_;
     std::string note_;
     bool touch_ = false;
+    Purpose purpose_ = Purpose::Import;
     std::optional<ImageCheck> image_;
 };
 

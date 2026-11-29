@@ -75,6 +75,10 @@
     "ui.import.err_empty_touch": "Nie wybrano jeszcze pliku. Dotknij Przeglądaj i wybierz plik .zip z obrazem swojej płyty.",
     "ui.import.picker_opening": "Odczytywanie {0}... Duży plik może zająć kilka minut.",
     "ui.import.err_document_unreadable": "Nie można otworzyć wybranego pliku {0}. Wybierz go ponownie przyciskiem Przeglądaj; jeśli jest w chmurze, najpierw pobierz go na urządzenie.",
-    "ui.import.err_no_access_touch": "Nie można otworzyć {0}: w systemie Android gra odczytuje pliki tylko z własnego folderu. Wybierz plik przyciskiem Przeglądaj."
+    "ui.import.err_no_access_touch": "Nie można otworzyć {0}: w systemie Android gra odczytuje pliki tylko z własnego folderu. Wybierz plik przyciskiem Przeglądaj.",
+    "ui.import.update_title": "Aktualizacja danych gry",
+    "ui.import.update_body": "Ta wersja poprawia dane gry zaimportowane z twojej płyty. Wybierz ponownie obraz płyty, aby zaktualizować je w {0}; zapisy, mody i ustawienia zostaną zachowane. „Pomiń” uruchamia grę z obecnymi danymi, a aktualizacja zostanie zaproponowana ponownie przy następnym uruchomieniu.",
+    "ui.import.action_update": "Aktualizuj",
+    "ui.import.action_skip": "Pomiń"
   }
 }

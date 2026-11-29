@@ -43,7 +43,8 @@ public:
     // True when someone can answer the picker: a real display (not the offscreen or dummy driver), or a script.
     bool can_pick() const;
 
-    // Runs the picker screen until the user asks for the import or quits (picker.state() says which).
+    // Runs the picker screen until the user asks for the import, skips the update or quits (picker.state() says
+    // which).
     void pick(sh::import::ui::ImagePicker& picker, sh::import::ui::Lang lang, const std::string& gamedata_dir);
 
     // Closes the window and its video subsystem; the destructor calls it too.

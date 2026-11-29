@@ -100,6 +100,12 @@ enum class Str {
     ErrDocumentUnreadable,  // {0} = file name
     ErrNoAccessTouch,       // {0} = path named by --image or import_image
 
+    // An import of an older importer whose disc image is gone: the picker asks for it again, and Skip plays on.
+    UpdateTitle,
+    UpdateBody,             // {0} = gamedata directory
+    ActionUpdate,
+    ActionSkip,
+
     Count_
 };
 

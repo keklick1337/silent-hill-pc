@@ -75,6 +75,10 @@
     "ui.import.err_empty_touch": "尚未选择文件。点按“浏览”，选择你的光盘镜像的 .zip 文件。",
     "ui.import.picker_opening": "正在读取 {0}... 文件较大时可能需要几分钟。",
     "ui.import.err_document_unreadable": "无法打开所选文件 {0}。请用“浏览”重新选择；如果文件在云端，请先下载到设备上。",
-    "ui.import.err_no_access_touch": "无法打开 {0}：在 Android 上，游戏只能读取自己文件夹中的文件。请用“浏览”选择文件。"
+    "ui.import.err_no_access_touch": "无法打开 {0}：在 Android 上，游戏只能读取自己文件夹中的文件。请用“浏览”选择文件。",
+    "ui.import.update_title": "更新游戏数据",
+    "ui.import.update_body": "此版本修正了从你的光盘导入的游戏数据。请再次选择光盘镜像，以更新 {0} 中的数据；存档、模组和设置都会保留。选择“跳过”将使用当前数据进行游戏，下次启动时会再次提示更新。",
+    "ui.import.action_update": "更新",
+    "ui.import.action_skip": "跳过"
   }
 }

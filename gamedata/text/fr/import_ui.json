@@ -75,6 +75,10 @@
     "ui.import.err_empty_touch": "Aucun fichier n'est encore choisi. Touchez Parcourir et choisissez le .zip de l'image de votre disque.",
     "ui.import.picker_opening": "Lecture de {0}... Un gros fichier peut prendre quelques minutes.",
     "ui.import.err_document_unreadable": "Impossible d'ouvrir le fichier choisi {0}. Choisissez-le de nouveau avec Parcourir ; s'il est dans un cloud, téléchargez-le d'abord sur l'appareil.",
-    "ui.import.err_no_access_touch": "Impossible d'ouvrir {0} : sous Android, le jeu ne lit que les fichiers de son propre dossier. Choisissez le fichier avec Parcourir."
+    "ui.import.err_no_access_touch": "Impossible d'ouvrir {0} : sous Android, le jeu ne lit que les fichiers de son propre dossier. Choisissez le fichier avec Parcourir.",
+    "ui.import.update_title": "Mise à jour des données du jeu",
+    "ui.import.update_body": "Cette version corrige les données du jeu importées depuis votre disque. Choisissez à nouveau votre image disque pour les mettre à jour dans {0} ; les sauvegardes, les mods et les réglages sont conservés. « Passer » lance le jeu avec les données actuelles, et la mise à jour sera de nouveau proposée au prochain démarrage.",
+    "ui.import.action_update": "Mettre à jour",
+    "ui.import.action_skip": "Passer"
   }
 }

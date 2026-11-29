@@ -75,6 +75,10 @@
     "ui.import.err_empty_touch": "Henüz dosya seçilmedi. Gözat'a dokunun ve disk kalıbınızın .zip dosyasını seçin.",
     "ui.import.picker_opening": "{0} okunuyor... Büyük bir dosya birkaç dakika sürebilir.",
     "ui.import.err_document_unreadable": "Seçilen {0} dosyası açılamıyor. Gözat ile yeniden seçin; dosya buluttaysa önce cihaza indirin.",
-    "ui.import.err_no_access_touch": "{0} açılamıyor: Android'de oyun yalnızca kendi klasöründeki dosyaları okur. Dosyayı Gözat ile seçin."
+    "ui.import.err_no_access_touch": "{0} açılamıyor: Android'de oyun yalnızca kendi klasöründeki dosyaları okur. Dosyayı Gözat ile seçin.",
+    "ui.import.update_title": "Oyun verilerinin güncellenmesi",
+    "ui.import.update_body": "Bu sürüm, diskinizden içe aktarılan oyun verilerini düzeltir. Verileri {0} içinde güncellemek için disk kalıbınızı yeniden seçin; kayıtlar, modlar ve ayarlar korunur. \"Atla\" mevcut verilerle oynatır ve güncelleme bir sonraki açılışta yeniden önerilir.",
+    "ui.import.action_update": "Güncelle",
+    "ui.import.action_skip": "Atla"
   }
 }
