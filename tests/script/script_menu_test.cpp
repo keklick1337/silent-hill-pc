@@ -112,6 +112,40 @@ sh.menu.define{ id = "silenthill:Other", title = "other" }
     SH_CHECK(def->rows[1].get != nullptr && !sh::menu::as_bool(def->rows[1].get()));
 }
 
+// A submenu row may show a state in the value column (text) in a colour of its own (value_tone).
+SH_TEST(script_menu_submenu_value_and_tone) {
+    Scratch s("menu_value_tone");
+    s.write("gamedata/menus/a.lua", R"(
+local on = false
+sh.menu.define{ id = "silenthill:Tones", title = "t", rows = {
+  { kind = "submenu", id = "a", label = "A", submenu = "silenthill:Other",
+    text = function() return on and "ui.menu.on" or "ui.menu.off" end,
+    value_tone = function() return on and "normal" or "dim" end },
+  { kind = "submenu", id = "b", label = "B", submenu = "silenthill:Other", text = "Error", value_tone = "warning" },
+  { kind = "submenu", id = "c", label = "C", submenu = "silenthill:Other" },
+  { kind = "action", id = "flip", label = "Flip", activate = function() on = true end },
+}}
+sh.menu.define{ id = "silenthill:Other", title = "other" }
+sh.menu.define{ id = "silenthill:Bad", title = "bad", rows = {
+  { kind = "submenu", id = "x", submenu = "silenthill:Other", value_tone = "loud" },
+}}
+)");
+    Registry r;
+    s.load(r);
+    SH_CHECK(s.logged("wrong type"));  // "loud" is no tone
+    using sh::menu::ValueTone;
+    Controller c(r);
+    SH_CHECK(c.open("silenthill:Tones"));
+    auto rows = c.rows();
+    SH_CHECK(rows[0].value == "ui.menu.off" && rows[0].value_tone == ValueTone::Dim);
+    SH_CHECK(rows[1].value == "Error" && rows[1].value_tone == ValueTone::Warning);
+    SH_CHECK(rows[2].value.empty() && rows[2].value_tone == ValueTone::Normal);
+    for (int i = 0; i < 3; ++i) c.update(press_down());
+    SH_CHECK(c.update(press_confirm()) == Event::Activated);
+    rows = c.rows();
+    SH_CHECK(rows[0].value == "ui.menu.on" && rows[0].value_tone == ValueTone::Normal);
+}
+
 SH_TEST(script_menu_natives_and_lua_natives) {
     Scratch s("menu_natives");
     s.write("gamedata/menus/a.lua", R"(

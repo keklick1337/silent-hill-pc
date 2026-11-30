@@ -65,6 +65,7 @@ int color_of(Tone t) {
     case Tone::Dim: return gs::text_color::kDarkGrey;
     case Tone::Info: return gs::text_color::kLightGrey;
     case Tone::Group: return gs::text_color::kGold;
+    case Tone::Warning: return gs::text_color::kRed;
     case Tone::Header:
     case Tone::Normal: break;
     }
@@ -197,6 +198,18 @@ Tone tone_of(const RowView& r) {
     if (r.def != nullptr && r.def->kind == RowKind::Info) return Tone::Info;
     if (r.def != nullptr && r.def->kind == RowKind::Header) return Tone::Group;
     return Tone::Normal;
+}
+
+// The value of an enabled row in the colour the row asks for (RowDef::value_tone), else as the label.
+Tone value_tone_of(const RowView& r, Tone label) {
+    if (!r.enabled) return label;
+    switch (r.value_tone) {
+    case ValueTone::Dim: return Tone::Info;  // the dark grey of a disabled row is lost over the backdrop
+    case ValueTone::Accent: return Tone::Group;
+    case ValueTone::Warning: return Tone::Warning;
+    case ValueTone::Normal: break;
+    }
+    return label;
 }
 
 }  // namespace
@@ -698,7 +711,7 @@ void MenuView::draw_row(const RowView& r, int y, bool selected, const Metrics& m
         const int right = m.right_x - m.arrow_pad;
         const int vw = std::min(value_w, cols.value_max);
         const int vx = right - vw;
-        canvas_->fitted(vx, y, TextSize::Row, tone, value, cols.value_max, selected);
+        canvas_->fitted(vx, y, TextSize::Row, value_tone_of(r, tone), value, cols.value_max, selected);
         if (selected && r.has_arrows && r.enabled) canvas_->value_arrows(vx, right, y);
     } else if (selected && r.has_arrows && r.enabled) {
         canvas_->value_arrows(m.right_x - m.arrow_pad - 8, m.right_x - m.arrow_pad, y);
@@ -926,15 +939,17 @@ void MenuView::draw_options_row(const RowView& r, int y, bool selected, const Ro
     const int drawn = draw_cut(label_x, y, TextSize::Fit, tone, label, std::max(0, label_max), cut);
 
     int value_end = value_x;
+    const Tone vtone = value_tone_of(r, tone);
     if (bar) {
         canvas_->bar(value_x, y, kOptBarNotches, r.fraction);
         value_end = value_x + kOptBarWidth;
         if (!value.text.empty()) {
             const int vx = value_end + kOptBarTextGap;
-            value_end = vx + canvas_->fitted(vx, y, TextSize::Fit, tone, value, std::max(0, right - vx), true);
+            value_end = vx + canvas_->fitted(vx, y, TextSize::Fit, vtone, value, std::max(0, right - vx), true);
         }
     } else if (!value.text.empty()) {
-        value_end = value_x + canvas_->fitted(value_x, y, TextSize::Fit, tone, value, std::max(0, right - value_x), true);
+        value_end =
+            value_x + canvas_->fitted(value_x, y, TextSize::Fit, vtone, value, std::max(0, right - value_x), true);
     }
 
     if (!selected) return;

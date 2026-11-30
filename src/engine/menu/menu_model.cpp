@@ -624,7 +624,9 @@ std::string Controller::value_text(const RowDef& r, bool& is_key) const {
         }
         case RowKind::Setting:
         case RowKind::Info:
+        case RowKind::Submenu:
             if (r.text) return r.text();
+            if (r.kind == RowKind::Submenu) return {};
             return r.get ? as_string(r.get()) : std::string();
         default:
             return {};
@@ -649,6 +651,7 @@ RowView Controller::view_of(const RowDef& r) const {
     v.def = &r;
     v.value = value_text(r, v.value_is_key);
     v.enabled = row_enabled(r);
+    if (r.value_tone) v.value_tone = r.value_tone();
     if (r.kind == RowKind::Slider && r.percent && r.get && r.max > r.min) {
         v.fraction = std::clamp((as_double(r.get()) - r.min) / (r.max - r.min), 0.0, 1.0);
     } else if (r.kind == RowKind::Setting && r.fraction) {

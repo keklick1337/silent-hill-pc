@@ -196,7 +196,12 @@ SH_TEST(script_mods_screen_with_two_mods) {
     const auto* b = row(*list, "beta");
     SH_CHECK(a != nullptr && a->kind == RowKind::Submenu && a->submenu == "options.mods.alpha" &&
              a->label == "Alpha Pack" && a->help == "ui.mods.row.active");
-    SH_CHECK(b != nullptr && b->label == "- beta" && b->help == "ui.mods.row.error");
+    SH_CHECK(b != nullptr && b->label == "beta" && b->help == "ui.mods.row.error");
+    // The state stands in the value column: On for the running mod, Error in the warning colour for the broken one.
+    SH_CHECK(a != nullptr && a->text && a->text() == "ui.menu.on" && a->value_tone &&
+             a->value_tone() == sh::menu::ValueTone::Normal);
+    SH_CHECK(b != nullptr && b->text && b->text() == "ui.mods.value.error" && b->value_tone &&
+             b->value_tone() == sh::menu::ValueTone::Warning);
 
     const auto* alpha = r.find("options.mods.alpha");
     SH_CHECK(alpha != nullptr);

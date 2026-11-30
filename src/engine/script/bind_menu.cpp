@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdio>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -182,6 +183,23 @@ std::function<std::string()> text_fn(Fn f) {
         std::string out;
         call0(f, "text", [&](lua_State* L) { scalar_text(L, -1, out); });
         return out;
+    };
+}
+
+std::optional<sh::menu::ValueTone> value_tone_from(std::string_view name) {
+    if (name == "normal") return sh::menu::ValueTone::Normal;
+    if (name == "dim") return sh::menu::ValueTone::Dim;
+    if (name == "accent") return sh::menu::ValueTone::Accent;
+    if (name == "warning") return sh::menu::ValueTone::Warning;
+    return std::nullopt;
+}
+
+// A failing callback or an unknown name draws the value as the label.
+std::function<sh::menu::ValueTone()> value_tone_fn(Fn f) {
+    return [f]() {
+        std::string name;
+        call0(f, "value_tone", [&](lua_State* L) { scalar_text(L, -1, name); });
+        return value_tone_from(name).value_or(sh::menu::ValueTone::Normal);
     };
 }
 
@@ -388,6 +406,20 @@ bool parse_row(lua_State* L, int t, RowDef& row, std::string& err) {
     } else if (lua_type(L, -1) == LUA_TSTRING) {
         std::string s = lua_tostring(L, -1);
         row.text = [s]() { return s; };
+    } else if (lua_type(L, -1) != LUA_TNIL) {
+        wrong = true;
+    }
+    lua_pop(L, 1);
+
+    // value_tone: "normal", "dim", "accent" or "warning", or a function that returns one (read when drawn).
+    lua_getfield(L, t, "value_tone");
+    if (lua_type(L, -1) == LUA_TSTRING) {
+        const std::optional<sh::menu::ValueTone> tone = value_tone_from(lua_tostring(L, -1));
+        if (!tone) wrong = true;
+        const sh::menu::ValueTone fixed = tone.value_or(sh::menu::ValueTone::Normal);
+        row.value_tone = [fixed]() { return fixed; };
+    } else if (lua_type(L, -1) == LUA_TFUNCTION) {
+        row.value_tone = value_tone_fn(make_fn(L, -1));
     } else if (lua_type(L, -1) != LUA_TNIL) {
         wrong = true;
     }

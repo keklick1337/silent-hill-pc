@@ -169,9 +169,11 @@ A row is a table with `kind`, `id`, `label`, `help`, and optionally `visible` an
 | `number` | an integer; PageUp and PageDown take a big step | `min`, `max`, `step`, `get`, `set` |
 | `choice` | left and right go through the choices | `choices`, `get`, `set` |
 | `dropdown` | confirm opens a scrolling list | `choices`, `get`, `set` |
-| `submenu` | confirm opens another menu | `submenu` |
+| `submenu` | confirm opens another menu | `submenu`, `text` (a state shown in the value column) |
 | `setting` | the game does the step itself and the value is ready text (rows of the engine's own settings) | `step`, `text` |
 | `info` | a read-only line | `text` or `get`, `small` (a note), `cut`, `args` |
+
+A row with a value can colour it with `value_tone`: `"dim"` (a thing that is off), `"accent"` (gold: it waits for something, as a restart), `"warning"` (red: broken) or `"normal"`, a string or a function that returns one; a disabled row is dimmed whole. The Mods page of `gamedata/menus/mods.lua` shows each mod's state that way.
 
 `choices` is a list of `{ value = "x", label = "key" }` or of plain strings. A row with `config = "<mod>.<key>"` is bound to a [setting](#mod-settings-shconfig) and needs no `get` and `set`. A row can be shown by condition: `visible_if = { key = "<mod>.<key>", is = "value" }` (also `any = {...}`, `none = {...}`).
 

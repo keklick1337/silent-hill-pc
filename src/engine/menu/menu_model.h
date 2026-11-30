@@ -79,6 +79,10 @@ enum class Cut {
     Wrap,    // a `small` row: breaks into as many lines as it needs (other rows: as Pan)
 };
 
+// The colour of a row's value against its label: Dim (grey: a thing that is off), Accent (waits for something, as a
+// restart), Warning (broken). It shows only while the row is enabled; a disabled row is dimmed whole.
+enum class ValueTone { Normal, Dim, Accent, Warning };
+
 struct RowDef {
     RowKind kind = RowKind::Action;
     std::string id;       // unique in its menu; optional
@@ -103,7 +107,9 @@ struct RowDef {
     std::function<void(const std::string&)> on_highlight;
     std::function<std::vector<Choice>()> list;  // Choice / Dropdown entries computed when needed
     std::function<void(int dir)> step_fn;       // Setting
-    std::function<std::string()> text;          // Setting / Info value text (a literal, or a ui.* text key)
+    // Setting / Info / Submenu value text (a literal, or a ui.* text key); a submenu shows it as its state.
+    std::function<std::string()> text;
+    std::function<ValueTone()> value_tone;      // the value's colour; none: as the label
     std::function<double()> fraction;           // Setting: 0..1 drawn as a bar next to the text; < 0 or none = no bar
     std::function<std::vector<std::string>()> texts;  // Setting: every text it can show (sizes the value column)
     std::function<bool()> visible;              // hidden while it returns false
@@ -277,6 +283,7 @@ struct RowView {
     bool has_arrows = false;    // left/right change the value
     double fraction = -1.0;     // 0..1: draw the value as a bar (sliders, volume settings); < 0 = no bar
     std::vector<std::string> texts;  // every value the row can show (as `value`, keys or literals); may be empty
+    ValueTone value_tone = ValueTone::Normal;
 };
 
 struct DropdownView {

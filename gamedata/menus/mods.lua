@@ -55,6 +55,22 @@ local function locked_note(rows)
     rows[#rows + 1] = note("ui.mods.locked.row", nil, { visible = function() return not editable() end })
 end
 
+-- A mod's value on the Mods page: what loads after the next start ("state", the player's choice checked by the
+-- engine) against what runs now ("running"); a choice that waits for a restart says so.
+local function state_value(m)
+    if m.state == "error" then
+        return "ui.mods.value.error", "warning"
+    elseif m.state == "active" then
+        if m.running then
+            return "ui.menu.on", "normal"
+        end
+        return "ui.mods.value.on_restart", "accent"
+    elseif m.running then
+        return "ui.mods.value.off_restart", "accent"
+    end
+    return "ui.menu.off", "dim"
+end
+
 local function find(id)
     for _, m in ipairs(sh.mods.list()) do
         if m.id == id then
@@ -290,16 +306,17 @@ rebuild = function()
     end
     for _, m in ipairs(mods) do
         mod_menu(m)
+        local value, tone = state_value(m)
         rows[#rows + 1] = {
             kind = "submenu",
             id = m.id,
-            -- Labels are literals here; the localized state is the row's help line.
-            label = (m.state == "active" and "" or "- ") .. m.name, cut = "end",
+            -- The name is a literal; the state stands in the value column, the way a toggle shows On / Off.
+            label = m.name, cut = "end", text = value, value_tone = tone,
             help = built_editable and "ui.mods.row." .. m.state or "ui.mods.locked",
             submenu = "options.mods." .. m.id,
         }
-        -- On a phone, where pointing selects nothing, every mod's version and state stand on a note under it.
-        rows[#rows + 1] = note("ui.mods.line." .. m.state, nil, { mobile = true, args = { version = m.version } })
+        -- On a phone, where pointing selects nothing, the version stands on a note under each mod.
+        rows[#rows + 1] = note("ui.mods.version", m.version, { mobile = true })
     end
     rows[#rows + 1] = {
         kind = "submenu", id = "import", label = "ui.mods.import.title",

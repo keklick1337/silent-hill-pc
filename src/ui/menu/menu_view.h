@@ -16,7 +16,7 @@
 
 namespace sh::menu {
 
-enum class Tone { Normal, Dim, Info, Header, Group };
+enum class Tone { Normal, Dim, Info, Header, Group, Warning };
 // Full: the glyphs' own size, whatever the screen mode does to rows. Fit: the size set_fit_scale picked
 // for the page's rows (the Options look shrinks a page a little so its labels and values stay whole). Small: a note
 // row's (RowDef::small), about two thirds of a row.
