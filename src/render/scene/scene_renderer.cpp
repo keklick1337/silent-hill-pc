@@ -1737,7 +1737,10 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
             material(0.0f, static_cast<bool>(d.texture), d.texture, 1.0f, d.isolated);
             prelit(up);
         }
-        const bool up = use(0, b, d.level);
+        // The game drops a character's back faces (normal clip in its mesh drawer); the blended texels write no depth,
+        // so without that a see-through model (a ghost) shows its far side through its near side. The mirrored
+        // picture turns the winding round and stays two-sided.
+        const bool up = use(d.isolated || im.mirror ? kNoCull : kCullBack, b, d.level);
         material(static_cast<float>(b), static_cast<bool>(d.texture), d.texture, d.all_stp ? 3.0f : 2.0f, d.isolated);
         prelit(up);
         ++stats_.prelit_draws;
