@@ -133,7 +133,8 @@ bool same_shape(const PrelitMesh& a, const PrelitMesh& b) {
 
 bool is_cut(const Frame& from, const Frame& to, const BlendLimits& limits) {
     return !from.world || !to.world || distance(eye(from.camera), eye(to.camera)) > limits.camera_move ||
-           turn_cos(from.camera.rot, to.camera.rot) < limits.camera_turn_cos || from.h != to.h;
+           turn_cos(from.camera.rot, to.camera.rot) < limits.camera_turn_cos ||
+           std::fabs(from.h - to.h) > limits.camera_zoom * std::fabs(to.h);
 }
 
 Vec3 doubles(const std::array<float, 3>& v) { return {v[0], v[1], v[2]}; }
@@ -190,6 +191,8 @@ void blend_frames(const Frame& from, const Frame& to, double t, Frame& out, cons
     const Vec3 eye_now = lerp(eye_from, eye_to, t);
     const Vec3 back = rotate(cam.rot, eye_now);
     cam.trans = {-back[0], -back[1], -back[2]};
+    // A scripted zoom moves on between updates like the camera.
+    out.h = static_cast<float>(from.h + (to.h - from.h) * t);
 
     if (from.light.mode == to.light.mode) {
         out.light.light_pos = lerp(from.light.light_pos, to.light.light_pos, t);

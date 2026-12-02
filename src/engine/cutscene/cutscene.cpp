@@ -165,6 +165,7 @@ ActorPose Cutscene::actor_pose(std::size_t actor, std::int32_t time_q12) const {
     const ActorKey& k1 = track.keys[b.to];
     for (std::size_t i = 0; i < 3; ++i) {
         pose.position[i] = to_world(blend_s16(k0.position[i], k1.position[i], b.alpha), origin[i]);
+        pose.position_exact[i] = to_world_exact(k0.position[i], k1.position[i], b.alpha, origin[i]);
         pose.rotation[i] = blend_angle(k0.rotation[i], k1.rotation[i], b.alpha);
     }
     return pose;
@@ -186,6 +187,7 @@ CameraPose Cutscene::camera_pose(std::int32_t time_q12) const {
     }
     pose.roll = blend_angle(k0.roll, k1.roll, b.alpha);
     pose.projection = blend_s16(k0.projection, k1.projection, b.alpha);
+    pose.projection_exact = k0.projection + static_cast<double>(k1.projection - k0.projection) * b.alpha / 4096.0;
     return pose;
 }
 

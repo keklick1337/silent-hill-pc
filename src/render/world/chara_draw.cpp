@@ -10,6 +10,7 @@
 #include "engine/camera/camera_host.h"
 #include "engine/camera/view_system.h"
 #include "engine/game_state/session.h"
+#include "engine/math/precise_capture.h"
 #include "engine/world/world_atmosphere.h"
 #include "render/frame/frame.h"
 #include "render/gpu/render_state.h"
@@ -76,7 +77,12 @@ void smooth_root(int chara, void* bones) {
             }
         }
     }
-    if (owner != nullptr) Pc_Smooth_RootPosition(root, owner->position.x, owner->position.y, owner->position.z);
+    if (owner == nullptr) return;
+    // A cutscene track places a story character on whole 1/256 m steps; the scene's camera is drawn unrounded.
+    double exact[3];
+    const bool placed = sh::math::capture::position_of(
+        &owner->position, {owner->position.x, owner->position.y, owner->position.z}, exact);
+    Pc_Smooth_RootPosition(root, owner->position.x, owner->position.y, owner->position.z, placed ? exact : nullptr);
 }
 
 }  // namespace

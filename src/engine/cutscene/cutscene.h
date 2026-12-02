@@ -76,6 +76,9 @@ struct Segment {
 struct ActorPose {
     Vec3i position{};  // Q12 world position
     Vec3s rotation{};  // Q12 angles
+    // The position before its rounding to whole Q8 units (Q12 units), for drawing only: a character the track moves
+    // slowly steps by 1/256 m, which shows against a camera drawn from its own unrounded points.
+    double position_exact[3] = {};
 };
 
 struct CameraPose {
@@ -87,6 +90,8 @@ struct CameraPose {
     // eye and target by 1/256 m at different moments, and the look turns back and forth by a few angle units.
     double eye_exact[3] = {};
     double target_exact[3] = {};
+    // The projection distance before its rounding to whole units: a slow zoom steps by about half a percent.
+    double projection_exact = 0;
 };
 
 // The two keys a time blends and the blend weight (Q12; may exceed 4096 on a shot's last frame, where the

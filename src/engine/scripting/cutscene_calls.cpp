@@ -65,6 +65,7 @@ void sh::scripting::cutscene_track_pose(void* position, void* rotation, const ch
         p[i] = pose.position[i];
         r[i] = pose.rotation[i];
     }
+    sh::math::capture::note_position(position, {p[0], p[1], p[2]}, pose.position_exact);
 }
 
 std::int32_t sh::scripting::cutscene_camera_pose(void* position, void* look_at, std::uint16_t* angle, std::int32_t time,
@@ -78,7 +79,7 @@ std::int32_t sh::scripting::cutscene_camera_pose(void* position, void* look_at, 
         target[i] = pose.target[i];
     }
     sh::math::capture::note_camera_aim({eye[0], eye[1], eye[2]}, {target[0], target[1], target[2]}, pose.eye_exact,
-                                       pose.target_exact);
+                                       pose.target_exact, pose.projection, pose.projection_exact);
     if (angle != nullptr) {
         *angle = static_cast<std::uint16_t>(pose.roll);
     }

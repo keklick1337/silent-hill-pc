@@ -18,6 +18,7 @@ typedef struct ShCutsceneActorPose
 {
     int32_t position[3];
     int16_t rotation[3];
+    double position_exact[3]; /* position before its rounding to whole Q8 units (Q12 units), for drawing */
 } ShCutsceneActorPose;
 
 typedef struct ShCutsceneCameraPose
@@ -28,6 +29,7 @@ typedef struct ShCutsceneCameraPose
     int16_t projection;
     double eye_exact[3]; /* eye and target before their rounding to whole Q8 units (Q12 units), for drawing */
     double target_exact[3];
+    double projection_exact; /* projection before its rounding to whole units, for drawing */
 } ShCutsceneCameraPose;
 
 /* A cutscene file (game path, "ANIM/CAFE.DMS") was loaded into `slot`; ShCutscene_Start plays it there. */

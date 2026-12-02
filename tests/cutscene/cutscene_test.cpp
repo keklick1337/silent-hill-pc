@@ -85,6 +85,8 @@ SH_TEST(CutsceneActorBlend) {
     SH_CHECK(a.position[1] == (-51 - 50) * 16);
     SH_CHECK(a.position[2] == 0);
     SH_CHECK(a.rotation[1] == -2048);
+    // The drawing copy keeps the half unit the game drops.
+    SH_CHECK(a.position_exact[0] == (50.5 + 100) * 16 && a.position_exact[1] == (-50.5 - 50) * 16);
 
     // Last frame of the first shot: frame 3 -> 4 continued (weight 1.25), the sum wraps in 16 bits.
     const ec::ActorPose b = cs.actor_pose(0, 4 * 4096 + 1024);
@@ -114,6 +116,8 @@ SH_TEST(CutsceneCameraBlend) {
     SH_CHECK(q.eye[0] == (15 + 100) * 16);
     SH_CHECK(q.eye_exact[0] == (15.625 + 100) * 16);
     SH_CHECK(q.eye_exact[1] == -50 * 16 && q.target_exact[2] == 160);
+    // So does the zoom: 100 + 100 * 1000 / 4096 is 124.4 (the game's 124).
+    SH_CHECK(q.projection == 124 && q.projection_exact == 100 + 100 * 1000 / 4096.0);
 }
 
 SH_TEST(CutsceneShotAt) {

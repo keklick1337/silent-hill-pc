@@ -36,8 +36,9 @@ int  Pc_Smooth_Active(void);
 void Pc_Smooth_BoneLocal(void* coord, const double* rotQ12, const double* trans);
 /* `dst` got `src`'s integer translation copied; copy the twin with it. */
 void Pc_Smooth_BoneCopyTrans(void* dst, const void* src);
-/* Root translation from the owner's Q12 world position (coord.t = pos >> 4). */
-void Pc_Smooth_RootPosition(void* root, int posXQ12, int posYQ12, int posZQ12);
+/* Root translation from the owner's Q12 world position (coord.t = pos >> 4). `exactQ12`, or NULL: the same position
+ * before a script rounded it to whole units (a cutscene track's point), used where it still stands for those. */
+void Pc_Smooth_RootPosition(void* root, int posXQ12, int posYQ12, int posZQ12, const double* exactQ12);
 
 /* Registers the double view matrix of `coord` as the PGXP twin of `viewMat`,
  * which the caller just computed with Vw_CoordToWorldAndViewMatrices. */

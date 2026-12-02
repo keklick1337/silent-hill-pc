@@ -316,6 +316,12 @@ void clear_camera() { g_camera_set = false; }
 
 const CameraTwin* camera() { return g_camera_set ? &g_camera : nullptr; }
 
+bool projection_of(std::int32_t h, double& exact) {
+    if (!g_camera_set || g_camera.h <= 0 || g_camera.h_key != h) return false;
+    exact = g_camera.h;
+    return true;
+}
+
 const CameraTwin* camera_of(const Matrix3& rot, const Vec3i& trans) {
     if (!g_camera_set) return nullptr;
     const bool same = key_of(rot) == key_of(g_camera.key.rot) && key_of(trans) == key_of(g_camera.key.trans);
@@ -329,17 +335,62 @@ struct CameraAim {
     TranslationKey target{};
     Translation eye_exact{};
     Translation target_exact{};
+    std::int32_t projection = 0;
+    double projection_exact = 0;
 };
 CameraAim g_aim;
+
+struct PlacedPosition {
+    const void* record = nullptr;
+    unsigned frame = 0;
+    TranslationKey integers{};
+    Translation exact{};
+};
+// The story characters a scene moves at once: a few.
+std::array<PlacedPosition, 8> g_positions;
 }  // namespace
 
-void note_camera_aim(const Vec3i& eye, const Vec3i& target, const double eye_exact[3], const double target_exact[3]) {
+void note_camera_aim(const Vec3i& eye, const Vec3i& target, const double eye_exact[3], const double target_exact[3],
+                     std::int32_t projection, double projection_exact) {
     g_aim.set = enabled();
     if (!g_aim.set) return;
     g_aim.eye = key_of(eye);
     g_aim.target = key_of(target);
     g_aim.eye_exact = load<double, 3>(eye_exact);
     g_aim.target_exact = load<double, 3>(target_exact);
+    g_aim.projection = projection;
+    g_aim.projection_exact = projection_exact;
+}
+
+bool camera_projection_of(std::int32_t projection, double& exact) {
+    if (!enabled() || !g_aim.set || g_aim.projection != projection) return false;
+    exact = g_aim.projection_exact;
+    return true;
+}
+
+void note_position(const void* record, const Vec3i& integers, const double exact[3]) {
+    if (!enabled() || record == nullptr) return;
+    PlacedPosition* slot = nullptr;
+    for (PlacedPosition& p : g_positions) {
+        if (p.record == record) {
+            slot = &p;
+            break;
+        }
+        if (slot == nullptr && p.frame != g_frame) slot = &p;
+    }
+    if (slot == nullptr) return;
+    *slot = {record, g_frame, key_of(integers), load<double, 3>(exact)};
+}
+
+bool position_of(const void* record, const Vec3i& integers, double exact[3]) {
+    if (!enabled() || record == nullptr) return false;
+    for (const PlacedPosition& p : g_positions) {
+        if (p.record != record) continue;
+        if (p.frame != g_frame || p.integers != key_of(integers)) return false;
+        store(p.exact, exact);
+        return true;
+    }
+    return false;
 }
 
 bool camera_aim_of(const Vec3i& eye, const Vec3i& target, double eye_exact[3], double target_exact[3]) {

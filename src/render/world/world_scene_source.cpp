@@ -54,7 +54,8 @@ Camera camera()
     }
     const sh::math::Projection screen = sh::math::geometry().projection();
     const sh::math::Vec3i far = sh::math::geometry().far_color();
-    c.h = (float)screen.h;
+    double exact_h = 0;
+    c.h = sh::math::capture::projection_of(screen.h, exact_h) ? static_cast<float>(exact_h) : (float)screen.h;
     c.ofs_x = (float)screen.ofx / 65536.0f;
     c.ofs_y = (float)screen.ofy / 65536.0f;
     c.far_color[0] = far.x;

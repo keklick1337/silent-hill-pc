@@ -85,6 +85,8 @@ struct Candidate {
     Matrix key;  // the integer eye matrix it stands for
     double rot[9] = {};
     double eye[3] = {};
+    double h = 0;  // a scripted camera's unrounded projection distance, 0: none
+    std::int32_t h_key = 0;
 };
 
 Candidate s_candidate;
@@ -142,7 +144,11 @@ void update_precise_camera(const CameraState& state, const Matrix& view_out, boo
     double aim_x = state.cam_rotation_offset.x, aim_y = state.cam_rotation_offset.y;
     double aim_eye[3] = {static_cast<double>(state.cam_pos.x), static_cast<double>(state.cam_pos.y),
                          static_cast<double>(state.cam_pos.z)};
-    scripted_aim(state, aim_x, aim_y, aim_eye);
+    const bool aimed = scripted_aim(state, aim_x, aim_y, aim_eye);
+    // The script's zoom too: its projection distance steps by whole units, about half a percent of the picture.
+    s_candidate.h = 0;
+    s_candidate.h_key = state.geom_screen_dist;
+    if (aimed && !sh::math::capture::camera_projection_of(state.geom_screen_dist, s_candidate.h)) s_candidate.h = 0;
     rotation_yxz(state.base_cam_rotation.x, state.base_cam_rotation.y, state.base_cam_rotation.z, base);
     rotation_yxz(aim_x, aim_y, state.cam_rotation_offset.z, offset);
     multiply(base, offset, r);
@@ -191,19 +197,21 @@ void publish_precise_view(const Matrix& eye_world, const WorldScreen& ws) {
         return;
     }
     double eye_rot[9], eye[3];
+    sh::math::capture::CameraTwin twin;
     if (s_free.valid && same(s_free.key, eye_world)) {
         std::copy(s_free.rot, s_free.rot + 9, eye_rot);
         std::copy(s_free.eye, s_free.eye + 3, eye);
     } else if (s_candidate.valid && same(s_candidate.key, eye_world)) {
         std::copy(s_candidate.rot, s_candidate.rot + 9, eye_rot);
         std::copy(s_candidate.eye, s_candidate.eye + 3, eye);
+        twin.h = s_candidate.h;
+        twin.h_key = s_candidate.h_key;
     } else {
         // Any other eye (a scripted view, a frame under a bone) is drawn from its integers, still as the one camera
         // every path shares.
         for (int i = 0; i < 9; ++i) eye_rot[i] = eye_world.m[i / 3][i % 3] / 4096.0;
         for (int i = 0; i < 3; ++i) eye[i] = eye_world.t[i];
     }
-    sh::math::capture::CameraTwin twin;
     for (int r = 0; r < 3; ++r) {
         for (int c = 0; c < 3; ++c) twin.key.rot.m[r][c] = ws.world_screen.m[r][c];
         twin.eye[r] = eye[r];

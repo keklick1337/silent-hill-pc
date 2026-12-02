@@ -95,6 +95,23 @@ SH_TEST(scene_blend_cut_shows_the_newer_update) {
     menu.world = false;
     sc::blend_frames(menu, turned, 0.5, out);
     SH_CHECK(out.camera.rot == turned.camera.rot);
+    // So did a change of the field of view by more than 5 %.
+    sc::Frame wide = frame_with_mesh(camera_at(10, 0, 0, 0.0), 120);
+    wide.h = 180;
+    sc::blend_frames(a, wide, 0.5, out);
+    SH_CHECK(out.h == 180 && out.camera.trans == wide.camera.trans);
+}
+
+SH_TEST(scene_blend_slow_zoom_moves_on_between_updates) {
+    // A cutscene's zoom changes the projection distance a little at every update: a motion, not a cut.
+    sc::Frame a = frame_with_mesh(camera_at(0, 0, 0, 0.0), 100);
+    sc::Frame b = frame_with_mesh(camera_at(40, 0, 0, 0.0), 140);
+    a.h = 250;
+    b.h = 251;
+    sc::Frame out;
+    sc::blend_frames(a, b, 0.25, out);
+    SH_CHECK(near(out.h, 250.25));
+    SH_CHECK(near(world_of(out.camera, out.prelit[0].vertices[0])[0], 110, 0.05));
 }
 
 SH_TEST(scene_blend_unmatched_mesh_stands_where_the_newer_update_has_it) {

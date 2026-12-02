@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "engine/math/precise_projection.h"
 
+#include "engine/math/precise_capture.h"
+
 namespace sh::math {
 
 PreciseVertex project_precise(const Projection& p, const Vec3s& v, const Vec3d* exact_vertex,
@@ -20,9 +22,12 @@ PreciseVertex project_precise(const Projection& p, const Vec3s& v, const Vec3d* 
         const auto& r = p.rot.m;
         depth = ((static_cast<std::int64_t>(p.trans.z) << 12) + r[2][0] * v.x + r[2][1] * v.y + r[2][2] * v.z) >> 12;
     }
+    // A scripted camera's zoom without its rounding, as the scene's models are drawn with it.
+    double h = static_cast<double>(p.h);
+    if (exact_camera != nullptr) capture::projection_of(p.h, h);
     if (opt.whole_map_far && depth > 0 &&
         (depth > 0xffff || out.v.view.x != out.v.view_short.x || out.v.view.y != out.v.view_short.y)) {
-        const double ratio = static_cast<double>(p.h) / static_cast<double>(depth);
+        const double ratio = h / static_cast<double>(depth);
         far_x = static_cast<double>(p.ofx) / 65536.0 + static_cast<double>(out.v.view.x) * ratio;
         far_y = static_cast<double>(p.ofy) / 65536.0 + static_cast<double>(out.v.view.y) * ratio;
         far_hit = true;
@@ -30,7 +35,6 @@ PreciseVertex project_precise(const Projection& p, const Vec3s& v, const Vec3d* 
 
     const double ofx = static_cast<double>(p.ofx) / 65536.0;
     const double ofy = static_cast<double>(p.ofy) / 65536.0;
-    const double h = static_cast<double>(p.h);
     double fx, fy;
     float w;
     if (out.v.sz > 0) {

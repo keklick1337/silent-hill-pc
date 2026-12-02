@@ -270,7 +270,7 @@ extern "C" void Pc_Smooth_BoneCopyTrans(void* dst, const void* src)
     Pc_Smooth_BoneLocal(dst, nullptr, tr);
 }
 
-extern "C" void Pc_Smooth_RootPosition(void* root, int posX, int posY, int posZ)
+extern "C" void Pc_Smooth_RootPosition(void* root, int posX, int posY, int posZ, const double* exactQ12)
 {
     if (!root || !Pc_Smooth_Active())
         return;
@@ -283,7 +283,7 @@ extern "C" void Pc_Smooth_RootPosition(void* root, int posX, int posY, int posZ)
     {
         if ((q12[i] >> 4) == local.t[i])
         {
-            tr[i] = static_cast<double>(q12[i]) / 16.0;
+            tr[i] = (exactQ12 != nullptr ? exactQ12[i] : static_cast<double>(q12[i])) / 16.0;
         }
         else
         {

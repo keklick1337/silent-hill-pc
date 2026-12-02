@@ -159,6 +159,7 @@ extern "C" int ShCutscene_ActorPose(uintptr_t slot, const char* name, int32_t ti
     for (int i = 0; i < 3; ++i) {
         out->position[i] = pose.position[i];
         out->rotation[i] = pose.rotation[i];
+        out->position_exact[i] = pose.position_exact[i];
     }
     return 1;
 }
@@ -184,6 +185,7 @@ extern "C" int ShCutscene_CameraPose(uintptr_t slot, int32_t time_q12, ShCutscen
     }
     out->roll = pose.roll;
     out->projection = pose.projection;
+    out->projection_exact = pose.projection_exact;
     return 1;
 }
 

@@ -14,6 +14,7 @@ namespace sh::scene {
 struct BlendLimits {
     double camera_move = 512.0;     // camera position step (world units, 256 per metre)
     double camera_turn_cos = 0.9;   // cosine of the camera's turn
+    double camera_zoom = 0.05;      // change of the projection distance, as a share of the newer one
     double mesh_move = 192.0;       // step of a posed mesh's centre or of a world object
     double object_turn_cos = 0.0;   // cosine of a world object's turn (a swung weapon turns fast)
 };

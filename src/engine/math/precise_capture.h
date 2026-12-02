@@ -54,6 +54,9 @@ struct CameraTwin {
     double rot[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
     double trans[3] = {0, 0, 0};
     double eye[3] = {0, 0, 0};
+    // A scripted camera's projection distance before its rounding, standing for the integer one `h_key`; 0: none.
+    double h = 0;
+    std::int32_t h_key = 0;
 };
 void set_camera(const CameraTwin& twin);
 void clear_camera();
@@ -61,13 +64,25 @@ void clear_camera();
 const CameraTwin* camera_of(const Matrix3& rot, const Vec3i& trans);
 // The twin in force, or null.
 const CameraTwin* camera();
+// The unrounded projection distance of the twin in force when `h` is the integer one it stands for, else false.
+bool projection_of(std::int32_t h, double& exact);
 
 // A script aimed the camera from `eye` at `target` (Q12 integers, as the camera takes them); `eye_exact` and
 // `target_exact` are the same points before the script rounded them (Q12 units). The camera's own angles come from
 // the rounded points and turn back and forth by a few units while both move slowly.
-void note_camera_aim(const Vec3i& eye, const Vec3i& target, const double eye_exact[3], const double target_exact[3]);
+// `projection` is the projection distance the script set with the aim, `projection_exact` the same before rounding.
+void note_camera_aim(const Vec3i& eye, const Vec3i& target, const double eye_exact[3], const double target_exact[3],
+                     std::int32_t projection, double projection_exact);
 // The unrounded points of the last aim when `eye` and `target` are its integers, else false.
 bool camera_aim_of(const Vec3i& eye, const Vec3i& target, double eye_exact[3], double target_exact[3]);
+// The unrounded projection distance of the last aim when `projection` is its integer, else false.
+bool camera_projection_of(std::int32_t projection, double& exact);
+
+// A script placed a character at a track's point: `record` is the character's Q12 position as the game holds it,
+// `integers` what was written there and `exact` the point before its rounding (Q12 units). Found again in the same
+// frame while the record still holds those integers.
+void note_position(const void* record, const Vec3i& integers, const double exact[3]);
+bool position_of(const void* record, const Vec3i& integers, double exact[3]);
 
 // Matrices built this frame from the camera, found again by their integers when a drawer projects from a record
 // that has no twin at its address. Noted only while a camera twin is in force; either part may be null.
