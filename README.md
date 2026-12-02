@@ -109,7 +109,7 @@ Either writes `~/.local/share/applications/silent-hill-pc.desktop` (with the abs
 
 ## Controls
 
-Defaults; everything can be rebound in *Options > Controls*. A controller uses the original PlayStation layout.
+Defaults; everything can be rebound in *Options > Controls*. A controller uses the original PlayStation layout, with the buttons in the places of the PlayStation's (East is Circle, West is Square): Cross acts and confirms, Circle turns the flashlight on and off, Square runs while held, Triangle opens the map, Select the inventory, Start pauses and skips, R2 readies the weapon, L2 looks, L1 and R1 side step (both together turn round); Circle, Square and Triangle cancel on the menu screens.
 
 | Action | Keyboard and mouse |
 | --- | --- |

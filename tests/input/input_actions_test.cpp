@@ -1,5 +1,6 @@
 #include "framework/sh_test.h"
 
+#include "engine/config/config_keys.h"
 #include "engine/input/input_actions.h"
 
 #include <map>
@@ -92,6 +93,25 @@ SH_TEST(input_actions_defaults_are_the_modern_layout) {
             }
         }
     }
+}
+
+// The original's manual (USA): Circle turns the light on and off, Square is held to run and cancels on menu screens,
+// Triangle is the map, Cross acts. The classic controller puts each PlayStation button on the gamepad's button in
+// its place (East is Circle, West is Square), and the game's type A gives them those functions.
+SH_TEST(input_actions_classic_controller_is_the_original_layout) {
+    const auto classic = [](std::string_view key) {
+        for (const sh::config::SchemeBind& b : sh::config::kSchemeBinds) {
+            if (b.key == key) return b.classic;
+        }
+        return std::string_view();
+    };
+    SH_CHECK(classic("pad_circle") == "b" && classic("pad_square") == "x");
+    SH_CHECK(classic("pad_cross") == "a" && classic("pad_triangle") == "y");
+    SH_CHECK(classic("pad_flashlight") == "NONE");  // an extra button: a second one on Circle would toggle twice
+
+    const PadConfig c = default_pad_config();
+    SH_CHECK(c.light == kPadCircle && c.run == kPadSquare && c.map == kPadTriangle && c.action == kPadCross);
+    SH_CHECK(c.cancel == (kPadTriangle | kPadCircle | kPadSquare));
 }
 
 SH_TEST(input_actions_translate_by_context) {

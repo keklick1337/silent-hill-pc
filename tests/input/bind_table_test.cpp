@@ -189,6 +189,16 @@ SH_TEST(bind_table_rows_are_the_actions_in_order) {
     SH_CHECK(BindTable::row(-1) == nullptr && BindTable::row(BindTable::row_count()) == nullptr);
 }
 
+// On the Gamepad tab a row is a PlayStation button: Circle is the game's flashlight, and Circle, Square and
+// Triangle cancel on the menu screens (the original's controller types A, B and C).
+SH_TEST(bind_table_pad_labels_name_the_buttons_game_functions) {
+    SH_CHECK(BindTable::row(row_of("Back / Cancel"))->pad_label == "Flashlight / Cancel");
+    SH_CHECK(BindTable::row(row_of("Run"))->pad_label == "Run / Cancel");
+    SH_CHECK(BindTable::row(row_of("Map"))->pad_label == "Map / Cancel");
+    SH_CHECK(BindTable::row(row_of("Flashlight"))->pad_label.empty());
+    SH_CHECK(BindTable::row(row_of("Action"))->pad_label.empty());
+}
+
 SH_TEST(bind_table_default_values_per_scheme) {
     MemoryStore store;
     BindTable t(store);

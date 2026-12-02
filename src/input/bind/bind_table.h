@@ -35,6 +35,7 @@ enum class BindScheme : int { Classic = 0, AltCamera = 1 };
 struct BindRow {
     Action action = Action::Count;
     std::string label;                           // English row label, also the source of its text key
+    std::string pad_label;                       // the label on the Gamepad tab where the button does more ("" = label)
     std::array<std::string, kBindColumns> slot;  // config key of each cell, "" where the row has no such cell
     bool stick = false;            // the controller side is the stick and the d-pad, not a bind
     bool alt_camera_only = false;  // does something only with an alternate camera

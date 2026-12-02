@@ -98,8 +98,9 @@ std::string name_text(const sc::InputName& name) {
     return line;
 }
 
-std::string action_label(int table_row) {
-    const char* label = BindTable::row(table_row)->label.c_str();
+std::string action_label(int table_row, bool gamepad_tab) {
+    const BindRow* row = BindTable::row(table_row);
+    const char* label = gamepad_tab && !row->pad_label.empty() ? row->pad_label.c_str() : row->label.c_str();
     const std::string key = texts().action_prefix + sc::controls_label_slug(label);
     const char* found = menu_text_of(key);
     return sh::i18n::menu_text(found != nullptr && key != found ? found : label);
@@ -751,7 +752,7 @@ void BindingsScreen::draw_row(int index, int y) {
     const int table_row = bind_row(index);
     const bool selected = cursor_.on_row(index);
     const int color = table().row_enabled(table_row) ? colors().label : colors().disabled;
-    const std::string label = action_label(table_row);
+    const std::string label = action_label(table_row, cursor_.on_gamepad_tab());
     const int bullet_x = l.text_x - nm::kBulletTextDx;
 
     nm::bullet(bullet_x, y, selected);

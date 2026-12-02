@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "engine/game_state/game_state.h"
 #include "engine/input/controls_ref.h"
 #include "engine/input/input_actions.h"
 #include "engine/screens/controls_layout.h"
@@ -93,6 +94,31 @@ std::string cell(int row, sh::input::BindColumn first, sh::input::BindColumn sec
     return sh::input::ref::join_slots(ua ? "" : clean_key(a.c_str()), ub ? "" : clean_key(b.c_str()), "-");
 }
 
+// The controller's own flashlight button is the game's light (Circle in its three controller types); the
+// Flashlight row's controller cell is only an extra button and unbound by default, so the page showed none.
+std::string game_light_cell() {
+    static constexpr struct {
+        std::uint16_t bit;
+        const char* key;
+    } kPadKeys[] = {{0x0001, "pad_select"}, {0x0008, "pad_start"}, {0x0100, "pad_l2"},       {0x0200, "pad_r2"},
+                    {0x0400, "pad_l1"},     {0x0800, "pad_r1"},    {0x1000, "pad_triangle"}, {0x2000, "pad_circle"},
+                    {0x4000, "pad_cross"},  {0x8000, "pad_square"}};
+    namespace gs = sh::game_state;
+    std::uint16_t binds[gs::kPadBindCount];
+    const std::uint16_t light = gs::pad_binds(binds) ? binds[gs::kPadLight] : sh::input::default_pad_config().light;
+    std::string out;
+    for (const auto& k : kPadKeys) {
+        if ((light & k.bit) == 0) continue;
+        for (int i = 0; i < sh::input::BindTable::row_count(); ++i) {
+            const sh::input::BindRow* r = sh::input::BindTable::row(i);
+            if (r->key(sh::input::BindColumn::Pad1) != k.key) continue;
+            const std::string c = cell(i, sh::input::BindColumn::Pad1, sh::input::BindColumn::Pad2);
+            if (c != "-") out = ref::join_slots(out, c, "");
+        }
+    }
+    return out;
+}
+
 ref::Category row_category(const sh::input::BindRow& row) {
     return row.action != sh::input::Action::Count ? ref::category_of(row.action) : ref::Category::Menu;
 }
@@ -113,6 +139,10 @@ std::vector<ref::Row> build_rows() {
             row.pad = "-";
         } else {
             row.pad = cell(i, BindColumn::Pad1, BindColumn::Pad2);
+            if (r->action == sh::input::Action::Flashlight) {
+                const std::string extra = row.pad == "-" ? std::string() : row.pad;
+                row.pad = ref::join_slots(game_light_cell(), extra, "-");
+            }
         }
         row.enabled = sh::input::bind_table().row_enabled(i);
         rows.push_back(std::move(row));

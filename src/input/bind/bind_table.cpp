@@ -37,6 +37,17 @@ std::string_view row_label(Action action) {
     }
 }
 
+// On a controller a row is a PlayStation button, and the game's own controller types give Circle the flashlight
+// and Square, Circle and Triangle the cancel of the menu screens: "Back / Cancel" read as if Circle only went back.
+std::string_view pad_row_label(Action action) {
+    switch (action) {
+        case Action::Back: return "Flashlight / Cancel";
+        case Action::Run: return "Run / Cancel";
+        case Action::Map: return "Map / Cancel";
+        default: return {};
+    }
+}
+
 bool on_stick(Action action) {
     return action == Action::MoveForward || action == Action::MoveBack || action == Action::TurnLeft ||
            action == Action::TurnRight;
@@ -51,6 +62,7 @@ std::vector<BindRow> build_rows() {
         BindRow r;
         r.action = action;
         r.label = row_label(action);
+        r.pad_label = pad_row_label(action);
         r.slot[0] = "action_" + std::string(a.name);
         if ((a.flags & kFlagSingleSlot) == 0) {
             r.slot[1] = r.slot[0] + "_2";
