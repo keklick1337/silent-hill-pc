@@ -331,3 +331,13 @@ SH_TEST(player_quick_turn_request_leaves_both_step_taps_to_the_legs) {
     p.behave();
     SH_CHECK(r.at(V::QuickTurnRequest) == 0 && r.at(V::LowerBody) == lower::kWalkForward);
 }
+
+SH_TEST(player_ground_drop_limit_never_lifts_the_feet) {
+    namespace pm = sh::game::player_math;
+    const std::int32_t dt = 68;  // one tick at 60 fps: the drop limit is 2 m
+    // A ledge: the floor 3 m below, the feet still on the old ground; the floor follows 2 m this tick.
+    SH_CHECK(pm::clamp_ground(0, -12288, -12288, dt).height == -4096);
+    // A cutscene placed the body on the floor 3 m below its last ground (the hole room of the antique shop): the
+    // ground is the floor, not a point 1 m above it.
+    SH_CHECK(pm::clamp_ground(0, -12496, 0, dt).height == 0);
+}

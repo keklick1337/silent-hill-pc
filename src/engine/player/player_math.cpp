@@ -59,7 +59,9 @@ GroundClamp clamp_ground(std::int32_t found, std::int32_t previous, std::int32_t
         const std::int32_t max_climb = per_tick_60(dt, kMaxClimbPer60);
         const std::int32_t delta = found - previous;
         if (delta > max_drop) {
-            g.height = previous + max_drop;
+            // Never above the feet: a script that placed the body far below the last ground (a cutscene's track
+            // down a hole) leaves that ground behind, and the limit would lift the body back up from the floor.
+            g.height = std::min(found, std::max(previous + max_drop, y));
         } else if (delta < -max_climb) {
             g.height = previous - max_climb;
         }

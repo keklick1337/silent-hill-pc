@@ -35,8 +35,8 @@ Offset step_offset(std::int32_t step, std::int32_t heading);
 
 // The ground the integration keeps after a move: `found` is the height the collision reported (32768: no floor),
 // `previous` the last tick's ground, `y` the body's height before the move. Climbs and drops are limited per
-// tick (the cell borders of the collision would teleport otherwise) and a floor two metres above the feet is
-// refused as a phantom.
+// tick (the cell borders of the collision would teleport otherwise), a limited drop never puts the ground above the
+// feet, and a floor two metres above the feet is refused as a phantom.
 struct GroundClamp {
     std::int32_t height = 0;
     bool phantom = false;
