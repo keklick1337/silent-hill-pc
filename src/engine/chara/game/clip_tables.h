@@ -25,7 +25,7 @@ struct ClipPlaybacks {
 };
 
 // Writes the table entries into `clips` (zero beyond them is left as it is): the kind picks the playback, the other
-// fields are copied, a variable duration keeps the value the file gave (the game resolves it).
+// fields are copied; a variable duration gets no function (its character's behaviour installs one).
 inline void fill_clip_entries(std::span<ClipInfo> clips, std::span<const ShAnimEntry> entries,
                               const ClipPlaybacks& playbacks) {
     for (std::size_t i = 0; i < entries.size() && i < clips.size(); ++i) {
@@ -35,7 +35,13 @@ inline void fill_clip_entries(std::span<ClipInfo> clips, std::span<const ShAnimE
         c.status = e.status;
         c.variable_speed = e.hasVariableDuration;
         c.link = e.linkStatus;
-        c.speed = e.durationQ12;
+        if (e.hasVariableDuration != 0) {
+            // The file's value only names the original's function; the character's behaviour installs the engine's
+            // (Monster Cybil's walk_speed), and until then the clip has none (Anim_DurationGet holds it still).
+            c.speed_fn = nullptr;
+        } else {
+            c.speed = e.durationQ12;
+        }
         c.start_keyframe = e.startKeyframeIdx;
         c.end_keyframe = e.endKeyframeIdx;
     }

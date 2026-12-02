@@ -220,6 +220,10 @@ int clip_call(std::string_view fn, const Args& a, ent::CharacterRecord* r, int s
         out[0] = clip.variable_speed != 0 ? 1 : 0;
         return 1;
     }
+    if (clip.variable_speed != 0) {
+        // The speed shares its place with the function: a number written there would be called as one.
+        return fail(err, errCap, "the clip's speed comes from its character's function");
+    }
     clip.speed = static_cast<std::int32_t>(a.integer(2));
     return 0;
 }

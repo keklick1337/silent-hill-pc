@@ -10,6 +10,7 @@
 
 #include "engine/entities/anim_player.h"
 #include "engine/entities/bind_pose.h"
+#include "engine/log/sh_log.h"
 #include "engine/math/precise_capture.h"
 #include "engine/math/geometry_state.h"
 #include "engine/world/bone_matrix.h"
@@ -55,6 +56,17 @@ void Chara_ModelAnimPlay(ent::CharacterRecord* chara, void* anm_header, ent::Bon
 std::int32_t Anim_DurationGet(ent::ModelRecord* model, ent::ClipInfoRecord* clip) {
     if (!clip->variable_duration) {
         return clip->duration.constant;
+    }
+    if (clip->duration.function == nullptr) {
+        // A variable entry whose function was never installed (Monster Cybil's walk outside her fight, before the
+        // script hands over its speeds): the clip holds still instead of calling through nothing.
+        static bool reported = false;
+        if (!reported) {
+            reported = true;
+            SH_LOG_WARN(ANIM, "[ANIM] status %d has a variable speed but no speed function; the clip holds still",
+                        model != nullptr ? model->anim.status : -1);
+        }
+        return 0;
     }
     // Both arguments: Harry's duration reads the model, Monster Cybil's walk reads the entry.
     return reinterpret_cast<ent::ClipDurationFn>(clip->duration.function)(model, clip);

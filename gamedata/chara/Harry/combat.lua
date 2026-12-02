@@ -592,6 +592,39 @@ local function follow_legs(state, mode)
     end
 end
 
+-- The upper body states the weapon is raised from.
+local RAISE_FROM = {
+    [U_NONE] = true, [U_WALK_FORWARD] = true, [U_SIDESTEP_RIGHT] = true, [U_SIDESTEP_LEFT] = true,
+    [U_WALK_BACKWARD] = true, [U_TURN_RIGHT] = true, [U_TURN_LEFT] = true,
+}
+
+-- The PC's reload button. The engine holds a press for 0.3 s, less than a shot's recoil lasts (the rifle's bolt) and
+-- than the raise, so the press waits here until the gun can reload: after the shot, or, with the gun down, once
+-- the press has raised it (reload_raised: it is lowered again after the reload). It is dropped when the gun cannot
+-- reload any more or Harry does something else.
+local reload_pending = false
+local reload_raised = false
+local RELOAD_WAITS = {
+    [U_AIM] = true, [U_AIM_TARGET_LOCK] = true, [U_AIM_START] = true, [U_AIM_START_TARGET_LOCK] = true,
+    [U_AIM_TARGET_LOCK_SWITCH] = true, [U_ATTACK] = true,
+}
+
+local function reload_wanted()
+    if h.reload_request ~= 0 then
+        h.reload_request = 0
+        reload_pending = true
+    end
+    if reload_pending then
+        local _, _, _, magazine = sh.entity.weapon_attack_info(h.weapon_attack & 0xFF)
+        local u = h.upper_body
+        if not gun(h.weapon_attack) or h.ammo_reserve == 0 or h.ammo >= magazine or h.state >= STATE_KICK_ENEMY or
+            not (RAISE_FROM[u] or RELOAD_WAITS[u]) then
+            reload_pending = false
+        end
+    end
+    return reload_pending
+end
+
 -- -----------------------------------------------------------------------------------------
 -- The alternate cameras' gun machine (PC): aim pose held, one recoil per shot, the reload.
 
@@ -603,7 +636,7 @@ local function free_aim(fresh)
     local recoil = (h.weapon_anim_attack_hold | 1) & 0xFF
     local recoil_first, recoil_last = clip_keyframes(recoil)
     local fire_held = ctl("shoot") ~= 0
-    local reload_asked = h.reload_request ~= 0
+    local reload_asked = reload_wanted()
     local ammo = h.ammo
     local reserve = h.ammo_reserve
     local infinite = h.infinite_ammo ~= 0
@@ -620,7 +653,7 @@ local function free_aim(fresh)
         h.free_aim_stuck = 0
         h.free_aim_fire_held = fire_held and 1 or 0
         if h.free_aim_state == FREE_RELOAD then
-            h.reload_request = 0
+            reload_pending = false
         end
     end
     -- Damage, grabs, death and the inventory cancel a reload by clearing the upper body state.
@@ -679,7 +712,7 @@ local function free_aim(fresh)
             flags_clear(HIT_DONE)
             h.upper_body = U_AIM
             upper_pose(st(A.aim_resume, true), aim_hold_keyframe())
-            h.reload_request = 0
+            reload_pending = false
             h.free_aim_state = FREE_AIM
             h.free_aim_stuck = 0
         end
@@ -690,7 +723,7 @@ local function free_aim(fresh)
         flags_clear(SHOOTING)
         if not hyper and reserve > 0 and
             (reload_asked or (edge and ammo == 0 and not infinite and h.auto_reload ~= 0)) then
-            h.reload_request = 0
+            reload_pending = false
             h.upper_body = U_RELOAD
             upper_pose(recoil_blend, h.reload_start_keyframe)
             sfx(weapon_sound("reload"), 128, 0)
@@ -1687,11 +1720,6 @@ local function harry_state_set(state)
     h.lower_body = NONE
 end
 
-local RAISE_FROM = {
-    [U_NONE] = true, [U_WALK_FORWARD] = true, [U_SIDESTEP_RIGHT] = true, [U_SIDESTEP_LEFT] = true,
-    [U_WALK_BACKWARD] = true, [U_TURN_RIGHT] = true, [U_TURN_LEFT] = true,
-}
-
 local function reload_start_pose()
     local first = clip_keyframes(st(A.handgun_recoil, true))
     upper_step_reset()
@@ -1810,9 +1838,11 @@ local function combat_state()
         end
     end
 
-    -- Raising the weapon.
+    -- Raising the weapon (also for the reload button with the gun down).
+    local reload_raise = reload_wanted() and RAISE_FROM[h.upper_body] ~= nil
     if RAISE_FROM[h.upper_body] and h.walk_run_blend == 0 and
-        ((ctl("aim") ~= 0 and wa() >= weapon_attack(W.KitchenKnife, TAP)) or h.aiming ~= 0) then
+        ((ctl("aim") ~= 0 and wa() >= weapon_attack(W.KitchenKnife, TAP)) or h.aiming ~= 0 or reload_raise) then
+        reload_raised = reload_raise and ctl("aim") == 0 and h.aiming == 0
         h.aiming = 1
         if not gun(wa()) then
             h.locked_target = -1
@@ -1850,8 +1880,8 @@ local function combat_state()
         upper_step_reset()
         c.harry_aim_hold = 0
         -- The original fills the gun from the ammo carried as it comes up (auto_reload 2), unless the weapon's
-        -- data says otherwise (reload_on_raise).
-        if h.ammo_reserve ~= 0 and h.option_auto_reload == 2 and gun(wa()) and
+        -- data says otherwise (reload_on_raise); a raise for the reload button reloads with the animation instead.
+        if not reload_raise and h.ammo_reserve ~= 0 and h.option_auto_reload == 2 and gun(wa()) and
             sh.entity.weapon_reload_on_raise(wa() & 0xFF) ~= 0 then
             local current, total = reload_rounds(h.ammo, h.ammo_reserve)
             h.ammo = current
@@ -1883,9 +1913,24 @@ local function combat_state()
     if u ~= U_AIM and u ~= U_AIM_TARGET_LOCK then
         return
     end
-    -- Lowering the weapon (hold-to-aim lets go, toggle-aim presses again).
+    -- The PC's reload button, before the lowering: a press with the gun down raised it for this.
+    if reload_wanted() then
+        reload_pending = false
+        h.upper_body = U_RELOAD
+        flags_clear(LOCK_ATTACK)
+        reload_start_pose()
+        legs_to_reload()
+        return
+    end
+    -- Lowering the weapon (hold-to-aim lets go, toggle-aim presses again); raised only for the reload button, it
+    -- goes down after the reload unless the aim is held.
     local aim = ctl("aim")
-    if (h.option_weapon_control ~= 0 and aim == 0) or (h.option_weapon_control == 0 and aim ~= 0) then
+    local lower = (h.option_weapon_control ~= 0 and aim == 0) or (h.option_weapon_control == 0 and aim ~= 0)
+    if reload_raised then
+        reload_raised = false
+        lower = lower or h.option_weapon_control == 0
+    end
+    if lower then
         c.player_flex_angle_x = 0
         h.upper_body = U_AIM_STOP
         h.target_npc = -1
@@ -1903,15 +1948,6 @@ local function combat_state()
             h.lower_body = h.lower_body - AIM
         end
         upper_step_reset()
-        return
-    end
-    -- The PC's reload button.
-    if h.reload_request ~= 0 then
-        h.reload_request = 0
-        h.upper_body = U_RELOAD
-        flags_clear(LOCK_ATTACK)
-        reload_start_pose()
-        legs_to_reload()
         return
     end
     if not ((ctl("attack") ~= 0 or ctl("shoot") ~= 0) and h.lower_body ~= AIM_QUICK_TURN_RIGHT and

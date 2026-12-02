@@ -52,6 +52,10 @@ local STUN_TIMER_RUNS = 0x8
 local MAP_PROLOGUE = 0           -- map0_s00: the bad dream; dying there only ends the dream
 
 local dt = 0
+-- An update of the console frame under way saw damage (receive_damage).
+local damage_seen = false
+-- The last update ended a frame of the original (logic_pre halves the step loudness on the first update of one).
+local frame_started = true
 
 local function ts(x)
     return idiv(x * dt, 136)
@@ -424,6 +428,16 @@ end
 function receive_damage(_)
     dt = sh.game.delta_time()
     local attack = c.attack_received
+    -- A hold hurts once a frame of the original (monsters step once a console frame): a frame without damage is
+    -- one where none of its updates saw any, or at 60 fps the hold's sound started again on every frame.
+    local frame_end = sh.game.frame_end() ~= 0
+    if c.damage_amount ~= 0 then
+        damage_seen = true
+    end
+    local frame_without_damage = frame_end and not damage_seen
+    if frame_end then
+        damage_seen = false
+    end
 
     -- The damage sound by the attack's class.
     local sfx_id = sound(c, "damage", 1326)
@@ -455,7 +469,7 @@ function receive_damage(_)
             sfx(sfx_id, 32, 0)
             step_sound_set(64)
         end
-        if c.damage_amount == 0 then
+        if frame_without_damage then
             flags_clear(DAMAGE_REPORTED)
         end
         sh.pad.effect_level(9, 0xA0)
@@ -556,7 +570,12 @@ function logic_pre(_)
     dt = sh.game.delta_time()
     h.step_speed = 0
     h.turn_speed = 0
-    step_sound_set(asr(c.harry_step_sound, 1))
+    -- The loudness of a step the monsters hear halves once a frame of the original, at its start: halved on every
+    -- update at 60 fps it faded twice as fast, and the monsters, which listen once a frame, heard the player less.
+    if frame_started then
+        step_sound_set(asr(c.harry_step_sound, 1))
+    end
+    frame_started = sh.game.frame_end() ~= 0
 
     if c.flags & STUN_TIMER_RUNS ~= 0 then
         c.harry_flag_timer = c.harry_flag_timer + dt

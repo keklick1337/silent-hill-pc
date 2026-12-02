@@ -781,6 +781,7 @@ The state of the game: screens, difficulty, timing.
 | `sh.game.extra_options_enabled() -> value` | The extra options setting. |
 | `sh.game.fix_nurse_grab_drain() -> value` | The config option fix_nurse_grab_drain (read only). |
 | `sh.game.fix_second_newspaper() -> value` | Always 1: the second newspaper's flag is always set now. Kept for mods written for 1.1. |
+| `sh.game.frame_end() -> value` | 1 when this update ends a frame of the original game (30 a second in play; every update at fps_cap 30, in scenes and menus), else 0 (read only). What the original did once a frame runs on the updates where this is 1, or starts on the update after one. |
 | `sh.game.gravity_speed() -> q12` | The fall speed gravity adds per tick. |
 | `sh.game.npc_flags() -> value` | The scene's character flag word. |
 | `sh.game.screen() -> name` | The top-level screen by name ("InGame", "MainMenu"). |

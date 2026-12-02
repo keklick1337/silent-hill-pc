@@ -2017,6 +2017,10 @@
       "signature": "sh.game.state_update()",
       "description": "Outside a demo: writes the player's current state into the save record and copies the save into the autosave, so a later continue starts here. Same as sh.game_state_update."
     },
+    "sh.game.frame_end": {
+      "signature": "sh.game.frame_end() -> value",
+      "description": "1 when this update ends a frame of the original game (30 a second in play; every update at fps_cap 30, in scenes and menus), else 0 (read only). What the original did once a frame runs on the updates where this is 1, or starts on the update after one."
+    },
     "sh.game.stick_radius": {
       "signature": "sh.game.stick_radius() -> value",
       "description": "The config option stick_radius (read only)."

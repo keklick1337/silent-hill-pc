@@ -283,6 +283,11 @@ SH_TEST(tables_special_entries) {
     auto back = read_anim_table(text, mc, funcs());
     SH_CHECK(back && back.value().entries == table.entries);
     SH_CHECK(game_entries(back.value(), mc)[3].durationQ12 == static_cast<std::int32_t>(0x800D8898u));
+    // The engine's table gets no function from that address: the behaviour installs one, until then there is none.
+    const std::vector<ShAnimEntry> mc_entries = game_entries(back.value(), mc);
+    std::vector<sh::chara::game::ClipInfo> mc_clips(mc_entries.size());
+    sh::chara::game::fill_clip_entries(mc_clips, mc_entries, {&playback_blend, &playback_once, &playback_loop});
+    SH_CHECK(mc_clips[3].variable_speed == 1 && mc_clips[3].speed_fn == nullptr);
 
     // FLOATSTINGER: 26 entries in the file; the game array keeps `count` entries and the two past
     // fileCount are zero (they are neighbouring rodata no status reaches).
