@@ -32,7 +32,6 @@
 #include "engine/world/world_atmosphere.h"
 #include "render/draw2d/draw2d.h"
 #include "render/frame/frame.h"
-#include "render/gpu/render_state.h"
 #include "render/gpu/renderer.h"
 #include "render/gpu/vram.h"
 #include "render/scene/scene.h"
@@ -68,24 +67,18 @@ void give_surface(const fx::WaterParams& p) {
     };
     sh::scene::WaterSurface w;
     w.material = p.surface_material;
-    w.base_color = colour(p.surface_base);
-    w.lit_color = colour(p.surface_lit);
-    w.wave_length = static_cast<float>(p.wave_length);
-    w.wave_contrast = static_cast<float>(p.wave_contrast);
-    w.wave_distortion = static_cast<float>(p.wave_distortion);
     w.reflection_strength = static_cast<float>(p.reflection_strength);
     w.reflection_tint = colour(p.reflection_tint);
     w.reflection_blur = static_cast<float>(p.reflection_blur);
     w.plane_offset = static_cast<float>(p.reflection_plane_offset);
-    w.glow_strength = static_cast<float>(p.glow_strength);
-    w.glow_color = colour(p.glow_color);
-    w.glow_size = static_cast<float>(p.glow_size);
-    w.original_slot = p.original.surface_slot;
-    for (std::size_t i = 0; i < w.quality.size(); i++) {
-        const fx::WaterQuality& q = p.quality[i];
-        w.quality[i] = {q.wave_layers, static_cast<float>(q.wave_grid), q.color_steps, q.phase_steps,
-                        static_cast<float>(q.distortion), q.reflection_lines, q.reflection_smooth, q.blur_taps};
-    }
+    w.reflection_lines = p.reflection_lines;
+    w.slot = p.original.surface_slot;
+    w.color = static_cast<float>(p.original.surface_color) / 128.0f;
+    w.texel_scale = static_cast<float>(p.original.texel_scale);
+    w.hole_bias = static_cast<float>(p.original.hole_bias) / 255.0f;
+    w.glint_step = static_cast<float>(p.original.glint_step) / 255.0f;
+    w.glint_color_step = static_cast<float>(p.original.glint_color_step);
+    w.size_step = static_cast<float>(p.original.size_step);
     sh::scene::set_water_surface(std::move(w));
 }
 
@@ -211,18 +204,9 @@ public:
         fg::packet_cursor() += sizeof(fg::packet::QuadTextured);
     }
 
-    void surface_clock(std::int32_t time, std::int32_t period) override {
-        sh::scene::set_water_phase(period > 0 ? static_cast<float>(time) / static_cast<float>(period) : 0.0f);
-    }
-
-    // The enhanced style shades the surface; the original one draws the console's glint and octagon over it.
-    bool surface_shaded() override {
-        return sh::render::graphics().water_style != 0 && sh::scene::water_surface_placed();
-    }
-
     void surface_tick(std::int32_t tick) override {
         sh::gpu::Renderer* gpu = sh::gpu::renderer();
-        if (sh::render::graphics().water_style != 0 || gpu == nullptr) {
+        if (gpu == nullptr) {
             return;
         }
         // The wave sheet and the palettes are where the effect textures (effect_textures.json) and the boot
@@ -252,15 +236,7 @@ public:
         // The water's polygons read the sheet's page as 15-bit texels: the picture's place in it.
         picture.u = o.target[0] - page_x;
         picture.v = o.target[1] - page_y;
-        picture.color = o.surface_color;
         sh::scene::set_water_picture(picture);
-    }
-
-    void surface_glow(const fx::Vec3& lamp, std::int32_t strength) override {
-        sh::scene::Frame& f = sh::scene::current_frame();
-        f.water_lamp = {static_cast<float>(lamp.x) / 16.0f, static_cast<float>(lamp.y) / 16.0f,
-                        static_cast<float>(lamp.z) / 16.0f};
-        f.water_glow = static_cast<float>(strength) / 4096.0f;
     }
 
     void sheen(const fx::SheenDraw& d) override {

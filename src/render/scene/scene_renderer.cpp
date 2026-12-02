@@ -58,8 +58,9 @@ struct VsBlock {
     std::array<float, 4> misc{};
     std::array<float, 16> shadow_matrix{};
     std::array<float, 4> seam{};
+    std::array<float, 4> flat{};  // x > 0: the view depth every vertex is sorted at (the water surface)
 };
-static_assert(sizeof(VsBlock) == 320);
+static_assert(sizeof(VsBlock) == 336);
 
 struct MatBlock {
     std::array<float, 4> mat{};
@@ -69,30 +70,24 @@ struct MatBlock {
     std::array<float, 4> mat2{1, 65535, 65535, 0};
 };
 
-// std140 SceneWater of scene.frag.
+// std140 head of scene.frag's SceneFrame: the water's plane and mirrored picture, and the projection the lights' tiles
+// use.
 struct WaterBlock {
-    std::array<float, 16> world{};      // view space to world
-    std::array<float, 4> plane{};       // the surface in view space: unit normal, distance
-    std::array<float, 4> proj{};        // ndc = xy * (v.xy / v.z) + zw
-    std::array<float, 4> base{};        // rgb: unlit colour, a: wave phase 0..1
-    std::array<float, 4> lit{};         // rgb: lit colour, a: wave contrast
-    std::array<float, 4> wave{};        // x: radians per view unit, y: reflection shift per slope (uv), zw: blur (uv)
-    std::array<float, 4> tint{};        // rgb: reflection tint times strength, a: 1 = there is a mirrored picture
-    std::array<float, 4> glow{};        // rgb: glow colour times strength, a: picture height over width
-    std::array<float, 4> glow_size{};   // xy: the glow's radii (ndc)
-    std::array<float, 4> lamp{};        // xyz: the lamp mirrored in the surface (view space), w: the glow's strength
-    std::array<float, 4> level{};       // x: wave layers, y: the wave grid's square (wave radians, 0 none),
-                                        // z: colour steps (0 smooth), w: blur taps
+    std::array<float, 4> plane{};  // the surface in view space: unit normal, distance
+    std::array<float, 4> proj{};   // ndc = xy * (v.xy / v.z) + zw
+    std::array<float, 4> tint{};   // rgb: reflection tint times strength, a: 1 = there is a mirrored picture
+    std::array<float, 4> blur{};   // xy: the mirrored picture's blur (uv)
 };
-static_assert(sizeof(WaterBlock) == 224);
+static_assert(sizeof(WaterBlock) == 64);
 
-// std140 tail of SceneFrame: the console's surface picture (WaterPicture), two 16-bit words a uint.
+// std140 tail of SceneFrame: the water's picture (WaterPicture), two 16-bit words a uint.
 struct PictureBlock {
     std::array<std::array<std::uint32_t, 4>, 128> words{};
-    // x: 1 = the water shows the picture, y, z: its place in the page (texels), w: the polygons' colour (1 = 128)
+    // x: 1 = there is a picture, y, z: its place in the page (texels), w: the polygons' colour (1 = 128)
     std::array<float, 4> info{};
+    std::array<float, 4> look{};  // x: picture texels per UV texel, y: taken off with every texel (0..1)
 };
-static_assert(sizeof(PictureBlock) == 16 * 129);
+static_assert(sizeof(PictureBlock) == 16 * 130);
 
 // scene.frag's SceneFrame block: the water's, then the lights' (SDL3 GPU has four uniform slots per stage).
 struct FrameBlock {
@@ -100,17 +95,24 @@ struct FrameBlock {
     LightBlock lights;
     PictureBlock picture;
 };
-static_assert(sizeof(FrameBlock) == 224 + 16 * (9 + 3 * kSceneLights + kSceneFlakes + 3 + kFlakeGrid * kFlakeGrid / 2 +
-                                               kFlakeList / 4 + kLightTiles / 4 + 3 * kSceneCeilings + 129));
+static_assert(sizeof(FrameBlock) == 64 + 16 * (9 + 3 * kSceneLights + kSceneFlakes + 3 + kFlakeGrid * kFlakeGrid / 2 +
+                                              kFlakeList / 4 + kLightTiles / 4 + 3 * kSceneCeilings + 130));
 
-// The picture block of the original water style, or an empty one (the enhanced style).
 PictureBlock picture_block() {
     PictureBlock b;
-    if (sh::render::graphics().water_style != 0) return b;
     const WaterPicture& p = water_picture();
+    const WaterSurface& w = water_surface();
     for (std::size_t i = 0; i < p.words.size(); i += 2)
         b.words[i / 8][(i / 2) % 4] = p.words[i] | (static_cast<std::uint32_t>(p.words[i + 1]) << 16);
-    b.info = {1.0f, static_cast<float>(p.u), static_cast<float>(p.v), static_cast<float>(p.color) / 128.0f};
+    // Options > Water Pattern Size (a larger picture is fewer of its texels a polygon texel) and Water Glints (more
+    // dashes is less taken off: a fainter picture, and the bias down to the console's nothing).
+    const auto& g = sh::render::graphics();
+    const float glints = static_cast<float>(g.water_glints);
+    const float scale = w.texel_scale * std::max(0.05f, 1.0f - w.size_step * static_cast<float>(g.water_pattern_size));
+    const float bias = std::max(0.0f, w.hole_bias - w.glint_step * glints);
+    b.info = {1.0f, static_cast<float>(p.u), static_cast<float>(p.v),
+              w.color * std::max(0.0f, 1.0f - w.glint_color_step * glints)};
+    b.look = {scale, bias, 0.0f, 0.0f};
     return b;
 }
 
@@ -158,10 +160,6 @@ void fill_light_tiles(LightBlock& b, const std::array<float, 4>& proj) {
     }
 }
 
-// The level of the surface's quality table that the settings ask for.
-const WaterQuality& water_quality() {
-    return water_surface().quality[static_cast<std::size_t>(std::clamp(sh::render::graphics().water_quality, 0, 2))];
-}
 
 constexpr std::string_view kVsBlocks[] = {"SceneVs", "WorldFog"};
 constexpr std::string_view kFsBlocks[] = {"FsFrame", "WorldFog", "SceneMaterial", "SceneFrame"};
@@ -362,6 +360,7 @@ struct SceneRenderer::Impl {
     PipelineH pipelines[kPipelineKinds][kBlendCount];
     // The same, drawn as edges (ViewerOverrides::wireframe).
     PipelineH wire_pipelines[kPipelineKinds][kBlendCount];
+    PipelineH water_floor[kPipelineKinds];  // the water's max(dst, src) before its subtraction
     PipelineH pick(int kind, int blend, bool wire) const {
         return wire && wire_pipelines[kind][blend] ? wire_pipelines[kind][blend] : pipelines[kind][blend];
     }
@@ -592,6 +591,8 @@ struct SceneRenderer::Impl {
         for (auto& row : wire_pipelines)
             for (PipelineH p : row)
                 if (p) device.destroy(p);
+        for (PipelineH p : water_floor)
+            if (p) device.destroy(p);
         if (caster) device.destroy(caster);
         if (caster_tint) device.destroy(caster_tint);
         if (seam) device.destroy(seam);
@@ -926,49 +927,14 @@ struct SceneRenderer::Impl {
         WaterBlock b;
         const WaterSurface& w = water_surface();
         const Camera& cam = frame.camera;
-        for (int r = 0; r < 3; ++r) {
-            double t = 0;
-            for (int c = 0; c < 3; ++c) {
-                b.world[static_cast<std::size_t>(c * 4 + r)] = static_cast<float>(cam.rot[static_cast<std::size_t>(c * 3 + r)]);
-                t -= cam.rot[static_cast<std::size_t>(c * 3 + r)] * cam.trans[static_cast<std::size_t>(c)];
-            }
-            b.world[static_cast<std::size_t>(12 + r)] = static_cast<float>(t);
-        }
-        b.world[15] = 1.0f;
         b.plane = view_plane(cam, water_plane(frame).value_or(0.0f));
         const float cx = frame.geom_ofs_x + view.draw_ofs_x, cy = frame.geom_ofs_y + view.draw_ofs_y;
         b.proj = {view.ortho[0] * frame.h, view.ortho[5] * frame.h, view.ortho[0] * cx + view.ortho[12],
                   view.ortho[5] * cy + view.ortho[13]};
-        const WaterQuality& q = water_quality();
-        float phase = water_phase();
-        if (q.phase_steps > 0) phase = std::floor(phase * static_cast<float>(q.phase_steps)) / static_cast<float>(q.phase_steps);
-        b.base = {w.base_color[0], w.base_color[1], w.base_color[2], phase};
-        b.lit = {w.lit_color[0], w.lit_color[1], w.lit_color[2], w.wave_contrast};
         const bool there = reflect_valid && reflect_serial == frame.serial && !mirror && reflect_w > 0;
-        // The nearest filter shows the mirrored picture's own pixels, unblurred.
-        const bool filtered = q.reflection_smooth && q.blur_taps > 1;
-        const float aspect = view.pixel_w > 0 ? view.pixel_h / view.pixel_w : 0.75f;
-        const float wave_length = std::max(w.wave_length, 0.01f);
-        b.level = {static_cast<float>(q.wave_layers), q.wave_grid > 0.0f ? 6.2831853f / (wave_length * q.wave_grid) : 0.0f,
-                   static_cast<float>(q.color_steps), filtered ? static_cast<float>(q.blur_taps) : 1.0f};
-        b.wave = {6.2831853f / (wave_length * 256.0f), w.wave_distortion * q.distortion,
-                  there && filtered ? w.reflection_blur / static_cast<float>(reflect_w) : 0.0f,
-                  there && filtered ? w.reflection_blur / static_cast<float>(reflect_h) : 0.0f};
         b.tint = {w.reflection_tint[0] * w.reflection_strength, w.reflection_tint[1] * w.reflection_strength,
                   w.reflection_tint[2] * w.reflection_strength, there ? 1.0f : 0.0f};
-        b.glow = {w.glow_color[0] * w.glow_strength, w.glow_color[1] * w.glow_strength, w.glow_color[2] * w.glow_strength,
-                  aspect};
-        b.glow_size = {24.0f * w.glow_size * std::abs(view.ortho[0]), 48.0f * w.glow_size * std::abs(view.ortho[5]), 0, 0};
-        if (frame.water_glow > 0.0f && sh::render::graphics().water_reflections != 0) {
-            double v[3];
-            for (std::size_t r = 0; r < 3; ++r) {
-                v[r] = cam.trans[r];
-                for (std::size_t c = 0; c < 3; ++c) v[r] += cam.rot[r * 3 + c] * frame.water_lamp[c];
-            }
-            const double side = b.plane[0] * v[0] + b.plane[1] * v[1] + b.plane[2] * v[2] - b.plane[3];
-            for (std::size_t r = 0; r < 3; ++r) b.lamp[r] = static_cast<float>(v[r] - 2.0 * side * b.plane[r]);
-            b.lamp[3] = frame.water_glow;
-        }
+        if (there) b.blur = {w.reflection_blur / static_cast<float>(reflect_w), w.reflection_blur / static_cast<float>(reflect_h), 0, 0};
         return b;
     }
 
@@ -1129,6 +1095,14 @@ Result<std::unique_ptr<SceneRenderer>> SceneRenderer::create(Device& device, Tex
             p.name = "scene wireframe";
             if (auto wire = device.createPipeline(p)) impl->wire_pipelines[kind][blend] = wire.value();
         }
+        // The water's subtraction stops at black as the console's did: a float frame would keep the negative rest
+        // and take it off the glows and fog added later. max(dst, src) first, then dst - src: max(dst - src, 0).
+        PipelineDesc floor = impl->descs[kind][static_cast<int>(Blend::Subtractive)];
+        floor.blend.colorOp = BlendOp::Max;
+        floor.name = "scene water floor";
+        auto pipe = device.createPipeline(floor);
+        if (!pipe) return R::fail(pipe.error());
+        impl->water_floor[kind] = pipe.value();
     }
     {
         PipelineDesc p;
@@ -1501,11 +1475,10 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
     pass.bindSampler(ShaderStage::Fragment, 8, view.fog_ramp ? view.fog_ramp : im.black, im.nearest);
     // The water's block and mirrored picture, for the cells' water material.
     const std::string& water_material = water_surface().material;
-    // The original style draws the water as the console's far-model drawer does: its own picture subtracted from
-    // what lies under it, in the blended pass only (every texel of the picture carries the STP bit).
-    const bool console_water = sh::render::graphics().water_style == 0;
+    // The water is drawn as the console's far-model drawer draws it: its own picture subtracted from what lies under
+    // it, in the blended pass only (every texel of the picture carries the STP bit).
     auto subtracted_water = [&](const CellMaterial& m) {
-        return console_water && !m.unpictured.empty() && m.unpictured == water_material;
+        return !m.unpictured.empty() && m.unpictured == water_material;
     };
     FrameBlock frame_block;
     frame_block.water = im.water_block(frame, view);
@@ -1532,8 +1505,7 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
     pass.pushUniforms(ShaderStage::Fragment, 3, std::as_bytes(std::span(&frame_block, 1)));
     pass.bindSampler(ShaderStage::Fragment, 7, sun_map ? view.sun_shadow : im.white,
                      sun_map && view.sun_sampler ? view.sun_sampler : im.nearest);
-    pass.bindSampler(ShaderStage::Fragment, 3, water.tint[3] > 0.5f ? im.reflect_color : im.black,
-                     water_quality().reflection_smooth ? im.linear_clamp : im.nearest_clamp);
+    pass.bindSampler(ShaderStage::Fragment, 3, water.tint[3] > 0.5f ? im.reflect_color : im.black, im.linear_clamp);
 
     PipelineH bound;
     auto bind = [&](PipelineH p) {
@@ -1590,10 +1562,12 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
         }
     }
     // w: texels drawn (0 all, 1 solid only, 2 STP only, 3 all as STP) plus 4 for an isolated model (item preview).
+    float mirror_layer = 0.0f;  // 1 while the water's mirrored picture is added under it
     auto material = [&](float blend, bool textured, TextureH tex, float texels = 0.0f, bool isolated = false,
                         bool is_water = false) {
         MatBlock m;
         m.mat = {blend, is_water ? 2.0f : (textured ? 1.0f : 0.0f), layer_id, texels + (isolated ? 4.0f : 0.0f)};
+        m.mat2[3] = is_water ? mirror_layer : 0.0f;
         m.rt = rt;
         if (tex)
             if (auto it = im.mip_levels.find(tex.raw); it != im.mip_levels.end())
@@ -1820,6 +1794,9 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
     // pit under the grates of map6_s00) are only kept behind the grate by its depth.
     for (int semi = 0; semi < 2; ++semi) {
         if (water_item && (semi == 0 || casters)) continue;
+        // The water lies at the depth of its ordering slot: what is nearer covers it, as the later entries of the
+        // console's ordering table did.
+        vsb.flat = {water_item ? frame.water_depth : 0.0f, 0.0f, 0.0f, 0.0f};
         if (semi == 1 && !casters && late_seams && !water_item) draw_seams(true);
         for (std::size_t ci = 0; ci < frame.cells.size(); ++ci) {
             const CellRef& ref = frame.cells[ci];
@@ -1832,7 +1809,7 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
             pass.pushUniforms(ShaderStage::Vertex, 0, std::as_bytes(std::span(&vsb, 1)));
             // Model upscaling: the cell's flat triangles plain, its curved ones as patches (make_cell_patches).
             const int cell_level = ci < im.cell_levels.size() ? im.cell_levels[ci] : 0;
-            const bool curved = cell_level > 1 && g.up_vertices && g.up_ranges.size() == g.mesh->ranges.size() &&
+            const bool curved = !water_item && cell_level > 1 && g.up_vertices && g.up_ranges.size() == g.mesh->ranges.size() &&
                                 im.upscale->mode() != UpscaleMode::Off;
             pass.bindVertexBuffer(curved ? g.up_vertices : g.vertices, 0);
             pass.bindIndexBuffer(curved ? g.up_indices : g.indices, IndexType::U32, 0);
@@ -1848,10 +1825,24 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
                                                       : light_mask(g.bounds, vsb.model_view));
                 const int b = subtracted ? static_cast<int>(Blend::Subtractive) : semi == 1 ? static_cast<int>(m.blend) : 0;
                 const int kind = layer_kind(r);
-                bind(im.pick(kind, b, wire));
                 const TextureH tex = shown(m, g.textures[static_cast<std::size_t>(r.material)]);
                 const float texels = subtracted ? 2.0f : m.semi_transparent ? (semi == 1 ? 2.0f : 1.0f) : 0.0f;
                 const bool is_water = !m.unpictured.empty() && m.unpictured == water_material;
+                if (subtracted && frame_block.water.tint[3] > 0.5f) {
+                    // The mirrored picture is added under the surface first, so the surface breaks it up like the
+                    // rest of what lies under it.
+                    bind(im.pick(kind, static_cast<int>(Blend::Additive), wire));
+                    mirror_layer = 1.0f;
+                    material(static_cast<float>(Blend::Additive), static_cast<bool>(tex), tex, texels, false, true);
+                    pass.drawIndexed(r.count, r.first, 0);
+                    mirror_layer = 0.0f;
+                }
+                if (subtracted) {
+                    bind(im.water_floor[kind]);
+                    material(static_cast<float>(b), static_cast<bool>(tex), tex, texels, false, is_water);
+                    pass.drawIndexed(r.count, r.first, 0);
+                }
+                bind(im.pick(kind, b, wire));
                 material(static_cast<float>(b), static_cast<bool>(tex), tex, texels, false, is_water);
                 ++stats_.cell_draws;
                 if (!curved) {
@@ -1897,10 +1888,7 @@ bool SceneRenderer::reflect(CommandList& cmd, const Frame& frame, const View& vi
     Impl& im = *impl_;
     im.reflect_valid = false;
     const WaterSurface& w = water_surface();
-    // The original style mirrors nothing: the console's surface has no reflection pass.
-    const int lines = sh::render::graphics().water_reflections != 0 && sh::render::graphics().water_style != 0
-                          ? water_quality().reflection_lines
-                          : 0;
+    const int lines = sh::render::graphics().water_reflections != 0 ? w.reflection_lines : 0;
     if (lines <= 0 || w.reflection_strength <= 0.0f || view.pixel_w <= 0.0f || view.pixel_h <= 0.0f) return false;
     const std::optional<float> height = im.water_plane(frame);
     if (!height) return false;

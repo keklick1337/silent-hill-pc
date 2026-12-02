@@ -26,8 +26,7 @@ public:
     FacingProbe probe;
     bool chase = false;
     std::vector<EffectPrim> prims;
-    std::vector<std::int32_t> clocks;
-    bool shaded = false;
+    std::vector<std::int32_t> ticks;
     int sheens = 0;
     std::int32_t dt = 136;
 
@@ -42,13 +41,7 @@ public:
     bool camera_chasing() override { return chase; }
     ScreenPoint project_mirror(const Vec3&) override { return ScreenPoint{100, 50, 40}; }
     void emit(const EffectPrim& p) override { prims.push_back(p); }
-    void surface_clock(std::int32_t time, std::int32_t period) override {
-        clocks.push_back(time);
-        SH_CHECK(period == 128 * 136);
-    }
-    bool surface_shaded() override { return shaded; }
-    int glows = 0;
-    void surface_glow(const Vec3&, std::int32_t) override { glows++; }
+    void surface_tick(std::int32_t tick) override { ticks.push_back(tick); }
     void sheen(const SheenDraw&) override { sheens++; }
 };
 
@@ -58,9 +51,13 @@ SH_TEST(water_params_file_parses) {
     const WaterParams p = base_params();
     SH_CHECK(p.flare_intensity.values.size() == 2 && p.flare_distance.values.size() == 7);
     SH_CHECK(p.flare_max == 6144 && p.ray_angles[0] == -1991 && p.scroll_tick == 136);
-    SH_CHECK(p.surface_material == "DWAVE" && p.surface_lit[1] > 0 && p.wave_length > 0);
-    SH_CHECK(p.quality[0].wave_layers <= p.quality[2].wave_layers && p.quality[0].blur_taps <= p.quality[2].blur_taps);
-    SH_CHECK(p.quality[0].reflection_lines <= p.quality[1].reflection_lines && p.quality[2].reflection_lines >= 16);
+    SH_CHECK(p.surface_material == "DWAVE" && p.reflection_lines >= 16);
+    SH_CHECK(p.original.surface_slot == 640 && p.original.surface_color == 56 && p.original.texel_scale >= 1.0);
+    // The Options steps of the dashes and the picture's size: Most of Water Glints reaches the console's 0 bias and
+    // keeps a positive colour, and the largest Water Pattern Size keeps a positive scale.
+    SH_CHECK(p.original.glint_step > 0 && p.original.hole_bias - 2 * p.original.glint_step == 0);
+    SH_CHECK(p.original.size_step > 0.0 && 1.0 - 5.0 * p.original.size_step > 0.0);
+    SH_CHECK(p.original.glint_color_step > 0.0 && 1.0 - 2.0 * p.original.glint_color_step > 0.0);
     SH_CHECK(!parse_water_params(R"({"nope": 1})"));
 }
 
@@ -120,25 +117,19 @@ SH_TEST(water_surface_scrolls_in_a_zone) {
     host.view.screen = Vec3{0, 0, 10};  // behind the half-plane distance: the flare is skipped, no surface
     const WaterZone zone{true, 5, -100, 100, -100, 100};
     fx.frame(host, 0, Vec3s{}, Vec3{}, &zone, 1);
-    SH_CHECK(host.clocks.empty() && host.sheens == 0);
+    SH_CHECK(host.ticks.empty() && host.sheens == 0);
 
     host.view.screen = Vec3{0, 0, 2000};
     for (int i = 0; i < 4; i++) {
         fx.frame(host, 0, Vec3s{}, Vec3{}, &zone, 1);
     }
-    // Four 30 Hz ticks.
-    SH_CHECK(host.clocks.size() == 4 && host.sheens == 4);
-    SH_CHECK(host.clocks[0] == 136 && host.clocks[3] == 4 * 136);
-    // A surface the scene shades keeps its clock and loses the glint and the octagon.
-    host.shaded = true;
-    const std::size_t prims = host.prims.size();
-    fx.frame(host, 0, Vec3s{}, Vec3{}, &zone, 1);
-    SH_CHECK(host.clocks.size() == 5 && host.sheens == 4 && host.prims.size() == prims && host.glows == 1);
-    host.shaded = false;
+    // Four 30 Hz ticks, each with the glint's octagon.
+    SH_CHECK(host.ticks.size() == 4 && host.sheens == 4);
+    SH_CHECK(host.ticks[0] == 1 && host.ticks[3] == 4);
     fx.set_reflection_suppressed(true);
-    host.clocks.clear();
+    host.ticks.clear();
     fx.frame(host, 0, Vec3s{}, Vec3{}, &zone, 1);
-    SH_CHECK(host.clocks.empty());
+    SH_CHECK(host.ticks.empty());
 }
 
 SH_TEST(water_original_picture_texels) {

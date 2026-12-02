@@ -112,59 +112,23 @@ Result<WaterParams> parse_water_params(std::string_view json_text) try {
     p.scroll_period = parse::integer_of(scroll, "period", 1, 1 << 16);
 
     const Value& surface = parse::member(root, "surface");
-    parse::reject_unknown(surface, {"material", "base_color", "lit_color", "wave_length", "wave_contrast",
-                                    "wave_distortion", "reflection", "glow", "quality"});
+    parse::reject_unknown(surface, {"material", "reflection"});
     const Value& material = parse::member(surface, "material");
     if (!material.is_string() || material.string().empty()) {
         parse::fail(material, "a material name is expected");
     }
     p.surface_material = material.string();
-    parse::rgb(parse::member(surface, "base_color"), p.surface_base.data());
-    parse::rgb(parse::member(surface, "lit_color"), p.surface_lit.data());
-    p.wave_length = real_of(surface, "wave_length", 0.01, 100.0);
-    p.wave_contrast = real_of(surface, "wave_contrast", 0.0, 1.0);
-    p.wave_distortion = real_of(surface, "wave_distortion", 0.0, 1.0);
     const Value& reflection = parse::member(surface, "reflection");
-    parse::reject_unknown(reflection, {"strength", "tint", "blur", "plane_offset"});
+    parse::reject_unknown(reflection, {"strength", "tint", "blur", "plane_offset", "lines"});
     p.reflection_strength = real_of(reflection, "strength", 0.0, 8.0);
     parse::rgb(parse::member(reflection, "tint"), p.reflection_tint.data());
     p.reflection_blur = real_of(reflection, "blur", 0.0, 16.0);
     p.reflection_plane_offset = real_of(reflection, "plane_offset", -100.0, 100.0);
-    const Value& glow = parse::member(surface, "glow");
-    parse::reject_unknown(glow, {"strength", "color", "size"});
-    p.glow_strength = real_of(glow, "strength", 0.0, 8.0);
-    parse::rgb(parse::member(glow, "color"), p.glow_color.data());
-    p.glow_size = real_of(glow, "size", 0.01, 16.0);
-    const Value& quality = parse::member(surface, "quality");
-    parse::reject_unknown(quality, {"low", "medium", "high"});
-    constexpr std::string_view kLevels[] = {"low", "medium", "high"};
-    for (std::size_t i = 0; i < p.quality.size(); i++) {
-        const Value& level = parse::member(quality, kLevels[i]);
-        parse::reject_unknown(level, {"wave_layers", "wave_grid", "color_steps", "phase_steps", "distortion",
-                                      "reflection_lines", "reflection_filter", "blur_taps"});
-        WaterQuality& q = p.quality[i];
-        q.wave_layers = parse::integer_of(level, "wave_layers", 1, 3);
-        q.wave_grid = real_of(level, "wave_grid", 0.0, 1024.0);
-        q.color_steps = parse::integer_of(level, "color_steps", 0, 256);
-        q.phase_steps = parse::integer_of(level, "phase_steps", 0, 1 << 16);
-        q.distortion = real_of(level, "distortion", 0.0, 1.0);
-        q.reflection_lines = parse::integer_of(level, "reflection_lines", 0, 2160);
-        if (q.reflection_lines != 0 && q.reflection_lines < 16) {
-            parse::fail(parse::member(level, "reflection_lines"), "0 or 16 to 2160 is expected");
-        }
-        const Value& filter = parse::member(level, "reflection_filter");
-        if (!filter.is_string() || (filter.string() != "nearest" && filter.string() != "linear")) {
-            parse::fail(filter, "\"nearest\" or \"linear\" is expected");
-        }
-        q.reflection_smooth = filter.string() == "linear";
-        q.blur_taps = parse::integer_of(level, "blur_taps", 1, 5);
-        if (q.blur_taps % 2 == 0) {
-            parse::fail(parse::member(level, "blur_taps"), "1, 3 or 5 is expected");
-        }
-    }
+    p.reflection_lines = parse::integer_of(reflection, "lines", 16, 2160);
 
     const Value& original = parse::member(root, "original");
-    parse::reject_unknown(original, {"sheet_page", "sheet_palette", "target", "surface_color", "surface_slot", "first_shift",
+    parse::reject_unknown(original, {"sheet_page", "sheet_palette", "target", "surface_color", "surface_slot", "texel_scale",
+                                     "hole_bias", "glint_step", "glint_color_step", "size_step", "first_shift",
                                      "second_shift", "second_lead", "second_row", "dither"});
     OriginalSurface& o = p.original;
     o.sheet_page = parse::integer_of(original, "sheet_page", 0, 0x1FF);
@@ -179,6 +143,11 @@ Result<WaterParams> parse_water_params(std::string_view json_text) try {
     place("target", 1024 - kSurfacePictureSize, o.target);
     o.surface_color = parse::integer_of(original, "surface_color", 0, 255);
     o.surface_slot = parse::integer_of(original, "surface_slot", 0, 4095);
+    o.texel_scale = real_of(original, "texel_scale", 0.25, 8.0);
+    o.hole_bias = parse::integer_of(original, "hole_bias", 0, 255);
+    o.glint_step = parse::integer_of(original, "glint_step", 0, 255);
+    o.glint_color_step = real_of(original, "glint_color_step", 0.0, 0.3);
+    o.size_step = real_of(original, "size_step", 0.0, 0.19);
     o.first_shift = parse::integer_of(original, "first_shift", 0, 15);
     o.second_shift = parse::integer_of(original, "second_shift", 0, 15);
     o.second_lead = parse::integer_of(original, "second_lead", 0, 1 << 16);

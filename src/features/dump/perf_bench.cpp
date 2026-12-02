@@ -137,7 +137,6 @@ const std::vector<PerfBenchFeature>& perf_bench_features() {
         {"flashlight_shadows", "shadows", 1, 0},
         {"hdr", "hdr_frame", 1, 0},
         {"bloom", "bloom", 0.3f, 0},
-        {"water", "water_quality", 2, 0},
         {"post", "post_process", 5, 0},
         {"aniso", "texture_filter", 6, 2},
     };

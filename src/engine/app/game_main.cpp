@@ -708,6 +708,8 @@ void apply_graphics_settings() {
 
     flashlight.intensity = g_PcConfig.flashlightIntensity;
     graphics.post_process_intensity = g_PcConfig.postProcessIntensity;
+    graphics.grain_size = g_PcConfig.grainSize;
+    graphics.grain_strength = g_PcConfig.grainStrength;
     graphics.tonemap_intensity = g_PcConfig.tonemapIntensity;
     sh::post::HdrSettings& hdr = sh::post::hdr();
     hdr.frame = g_PcConfig.hdrFrame != 0;

@@ -20,9 +20,9 @@ struct GraphicsSettings {
     int foliage_aa = 0;
     int load_screen_trail = 2;  // 0 off, 1 the PS1 5-bit fade, 2 a short smooth afterimage (load_screen_trail)
     int soft_highlights = 0;
-    int water_quality = 1;  // 0 low, 1 medium, 2 high: the level of water.json "quality" (water_quality)
-    int water_style = 1;  // 0 the console's surface (water.json "original"), 1 the enhanced one (water_style)
-    int water_reflections = 1;  // 0: no mirrored characters and no mirrored lamp glow (water_reflections)
+    int water_reflections = 0;  // 1: the characters mirrored under the water's surface (water_reflections)
+    int water_glints = 0;        // -1..2 steps of the water's dashes (water_glints)
+    int water_pattern_size = 0;  // -5..5 steps of the water picture's size (water_pattern_size)
     int model_upscaling = 0;  // 0 off, 1 tessellation, 2 mesh shaders (model_upscaling; native Vulkan only)
     int msaa_samples = 0;
     int depth_buffer = 1;  // pgxp_zbuffer: 3D prims test and write depth
@@ -30,6 +30,8 @@ struct GraphicsSettings {
     int dream_feedback = 1;
     int post_process = 0;
     float post_process_intensity = 1.0f;
+    float grain_size = 2.0f;      // film grain cells in pixels of a 1080-line picture (grain_size)
+    float grain_strength = 1.0f;  // film grain amplitude (grain_strength)
     int tonemap = 0;
     float tonemap_intensity = 1.0f;
     float brightness = 1.0f;

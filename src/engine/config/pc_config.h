@@ -136,6 +136,8 @@ typedef struct {
     float flashlightIntensityFps;
     float flashlightSizeFps;
     float postProcessIntensity;
+    float grainSize;      // film grain cells, in pixels of a 1080-line picture (scaled to the frame's height)
+    float grainStrength;  // film grain amplitude, 1 = the filter's own
     float tonemapIntensity;
     int hdrFrame;  // renderer = vulkan: RGBA16F scene target (render/post/hdr.h)
     int hdrTonemap;
@@ -184,9 +186,9 @@ typedef struct {
     int disableDpadMovement;
     int menuFilter;
     int shadowMapSize;
-    int waterQuality;
-    int waterReflections;  // 0: nothing is mirrored in the water, whatever water_quality draws
-    int waterStyle;  // 0 the console's surface, 1 the enhanced one (water_quality and water_reflections apply)
+    int waterReflections;  // 1: the characters mirrored under the water's surface
+    int waterGlints;       // -1..2 steps of the water's dashes from water.json's hole_bias (2: the console's)
+    int waterPatternSize;  // -5..5 steps of the water picture's size from water.json's texel_scale
     int modelUpscaling;  // 0 off, 1 tessellation, 2 mesh shaders (renderer = vulkan only)
     int shadowFilter;
     int fpsDisplay;

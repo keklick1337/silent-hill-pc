@@ -174,9 +174,8 @@ struct ObjectRef {
 
 // The scene item of frame.objects[i] is kObjectItem + i (cells are -1, posed meshes 0 .. prelit.size() - 1).
 inline constexpr int kObjectItem = 0x20000000;
-// The scene item of the water surface in the original water style (render::graphics().water_style 0): it is not
-// drawn with the cells but at the point of the frame the console sorts it to, after the lamp's glint and octagon,
-// which it darkens (the frame's scene entry of code kWaterItem + 1).
+// The scene item of the water surface: it is not drawn with the cells but at the point of the frame the console sorts
+// it to, after the lamp's glint and octagon, which it darkens (the frame's scene entry of code kWaterItem + 1).
 inline constexpr int kWaterItem = 0x10000000;
 
 // What the game asked to be drawn this frame.
@@ -191,9 +190,8 @@ struct Frame {
     std::vector<CellRef> cells;
     std::vector<PrelitMesh> prelit;
     std::vector<ObjectRef> objects;
-    // The lamp whose glow lies mirrored on the water surface this frame (world units), and the glow's strength 0..1.
-    std::array<float, 3> water_lamp{0, 0, 0};
-    float water_glow = 0;
+    // The view depth the water surface is sorted at this frame (WaterSurface::slot in view units; 0: none).
+    float water_depth = 0;
     std::vector<FrameLight> lights;
     FrameSun sun;
     // The falling snow and ash flakes drawn this frame: view xyz and radius (view units). Only particle_shadows
@@ -338,52 +336,35 @@ struct RefreshedTextures {
 };
 // What was refreshed since the last call.
 RefreshedTextures take_refreshed_textures();
-// The water surface (gamedata/effects/water.json "surface"): cells' material of this name has no picture and is
-// drawn by the water shader of scene.frag: a dark base, the frame's light on a moving wave pattern, the posed meshes
-// mirrored in the surface's plane and the lamp's mirrored glow. Colours 0..1, lengths in metres.
-// One quality level of the surface (render::graphics().water_quality picks it).
-struct WaterQuality {
-    int wave_layers = 3;           // 1..3 wave sets summed
-    float wave_grid = 0.0f;        // squares per metre the waves are evaluated on; 0: every pixel
-    int color_steps = 0;           // levels the wave's height and the glow are stepped to; 0: smooth
-    int phase_steps = 0;           // steps of one wave cycle; 0: every frame
-    float distortion = 1.0f;       // 0..1 of wave_distortion
-    int reflection_lines = 240;    // rows of the mirrored picture; 0: no mirrored pass
-    bool reflection_smooth = true; // linear sampling and the blur; else the picture's own pixels
-    int blur_taps = 5;             // 1, 3 or 5
-};
+// The water surface (gamedata/effects/water.json "surface" and "original"): the cells' material of this name has no
+// picture of its own. It is drawn as the console draws it: a scene item of its own (kWaterItem) at the ordering slot
+// `slot`, whose texels are the WaterPicture at `color`, subtracted from what was drawn before it; with
+// render::graphics().water_reflections the posed meshes mirrored in its plane are added under it first.
 struct WaterSurface {
     std::string material;                         // empty: no material is water
-    std::array<float, 3> base_color{0, 0, 0};     // added unlit
-    std::array<float, 3> lit_color{0.2f, 0.2f, 0.15f};  // the albedo the frame's light falls on
-    float wave_length = 1.0f;                     // of the widest wave
-    float wave_contrast = 0.5f;                   // 0..1: how much of lit_color a trough loses
-    float wave_distortion = 0.01f;                // how far a wave's slope shifts the reflection (picture heights)
     float reflection_strength = 0.5f;
-    std::array<float, 3> reflection_tint{1, 1, 1};
+    std::array<float, 3> reflection_tint{1, 1, 1};  // 0..1
     float reflection_blur = 1.0f;                 // in its texels
-    float plane_offset = 0.0f;                    // added to the surface's own height
-    float glow_strength = 0.3f;
-    std::array<float, 3> glow_color{1, 1, 1};
-    float glow_size = 1.0f;                       // 1: 48 x 96 picture units
-    std::array<WaterQuality, 3> quality{};        // low, medium, high
-    int original_slot = 640;                      // the world ordering slot of the original style's water
+    float plane_offset = 0.0f;                    // metres added to the surface's own height
+    int reflection_lines = 240;                   // rows of the mirrored picture
+    int slot = 640;                               // the world ordering slot of the surface
+    float color = 0.4375f;                        // the polygons' one colour (1 = the picture as it is)
+    float texel_scale = 1.0f;                     // picture texels per texel of the polygons' UVs
+    float hole_bias = 0.0f;                       // 0..1 taken off with every texel
+    float glint_step = 0.0f;                      // 0..1 off hole_bias per step of graphics().water_glints
+    float glint_color_step = 0.0f;                // color's share off per step of water_glints
+    float size_step = 0.0f;                       // texel_scale's share off per step of water_pattern_size
 };
 void set_water_surface(WaterSurface surface);
 const WaterSurface& water_surface();
-// Where the waves are in their cycle, 0..1 (they repeat at 1).
-void set_water_phase(float phase);
-float water_phase();
 // True when a cell of the last world frame has the water surface's material.
 bool water_surface_placed();
-// The console's own surface (render::graphics().water_style 0, water.json "original"): the material's texels are
-// this picture of 32 x 32 PS1 colour words, read directly (15-bit), at `color` / 128 and subtracted from what lies
-// under the water. `u`, `v`: where the picture starts in the surface's texture page (texels).
+// The surface's picture: 32 x 32 PS1 colour words that the water's polygons read directly as 15-bit texels. `u`, `v`:
+// where the picture starts in the surface's texture page (texels).
 struct WaterPicture {
     std::array<std::uint16_t, 32 * 32> words{};
     int u = 0;
     int v = 0;
-    int color = 128;
 };
 void set_water_picture(const WaterPicture& picture);
 const WaterPicture& water_picture();

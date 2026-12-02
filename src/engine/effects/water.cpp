@@ -109,10 +109,6 @@ void WaterEffects::frame(WaterHost& host, std::int32_t light_strength, const Vec
         return;
     }
     scroll(host);
-    if (host.surface_shaded()) {
-        host.surface_glow(pos, glint_strength(host, view_.altitude));
-        return;
-    }
     const std::int32_t surface_y = static_cast<std::int32_t>(zone->illumination) << 8;
     glint(host, pos, view_.altitude, surface_y);
     sheen(host, rot, pos, surface_y);
@@ -126,7 +122,6 @@ void WaterEffects::scroll(WaterHost& host) {
         scroll_time_ = (scroll_time_ + dt) % (params_.scroll_period * params_.scroll_tick);
         scroll_count_ = scroll_time_ / params_.scroll_tick;
     }
-    host.surface_clock(scroll_time_, params_.scroll_period * params_.scroll_tick);
     host.surface_tick(scroll_count_);
 }
 

@@ -147,8 +147,6 @@ int* int_field(s_PcConfig& c, std::string_view key)
     if (key == "foliage_edge") return &c.foliageEdge;
     if (key == "shadow_resolution") return &c.shadowMapSize;
     if (key == "shadow_filter") return &c.shadowFilter;
-    if (key == "water_quality") return &c.waterQuality;
-    if (key == "water_style") return &c.waterStyle;
     if (key == "load_screen_trail") return &c.loadScreenTrail;
     if (key == "hdr_frame") return &c.hdrFrame;
     if (key == "hdr_tonemap") return &c.hdrTonemap;
@@ -167,6 +165,7 @@ int* int_field(s_PcConfig& c, std::string_view key)
     if (key == "rt_gi") return &c.rtGi;
     if (key == "rt_lights") return &c.rtLights;
     if (key == "extra_lights") return &c.extraLights;
+    if (key == "water_reflections") return &c.waterReflections;
     return nullptr;
 }
 
@@ -261,8 +260,6 @@ void apply_key(std::string_view key, float value, bool persist, bool live_only =
     else if (key == "scaling") sh::render::picture().present_scale = i;
     else if (key == "soft_fog") sh::render::fog().soft = i ? 1 : 0;
     else if (key == "load_screen_trail") sh::render::graphics().load_screen_trail = i;
-    else if (key == "water_quality") sh::render::graphics().water_quality = i;
-    else if (key == "water_style") sh::render::graphics().water_style = i;
     else if (key == "hdr_frame") sh::post::hdr().frame = i != 0;
     else if (key == "hdr_tonemap") sh::post::hdr().tonemap = i;
     else if (key == "upscaler") sh::post::temporal().upscaler = i;
@@ -274,6 +271,7 @@ void apply_key(std::string_view key, float value, bool persist, bool live_only =
     else if (key == "rt_gi") sh::render::graphics().rt_gi = i;
     else if (key == "rt_lights") sh::render::graphics().rt_lights = i;
     else if (key == "extra_lights") sh::render::graphics().extra_lights = i;
+    else if (key == "water_reflections") sh::render::graphics().water_reflections = i ? 1 : 0;
     // native_resolution sizes the render target when the window opens: next start.
     if (persist) save_int(key, i);
 }
@@ -300,29 +298,6 @@ int detect_preset()
     }
     return pr::detect_preset([&](int p, std::string_view key) { return config_value(copies[p], key); },
                              current_getter());
-}
-
-// -1 until read: 1 while config.cfg has no valid water_quality line, so the level follows graphics_preset.
-int g_water_auto = -1;
-
-bool water_follows_preset()
-{
-    if (g_water_auto < 0) {
-        char value[32] = {};
-        const bool named = PcConfig_ReadKeyValue("water_quality", value, sizeof value) != 0;
-        const std::string_view v(value);
-        g_water_auto =
-            named && (v == "low" || v == "medium" || v == "high" || v == "0" || v == "1" || v == "2") ? 0 : 1;
-    }
-    return g_water_auto != 0;
-}
-
-// The level graphics_preset gives the water (what Auto stands for).
-int preset_water_quality()
-{
-    s_PcConfig target = g_PcConfig;
-    RenderPreset_Apply(g_PcConfig.graphicsPreset, &target);
-    return target.waterQuality;
 }
 
 // Makes the preset's keys follow graphics_preset again: live values from the preset's table,
@@ -367,7 +342,6 @@ void apply_preset(int preset, bool keep_resolution)
         keys.push_back(k);
     }
     PcConfig_RemoveKeys(keys.data(), static_cast<int>(keys.size()));
-    g_water_auto = 1;
 }
 
 std::string preset_label(int preset)
@@ -420,6 +394,41 @@ void register_setting(sh::menu::Registry& reg, const std::string& key)
     s.fraction = [key]() { return PcOpt_SettingFraction(key.c_str()); };
     s.texts = [key]() { return PcOpt_SettingTexts(key.c_str()); };
     reg.native_setting("setting." + key, std::move(s));
+}
+
+// Water Glints from Fewer to Most (water_glints -1..2).
+constexpr const char* kGlintNames[] = {"fewer", "default", "more", "most"};
+
+// Default, or the step with its sign.
+std::string signed_step_label(int v)
+{
+    if (v == 0) return value_label("default");
+    return (v > 0 ? "+" : "") + std::to_string(v);
+}
+
+// The grain rows' steps: the cell in pixels of a 1080-line picture, and the amplitude against the filter's own.
+constexpr float kGrainSizes[] = {1.0f, 1.5f, 2.0f, 3.0f, 4.0f};
+constexpr const char* kGrainSizeNames[] = {"fine", "small", "medium", "large", "coarse"};
+constexpr float kGrainStrengths[] = {0.5f, 1.0f, 1.5f, 2.0f};
+constexpr const char* kGrainStrengthNames[] = {"low", "medium", "high", "very_high"};
+
+// The step nearest to a value config.cfg may give between them.
+template <int N>
+int nearest_step(const float (&steps)[N], float v)
+{
+    int best = 0;
+    for (int i = 1; i < N; i++)
+        if (std::fabs(steps[i] - v) < std::fabs(steps[best] - v)) best = i;
+    return best;
+}
+
+void set_grain(float& field, float& live, const char* key, float v)
+{
+    field = v;
+    live = v;
+    char buf[24];
+    std::snprintf(buf, sizeof(buf), "%.2f", static_cast<double>(v));
+    PcConfig_SaveKeyValue(key, buf);
 }
 
 void register_grouped(sh::menu::Registry& reg)
@@ -486,49 +495,65 @@ void register_grouped(sh::menu::Registry& reg)
     filter.texts = value_labels({"low", "medium", "high"});
     reg.native_setting("setting.shadow_filter", std::move(filter));
 
-    // Original / Enhanced: the console's water surface, or the shaded one that Water Quality and Water Reflections
-    // tune (their rows show with it).
-    sh::menu::NativeSetting style;
-    style.step = [](int dir) {
-        apply_key("water_style", static_cast<float>(pr::step_choice(std::clamp(g_PcConfig.waterStyle, 0, 1), 2, dir)),
-                  true);
-    };
-    style.text = []() { return value_label(g_PcConfig.waterStyle == 0 ? "original" : "enhanced"); };
-    style.texts = value_labels({"original", "enhanced"});
-    reg.native_setting("setting.water_style", std::move(style));
-
-    // Auto / Low / Medium / High: Auto leaves water_quality to graphics_preset (no line in config.cfg), the others
-    // name the level of the enhanced water.
-    sh::menu::NativeSetting water;
-    water.step = [](int dir) {
-        const int at = water_follows_preset() ? 0 : std::clamp(g_PcConfig.waterQuality, 0, 2) + 1;
-        const int next = pr::step_choice(at, 4, dir);
-        if (next == 0) {
-            apply_key("water_quality", static_cast<float>(preset_water_quality()), false);
-            const char* key = "water_quality";
-            PcConfig_RemoveKeys(&key, 1);
-        } else {
-            apply_key("water_quality", static_cast<float>(next - 1), true);
-        }
-        g_water_auto = next == 0 ? 1 : 0;
-    };
-    water.text = []() {
-        static const char* const kNames[] = {"low", "medium", "high"};
-        return value_label(water_follows_preset() ? "auto" : kNames[std::clamp(g_PcConfig.waterQuality, 0, 2)]);
-    };
-    water.texts = value_labels({"auto", "low", "medium", "high"});
-    reg.native_setting("setting.water_quality", std::move(water));
-
-    // Off draws nothing mirrored in the water (the characters and the lamp's glow) at any water_quality.
+    // On adds the characters mirrored in the water under its surface (a preset key: enhanced and above).
     sh::menu::NativeSetting reflections;
-    reflections.step = [](int) {
-        g_PcConfig.waterReflections = g_PcConfig.waterReflections != 0 ? 0 : 1;
-        sh::render::graphics().water_reflections = g_PcConfig.waterReflections;
-        save_int("water_reflections", g_PcConfig.waterReflections);
-    };
+    reflections.step = [](int) { apply_key("water_reflections", g_PcConfig.waterReflections != 0 ? 0.0f : 1.0f, true); };
     reflections.text = []() { return on_off(g_PcConfig.waterReflections != 0); };
     reflections.texts = on_off_labels();
     reg.native_setting("setting.water_reflections", std::move(reflections));
+
+    // The dashes of light on the water (water.json glint_step off hole_bias per step): Fewer, Default, More, Most.
+    sh::menu::NativeSetting glints;
+    glints.step = [](int dir) {
+        const int v = pr::step_choice(std::clamp(g_PcConfig.waterGlints, -1, 2) + 1, 4, dir) - 1;
+        g_PcConfig.waterGlints = v;
+        sh::render::graphics().water_glints = v;
+        save_int("water_glints", v);
+    };
+    glints.text = []() { return value_label(kGlintNames[std::clamp(g_PcConfig.waterGlints, -1, 2) + 1]); };
+    glints.texts = value_labels({kGlintNames[0], kGlintNames[1], kGlintNames[2], kGlintNames[3]});
+    reg.native_setting("setting.water_glints", std::move(glints));
+
+    // The size of the water's picture in steps of water.json size_step, -5..5 around Default.
+    sh::menu::NativeSetting pattern;
+    pattern.step = [](int dir) {
+        const int v = pr::step_choice(std::clamp(g_PcConfig.waterPatternSize, -5, 5) + 5, 11, dir) - 5;
+        g_PcConfig.waterPatternSize = v;
+        sh::render::graphics().water_pattern_size = v;
+        save_int("water_pattern_size", v);
+    };
+    pattern.text = []() { return signed_step_label(g_PcConfig.waterPatternSize); };
+    pattern.texts = []() {
+        std::vector<std::string> out;
+        for (int v = -5; v <= 5; v++) out.push_back(signed_step_label(v));
+        return out;
+    };
+    reg.native_setting("setting.water_pattern_size", std::move(pattern));
+
+    // The film grain's cell size (in pixels of a 1080-line picture) and its strength, for the Film Grain and
+    // Cinematic screen filters.
+    sh::menu::NativeSetting grain_size;
+    grain_size.step = [](int dir) {
+        const int at = pr::step_choice(nearest_step(kGrainSizes, g_PcConfig.grainSize), 5, dir);
+        set_grain(g_PcConfig.grainSize, sh::render::graphics().grain_size, "grain_size", kGrainSizes[at]);
+    };
+    grain_size.text = []() { return value_label(kGrainSizeNames[nearest_step(kGrainSizes, g_PcConfig.grainSize)]); };
+    grain_size.texts = value_labels({kGrainSizeNames[0], kGrainSizeNames[1], kGrainSizeNames[2], kGrainSizeNames[3],
+                                     kGrainSizeNames[4]});
+    reg.native_setting("setting.grain_size", std::move(grain_size));
+
+    sh::menu::NativeSetting grain_strength;
+    grain_strength.step = [](int dir) {
+        const int at = pr::step_choice(nearest_step(kGrainStrengths, g_PcConfig.grainStrength), 4, dir);
+        set_grain(g_PcConfig.grainStrength, sh::render::graphics().grain_strength, "grain_strength",
+                  kGrainStrengths[at]);
+    };
+    grain_strength.text = []() {
+        return value_label(kGrainStrengthNames[nearest_step(kGrainStrengths, g_PcConfig.grainStrength)]);
+    };
+    grain_strength.texts = value_labels(
+        {kGrainStrengthNames[0], kGrainStrengthNames[1], kGrainStrengthNames[2], kGrainStrengthNames[3]});
+    reg.native_setting("setting.grain_strength", std::move(grain_strength));
 
     // Scene resolution against the window, 50..200 % in steps of 25; above 100 % it is supersampling.
     sh::menu::NativeSetting scale;
@@ -986,7 +1011,6 @@ void register_camera(sh::menu::Registry& reg)
         // The renderer the row has chosen, so its rows come and go before the restart that brings it.
         if (key == "renderer") return sh::menu::Value{std::string(sh::gpu::backend_name(chosen_backend()))};
         if (key == "ray_tracing") return sh::menu::Value{static_cast<double>(g_PcConfig.rayTracing)};
-        if (key == "water_style") return sh::menu::Value{static_cast<double>(g_PcConfig.waterStyle)};
         // A phone or tablet: no window, resolution or aspect of its own to choose.
         if (key == "mobile") return sh::menu::Value{static_cast<double>(Sh_IsMobile())};
         // The touch controls' page shows where they can be used.
@@ -1054,9 +1078,16 @@ extern "C" void Pc_OptionsBinds_Register(void)
         save_int("pause_menu", g_PcConfig.pauseMenu);
         g_PcConfig.pauseMenuOnBack = PcConfig_Defaults()->pauseMenuOnBack;
         save_int("pause_menu_on_back", g_PcConfig.pauseMenuOnBack);
-        g_PcConfig.waterReflections = PcConfig_Defaults()->waterReflections;
-        sh::render::graphics().water_reflections = g_PcConfig.waterReflections;
-        save_int("water_reflections", g_PcConfig.waterReflections);
+        g_PcConfig.waterGlints = PcConfig_Defaults()->waterGlints;
+        sh::render::graphics().water_glints = g_PcConfig.waterGlints;
+        save_int("water_glints", g_PcConfig.waterGlints);
+        g_PcConfig.waterPatternSize = PcConfig_Defaults()->waterPatternSize;
+        sh::render::graphics().water_pattern_size = g_PcConfig.waterPatternSize;
+        save_int("water_pattern_size", g_PcConfig.waterPatternSize);
+        set_grain(g_PcConfig.grainSize, sh::render::graphics().grain_size, "grain_size",
+                  PcConfig_Defaults()->grainSize);
+        set_grain(g_PcConfig.grainStrength, sh::render::graphics().grain_strength, "grain_strength",
+                  PcConfig_Defaults()->grainStrength);
         g_PcConfig.textureUpscale = PcConfig_Defaults()->textureUpscale;
         save_int("texture_upscale", g_PcConfig.textureUpscale);
         sh::app::apply_texture_upscale(g_PcConfig.textureUpscale);

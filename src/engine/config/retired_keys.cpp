@@ -7,7 +7,7 @@ namespace sh::config {
 
 namespace {
 
-constexpr std::array<std::string_view, 69> kRetired = {
+constexpr std::array<std::string_view, 71> kRetired = {
     // Render paths and switches that were removed; old configs may still name them.
     "aniso_level", "rhi_prims", "model_source", "scene_renderer", "per_pixel_lighting", "chara_per_pixel_light",
     // The old collision code and its comparison mode.
@@ -45,6 +45,8 @@ constexpr std::array<std::string_view, 69> kRetired = {
     "ots_fov", "ots_aim_zoom_amount", "ots_rest_zoom_amount", "ots_rest_x", "ots_rest_y", "ots_aim_x", "ots_aim_y",
     // A fill light on Harry the original never had.
     "hero_light", "hero_light_flashlight",
+    // The shaded water and its levels: the sewer water is the console's surface (gamedata/effects/water.json).
+    "water_style", "water_quality",
 };
 
 std::string_view trim(std::string_view s) {

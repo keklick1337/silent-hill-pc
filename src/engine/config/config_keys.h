@@ -192,8 +192,6 @@ inline constexpr Word kAspects[] = {{"raw", 1}, {"accurate", 1}};
 inline constexpr Word kSoftwareGl[] = {{"auto", 0}, {"force", 1}, {"off", 2}};
 inline constexpr Word kTouchControls[] = {{"auto", 0}, {"0", 0}, {"on", 1}, {"1", 1}, {"off", 2}, {"2", 2}};
 inline constexpr Word kTouchMovement[] = {{"stick", 0}, {"0", 0}, {"dpad", 1}, {"1", 1}};
-inline constexpr Word kWater[] = {{"low", 0}, {"0", 0}, {"medium", 1}, {"1", 1}, {"high", 2}, {"2", 2}};
-inline constexpr Word kWaterStyle[] = {{"original", 0}, {"0", 0}, {"enhanced", 1}, {"1", 1}};
 inline constexpr Word kUpscaling[] = {{"off", 0},          {"0", 0}, {"tessellation", 1}, {"1", 1},
                                       {"mesh_shaders", 2}, {"2", 2}};
 
@@ -292,6 +290,8 @@ inline constexpr Setting kSettings[] = {
     keys::whole("foliage_edge", &keys::C::foliageEdge, 0, 0, 2, "foliage cutout: 0 original, 1 contour, 2 with alpha to coverage"),
     keys::flag("smooth_models", &keys::C::smoothModels, 1, "full-precision bone transforms for drawing"),
     keys::real("post_process_intensity", &keys::C::postProcessIntensity, 1.0, 0.0, 1.0, "post-process mix"),
+    keys::real("grain_size", &keys::C::grainSize, 2.0, 1.0, 8.0, "film grain cells in pixels of a 1080-line picture"),
+    keys::real("grain_strength", &keys::C::grainStrength, 1.0, 0.0, 4.0, "film grain amplitude, 1 = the filter's own"),
     keys::real("tonemap_intensity", &keys::C::tonemapIntensity, 1.0, 0.0, 1.0, "tone-map mix"),
     keys::flag("hdr_frame", &keys::C::hdrFrame, 0, "Vulkan: float scene target, light past white kept"),
     keys::whole("hdr_tonemap", &keys::C::hdrTonemap, 0, 0, 3, "HDR frame: 0 clamp, 1 soft, 2 ACES, 3 Reinhard"),
@@ -312,9 +312,9 @@ inline constexpr Setting kSettings[] = {
         .then(Hook::DreamBlurStrength),
     keys::whole("brightness_level_bias", &keys::C::brightnessLevelBias, 3, 0, 7, "steps the Brightness Level is shifted down"),
     keys::whole("shadow_resolution", &keys::C::shadowMapSize, 1024, 256, 8192, "flashlight shadow map size"),
-    keys::word_or_keep("water_quality", &keys::C::waterQuality, 1, keys::kWater, "low, medium or high; anything else keeps the preset's"),
-    keys::flag("water_reflections", &keys::C::waterReflections, 1, "characters and the lamp's glow mirrored in water"),
-    keys::word_or_keep("water_style", &keys::C::waterStyle, 1, keys::kWaterStyle, "original or enhanced; anything else keeps the preset's"),
+    keys::flag("water_reflections", &keys::C::waterReflections, 0, "characters mirrored under the water's surface"),
+    keys::whole("water_glints", &keys::C::waterGlints, 0, -1, 2, "the water's light dashes: -1 fewer, 0 default, 1 more, 2 most"),
+    keys::whole("water_pattern_size", &keys::C::waterPatternSize, 0, -5, 5, "the water picture's size in steps of 15%, 0 default"),
     keys::whole("shadow_filter", &keys::C::shadowFilter, 1, 0, 2, "shadow edge filter: 2x2, 3x3, 5x5"),
     keys::word("model_upscaling", &keys::C::modelUpscaling, 0, keys::kUpscaling, 0, "off, tessellation or mesh_shaders (renderer = vulkan)"),
     keys::whole("fps_display", &keys::C::fpsDisplay, 0, 0, 4, "FPS counter corner, 0 = off"),

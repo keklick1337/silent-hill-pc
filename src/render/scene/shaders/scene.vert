@@ -45,6 +45,7 @@ SH_UBO(0) uniform SceneVs {
     mat4 u_casterMatrix; // view space to the flashlight's clip space
     vec4 u_seam;        // xy: NDC shift of this seam-line pass (0 for triangles), z: normal scale (0 = 1),
                         // w: late seams' depth offset (view units), -1 for the other seam lines, 0 for triangles
+    vec4 u_flat;        // x > 0: the view depth every vertex is sorted at (the water surface, scene.h kWaterItem)
 };
 
 SH_UBO(1) uniform WorldFog {
@@ -165,6 +166,7 @@ vec4 SceneProject(vec3 v, out float windowDepth) {
     float near = u_misc.x;
     windowDepth = (v.z - u_misc.w) / u_proj.w;
     float depth = 2.0 * (v.z - near) / max(u_proj.w - near, 1.0) - 1.0;
+    if (u_flat.x > 0.0) depth = 2.0 * (u_flat.x - near) / max(u_proj.w - near, 1.0) - 1.0;
     vec4 pos = vec4(c.xy + u_seam.xy * v.z, depth * v.z, v.z);
     if (u_misc.z > 0.5) pos = u_casterMatrix * vec4(v, 1.0);
 #ifdef SH_RHI_CLIP_Z01

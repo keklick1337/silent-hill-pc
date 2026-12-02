@@ -109,21 +109,13 @@ vec4 RtAt(sampler2D s) {
 // The posed meshes mirrored in the water's plane, drawn with the frame's own projection (SceneRenderer::reflect).
 SH_SAMPLER(3) uniform sampler2D s_reflect;
 
-// The water surface (RENDER.md 6.9, gamedata/effects/water.json "surface"), then the map's lights without ray
-// tracing (RENDER.md 7.14): one block, since SDL3 GPU has four uniform slots per stage.
+// The water surface (RENDER.md 6.7, gamedata/effects/water.json), then the map's lights without ray tracing
+// (RENDER.md 7.14): one block, since SDL3 GPU has four uniform slots per stage.
 SH_UBO(3) uniform SceneFrame {
-    mat4 u_wWorld;     // view space to world
     vec4 u_wPlane;     // the surface in view space: unit normal, distance
     vec4 u_wProj;      // ndc = xy * (v.xy / v.z) + zw
-    vec4 u_wBase;      // rgb: unlit colour, a: wave phase 0..1
-    vec4 u_wLit;       // rgb: lit colour, a: wave contrast
-    vec4 u_wWave;      // x: radians per view unit, y: reflection shift per slope (uv), zw: blur (uv)
     vec4 u_wTint;      // rgb: reflection tint times strength, a: 1 = there is a mirrored picture
-    vec4 u_wGlow;      // rgb: glow colour times strength, a: picture height over width
-    vec4 u_wGlowSize;  // xy: the glow's radii (ndc)
-    vec4 u_wLamp;      // xyz: the lamp mirrored in the surface (view space), w: the glow's strength
-    vec4 u_wLevel;     // the quality level. x: wave layers 1..3, y: the wave grid's square (wave radians, 0 none),
-                       // z: colour steps (0 smooth), w: blur taps 1 / 3 / 5
+    vec4 u_wBlur;      // xy: the mirrored picture's blur (uv)
     vec4 u_lInfo;      // x: map lights, y: sun on, z: sun shadow map on, w: flakes
     vec4 u_sunDir;     // xyz: the way the sunlight travels, w: the sun map's texel (view units)
     vec4 u_sunColor;   // rgb, w: angular radius (radians)
@@ -146,10 +138,11 @@ SH_UBO(3) uniform SceneFrame {
     // of a tile's mask is light i, four tiles per entry.
     uvec4 u_lTiles[32];
     vec4 u_ceilings[24];  // per roof the cells do not draw: a corner and the two edges from it (lights.json "ceilings")
-    // The console's own water (water_style original, scene.h WaterPicture): a 32 x 32 picture of PS1 colour words,
-    // two a uint, that the water reads as its 15-bit texels.
+    // The water's picture (scene.h WaterPicture): 32 x 32 PS1 colour words, two a uint, that the water reads as its
+    // 15-bit texels.
     uvec4 u_owWords[128];
-    vec4 u_owInfo;  // x: 1 = the water shows the picture, y, z: its place in the texture page (texels), w: colour
+    vec4 u_owInfo;  // x: 1 = there is a picture, y, z: its place in the texture page (texels), w: the polygons' colour
+    vec4 u_owLook;  // x: picture texels per UV texel, y: taken off with every texel (0..1)
 };
 
 // The sun's shadow map (sun_shadows): window depth of the nearest caster towards the sun.
@@ -784,8 +777,13 @@ vec4 SampleTexture() {
 // texels are the class 0.5, as SampleTexture's).
 vec4 OriginalWaterTexel() {
     vec2 q = v_uv * 256.0;
-    if (v_box.z >= v_box.x) q = clamp(q, floor(v_box.xy * 256.0), max(floor(v_box.xy * 256.0), floor(v_box.zw * 256.0) - 1.0));
-    ivec2 t = ivec2(floor(q));
+    vec2 lo = vec2(0.0);
+    if (v_box.z >= v_box.x) {
+        lo = floor(v_box.xy * 256.0);
+        q = clamp(q, lo, max(lo, floor(v_box.zw * 256.0) - 1.0));
+    }
+    // A finer picture than the console's: more of its texels over the polygon, from the polygon's first texel.
+    ivec2 t = ivec2(floor(lo + (q - lo) * u_owLook.x));
     int at = ((t.y - int(u_owInfo.z)) & 31) * 32 + ((t.x - int(u_owInfo.y)) & 31);
     uint c = (u_owWords[at >> 3][(at >> 1) & 3] >> (16u * uint(at & 1))) & 0xFFFFu;
     if (c == 0u) return vec4(0.0);
@@ -793,34 +791,12 @@ vec4 OriginalWaterTexel() {
     return vec4((v5 * 8.0 + floor(v5 / 4.0)) / 255.0, (c & 0x8000u) != 0u ? 0.5 : 1.0);
 }
 
-// The water's height 0..1 at p (radians of its widest wave) and time t (radians of the wave cycle): long crests
-// along x that bend and drift, a finer slanted set crossing them, and a slow swell that evens some of them out.
-// Every term takes a whole number of turns per cycle, so the cycle closes without a jump. A lower quality level
-// keeps the first set alone, or the first two.
-float WaterHeight(vec2 p, float t) {
-    if (u_wLevel.x < 1.5) return 0.5 + 0.4 * sin(p.y * 2.0 + 1.4 * sin(p.x * 0.5 + t) + 2.0 * t);
-    float a = sin(p.y * 2.0 + 1.4 * sin(p.x * 0.5 + t) + 0.8 * sin(p.x * 1.3 - 2.0 * t) + 2.0 * t);
-    float b = sin(p.y * 3.3 - p.x * 0.7 + 1.2 * sin(p.x * 0.9 + p.y * 0.4 + t) - 3.0 * t);
-    if (u_wLevel.x < 2.5) return 0.5 + 0.3 * a + 0.15 * b;
-    float c = sin(p.x * 1.1 + p.y * 0.6 + 2.0 * sin(p.y * 0.8 - t));
-    return 0.5 + 0.25 * a + 0.15 * b + 0.1 * a * c;
-}
-
-// The mirrored picture around uv: one tap, three around it or a tent of five over the blur radius.
+// The mirrored picture around uv: three taps over the blur radius.
 vec3 Mirrored(vec2 uv) {
-    if (u_wLevel.w < 1.5) return texture(s_reflect, uv).rgb;
-    if (u_wLevel.w < 3.5) {
-        vec3 s = texture(s_reflect, uv - vec2(0.0, u_wWave.w)).rgb;
-        s += texture(s_reflect, uv + vec2(0.87 * u_wWave.z, 0.5 * u_wWave.w)).rgb;
-        s += texture(s_reflect, uv + vec2(-0.87 * u_wWave.z, 0.5 * u_wWave.w)).rgb;
-        return s * (1.0 / 3.0);
-    }
-    vec3 c = texture(s_reflect, uv).rgb * 0.36;
-    c += texture(s_reflect, uv + vec2(u_wWave.z, 0.0)).rgb * 0.16;
-    c += texture(s_reflect, uv - vec2(u_wWave.z, 0.0)).rgb * 0.16;
-    c += texture(s_reflect, uv + vec2(0.0, u_wWave.w)).rgb * 0.16;
-    c += texture(s_reflect, uv - vec2(0.0, u_wWave.w)).rgb * 0.16;
-    return c;
+    vec3 s = texture(s_reflect, uv - vec2(0.0, u_wBlur.y)).rgb;
+    s += texture(s_reflect, uv + vec2(0.87 * u_wBlur.x, 0.5 * u_wBlur.y)).rgb;
+    s += texture(s_reflect, uv + vec2(-0.87 * u_wBlur.x, 0.5 * u_wBlur.y)).rgb;
+    return s * (1.0 / 3.0);
 }
 
 // The surface's unit normal at view position p, facing the eye: the plane of the pixel's own triangle, or for a seam
@@ -856,10 +832,9 @@ void main() {
     gl_FragDepth = clamp(depth, 0.0, 1.0);
 #endif
     int blend = int(u_mat.x + 0.5);
+    // The water's texels are its picture (scene.h WaterPicture).
     bool water = u_mat.y > 1.5;
-    // The original style's water is a textured surface like the floor; the enhanced one is shaded below.
-    bool pictured = water && u_owInfo.x > 0.5;
-    vec4 tex = pictured ? OriginalWaterTexel() : ((u_mat.y > 0.5 && !water) ? SampleTexture() : vec4(1.0));
+    vec4 tex = water ? OriginalWaterTexel() : (u_mat.y > 0.5 ? SampleTexture() : vec4(1.0));
 #ifndef SH_SCENE_QUAD
     if (tex.a < 0.25) discard;
 #endif
@@ -900,45 +875,13 @@ void main() {
     bool toBlack = (blend == 1 || blend == 4 || blend == 5) && stp;
 
     vec3 albedo = tex.rgb;
-    // What the water shows by itself: its unlit colour, the mirrored meshes and the lamp's mirrored glow.
-    vec3 waterOwn = vec3(0.0);
-    if (water && !pictured) {
-        vec2 wp = (u_wWorld * vec4(v_viewpos, 1.0)).xz * u_wWave.x;
-        float t = 6.2831853 * u_wBase.a;
-        const float e = 0.12;
-        // Waves narrower than a few pixels fade to their mean instead of shimmering.
-        float fine = clamp(1.6 - 2.0 * max(fwidth(wp.x), fwidth(wp.y)), 0.0, 1.0);
-        // A coarse level evaluates the waves at the middles of a grid's squares, like texels of a small tile.
-        if (u_wLevel.y > 0.0) wp = (floor(wp / u_wLevel.y) + 0.5) * u_wLevel.y;
-        float h = WaterHeight(wp, t);
-        // The slope only shifts the reflection and frays the glow: a level without distortion skips its samples.
-        vec2 slope = vec2(0.0);
-        if (u_wWave.y > 0.0)
-            slope = (vec2(WaterHeight(wp + vec2(e, 0.0), t), WaterHeight(wp + vec2(0.0, e), t)) - h) * (fine / e);
-        h = mix(0.5, h, fine);
-        if (u_wLevel.z > 0.5) h = floor(h * u_wLevel.z + 0.5) / u_wLevel.z;
-        // The light falls on the wave pattern: the troughs lose a part of the lit colour.
-        albedo = u_wLit.rgb * (1.0 - u_wLit.a * (1.0 - h));
+    // The water's polygons have one colour of their own, unlit, and subtract their picture with a little more taken
+    // off; under it the mirrored picture (u_mat2.w) is added first.
+    vec3 rgb = water ? albedo * u_owInfo.w + u_owLook.y : min(albedo * v_color.rgb, vec3(1.0));
+    if (water && u_mat2.w > 0.5) {
         vec2 ndc = u_wProj.xy * (v_viewpos.xy / max(v_viewpos.z, 1.0)) + u_wProj.zw;
-        vec2 shift = slope * u_wWave.y * vec2(u_wGlow.a, 1.0);
-        // The ray-traced reflection replaces the mirrored picture of the posed meshes only where it traced mirror
-        // rays; the map lights' highlights alone (rt_lights without rt_reflections) are added on top of it.
-        bool rtMirror = u_rt.y > 1.5 && RtHere(RtAt(s_rtReflect));
-        if (u_wTint.a > 0.5 && !rtMirror) waterOwn += Mirrored(ndc * 0.5 + 0.5 + shift) * u_wTint.rgb;
-        if (u_wLamp.w > 0.0 && u_wLamp.z > 1.0) {
-            // The lamp's glow where its mirror image lies: a soft-edged blot the waves fray, of the glow's colour
-            // at the rim and paler in the middle.
-            vec2 at = u_wProj.xy * (u_wLamp.xy / u_wLamp.z) + u_wProj.zw;
-            vec2 d = (ndc + 3.5 * shift - at) / max(u_wGlowSize.xy, vec2(1e-5));
-            float g = 1.0 - smoothstep(0.25, 1.0, length(d));
-            if (u_wLevel.z > 0.5) g = floor(g * u_wLevel.z + 0.5) / u_wLevel.z;
-            g *= u_wLamp.w;
-            waterOwn += u_wGlow.rgb * g * mix(vec3(1.0), vec3(1.05, 1.8, 0.6), g * g);
-        }
-        waterOwn += u_wBase.rgb;
+        rgb = Mirrored(ndc * 0.5 + 0.5) * u_wTint.rgb;
     }
-    // The original water's polygons have one colour of their own, unlit.
-    vec3 rgb = min(albedo * (pictured ? vec3(u_owInfo.w) : v_color.rgb), vec3(1.0));
 
     // SH_SCENE_QUAD takes the block in every pixel of the quad (its shadow is shared by them) and adds the light only
     // where the other variants enter it.
@@ -1035,12 +978,11 @@ void main() {
 
     // The ray-traced reflection, already weighed by the surface's material and Fresnel term and fogged along its
     // own path; blended texels and isolated models take none.
-    if (u_rt.y > 0.5 && !isolated && (blend == 0 || water) && !pictured) {
+    if (u_rt.y > 0.5 && !isolated && blend == 0 && !water) {
         vec4 rr = RtAt(s_rtReflect);
         if (RtHere(rr)) rgb += rr.rgb;
     }
 
-    rgb += waterOwn;
 
     bool softFog = u_modes.y > 0.5;
     float fogSrc = v_fog;

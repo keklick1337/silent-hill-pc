@@ -85,6 +85,8 @@ PostInputs PostPass::live_inputs() {
         post::imageAdjustActive(sh::render::graphics().image_adjust_scope, sh::render::graphics().scene_frame != 0,
                                 sh::render::graphics().calibration_bar != 0);
     in.post_intensity = sh::render::graphics().post_process_intensity;
+    in.grain_size = sh::render::graphics().grain_size;
+    in.grain_strength = sh::render::graphics().grain_strength;
     in.tonemap_intensity = sh::render::graphics().tonemap_intensity;
     return in;
 }

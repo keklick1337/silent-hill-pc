@@ -6,6 +6,10 @@
 
 namespace sh::gpu {
 
+namespace {
+constexpr float kGrainReferenceLines = 1080.f;
+}  // namespace
+
 PostUniforms post_uniforms(const PostInputs& in) {
     const post::PostSettings& s = in.settings;
     // Out of scope = neutral values rather than no pass: a look filter or the tonemap may still need it.
@@ -16,6 +20,10 @@ PostUniforms post_uniforms(const PostInputs& in) {
              in.frag_coord_top_left ? float(in.height) : 0.f};
     u.adjust = {adj.brightness, adj.contrast, adj.saturation, in.sample_flip_y ? 1.f : 0.f};
     u.texel = {in.width > 0 ? 1.f / float(in.width) : 0.f, in.height > 0 ? 1.f / float(in.height) : 0.f, 0.f, 0.f};
+    // The grain's cells are sized against a 1080-line picture, so a setting looks the same on any window and at any
+    // render scale: the frame's lines stand for the window's.
+    const float cell = in.height > 0 ? in.grain_size * float(in.height) / kGrainReferenceLines : 1.f;
+    u.grain = {std::max(cell, 1.f), std::max(in.grain_strength, 0.f), 0.f, 0.f};
     return u;
 }
 

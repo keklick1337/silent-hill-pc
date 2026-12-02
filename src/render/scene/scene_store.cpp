@@ -48,7 +48,6 @@ struct Store {
     std::map<std::pair<std::string, int>, TextureEntry> textures;
     std::map<std::uint64_t, std::shared_ptr<const SceneTexture>> prelit_textures;
     WaterSurface water;
-    float water_phase = 0.0f;
     WaterPicture water_picture;
     // Library models by file, then by name (both "<ROOT>/<MODEL>" and "<ROOT>/#<index>"); a file read once.
     std::map<std::string, ModelFile, std::less<>> models;
@@ -314,8 +313,6 @@ RefreshedTextures take_refreshed_textures() { return std::exchange(store().refre
 
 void set_water_surface(WaterSurface surface) { store().water = std::move(surface); }
 const WaterSurface& water_surface() { return store().water; }
-void set_water_phase(float phase) { store().water_phase = phase; }
-float water_phase() { return store().water_phase; }
 void set_water_picture(const WaterPicture& picture) { store().water_picture = picture; }
 const WaterPicture& water_picture() { return store().water_picture; }
 
@@ -520,7 +517,7 @@ extern "C" void ShScene_FrameEnd(void) {
             if (auto it = s.areas.find(area_of(ref.stem)); it != s.areas.end()) it->second.used = s.map;
     }
     f.world = false;
-    f.water_glow = 0;
+    f.water_depth = 0;
     f.flakes.clear();
     f.cells.clear();
     f.prelit.clear();

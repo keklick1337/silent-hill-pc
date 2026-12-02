@@ -25,6 +25,8 @@ struct PostInputs {
     float post_intensity = 1.f;     // look filter mix, 0..1
     float tonemap_intensity = 1.f;  // tonemap mix, 0..1
     std::uint32_t frame = 0;        // post passes run so far: seeds the grain
+    float grain_size = 2.f;         // grain cells in pixels of a 1080-line picture (grain_size)
+    float grain_strength = 1.f;     // grain amplitude, 1 = the filter's own (grain_strength)
     int width = 0, height = 0;      // scene target size
     // The scene target was rendered with its top row at texture v = 0 (SDL3 GPU); GL keeps v = 1 at the top.
     bool sample_flip_y = false;
@@ -37,8 +39,9 @@ struct alignas(16) PostUniforms {
     std::array<float, 4> mix{};     // x: look intensity, y: tonemap intensity, z: grain time, w: fragcoord flip height
     std::array<float, 4> adjust{};  // x: brightness, y: contrast, z: saturation, w: 1 = sample at 1 - v
     std::array<float, 4> texel{};   // xy: 1 / source size, z: largest value written (0 = 1.0; HDR10 keeps more)
+    std::array<float, 4> grain{};   // x: grain cell (target pixels, >= 1), y: grain amplitude factor
 };
-static_assert(sizeof(PostUniforms) == 64);
+static_assert(sizeof(PostUniforms) == 80);
 
 PostUniforms post_uniforms(const PostInputs& in);
 

@@ -26,18 +26,6 @@ struct WaterCurve {
     std::int32_t max_x = 0;
 };
 
-// How one quality level draws the water's surface (water.json "surface" / "quality").
-struct WaterQuality {
-    std::int32_t wave_layers = 3;        // 1..3 wave sets summed
-    double wave_grid = 0.0;              // squares per metre the waves are evaluated on; 0: every pixel
-    std::int32_t color_steps = 0;        // levels the wave's height and the glow are stepped to; 0: smooth
-    std::int32_t phase_steps = 0;        // steps of one wave cycle; 0: every frame
-    double distortion = 1.0;             // 0..1 of wave_distortion
-    std::int32_t reflection_lines = 240; // height of the mirrored picture; 0: the characters are not mirrored
-    bool reflection_smooth = true;       // the mirrored picture is filtered and blurred
-    std::int32_t blur_taps = 5;          // 1, 3 or 5 samples of it
-};
-
 // The console's own surface (water.json "original"): a small picture drawn each tick from two moving windows of the
 // wave sheet, which the water's polygons show as their 15-bit texels, subtracted from what lies under them. Places
 // are video-memory x, y.
@@ -47,6 +35,11 @@ struct OriginalSurface {
     std::array<std::int32_t, 2> target{832, 224};
     std::int32_t surface_color = 56;  // the water polygons' one colour, 128 = the picture as it is
     std::int32_t surface_slot = 640;  // the world ordering slot the water polygons are sorted to
+    double texel_scale = 1.0;         // picture texels per texel of the polygons' UVs (above 1: finer)
+    std::int32_t hole_bias = 0;       // 0..255 taken off with every texel: where the picture is black too
+    std::int32_t glint_step = 0;      // hole_bias taken off per step of Options > Water Glints above Default
+    double glint_color_step = 0.0;    // surface_color's share taken off per step of Water Glints above Default
+    double size_step = 0.0;           // texel_scale's share taken off per step of Options > Water Pattern Size
     std::int32_t first_shift = 1;
     std::int32_t second_shift = 2;
     std::int32_t second_lead = 1;
@@ -83,22 +76,14 @@ struct WaterParams {
     std::int32_t scroll_tick = 136;  // Q12 length of a 30 Hz tick
     std::int32_t scroll_period = 128;  // ticks after which the waves repeat
 
-    // The water's surface: the map material the scene draws with its water shader (the area files give it no
-    // picture). Colours 0..255; lengths in metres.
+    // The water's surface: the map material the scene draws as the original surface (the area files give it no
+    // picture), and the optional reflection under it (config key water_reflections). Colours 0..255.
     std::string surface_material = "DWAVE";
-    std::array<std::uint8_t, 3> surface_base{};        // what unlit water adds
-    std::array<std::uint8_t, 3> surface_lit{};         // what the light shows of it
-    double wave_length = 1.0;                          // of the widest wave
-    double wave_contrast = 0.5;                        // 0..1: how much of the lit colour the troughs lose
-    double wave_distortion = 0.01;                     // how far a wave's slope shifts the reflection (picture heights)
     double reflection_strength = 0.5;
     std::array<std::uint8_t, 3> reflection_tint{};
     double reflection_blur = 1.0;                      // in its texels
-    double reflection_plane_offset = 0.0;              // added to the surface's own height
-    double glow_strength = 0.3;                        // the lamp's mirrored glow
-    std::array<std::uint8_t, 3> glow_color{};
-    double glow_size = 1.0;                            // 1: 48 x 96 picture units, the glint's size
-    std::array<WaterQuality, 3> quality{};             // low, medium, high (config key water_quality)
+    double reflection_plane_offset = 0.0;              // metres added to the surface's own height
+    std::int32_t reflection_lines = 240;               // rows of the mirrored picture
     OriginalSurface original;
 };
 
@@ -157,18 +142,8 @@ public:
     virtual ScreenPoint project_mirror(const Vec3& place_q8) = 0;
 
     virtual void emit(const EffectPrim& prim) = 0;
-    // The wave clock: Q12 seconds into its period.
-    virtual void surface_clock(std::int32_t time, std::int32_t period) = 0;
-    // The original surface's picture is drawn this tick (only when the clock moved): `tick` counts 30 Hz ticks.
-    virtual void surface_tick(std::int32_t tick) { (void)tick; }
-    // The scene draws the surface under the lamp with its water shader, which shows the lamp's mirrored glow and
-    // the light on the water itself: the glint and the octagon are not drawn over it.
-    virtual bool surface_shaded() { return false; }
-    // For a shaded surface: the lamp (Q12 world) and how bright its mirrored glow is (Q12, the glint's strength).
-    virtual void surface_glow(const Vec3& lamp, std::int32_t strength) {
-        (void)lamp;
-        (void)strength;
-    }
+    // The surface's picture is drawn for this tick of the wave clock (30 Hz ticks, wrapping).
+    virtual void surface_tick(std::int32_t tick) = 0;
     virtual void sheen(const SheenDraw& sheen) = 0;
 };
 

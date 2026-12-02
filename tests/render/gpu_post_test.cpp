@@ -42,6 +42,20 @@ SH_TEST(gpu_post_uniforms_settings) {
     SH_CHECK(u.texel[0] == 1.f / 640.f && u.texel[1] == 1.f / 480.f);
 }
 
+// The grain's cells follow the frame's lines against 1080: the same setting is twice the pixels at 2160 lines, and
+// never below one pixel.
+SH_TEST(gpu_post_uniforms_grain_follows_the_lines) {
+    PostInputs in = inputs();
+    in.grain_size = 2.f;
+    in.grain_strength = 1.5f;
+    in.height = 1080;
+    SH_CHECK(sh::gpu::post_uniforms(in).grain[0] == 2.f && sh::gpu::post_uniforms(in).grain[1] == 1.5f);
+    in.height = 2160;
+    SH_CHECK(sh::gpu::post_uniforms(in).grain[0] == 4.f);
+    in.height = 240;
+    SH_CHECK(sh::gpu::post_uniforms(in).grain[0] == 1.f);
+}
+
 SH_TEST(gpu_post_uniforms_adjust_out_of_scope_is_neutral) {
     PostInputs in = inputs();
     in.settings.brightness = 2.f;

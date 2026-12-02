@@ -24,6 +24,7 @@ SH_UBO(0) uniform PostFs {
     vec4 u_mix;     // x: look intensity, y: tonemap intensity, z: grain time, w: > 0 = target height, flip gl_FragCoord
     vec4 u_adjust;  // x: brightness, y: contrast, z: saturation (1 = neutral), w: 1 = the source has v = 0 at the top
     vec4 u_texel;   // xy: 1 / source size, z: largest value written (0 = 1.0; HDR10 keeps highlights above white)
+    vec4 u_grain;   // x: grain cell in target pixels (>= 1, from grain_size), y: grain amplitude factor
 };
 
 const vec3 kLuma = vec3(0.299, 0.587, 0.114);
@@ -42,7 +43,9 @@ vec2 fragXY() {
 
 // Time is its own hash dimension: every pixel keeps its place and only its value changes, which is what film
 // grain looks like (offsetting the lookup by time slides or jumps the spatially coherent pattern).
+// A cell of u_grain.x pixels shares one value, so the grain keeps its size on screen at any resolution.
 float grain(vec2 p, float t) {
+    p = floor(p / u_grain.x);
     vec3 q = fract(vec3(p, t) * vec3(443.897, 441.423, 437.195));
     q += dot(q, q.yzx + 19.19);
     return fract((q.x + q.y) * q.z);
@@ -118,7 +121,7 @@ bool look(int lookId, inout vec2 uv, vec3 base, out vec3 col) {
     } else if (lookId == 4) {  // colour grade
         col = grade(scene(uv));
     } else if (lookId == 5) {  // film grain
-        col = scene(uv) + (grain(fc, u_mix.z) - 0.5) * 0.10;
+        col = scene(uv) + (grain(fc, u_mix.z) - 0.5) * (0.10 * u_grain.y);
     } else if (lookId == 6) {  // sharpen
         vec2 t = u_texel.xy;
         vec3 c = scene(uv);
@@ -132,7 +135,7 @@ bool look(int lookId, inout vec2 uv, vec3 base, out vec3 col) {
         ivec2 cell = ivec2(mod(fc, 4.0));
         col = floor((col + vec3(dither[cell.x][cell.y])) * 32.0 + 0.5) / 32.0;
     } else if (lookId == 8) {  // cinematic: grade + vignette + light grain
-        col = vignette(grade(scene(uv)), uv, 0.9) + (grain(fc, u_mix.z) - 0.5) * 0.045;
+        col = vignette(grade(scene(uv)), uv, 0.9) + (grain(fc, u_mix.z) - 0.5) * (0.045 * u_grain.y);
     }
     return true;
 }

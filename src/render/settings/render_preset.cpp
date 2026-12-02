@@ -39,8 +39,6 @@ struct PresetValues
     float renderScale;
     int   shadowMapSize;
     int   shadowFilter;
-    int   waterQuality;
-    int   waterStyle;  // 0 the console's water surface, 1 the enhanced one
     // The features of RENDER.md section 14; all but texture_upscale need the native Vulkan renderer, which
     // ignores them elsewhere (the Options rows say why).
     int   hdrFrame;
@@ -57,6 +55,7 @@ struct PresetValues
     int   modelUpscaling;
     int   textureUpscale;
     int   bulletDecals;  // render only: the holes never touch the game state
+    int   waterReflections;  // the characters mirrored under the console's water surface
     int   rayTracing;  // the ultra_rtx presets alone: the master switch and every effect under it
 };
 
@@ -97,8 +96,7 @@ constexpr PresetValues kOriginal = {
     .softHighlights = 0, .postProcess = 0, .postProcessIntensity = 1.0f,
     .tonemap = 0, .usePgxp = 0, .softFog = 0,
     .smoothModels = 0, .foliageEdge = 0, .loadScreenTrail = 1,
-    .renderScale = 1.0f, .shadowMapSize = 1024, .shadowFilter = 1,
-    .waterQuality = 0, .waterStyle = 0};
+    .renderScale = 1.0f, .shadowMapSize = 1024, .shadowFilter = 1};
 
 constexpr PresetValues Enhanced()
 {
@@ -116,9 +114,8 @@ constexpr PresetValues Enhanced()
     v.smoothModels = 1;
     v.foliageEdge = 1;
     v.loadScreenTrail = 2;
-    v.waterQuality = 1;
-    v.waterStyle = 1;
     v.bulletDecals = 1;
+    v.waterReflections = 1;
     return v;
 }
 
@@ -129,7 +126,6 @@ constexpr PresetValues High()
     v.shadows = 1;
     v.postProcess = 5;
     v.postProcessIntensity = 0.35f;
-    v.waterQuality = 2;
     v.hdrFrame = 1;
     v.hdrTonemap = 1;
     v.bloom = 0.3f;
@@ -174,7 +170,7 @@ constexpr PresetValues UltraRtx()
 
 // A phone's GPU and battery: enhanced without MSAA (TAA is off too) at a render scale from the screen's height
 // (RenderPreset_MobileRenderScale), the flashlight's shadow at a small map with the cheapest filter, the soft fog
-// (one texture fetch), and none of the frame effects. The render scale here is a placeholder: Apply writes the
+// (one texture fetch), and none of the frame effects or the water's reflection pass. The render scale here is a placeholder: Apply writes the
 // screen's.
 constexpr PresetValues Mobile()
 {
@@ -185,6 +181,7 @@ constexpr PresetValues Mobile()
     v.shadowMapSize = 512;
     v.shadowFilter = 0;
     v.renderScale = 0.75f;
+    v.waterReflections = 0;
     return v;
 }
 
@@ -398,8 +395,6 @@ extern "C" void RenderPreset_Apply(int preset, s_PcConfig* cfg)
     cfg->renderScale          = v.renderScale;
     cfg->shadowMapSize        = v.shadowMapSize;
     cfg->shadowFilter         = v.shadowFilter;
-    cfg->waterQuality         = v.waterQuality;
-    cfg->waterStyle           = v.waterStyle;
     cfg->hdrFrame             = v.hdrFrame;
     cfg->hdrTonemap           = v.hdrTonemap;
     cfg->bloom                = v.bloom;
@@ -412,6 +407,7 @@ extern "C" void RenderPreset_Apply(int preset, s_PcConfig* cfg)
     cfg->particleShadows      = v.particleShadows;
     cfg->extraLights          = v.extraLights;
     cfg->bulletDecals         = v.bulletDecals;
+    cfg->waterReflections     = v.waterReflections;
     cfg->modelUpscaling       = v.modelUpscaling;
     cfg->textureUpscale       = v.textureUpscale;
     cfg->rayTracing           = v.rayTracing;
@@ -458,12 +454,12 @@ extern "C" int RenderPreset_Matches(int preset, const s_PcConfig* cfg)
            c.postProcessIntensity == p.postProcessIntensity && c.tonemap == p.tonemap && c.usePgxp == p.usePgxp &&
            c.softFog == p.softFog && c.smoothModels == p.smoothModels && c.foliageEdge == p.foliageEdge &&
            c.loadScreenTrail == p.loadScreenTrail && c.renderScale == p.renderScale &&
-           c.shadowMapSize == p.shadowMapSize && c.shadowFilter == p.shadowFilter && c.waterQuality == p.waterQuality &&
-           c.waterStyle == p.waterStyle &&
+           c.shadowMapSize == p.shadowMapSize && c.shadowFilter == p.shadowFilter &&
            c.hdrFrame == p.hdrFrame && c.hdrTonemap == p.hdrTonemap && c.bloom == p.bloom && c.upscaler == p.upscaler &&
            c.ambientOcclusion == p.ambientOcclusion && c.mapLights == p.mapLights && c.sunShadows == p.sunShadows &&
            c.volumetricFog == p.volumetricFog && c.godRays == p.godRays && c.particleShadows == p.particleShadows &&
-           c.extraLights == p.extraLights && c.bulletDecals == p.bulletDecals && c.modelUpscaling == p.modelUpscaling &&
+           c.extraLights == p.extraLights && c.bulletDecals == p.bulletDecals &&
+           c.waterReflections == p.waterReflections && c.modelUpscaling == p.modelUpscaling &&
            c.textureUpscale == p.textureUpscale && c.rayTracing == p.rayTracing && c.rtShadows == p.rtShadows &&
            c.rtReflections == p.rtReflections && c.rtGi == p.rtGi && c.rtLights == p.rtLights;
 }
@@ -478,9 +474,9 @@ extern "C" void RenderSettings_Push(void)
     sh::render::graphics().flashlight_shadows  = g_PcConfig.shadows ? 1 : 0;
     sh::render::flashlight().shadow_map_size   = g_PcConfig.shadowMapSize;
     sh::render::flashlight().shadow_filter     = g_PcConfig.shadowFilter;
-    sh::render::graphics().water_quality       = g_PcConfig.waterQuality;
-    sh::render::graphics().water_style         = g_PcConfig.waterStyle;
     sh::render::graphics().water_reflections   = g_PcConfig.waterReflections ? 1 : 0;
+    sh::render::graphics().water_glints        = g_PcConfig.waterGlints;
+    sh::render::graphics().water_pattern_size  = g_PcConfig.waterPatternSize;
     sh::render::graphics().model_upscaling     = g_PcConfig.modelUpscaling;
     sh::render::precise().smooth_models = g_PcConfig.smoothModels ? 1 : 0;
     sh::render::graphics().foliage_aa          = g_PcConfig.foliageEdge;
