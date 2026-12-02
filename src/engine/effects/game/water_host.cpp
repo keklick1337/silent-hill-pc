@@ -32,6 +32,9 @@
 #include "engine/world/world_atmosphere.h"
 #include "render/draw2d/draw2d.h"
 #include "render/frame/frame.h"
+#include "render/gpu/render_state.h"
+#include "render/gpu/renderer.h"
+#include "render/gpu/vram.h"
 #include "render/scene/scene.h"
 #include "engine/mods/data_reload.h"
 
@@ -77,6 +80,7 @@ void give_surface(const fx::WaterParams& p) {
     w.glow_strength = static_cast<float>(p.glow_strength);
     w.glow_color = colour(p.glow_color);
     w.glow_size = static_cast<float>(p.glow_size);
+    w.original_slot = p.original.surface_slot;
     for (std::size_t i = 0; i < w.quality.size(); i++) {
         const fx::WaterQuality& q = p.quality[i];
         w.quality[i] = {q.wave_layers, static_cast<float>(q.wave_grid), q.color_steps, q.phase_steps,
@@ -130,9 +134,12 @@ Texel texel(std::uint32_t word) {
 
 sh::frame::OrderKey world_key(std::int32_t slot) { return {sh::frame::Layer::World, static_cast<std::uint32_t>(slot)}; }
 
+// The original surface's picture: like the console's video memory it keeps the last one drawn.
+fx::SurfacePicture s_picture{};
+
 class WaterHostImpl final : public fx::WaterHost {
 public:
-    WaterHostImpl(const fx::WaterParams& /*params*/, bool tint) : tint_(tint) {}
+    WaterHostImpl(const fx::WaterParams& params, bool tint) : params_(params), tint_(tint) {}
 
     std::int32_t sin(std::int32_t a) override { return sh::world::fixed_sin(a); }
     std::int32_t cos(std::int32_t a) override { return sh::world::fixed_cos(a); }
@@ -208,7 +215,46 @@ public:
         sh::scene::set_water_phase(period > 0 ? static_cast<float>(time) / static_cast<float>(period) : 0.0f);
     }
 
-    bool surface_shaded() override { return sh::scene::water_surface_placed(); }
+    // The enhanced style shades the surface; the original one draws the console's glint and octagon over it.
+    bool surface_shaded() override {
+        return sh::render::graphics().water_style != 0 && sh::scene::water_surface_placed();
+    }
+
+    void surface_tick(std::int32_t tick) override {
+        sh::gpu::Renderer* gpu = sh::gpu::renderer();
+        if (sh::render::graphics().water_style != 0 || gpu == nullptr) {
+            return;
+        }
+        // The wave sheet and the palettes are where the effect textures (effect_textures.json) and the boot
+        // pictures put them in video memory.
+        const std::span<const std::uint16_t> vram = gpu->vram().words();
+        const auto word = [&](std::int32_t x, std::int32_t y) {
+            return vram[static_cast<std::size_t>((y & 511) * sh::gpu::Vram::kWidth + (x & 1023))];
+        };
+        const fx::OriginalSurface& o = params_.original;
+        const std::int32_t page_x = (o.sheet_page & 15) * 64;
+        const std::int32_t page_y = ((o.sheet_page >> 4) & 1) * 256;
+        const int depth = (o.sheet_page >> 7) & 3;
+        const auto sheet = [&](std::int32_t u, std::int32_t v) -> std::uint16_t {
+            u &= 255;
+            v &= 255;
+            if (depth == 2) return word(page_x + u, page_y + v);
+            const int per_word = depth == 0 ? 4 : 2;
+            const int bits = 16 / per_word;
+            const std::uint16_t w = word(page_x + u / per_word, page_y + v);
+            const int index = (w >> ((u % per_word) * bits)) & ((1 << bits) - 1);
+            return word(o.sheet_palette[0] + index, o.sheet_palette[1]);
+        };
+        fx::WaterEffects::surface_picture(o, tick, sheet, s_picture);
+
+        sh::scene::WaterPicture picture;
+        picture.words = s_picture;
+        // The water's polygons read the sheet's page as 15-bit texels: the picture's place in it.
+        picture.u = o.target[0] - page_x;
+        picture.v = o.target[1] - page_y;
+        picture.color = o.surface_color;
+        sh::scene::set_water_picture(picture);
+    }
 
     void surface_glow(const fx::Vec3& lamp, std::int32_t strength) override {
         sh::scene::Frame& f = sh::scene::current_frame();
@@ -285,6 +331,7 @@ public:
     }
 
 private:
+    const fx::WaterParams& params_;
     bool tint_;
     sh::effects::drawer::DrawerProjection projection_;
 };

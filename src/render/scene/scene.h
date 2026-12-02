@@ -174,6 +174,10 @@ struct ObjectRef {
 
 // The scene item of frame.objects[i] is kObjectItem + i (cells are -1, posed meshes 0 .. prelit.size() - 1).
 inline constexpr int kObjectItem = 0x20000000;
+// The scene item of the water surface in the original water style (render::graphics().water_style 0): it is not
+// drawn with the cells but at the point of the frame the console sorts it to, after the lamp's glint and octagon,
+// which it darkens (the frame's scene entry of code kWaterItem + 1).
+inline constexpr int kWaterItem = 0x10000000;
 
 // What the game asked to be drawn this frame.
 struct Frame {
@@ -363,6 +367,7 @@ struct WaterSurface {
     std::array<float, 3> glow_color{1, 1, 1};
     float glow_size = 1.0f;                       // 1: 48 x 96 picture units
     std::array<WaterQuality, 3> quality{};        // low, medium, high
+    int original_slot = 640;                      // the world ordering slot of the original style's water
 };
 void set_water_surface(WaterSurface surface);
 const WaterSurface& water_surface();
@@ -371,6 +376,17 @@ void set_water_phase(float phase);
 float water_phase();
 // True when a cell of the last world frame has the water surface's material.
 bool water_surface_placed();
+// The console's own surface (render::graphics().water_style 0, water.json "original"): the material's texels are
+// this picture of 32 x 32 PS1 colour words, read directly (15-bit), at `color` / 128 and subtracted from what lies
+// under the water. `u`, `v`: where the picture starts in the surface's texture page (texels).
+struct WaterPicture {
+    std::array<std::uint16_t, 32 * 32> words{};
+    int u = 0;
+    int v = 0;
+    int color = 128;
+};
+void set_water_picture(const WaterPicture& picture);
+const WaterPicture& water_picture();
 // What the store holds now, for the modding tools' browsers (read only; the order is the store's).
 struct LoadedTexture {
     std::string path;  // gamedata path

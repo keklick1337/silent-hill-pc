@@ -101,6 +101,9 @@ end
 -- would change nothing, so they are not shown.
 local per_pixel_beam = { key = "flashlight_mode", none = { 0 } }
 
+-- Water Quality and Water Reflections tune the enhanced water alone (water_style 1).
+local enhanced_water = { key = "water_style", none = { 0 } }
+
 -- Renderer first, the preset second (it stands for most rows below: settings_presets.cpp, RENDER.md 7.2), then
 -- every feature on its own row in groups, so a player can mix them; the preset reads Custom once they differ.
 local renderer_pending_at_open = false
@@ -187,9 +190,11 @@ sh.menu.define{
         advanced(vulkan(setting("fog_scatter"))),
         advanced(vulkan(setting("god_rays"))),
         setting("fog_strength"),
-        -- The sewer water: the level (Auto follows the preset) and, apart from it, what it mirrors.
-        advanced(setting("water_quality")),
-        advanced(setting("water_reflections")),
+        -- The sewer water: the console's surface or the enhanced one; the enhanced one's level (Auto follows the
+        -- preset) and, apart from it, what it mirrors.
+        advanced(setting("water_style")),
+        advanced(only(setting("water_quality"), enhanced_water)),
+        advanced(only(setting("water_reflections"), enhanced_water)),
         advanced(setting("post_process")),
         advanced(setting("bullet_decals")),
         advanced(setting("persistent_remains")),

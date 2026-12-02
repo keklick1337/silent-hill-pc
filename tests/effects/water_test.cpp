@@ -140,3 +140,32 @@ SH_TEST(water_surface_scrolls_in_a_zone) {
     fx.frame(host, 0, Vec3s{}, Vec3{}, &zone, 1);
     SH_CHECK(host.clocks.empty());
 }
+
+SH_TEST(water_original_picture_texels) {
+    // A texel at full colour replaces what is under it; with the dither's -4 at (0, 0) a channel of 5 drops to 4.
+    SH_CHECK(WaterEffects::picture_texel(0x1234, 0x94A5, -1, 1, 0, false) == 0x94A5);
+    SH_CHECK(WaterEffects::picture_texel(0x0000, 0x94A5, -1, 0, 0, true) == 0x9084);
+    // A word of 0 is a hole; an STP texel in blend mode 1 adds per 5-bit channel (5 + 8 = 13), clamped at 31.
+    SH_CHECK(WaterEffects::picture_texel(0x94A5, 0x0000, 1, 1, 0, false) == 0x94A5);
+    SH_CHECK(WaterEffects::picture_texel(0x94A5, 0xA108, 1, 1, 0, false) == 0xB5AD);
+    SH_CHECK(WaterEffects::picture_texel(0xFFFF, 0xA108, 1, 1, 0, false) == 0xFFFF);
+    // Without the STP bit the second window's texel is solid in any mode.
+    SH_CHECK(WaterEffects::picture_texel(0x94A5, 0x2108, 1, 1, 0, false) == 0x2108);
+}
+
+SH_TEST(water_original_picture_windows) {
+    // Tick 5: the first window's rows start at (5 >> 1) & 31 = 2, the second's columns at ((5 + 1) >> 2) & 31 = 1
+    // and its rows at 8. Solid texels that name their place show which window drew last.
+    OriginalSurface o = base_params().original;
+    o.dither = false;
+    SurfacePicture picture{};
+    const auto solid = [](std::int32_t u, std::int32_t v) { return static_cast<std::uint16_t>(u | (v << 5)); };
+    WaterEffects::surface_picture(o, 5, solid, picture);
+    SH_CHECK(picture[0] == solid(1, 8) && picture[33] == solid(2, 9));
+    // Where the second window has holes, the first one shows: rows from 2 at tick 5, from 3 at tick 6.
+    const auto first_shows = [&](std::int32_t u, std::int32_t v) { return u >= 1 ? std::uint16_t{0} : solid(u, v); };
+    WaterEffects::surface_picture(o, 5, first_shows, picture);
+    SH_CHECK(picture[0] == solid(0, 2) && picture[31 * 32] == solid(0, 33));
+    WaterEffects::surface_picture(o, 6, first_shows, picture);
+    SH_CHECK(picture[0] == solid(0, 3));
+}

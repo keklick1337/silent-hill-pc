@@ -148,6 +148,7 @@ int* int_field(s_PcConfig& c, std::string_view key)
     if (key == "shadow_resolution") return &c.shadowMapSize;
     if (key == "shadow_filter") return &c.shadowFilter;
     if (key == "water_quality") return &c.waterQuality;
+    if (key == "water_style") return &c.waterStyle;
     if (key == "load_screen_trail") return &c.loadScreenTrail;
     if (key == "hdr_frame") return &c.hdrFrame;
     if (key == "hdr_tonemap") return &c.hdrTonemap;
@@ -261,6 +262,7 @@ void apply_key(std::string_view key, float value, bool persist, bool live_only =
     else if (key == "soft_fog") sh::render::fog().soft = i ? 1 : 0;
     else if (key == "load_screen_trail") sh::render::graphics().load_screen_trail = i;
     else if (key == "water_quality") sh::render::graphics().water_quality = i;
+    else if (key == "water_style") sh::render::graphics().water_style = i;
     else if (key == "hdr_frame") sh::post::hdr().frame = i != 0;
     else if (key == "hdr_tonemap") sh::post::hdr().tonemap = i;
     else if (key == "upscaler") sh::post::temporal().upscaler = i;
@@ -484,8 +486,19 @@ void register_grouped(sh::menu::Registry& reg)
     filter.texts = value_labels({"low", "medium", "high"});
     reg.native_setting("setting.shadow_filter", std::move(filter));
 
+    // Original / Enhanced: the console's water surface, or the shaded one that Water Quality and Water Reflections
+    // tune (their rows show with it).
+    sh::menu::NativeSetting style;
+    style.step = [](int dir) {
+        apply_key("water_style", static_cast<float>(pr::step_choice(std::clamp(g_PcConfig.waterStyle, 0, 1), 2, dir)),
+                  true);
+    };
+    style.text = []() { return value_label(g_PcConfig.waterStyle == 0 ? "original" : "enhanced"); };
+    style.texts = value_labels({"original", "enhanced"});
+    reg.native_setting("setting.water_style", std::move(style));
+
     // Auto / Low / Medium / High: Auto leaves water_quality to graphics_preset (no line in config.cfg), the others
-    // name the level. Low is the console look.
+    // name the level of the enhanced water.
     sh::menu::NativeSetting water;
     water.step = [](int dir) {
         const int at = water_follows_preset() ? 0 : std::clamp(g_PcConfig.waterQuality, 0, 2) + 1;
@@ -500,10 +513,10 @@ void register_grouped(sh::menu::Registry& reg)
         g_water_auto = next == 0 ? 1 : 0;
     };
     water.text = []() {
-        static const char* const kNames[] = {"low_original", "medium", "high"};
+        static const char* const kNames[] = {"low", "medium", "high"};
         return value_label(water_follows_preset() ? "auto" : kNames[std::clamp(g_PcConfig.waterQuality, 0, 2)]);
     };
-    water.texts = value_labels({"auto", "low_original", "medium", "high"});
+    water.texts = value_labels({"auto", "low", "medium", "high"});
     reg.native_setting("setting.water_quality", std::move(water));
 
     // Off draws nothing mirrored in the water (the characters and the lamp's glow) at any water_quality.
@@ -973,6 +986,7 @@ void register_camera(sh::menu::Registry& reg)
         // The renderer the row has chosen, so its rows come and go before the restart that brings it.
         if (key == "renderer") return sh::menu::Value{std::string(sh::gpu::backend_name(chosen_backend()))};
         if (key == "ray_tracing") return sh::menu::Value{static_cast<double>(g_PcConfig.rayTracing)};
+        if (key == "water_style") return sh::menu::Value{static_cast<double>(g_PcConfig.waterStyle)};
         // A phone or tablet: no window, resolution or aspect of its own to choose.
         if (key == "mobile") return sh::menu::Value{static_cast<double>(Sh_IsMobile())};
         // The touch controls' page shows where they can be used.

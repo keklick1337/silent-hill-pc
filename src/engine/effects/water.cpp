@@ -127,6 +127,35 @@ void WaterEffects::scroll(WaterHost& host) {
         scroll_count_ = scroll_time_ / params_.scroll_tick;
     }
     host.surface_clock(scroll_time_, params_.scroll_period * params_.scroll_tick);
+    host.surface_tick(scroll_count_);
+}
+
+std::uint16_t WaterEffects::picture_texel(std::uint16_t under, std::uint16_t texel, int blend, int x, int y,
+                                          bool dither) {
+    // A word of 0 is a hole the drawing skips.
+    if (texel == 0) {
+        return under;
+    }
+    // The 4 x 4 ordered dither the drawing adds to a texel at full colour (128) before it drops to 5 bits.
+    static constexpr std::int32_t kDither[4][4] = {{-4, 0, -3, 1}, {2, -2, 3, -1}, {-3, 1, -4, 0}, {3, -1, 2, -2}};
+    const std::int32_t d = dither ? kDither[y & 3][x & 3] : 0;
+    const bool stp = (texel & 0x8000) != 0;
+    std::uint16_t out = static_cast<std::uint16_t>(texel & 0x8000);
+    for (int shift = 0; shift < 15; shift += 5) {
+        const std::int32_t f = std::clamp(((((texel >> shift) & 31) << 3) + d) >> 3, 0, 31);
+        const std::int32_t b = (under >> shift) & 31;
+        std::int32_t c = f;
+        if (blend >= 0 && stp) {
+            switch (blend) {
+                case 0: c = (b + f) >> 1; break;
+                case 1: c = std::min(b + f, 31); break;
+                case 2: c = std::max(b - f, 0); break;
+                default: c = std::min(b + (f >> 2), 31); break;
+            }
+        }
+        out = static_cast<std::uint16_t>(out | (c << shift));
+    }
+    return out;
 }
 
 // Nothing while the lamp points away from the eye within 40 degrees, full from 130 degrees on.

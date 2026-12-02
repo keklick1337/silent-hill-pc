@@ -86,13 +86,33 @@ struct WaterBlock {
 };
 static_assert(sizeof(WaterBlock) == 224);
 
+// std140 tail of SceneFrame: the console's surface picture (WaterPicture), two 16-bit words a uint.
+struct PictureBlock {
+    std::array<std::array<std::uint32_t, 4>, 128> words{};
+    // x: 1 = the water shows the picture, y, z: its place in the page (texels), w: the polygons' colour (1 = 128)
+    std::array<float, 4> info{};
+};
+static_assert(sizeof(PictureBlock) == 16 * 129);
+
 // scene.frag's SceneFrame block: the water's, then the lights' (SDL3 GPU has four uniform slots per stage).
 struct FrameBlock {
     WaterBlock water;
     LightBlock lights;
+    PictureBlock picture;
 };
 static_assert(sizeof(FrameBlock) == 224 + 16 * (9 + 3 * kSceneLights + kSceneFlakes + 3 + kFlakeGrid * kFlakeGrid / 2 +
-                                               kFlakeList / 4 + kLightTiles / 4 + 3 * kSceneCeilings));
+                                               kFlakeList / 4 + kLightTiles / 4 + 3 * kSceneCeilings + 129));
+
+// The picture block of the original water style, or an empty one (the enhanced style).
+PictureBlock picture_block() {
+    PictureBlock b;
+    if (sh::render::graphics().water_style != 0) return b;
+    const WaterPicture& p = water_picture();
+    for (std::size_t i = 0; i < p.words.size(); i += 2)
+        b.words[i / 8][(i / 2) % 4] = p.words[i] | (static_cast<std::uint32_t>(p.words[i + 1]) << 16);
+    b.info = {1.0f, static_cast<float>(p.u), static_cast<float>(p.v), static_cast<float>(p.color) / 128.0f};
+    return b;
+}
 
 // scene.frag MapLights: which lights can reach each tile of the picture. A point within a light's range lies inside
 // the box around its sphere, so its pixel lies inside the box's projection (x / z is extreme at the box's corners);
@@ -1481,6 +1501,12 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
     pass.bindSampler(ShaderStage::Fragment, 8, view.fog_ramp ? view.fog_ramp : im.black, im.nearest);
     // The water's block and mirrored picture, for the cells' water material.
     const std::string& water_material = water_surface().material;
+    // The original style draws the water as the console's far-model drawer does: its own picture subtracted from
+    // what lies under it, in the blended pass only (every texel of the picture carries the STP bit).
+    const bool console_water = sh::render::graphics().water_style == 0;
+    auto subtracted_water = [&](const CellMaterial& m) {
+        return console_water && !m.unpictured.empty() && m.unpictured == water_material;
+    };
     FrameBlock frame_block;
     frame_block.water = im.water_block(frame, view);
     const WaterBlock& water = frame_block.water;
@@ -1502,6 +1528,7 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
         }
     }
     if (!sun_map) frame_block.lights.info[2] = 0.0f;
+    frame_block.picture = picture_block();
     pass.pushUniforms(ShaderStage::Fragment, 3, std::as_bytes(std::span(&frame_block, 1)));
     pass.bindSampler(ShaderStage::Fragment, 7, sun_map ? view.sun_shadow : im.white,
                      sun_map && view.sun_sampler ? view.sun_sampler : im.nearest);
@@ -1682,7 +1709,8 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
         return Result<void>::ok();
     }
 
-    if (item >= 0) {
+    const bool water_item = item == kWaterItem;
+    if (item >= 0 && !water_item) {
         // One posed mesh, at the point of the frame the game sorted it to.
         if (static_cast<std::size_t>(item) >= im.prelit_draws.size()) return Result<void>::ok();
         const PrelitDraw& d = im.prelit_draws[static_cast<std::size_t>(item)];
@@ -1775,6 +1803,7 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
                 pass.bindIndexBuffer(g.indices, IndexType::U32, 0);
                 for (const CellRange& r : g.mesh->seams) {
                     const CellMaterial& m = g.mesh->materials[static_cast<std::size_t>(r.material)];
+                    if (subtracted_water(m)) continue;
                     const TextureH tex = g.textures[static_cast<std::size_t>(r.material)];
                     material(0.0f, static_cast<bool>(tex), tex, 0.0f, false,
                              !m.unpictured.empty() && m.unpictured == water_material);
@@ -1784,13 +1813,14 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
         }
         vsb.seam = {0, 0, 0, 0};
     };
-    if (!casters && !late_seams) draw_seams(false);
+    if (!casters && !late_seams && !water_item) draw_seams(false);
     // A semi-transparent material is drawn in both passes: its solid texels in the first, with the opaque surfaces
     // and writing depth, its STP texels in the second, blended. On the PS1 the solid texels of such a polygon cover
     // whatever the ordering table drew before it; here the sprites and prims drawn after the scene (the bushes in the
     // pit under the grates of map6_s00) are only kept behind the grate by its depth.
     for (int semi = 0; semi < 2; ++semi) {
-        if (semi == 1 && !casters && late_seams) draw_seams(true);
+        if (water_item && (semi == 0 || casters)) continue;
+        if (semi == 1 && !casters && late_seams && !water_item) draw_seams(true);
         for (std::size_t ci = 0; ci < frame.cells.size(); ++ci) {
             const CellRef& ref = frame.cells[ci];
             auto it = im.cells.find(ref.stem);
@@ -1809,15 +1839,18 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
             for (std::size_t ri = 0; ri < g.mesh->ranges.size(); ++ri) {
                 const CellRange& r = g.mesh->ranges[ri];
                 const CellMaterial& m = g.mesh->materials[static_cast<std::size_t>(r.material)];
-                if (skip_range(semi, m)) continue;
+                const bool subtracted = subtracted_water(m);
+                // The original style's water is its own item (kWaterItem), drawn alone.
+                if (subtracted != water_item) continue;
+                if (subtracted ? (semi == 0 || layer != Layer::Color) : skip_range(semi, m)) continue;
                 if (ri < g.range_bounds.size() && cull.out(g.range_bounds[ri], vsb.model_view)) continue;
                 use_lights(ri < g.range_bounds.size() ? light_mask(g.range_bounds[ri], vsb.model_view)
                                                       : light_mask(g.bounds, vsb.model_view));
-                const int b = semi == 1 ? static_cast<int>(m.blend) : 0;
+                const int b = subtracted ? static_cast<int>(Blend::Subtractive) : semi == 1 ? static_cast<int>(m.blend) : 0;
                 const int kind = layer_kind(r);
                 bind(im.pick(kind, b, wire));
                 const TextureH tex = shown(m, g.textures[static_cast<std::size_t>(r.material)]);
-                const float texels = m.semi_transparent ? (semi == 1 ? 2.0f : 1.0f) : 0.0f;
+                const float texels = subtracted ? 2.0f : m.semi_transparent ? (semi == 1 ? 2.0f : 1.0f) : 0.0f;
                 const bool is_water = !m.unpictured.empty() && m.unpictured == water_material;
                 material(static_cast<float>(b), static_cast<bool>(tex), tex, texels, false, is_water);
                 ++stats_.cell_draws;
@@ -1864,7 +1897,10 @@ bool SceneRenderer::reflect(CommandList& cmd, const Frame& frame, const View& vi
     Impl& im = *impl_;
     im.reflect_valid = false;
     const WaterSurface& w = water_surface();
-    const int lines = sh::render::graphics().water_reflections != 0 ? water_quality().reflection_lines : 0;
+    // The original style mirrors nothing: the console's surface has no reflection pass.
+    const int lines = sh::render::graphics().water_reflections != 0 && sh::render::graphics().water_style != 0
+                          ? water_quality().reflection_lines
+                          : 0;
     if (lines <= 0 || w.reflection_strength <= 0.0f || view.pixel_w <= 0.0f || view.pixel_h <= 0.0f) return false;
     const std::optional<float> height = im.water_plane(frame);
     if (!height) return false;

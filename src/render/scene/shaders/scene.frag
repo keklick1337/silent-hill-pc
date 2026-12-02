@@ -146,6 +146,10 @@ SH_UBO(3) uniform SceneFrame {
     // of a tile's mask is light i, four tiles per entry.
     uvec4 u_lTiles[32];
     vec4 u_ceilings[24];  // per roof the cells do not draw: a corner and the two edges from it (lights.json "ceilings")
+    // The console's own water (water_style original, scene.h WaterPicture): a 32 x 32 picture of PS1 colour words,
+    // two a uint, that the water reads as its 15-bit texels.
+    uvec4 u_owWords[128];
+    vec4 u_owInfo;  // x: 1 = the water shows the picture, y, z: its place in the texture page (texels), w: colour
 };
 
 // The sun's shadow map (sun_shadows): window depth of the nearest caster towards the sun.
@@ -776,6 +780,19 @@ vec4 SampleTexture() {
     return vec4(rgb, f < 0.5 ? a.a : b.a);
 }
 
+// The original water's texel here: the picture's colour word under the texel (u, v) of the page (0 is a hole; STP
+// texels are the class 0.5, as SampleTexture's).
+vec4 OriginalWaterTexel() {
+    vec2 q = v_uv * 256.0;
+    if (v_box.z >= v_box.x) q = clamp(q, floor(v_box.xy * 256.0), max(floor(v_box.xy * 256.0), floor(v_box.zw * 256.0) - 1.0));
+    ivec2 t = ivec2(floor(q));
+    int at = ((t.y - int(u_owInfo.z)) & 31) * 32 + ((t.x - int(u_owInfo.y)) & 31);
+    uint c = (u_owWords[at >> 3][(at >> 1) & 3] >> (16u * uint(at & 1))) & 0xFFFFu;
+    if (c == 0u) return vec4(0.0);
+    vec3 v5 = vec3(float(c & 31u), float((c >> 5) & 31u), float((c >> 10) & 31u));
+    return vec4((v5 * 8.0 + floor(v5 / 4.0)) / 255.0, (c & 0x8000u) != 0u ? 0.5 : 1.0);
+}
+
 // The water's height 0..1 at p (radians of its widest wave) and time t (radians of the wave cycle): long crests
 // along x that bend and drift, a finer slanted set crossing them, and a slow swell that evens some of them out.
 // Every term takes a whole number of turns per cycle, so the cycle closes without a jump. A lower quality level
@@ -840,7 +857,9 @@ void main() {
 #endif
     int blend = int(u_mat.x + 0.5);
     bool water = u_mat.y > 1.5;
-    vec4 tex = (u_mat.y > 0.5 && !water) ? SampleTexture() : vec4(1.0);
+    // The original style's water is a textured surface like the floor; the enhanced one is shaded below.
+    bool pictured = water && u_owInfo.x > 0.5;
+    vec4 tex = pictured ? OriginalWaterTexel() : ((u_mat.y > 0.5 && !water) ? SampleTexture() : vec4(1.0));
 #ifndef SH_SCENE_QUAD
     if (tex.a < 0.25) discard;
 #endif
@@ -883,7 +902,7 @@ void main() {
     vec3 albedo = tex.rgb;
     // What the water shows by itself: its unlit colour, the mirrored meshes and the lamp's mirrored glow.
     vec3 waterOwn = vec3(0.0);
-    if (water) {
+    if (water && !pictured) {
         vec2 wp = (u_wWorld * vec4(v_viewpos, 1.0)).xz * u_wWave.x;
         float t = 6.2831853 * u_wBase.a;
         const float e = 0.12;
@@ -918,7 +937,8 @@ void main() {
         }
         waterOwn += u_wBase.rgb;
     }
-    vec3 rgb = min(albedo * v_color.rgb, vec3(1.0));
+    // The original water's polygons have one colour of their own, unlit.
+    vec3 rgb = min(albedo * (pictured ? vec3(u_owInfo.w) : v_color.rgb), vec3(1.0));
 
     // SH_SCENE_QUAD takes the block in every pixel of the quad (its shadow is shared by them) and adds the light only
     // where the other variants enter it.
@@ -1015,7 +1035,7 @@ void main() {
 
     // The ray-traced reflection, already weighed by the surface's material and Fresnel term and fogged along its
     // own path; blended texels and isolated models take none.
-    if (u_rt.y > 0.5 && !isolated && (blend == 0 || water)) {
+    if (u_rt.y > 0.5 && !isolated && (blend == 0 || water) && !pictured) {
         vec4 rr = RtAt(s_rtReflect);
         if (RtHere(rr)) rgb += rr.rgb;
     }

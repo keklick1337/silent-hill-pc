@@ -38,6 +38,26 @@ struct WaterQuality {
     std::int32_t blur_taps = 5;          // 1, 3 or 5 samples of it
 };
 
+// The console's own surface (water.json "original"): a small picture drawn each tick from two moving windows of the
+// wave sheet, which the water's polygons show as their 15-bit texels, subtracted from what lies under them. Places
+// are video-memory x, y.
+struct OriginalSurface {
+    std::int32_t sheet_page = 45;  // texture page word of the wave sheet: place, colour depth, blend mode
+    std::array<std::int32_t, 2> sheet_palette{224, 0};
+    std::array<std::int32_t, 2> target{832, 224};
+    std::int32_t surface_color = 56;  // the water polygons' one colour, 128 = the picture as it is
+    std::int32_t surface_slot = 640;  // the world ordering slot the water polygons are sorted to
+    std::int32_t first_shift = 1;
+    std::int32_t second_shift = 2;
+    std::int32_t second_lead = 1;
+    std::int32_t second_row = 8;
+    bool dither = true;
+};
+
+// The 32 x 32 picture of the original surface, 16-bit words row by row (5 bits a channel, bit 15 the STP bit).
+constexpr int kSurfacePictureSize = 32;
+using SurfacePicture = std::array<std::uint16_t, kSurfacePictureSize * kSurfacePictureSize>;
+
 struct WaterParams {
     WaterCurve flare_intensity;  // the flashlight's light strength
     WaterCurve flare_distance;   // the lamp's distance from the camera
@@ -79,6 +99,7 @@ struct WaterParams {
     std::array<std::uint8_t, 3> glow_color{};
     double glow_size = 1.0;                            // 1: 48 x 96 picture units, the glint's size
     std::array<WaterQuality, 3> quality{};             // low, medium, high (config key water_quality)
+    OriginalSurface original;
 };
 
 // One water volume of a map: the illumination height and the box, Q4 metres.
@@ -138,6 +159,8 @@ public:
     virtual void emit(const EffectPrim& prim) = 0;
     // The wave clock: Q12 seconds into its period.
     virtual void surface_clock(std::int32_t time, std::int32_t period) = 0;
+    // The original surface's picture is drawn this tick (only when the clock moved): `tick` counts 30 Hz ticks.
+    virtual void surface_tick(std::int32_t tick) { (void)tick; }
     // The scene draws the surface under the lamp with its water shader, which shows the lamp's mirrored glow and
     // the light on the water itself: the glint and the octagon are not drawn over it.
     virtual bool surface_shaded() { return false; }
@@ -177,6 +200,26 @@ public:
     static std::int32_t facing_factor(const FacingProbe& probe);
     // The volume holding (x, z) in Q4 metres, or null.
     static const WaterZone* find_zone(const WaterZone* zones, std::size_t count, std::int32_t x, std::int32_t z);
+
+    // The original surface's picture at `tick` over the last one (`inout`): `sheet(u, v)` is the colour word of the
+    // wave sheet's texel (u, v) in its page, 0 for a texel never drawn. The page word's blend mode joins the second
+    // window to the first.
+    template <typename Sheet>
+    static void surface_picture(const OriginalSurface& o, std::int32_t tick, Sheet&& sheet, SurfacePicture& inout) {
+        const std::int32_t first_row = (tick >> o.first_shift) & (kSurfacePictureSize - 1);
+        const std::int32_t second_col = ((tick + o.second_lead) >> o.second_shift) & (kSurfacePictureSize - 1);
+        const int blend = (o.sheet_page >> 5) & 3;
+        for (int y = 0; y < kSurfacePictureSize; y++) {
+            for (int x = 0; x < kSurfacePictureSize; x++) {
+                std::uint16_t& out = inout[static_cast<std::size_t>(y * kSurfacePictureSize + x)];
+                out = picture_texel(out, sheet(x, first_row + y), -1, x, y, o.dither);
+                out = picture_texel(out, sheet(second_col + x, o.second_row + y), blend, x, y, o.dither);
+            }
+        }
+    }
+    // One texel drawn over `under`: `blend` -1 opaque, else the page's mode for an STP texel (0 average, 1 add,
+    // 2 subtract, 3 add a quarter).
+    static std::uint16_t picture_texel(std::uint16_t under, std::uint16_t texel, int blend, int x, int y, bool dither);
 
     // State, for the tests.
     struct State {

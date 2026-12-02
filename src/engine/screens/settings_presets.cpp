@@ -39,19 +39,20 @@ constexpr std::array<KeyValue, 2> kShadowMediumTable = {{{"shadows", 1.0f}, {"sh
 constexpr std::array<KeyValue, 2> kShadowHighTable = {{{"shadows", 1.0f}, {"shadow_resolution", 2048.0f}}};
 constexpr std::array<KeyValue, 2> kShadowUltraTable = {{{"shadows", 1.0f}, {"shadow_resolution", 4096.0f}}};
 
-constexpr std::array<std::string_view, 40> kPresetKeys = {
+constexpr std::array<std::string_view, 41> kPresetKeys = {
     "native_resolution", "scaling", "dithering", "texture_filter", "msaa", "flashlight_mode",
     "shadows", "deband", "soft_highlights", "post_process", "post_process_intensity", "tonemap",
     "use_pgxp", "soft_fog", "smooth_models", "foliage_edge", "load_screen_trail",
-    "render_scale", "shadow_resolution", "shadow_filter", "water_quality",
+    "render_scale", "shadow_resolution", "shadow_filter", "water_quality", "water_style",
     "hdr_frame", "hdr_tonemap", "bloom", "upscaler", "ambient_occlusion", "map_lights", "sun_shadows",
     "volumetric_fog", "god_rays", "particle_shadows", "model_upscaling", "texture_upscale",
     "ray_tracing", "rt_shadows", "rt_reflections", "rt_gi", "rt_lights", "extra_lights",
     "bullet_decals",
 };
 
-// water_quality is spelled by name too.
+// water_quality and water_style are spelled by name too.
 constexpr std::array<std::string_view, 3> kWaterQualityNames = {"low", "medium", "high"};
+constexpr std::array<std::string_view, 2> kWaterStyleNames = {"original", "enhanced"};
 
 // load_screen_trail is spelled by name in config.cfg; the index is the value pc_config.cpp parses it to.
 constexpr std::array<std::string_view, 3> kLoadScreenTrailNames = {"off", "original", "smooth"};
@@ -117,6 +118,9 @@ std::string_view value_name(std::string_view key, int value)
     }
     if (key == "water_quality" && value >= 0 && value < static_cast<int>(kWaterQualityNames.size())) {
         return kWaterQualityNames[static_cast<std::size_t>(value)];
+    }
+    if (key == "water_style" && value >= 0 && value < static_cast<int>(kWaterStyleNames.size())) {
+        return kWaterStyleNames[static_cast<std::size_t>(value)];
     }
     if (key == "model_upscaling" && value >= 0 && value < static_cast<int>(kModelUpscalingNames.size())) {
         return kModelUpscalingNames[static_cast<std::size_t>(value)];

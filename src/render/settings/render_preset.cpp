@@ -40,6 +40,7 @@ struct PresetValues
     int   shadowMapSize;
     int   shadowFilter;
     int   waterQuality;
+    int   waterStyle;  // 0 the console's water surface, 1 the enhanced one
     // The features of RENDER.md section 14; all but texture_upscale need the native Vulkan renderer, which
     // ignores them elsewhere (the Options rows say why).
     int   hdrFrame;
@@ -97,7 +98,7 @@ constexpr PresetValues kOriginal = {
     .tonemap = 0, .usePgxp = 0, .softFog = 0,
     .smoothModels = 0, .foliageEdge = 0, .loadScreenTrail = 1,
     .renderScale = 1.0f, .shadowMapSize = 1024, .shadowFilter = 1,
-    .waterQuality = 0};
+    .waterQuality = 0, .waterStyle = 0};
 
 constexpr PresetValues Enhanced()
 {
@@ -116,6 +117,7 @@ constexpr PresetValues Enhanced()
     v.foliageEdge = 1;
     v.loadScreenTrail = 2;
     v.waterQuality = 1;
+    v.waterStyle = 1;
     v.bulletDecals = 1;
     return v;
 }
@@ -397,6 +399,7 @@ extern "C" void RenderPreset_Apply(int preset, s_PcConfig* cfg)
     cfg->shadowMapSize        = v.shadowMapSize;
     cfg->shadowFilter         = v.shadowFilter;
     cfg->waterQuality         = v.waterQuality;
+    cfg->waterStyle           = v.waterStyle;
     cfg->hdrFrame             = v.hdrFrame;
     cfg->hdrTonemap           = v.hdrTonemap;
     cfg->bloom                = v.bloom;
@@ -456,6 +459,7 @@ extern "C" int RenderPreset_Matches(int preset, const s_PcConfig* cfg)
            c.softFog == p.softFog && c.smoothModels == p.smoothModels && c.foliageEdge == p.foliageEdge &&
            c.loadScreenTrail == p.loadScreenTrail && c.renderScale == p.renderScale &&
            c.shadowMapSize == p.shadowMapSize && c.shadowFilter == p.shadowFilter && c.waterQuality == p.waterQuality &&
+           c.waterStyle == p.waterStyle &&
            c.hdrFrame == p.hdrFrame && c.hdrTonemap == p.hdrTonemap && c.bloom == p.bloom && c.upscaler == p.upscaler &&
            c.ambientOcclusion == p.ambientOcclusion && c.mapLights == p.mapLights && c.sunShadows == p.sunShadows &&
            c.volumetricFog == p.volumetricFog && c.godRays == p.godRays && c.particleShadows == p.particleShadows &&
@@ -475,6 +479,7 @@ extern "C" void RenderSettings_Push(void)
     sh::render::flashlight().shadow_map_size   = g_PcConfig.shadowMapSize;
     sh::render::flashlight().shadow_filter     = g_PcConfig.shadowFilter;
     sh::render::graphics().water_quality       = g_PcConfig.waterQuality;
+    sh::render::graphics().water_style         = g_PcConfig.waterStyle;
     sh::render::graphics().water_reflections   = g_PcConfig.waterReflections ? 1 : 0;
     sh::render::graphics().model_upscaling     = g_PcConfig.modelUpscaling;
     sh::render::precise().smooth_models = g_PcConfig.smoothModels ? 1 : 0;

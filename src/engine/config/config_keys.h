@@ -193,6 +193,7 @@ inline constexpr Word kSoftwareGl[] = {{"auto", 0}, {"force", 1}, {"off", 2}};
 inline constexpr Word kTouchControls[] = {{"auto", 0}, {"0", 0}, {"on", 1}, {"1", 1}, {"off", 2}, {"2", 2}};
 inline constexpr Word kTouchMovement[] = {{"stick", 0}, {"0", 0}, {"dpad", 1}, {"1", 1}};
 inline constexpr Word kWater[] = {{"low", 0}, {"0", 0}, {"medium", 1}, {"1", 1}, {"high", 2}, {"2", 2}};
+inline constexpr Word kWaterStyle[] = {{"original", 0}, {"0", 0}, {"enhanced", 1}, {"1", 1}};
 inline constexpr Word kUpscaling[] = {{"off", 0},          {"0", 0}, {"tessellation", 1}, {"1", 1},
                                       {"mesh_shaders", 2}, {"2", 2}};
 
@@ -313,6 +314,7 @@ inline constexpr Setting kSettings[] = {
     keys::whole("shadow_resolution", &keys::C::shadowMapSize, 1024, 256, 8192, "flashlight shadow map size"),
     keys::word_or_keep("water_quality", &keys::C::waterQuality, 1, keys::kWater, "low, medium or high; anything else keeps the preset's"),
     keys::flag("water_reflections", &keys::C::waterReflections, 1, "characters and the lamp's glow mirrored in water"),
+    keys::word_or_keep("water_style", &keys::C::waterStyle, 1, keys::kWaterStyle, "original or enhanced; anything else keeps the preset's"),
     keys::whole("shadow_filter", &keys::C::shadowFilter, 1, 0, 2, "shadow edge filter: 2x2, 3x3, 5x5"),
     keys::word("model_upscaling", &keys::C::modelUpscaling, 0, keys::kUpscaling, 0, "off, tessellation or mesh_shaders (renderer = vulkan)"),
     keys::whole("fps_display", &keys::C::fpsDisplay, 0, 0, 4, "FPS counter corner, 0 = off"),

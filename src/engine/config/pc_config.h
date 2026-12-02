@@ -186,6 +186,7 @@ typedef struct {
     int shadowMapSize;
     int waterQuality;
     int waterReflections;  // 0: nothing is mirrored in the water, whatever water_quality draws
+    int waterStyle;  // 0 the console's surface, 1 the enhanced one (water_quality and water_reflections apply)
     int modelUpscaling;  // 0 off, 1 tessellation, 2 mesh shaders (renderer = vulkan only)
     int shadowFilter;
     int fpsDisplay;

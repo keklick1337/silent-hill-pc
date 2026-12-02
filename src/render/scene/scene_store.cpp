@@ -49,6 +49,7 @@ struct Store {
     std::map<std::uint64_t, std::shared_ptr<const SceneTexture>> prelit_textures;
     WaterSurface water;
     float water_phase = 0.0f;
+    WaterPicture water_picture;
     // Library models by file, then by name (both "<ROOT>/<MODEL>" and "<ROOT>/#<index>"); a file read once.
     std::map<std::string, ModelFile, std::less<>> models;
     std::uint32_t generation = 0;
@@ -315,6 +316,8 @@ void set_water_surface(WaterSurface surface) { store().water = std::move(surface
 const WaterSurface& water_surface() { return store().water; }
 void set_water_phase(float phase) { store().water_phase = phase; }
 float water_phase() { return store().water_phase; }
+void set_water_picture(const WaterPicture& picture) { store().water_picture = picture; }
+const WaterPicture& water_picture() { return store().water_picture; }
 
 bool water_surface_placed() {
     Store& s = store();

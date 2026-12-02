@@ -61,7 +61,7 @@ Result<WaterParams> parse_water_params(std::string_view json_text) try {
         throw std::runtime_error("the file must be an object");
     }
     parse::reject_unknown(root, {"flare_intensity", "flare_distance", "flare_angle", "flare_max", "ray_angles",
-                                 "ray_shape", "hidden_depth", "glint_slot", "octagon", "scroll", "surface"});
+                                 "ray_shape", "hidden_depth", "glint_slot", "octagon", "scroll", "surface", "original"});
     WaterParams p;
     p.flare_intensity = curve_of(root, "flare_intensity");
     p.flare_distance = curve_of(root, "flare_distance");
@@ -162,6 +162,28 @@ Result<WaterParams> parse_water_params(std::string_view json_text) try {
             parse::fail(parse::member(level, "blur_taps"), "1, 3 or 5 is expected");
         }
     }
+
+    const Value& original = parse::member(root, "original");
+    parse::reject_unknown(original, {"sheet_page", "sheet_palette", "target", "surface_color", "surface_slot", "first_shift",
+                                     "second_shift", "second_lead", "second_row", "dither"});
+    OriginalSurface& o = p.original;
+    o.sheet_page = parse::integer_of(original, "sheet_page", 0, 0x1FF);
+    if (((o.sheet_page >> 7) & 3) == 3) {
+        parse::fail(parse::member(original, "sheet_page"), "a page of 4, 8 or 16-bit texels is expected");
+    }
+    const auto place = [&](std::string_view key, std::int32_t max_x, std::array<std::int32_t, 2>& out) {
+        const Value& v = array_of(original, key, 2);
+        out = {parse::integer(v.array()[0], 0, max_x), parse::integer(v.array()[1], 0, 511)};
+    };
+    place("sheet_palette", 1023, o.sheet_palette);
+    place("target", 1024 - kSurfacePictureSize, o.target);
+    o.surface_color = parse::integer_of(original, "surface_color", 0, 255);
+    o.surface_slot = parse::integer_of(original, "surface_slot", 0, 4095);
+    o.first_shift = parse::integer_of(original, "first_shift", 0, 15);
+    o.second_shift = parse::integer_of(original, "second_shift", 0, 15);
+    o.second_lead = parse::integer_of(original, "second_lead", 0, 1 << 16);
+    o.second_row = parse::integer_of(original, "second_row", 0, 255);
+    o.dither = parse::boolean_of(original, "dither");
     return Result<WaterParams>::ok(std::move(p));
 } catch (const std::exception& e) {
     return Result<WaterParams>::fail(e.what());

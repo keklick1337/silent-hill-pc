@@ -15,6 +15,7 @@
 #include "engine/world/world_atmosphere.h"
 #include "formats/png/palette_variant.h"
 #include "render/frame/frame.h"
+#include "render/gpu/render_state.h"
 #include "render/scene/scene.h"
 #include "render/scene/scene_c.h"
 #include "render/shaderstate/shaderstate.h"
@@ -186,6 +187,13 @@ bool draw_world(int shift) {
         source::draw_cell_glows(c.slot, shift);
     }
     frame::submit_keyed(frame::Kind::Scene, 0, {frame::Layer::World, kWorldSlots - 1});
+    // The original water style's surface goes where the console's far-model drawer sorts it (scene::kWaterItem).
+    if (!cells.empty() && render::graphics().water_style == 0 && scene::water_surface_placed()) {
+        const auto slot = static_cast<std::uint32_t>(std::clamp<int>(scene::water_surface().original_slot, 0,
+                                                                      static_cast<int>(kWorldSlots) - 1));
+        frame::submit_keyed(frame::Kind::Scene, static_cast<std::uint32_t>(scene::kWaterItem) + 1u,
+                            {frame::Layer::World, slot});
+    }
     return true;
 }
 
