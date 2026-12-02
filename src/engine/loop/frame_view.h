@@ -24,6 +24,21 @@ struct FrameTiming {
     // the gate of the per-tick random rolls, so their count per tick matches the original at any fps_cap.
     std::int32_t tick30 = 0;
     std::int32_t tick30_accumulator = 0;
+    // A frame of the original game: 1 on the updates that end one, with its step and gravity summed over its updates
+    // (0 on the others), for what steps once a frame of the console (the monsters). The console's frame took
+    // `game_frame_vblanks` blanks: 2 in play at its 30 frames a second while the updates run once a blank (fps_cap
+    // 60 and above), then a frame ends with the 30 Hz tick; 1 otherwise, then every update is one (fps_cap 30, the
+    // one-blank frames of scenes and menus, the replay clock). An update with no step ends one too: the monsters pose
+    // as they stand, as on a held frame of the console. The open sums count the updates since the last frame ended.
+    // `game_frame_update_delta` is the update's own step as the clock gave it: game code that sets the step itself
+    // (a stopped clock in a message or a scene) is told apart by it.
+    std::int32_t game_frame_vblanks = 1;
+    std::int32_t game_frame_update_delta = 0;
+    std::int32_t game_frame = 1;
+    std::int32_t game_frame_delta = 0;
+    std::int32_t game_frame_gravity = 0;
+    std::int32_t game_frame_open_delta = 0;
+    std::int32_t game_frame_open_gravity = 0;
     // Above the vertical-blank rate a frame can come before the next blank: no game time passed. Such a frame
     // updates nothing (no game state, no hooks, no random rolls): it presents the last update's lists again, the
     // scene blended between the last two updates. `render_only` is 1 while such a

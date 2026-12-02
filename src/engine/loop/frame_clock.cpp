@@ -126,6 +126,33 @@ bool tick30_step(std::int32_t& accumulator_q12, std::int32_t delta_q12) {
     return true;
 }
 
+void gate_tick30(FrameTiming& timing) {
+    timing.tick30 = tick30_step(timing.tick30_accumulator, timing.delta) ? 1 : 0;
+    timing.game_frame_update_delta = timing.delta;
+    timing.game_frame_open_delta += timing.delta;
+    timing.game_frame_open_gravity += timing.gravity;
+    timing.game_frame_delta = 0;
+    timing.game_frame_gravity = 0;
+    if (timing.delta == 0) {
+        timing.game_frame = 1;
+        return;
+    }
+    timing.game_frame = (timing.game_frame_vblanks <= 1 || timing.tick30 != 0) ? 1 : 0;
+    if (timing.game_frame != 0) {
+        timing.game_frame_delta = timing.game_frame_open_delta;
+        timing.game_frame_gravity = timing.game_frame_open_gravity;
+        timing.game_frame_open_delta = 0;
+        timing.game_frame_open_gravity = 0;
+    }
+}
+
+void restart_tick30(FrameTiming& timing) {
+    timing.tick30_accumulator = 0;
+    timing.game_frame_open_delta = 0;
+    timing.game_frame_open_gravity = 0;
+    gate_tick30(timing);
+}
+
 UpdatePlan plan_updates(int passed, int usual_vblanks, int max_vblanks) {
     UpdatePlan plan;
     plan.vblanks = usual_vblanks;

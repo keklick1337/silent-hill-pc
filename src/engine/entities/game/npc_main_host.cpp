@@ -3,13 +3,17 @@
 // draw), the radio's static and the enemy kill bookkeeping. The NPC slots are the session's character records;
 // their record work (pose, draw, behaviour) goes through game_link.h.
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdlib>
 #include <string>
+#include <vector>
 
 #include "engine/app/pc_paths.h"
 #include "engine/chara/chara_library.h"
 #include "engine/effects/effects_file.h"
+#include "engine/entities/character_record.h"
 #include "engine/entities/game/radio_state.h"
 #include "engine/entities/game/remains_host.h"
 #include "engine/entities/npc_director.h"
@@ -18,6 +22,7 @@
 #include "engine/gameflow/game/game_link.h"
 #include "engine/gameflow/map_event_state.h"
 #include "engine/log/sh_log.h"
+#include "engine/loop/frame_view.h"
 #include "engine/loop/game_random.h"
 #include "engine/maps/map_runtime.h"
 #include "engine/player/player.h"
@@ -146,6 +151,7 @@ public:
     }
     void free(int slot) override {
         ent::game::remains::slot_freed(slot);
+        kept_[static_cast<std::size_t>(slot)].frames = 0;
         link::npc_free(slot);
     }
     bool visible(int slot) override { return link::npc_visible(slot); }
@@ -194,8 +200,166 @@ public:
         }
     }
 
+    // Asked once an update: a frame's end also numbers the kept poses and notes its step for their way between two.
+    bool frame_ends() override {
+        const sh::loop::FrameTiming& t = sh::loop::frame_timing();
+        if (t.game_frame != 0) {
+            ++frame_serial_;
+            frame_first_delta_ = t.delta;
+            frame_delta_ = t.game_frame_delta;
+        }
+        return t.game_frame != 0;
+    }
+    void frame_step(bool on) override {
+        sh::loop::FrameTiming& t = sh::loop::frame_timing();
+        if (on) {
+            update_delta_ = t.delta;
+            update_gravity_ = t.gravity;
+            // A step the game set itself this update (a stopped clock) stays as it is.
+            if (t.delta == t.game_frame_update_delta) {
+                t.delta = t.game_frame_delta;
+                t.gravity = t.game_frame_gravity;
+            }
+        } else {
+            t.delta = update_delta_;
+            t.gravity = update_gravity_;
+        }
+    }
+    void keep_pose(int slot) override {
+        KeptPose& k = kept_[static_cast<std::size_t>(slot)];
+        int count = 0;
+        const auto* bones = static_cast<const ent::BoneCoord*>(link::anim_bone_coords(anim_, count));
+        const int chara = link::npc_chara(slot);
+        if (bones == nullptr) {
+            k.frames = 0;
+            return;
+        }
+        // A new character, another skeleton or a frame missed: nothing to move on from.
+        const bool continues = k.frames > 0 && k.serial + 1 == frame_serial_ && k.chara == chara && k.anim == anim_ &&
+                               static_cast<int>(k.newest.size()) == count;
+        k.older.swap(k.newest);
+        k.newest.resize(static_cast<std::size_t>(count));
+        for (int i = 0; i < count; ++i) {
+            k.newest[static_cast<std::size_t>(i)] = {bones[i].local, bones[i].world, bones[i].world_current};
+        }
+        if (!continues) {
+            k.older = k.newest;
+        }
+        k.chara = chara;
+        k.anim = anim_;
+        k.serial = frame_serial_;
+        k.frames = continues ? 2 : 1;
+    }
+    bool show_kept_pose(int slot) override {
+        KeptPose& k = kept_[static_cast<std::size_t>(slot)];
+        int count = 0;
+        auto* bones = static_cast<ent::BoneCoord*>(link::anim_bone_coords(anim_, count));
+        if (k.frames == 0 || k.serial != frame_serial_ || bones == nullptr || k.anim != anim_ ||
+            static_cast<int>(k.newest.size()) != count) {
+            return false;
+        }
+        // An update behind the game: the frame's own update shows the first part of the way from the frame before, the
+        // last update before the next frame the newest pose (at fps_cap 30 every update is a frame and shows it).
+        const sh::loop::FrameTiming& t = sh::loop::frame_timing();
+        const std::int32_t passed = frame_first_delta_ + (t.game_frame != 0 ? 0 : t.game_frame_open_delta);
+        const std::int32_t way = frame_delta_ > 0 ? std::min<std::int32_t>(4096, (passed << 12) / frame_delta_) : 4096;
+        k.blended = way < 4096 && k.frames > 1 && blendable(k);
+        for (int i = 0; i < count; ++i) {
+            const PoseBone& to = k.newest[static_cast<std::size_t>(i)];
+            ent::BoneCoord& b = bones[i];
+            if (!k.blended) {
+                b.local = to.local;
+                b.world = to.world;
+                b.world_current = to.world_current;
+                continue;
+            }
+            const PoseBone& from = k.older[static_cast<std::size_t>(i)];
+            for (int r = 0; r < 3; ++r) {
+                for (int c = 0; c < 3; ++c) {
+                    b.local.m[r][c] = static_cast<std::int16_t>(
+                        from.local.m[r][c] + (((to.local.m[r][c] - from.local.m[r][c]) * way) >> 12));
+                }
+                b.local.t[r] =
+                    from.local.t[r] +
+                    static_cast<std::int32_t>((static_cast<std::int64_t>(to.local.t[r] - from.local.t[r]) * way) >> 12);
+            }
+            b.world_current = 0;
+        }
+        return true;
+    }
+    void pose_drawn(int slot) override {
+        KeptPose& k = kept_[static_cast<std::size_t>(slot)];
+        if (!k.blended) {
+            return;
+        }
+        k.blended = false;
+        int count = 0;
+        auto* bones = static_cast<ent::BoneCoord*>(link::anim_bone_coords(anim_, count));
+        for (int i = 0; i < count && bones != nullptr; ++i) {
+            const PoseBone& to = k.newest[static_cast<std::size_t>(i)];
+            bones[i].local = to.local;
+            bones[i].world = to.world;
+            bones[i].world_current = to.world_current;
+        }
+    }
+
 private:
+    struct PoseBone {
+        sh::camera::Matrix local;
+        sh::camera::Matrix world;
+        std::uint32_t world_current;
+    };
+    // A monster's pose after its last two frames.
+    struct KeptPose {
+        std::vector<PoseBone> older;
+        std::vector<PoseBone> newest;
+        int chara = 0;
+        int anim = -1;
+        std::uint32_t serial = 0;
+        int frames = 0;  // 0 none kept, 1 only the newest, 2 both
+        bool blended = false;
+    };
+
+    // Two frames that lie further apart than a step of motion (a teleport, a snapped turn) are shown as the newest.
+    static bool blendable(const KeptPose& k) {
+        constexpr std::int32_t kMaxMove = 128;  // half a metre of the root, 256 units a metre
+        constexpr int kMaxTurn = 2048;          // a rotation entry, Q12: about 30 degrees
+        for (std::size_t i = 0; i < k.newest.size(); ++i) {
+            const sh::camera::Matrix& a = k.older[i].local;
+            const sh::camera::Matrix& b = k.newest[i].local;
+            for (int r = 0; r < 3; ++r) {
+                if (i == 0 && std::abs(b.t[r] - a.t[r]) > kMaxMove) {
+                    return false;
+                }
+                for (int c = 0; c < 3; ++c) {
+                    if (std::abs(b.m[r][c] - a.m[r][c]) > kMaxTurn) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    // The kept poses outlive the update's slots object: they carry from one console frame to the updates after it.
+    struct Poses {
+        std::array<KeptPose, kSlotCount> kept;
+        std::uint32_t frame_serial = 0;
+        std::int32_t frame_first_delta = 0;
+        std::int32_t frame_delta = 0;
+    };
+    static Poses& poses() {
+        static Poses p;
+        return p;
+    }
+
     int anim_ = 0;
+    std::array<KeptPose, kSlotCount>& kept_ = poses().kept;
+    std::uint32_t& frame_serial_ = poses().frame_serial;
+    std::int32_t& frame_first_delta_ = poses().frame_first_delta;
+    std::int32_t& frame_delta_ = poses().frame_delta;
+    std::int32_t update_delta_ = 0;
+    std::int32_t update_gravity_ = 0;
 };
 
 }  // namespace

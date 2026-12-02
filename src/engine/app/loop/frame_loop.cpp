@@ -371,7 +371,13 @@ void clock_commit() {
     }
     commit_step(step);
     FrameTiming& t = frame_timing();
-    t.tick30 = tick30_step(t.tick30_accumulator, step.delta) ? 1 : 0;
+    // The console's frame in play lasts the blanks the game asks for (2: 30 frames a second); the updates split it
+    // only when the cap runs them faster. Scenes, menus and the replay clock run the console's own frames.
+    const bool split = !demo && s_usual_vblanks > 0 && s_usual_vblanks < frame_interval_vblanks() &&
+                       state_is(gs::GameState::InGame) && sys_is(gs::SysState::Gameplay) &&
+                       !sh::timing::virtual_time::active();
+    t.game_frame_vblanks = split ? frame_interval_vblanks() : 1;
+    gate_tick30(t);
     // The virtual clock of a replay ticks a blank per frame: it has no frame between two blanks.
     t.render_only_next =
         (s_free_rate && !demo && !held && step.delta == 0 && !sh::timing::virtual_time::active()) ? 1 : 0;
@@ -385,7 +391,7 @@ void update_owed_done() {
     --s_updates_owed;
     // The next update of the same step: its own 30 Hz gate.
     FrameTiming& t = frame_timing();
-    t.tick30 = tick30_step(t.tick30_accumulator, t.delta) ? 1 : 0;
+    gate_tick30(t);
 }
 
 bool frame_rate_free() { return s_free_rate && !sh::timing::virtual_time::active(); }

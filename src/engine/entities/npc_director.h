@@ -119,6 +119,25 @@ public:
     virtual bool pose_ready(int slot) = 0;
     // The behaviour and the bookkeeping after it.
     virtual void behave(int slot) = 0;
+
+    // The monsters step once a frame of the original game, whatever the update rate: their AI decides, rolls and
+    // blends from one clip into the next once a console frame (30 a second in play), so at 60 updates a second they
+    // acted twice as often. True when this update ends such a frame (every update at fps_cap 30).
+    virtual bool frame_ends() { return true; }
+    // Around a monster's behaviour on that update: the step its behaviour reads becomes the whole frame's (on), and
+    // back to the update's (off).
+    virtual void frame_step(bool on) { (void)on; }
+    // After a monster's frame: its pose is kept for the updates until its next one.
+    virtual void keep_pose(int slot) { (void)slot; }
+    // Before a monster's draw: its kept pose, the way from its frame before the last towards the last as far as the
+    // time since then reaches (an update behind the game, so the updates between two frames move on evenly), is put
+    // on the skeleton. False when nothing is kept for the slot (between two frames it is then not drawn).
+    virtual bool show_kept_pose(int slot) {
+        (void)slot;
+        return true;
+    }
+    // After that draw: the skeleton holds the newest kept pose again, the one the game's own code reads.
+    virtual void pose_drawn(int slot) { (void)slot; }
 };
 
 // The radio's two static channels across ticks. They start zeroed (not "nobody"), as the game's memory did.

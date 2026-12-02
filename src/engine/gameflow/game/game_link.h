@@ -129,6 +129,8 @@ void npc_restart_state(int slot);
 void npc_behaviour_run(int slot, int anim);
 bool npc_debug_spawned(int slot);
 bool anim_data_ready(int anim);
+// The bone coordinates of an animation data slot (ent::BoneCoord) and its animation's bone count; nullptr when none.
+void* anim_bone_coords(int anim, int& count);
 int chara_anim_data_index(int chara);  // the character's animation data slot as the table stores it
 int chara_record_id(const void* chara);
 void set_chara_record_id(void* chara, int id);

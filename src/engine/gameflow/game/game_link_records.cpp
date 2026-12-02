@@ -178,6 +178,11 @@ void nearby_collision_triggers(std::int32_t x, std::int32_t z) {
 // --- Animation data and the attack table ---
 void* anim_header(int anim) { return sh::gameflow::anim_slot_table().slots[anim].active_header; }
 void* anim_bones(int anim) { return sh::gameflow::anim_slot_table().slots[anim].bone_coords; }
+void* anim_bone_coords(int anim, int& count) {
+    const sh::gameflow::AnimSlot& s = sh::gameflow::anim_slot_table().slots[anim];
+    count = s.active_header != nullptr ? static_cast<const std::uint8_t*>(s.active_header)[6] : 0;  // the ANM's bones
+    return count > 0 ? s.bone_coords : nullptr;
+}
 void npc_pose_still(int slot, int anim, bool idle, std::int32_t first, std::int32_t last, std::int32_t duration) {
     ent::CharacterRecord& c = sh::game::session().system.characters.npcs[slot];
     void* header = sh::gameflow::anim_slot_table().slots[anim].active_header;

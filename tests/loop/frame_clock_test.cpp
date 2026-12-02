@@ -208,6 +208,39 @@ SH_TEST(loop_clock_tick30_gate) {
     SH_CHECK(lp::tick30_step(acc, 1338) && acc == 0);
 }
 
+// The frames of the original game, for what steps once a console frame: every update when its frame is one blank;
+// with two-blank frames split into one-blank updates (60 fps) the two updates' steps together on the second one and
+// none on the first; an update with no step ends a frame of no step; a restart opens a new tick.
+SH_TEST(loop_clock_game_frame) {
+    lp::FrameTiming t;
+    t.game_frame_vblanks = 1;
+    t.delta = 68;
+    t.gravity = 668;
+    for (int i = 0; i < 3; ++i) {
+        lp::gate_tick30(t);
+        SH_CHECK(t.game_frame == 1 && t.game_frame_delta == 68 && t.game_frame_gravity == 668);
+    }
+    t = lp::FrameTiming{};
+    t.game_frame_vblanks = 2;
+    t.delta = 68;
+    t.gravity = 668;
+    lp::gate_tick30(t);
+    SH_CHECK(t.tick30 == 0 && t.game_frame == 0 && t.game_frame_delta == 0 && t.game_frame_open_delta == 68);
+    t.delta = 0;
+    t.gravity = 0;
+    lp::gate_tick30(t);
+    SH_CHECK(t.game_frame == 1 && t.game_frame_delta == 0 && t.game_frame_open_delta == 68);
+    t.delta = 68;
+    t.gravity = 668;
+    lp::gate_tick30(t);
+    SH_CHECK(t.tick30 == 1 && t.game_frame == 1 && t.game_frame_delta == 136 && t.game_frame_gravity == 1336 &&
+             t.game_frame_open_delta == 0);
+    lp::gate_tick30(t);
+    SH_CHECK(t.game_frame == 0);
+    lp::restart_tick30(t);
+    SH_CHECK(t.tick30 == 0 && t.game_frame == 0 && t.game_frame_open_delta == 68);
+}
+
 // A frame longer than usual is made up by updates of the usual step.
 SH_TEST(loop_clock_plan_updates) {
     namespace lp = sh::loop;

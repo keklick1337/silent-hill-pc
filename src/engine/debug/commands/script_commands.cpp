@@ -191,8 +191,7 @@ void register_script_commands(Registry& registry) {
                 // The update under way had its gate taken from the old phase (the weather steps and draws on it),
                 // so it is taken again as the first update of the new one.
                 sh::loop::FrameTiming& timing = sh::loop::frame_timing();
-                timing.tick30_accumulator = 0;
-                timing.tick30 = sh::loop::tick30_step(timing.tick30_accumulator, timing.delta) ? 1 : 0;
+                sh::loop::restart_tick30(timing);
                 sh::game::session().player.tick30_forward = 0;
                 sh::game::session().player.tick30_attack = 0;
             }

@@ -18,6 +18,8 @@
 
 #include <cstdint>
 
+#include "engine/loop/frame_view.h"
+
 namespace sh::loop {
 
 // The console timing the clock counts in, supplied by the game.
@@ -110,6 +112,12 @@ private:
 // random number generator is called as often per tick as on the console. A quarter tick of slack keeps a
 // 30 fps frame a line short of 136 a tick, as on the console; the accumulator carries the rest.
 bool tick30_step(std::int32_t& accumulator_q12, std::int32_t delta_q12);
+
+// The 30 Hz gate of the update under way (FrameTiming::tick30, from its delta) and whether it ends a frame of the
+// original game (game_frame, with the frame's summed step and gravity; game_frame_vblanks set before).
+void gate_tick30(FrameTiming& timing);
+// The gates start over: the update under way is gated as the first of a new tick (a scripted check's fixed seed).
+void restart_tick30(FrameTiming& timing);
 
 // A frame that took longer than its usual vertical blanks is made up by several updates of the usual step, not one
 // longer step: the game then goes through the same updates as on a machine that never stalled. `usual_vblanks` is

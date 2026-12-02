@@ -245,6 +245,7 @@ void NpcDirector::restart_if_due(NpcSlots& slots, int slot, std::int32_t chara) 
 
 int NpcDirector::update(NpcHost& host, NpcSlots& slots, RadioChannels& radio, bool radio_on) {
     begin_tick(host);
+    const bool frame = slots.frame_ends();
     const int count = slots.slot_count();
     for (int k = 0; k < count; ++k) {
         const NpcView view = slots.view(k);
@@ -272,9 +273,29 @@ int NpcDirector::update(NpcHost& host, NpcSlots& slots, RadioChannels& radio, bo
             }
             continue;
         }
+        const bool monster = is_monster(view.chara);
+        if (monster && !frame) {
+            if (slots.visible(k) && slots.pose_ready(k) && slots.show_kept_pose(k)) {
+                slots.draw(k);
+                slots.pose_drawn(k);
+            }
+            continue;
+        }
         restart_if_due(slots, k, view.chara);
         slots.before_behaviour(k);
         if (!slots.pose_ready(k)) {
+            continue;
+        }
+        if (monster) {
+            slots.frame_step(true);
+            slots.behave(k);
+            slots.frame_step(false);
+            slots.keep_pose(k);
+            // A frame of several updates shows its first part on this one (show_kept_pose).
+            if (slots.visible(k) && slots.show_kept_pose(k)) {
+                slots.draw(k);
+                slots.pose_drawn(k);
+            }
             continue;
         }
         slots.behave(k);
