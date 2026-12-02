@@ -432,7 +432,10 @@ void SplitRenderer::trace_frame(rhi::CommandList& cmd, const scene::View& view) 
         rv.fogParams = view.fog.params;
         rv.fogRamp = view.fog.ramp;
         // The shadow map's near plane keeps the hand holding the torch out of its own beam; the rays stop there too.
-        rv.nearClip = fs.prog[3] > 0.5f ? std::max(fs.shadowQ[2], 8.0f) : 24.0f;
+        // The map looks from the lens itself, while the Classic origin lies `back` behind it inside the holder's
+        // chest: the rays stop that much farther from the origin, else they met the body and shadowed a disc of
+        // ground in front of the holder.
+        rv.nearClip = back + (fs.prog[3] > 0.5f ? std::max(fs.shadowQ[2], 8.0f) : 24.0f);
         // What a cell the rays find is lit with besides the beam: the map's flat tint, or about half of it for the
         // point and directional lights the vertex shader evaluates per vertex.
         const scene::Lighting& light = frame.light;
