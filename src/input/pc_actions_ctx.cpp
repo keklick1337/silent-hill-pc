@@ -12,7 +12,7 @@
 namespace gs = sh::game_state;
 
 /* sh::input::Context */
-enum { CTX_MENU = 0, CTX_WORLD = 1, CTX_GAMEPLAY = 2, CTX_INVENTORY = 3, CTX_MAP = 4, CTX_PAUSED = 5 };
+enum { CTX_MENU = 0, CTX_WORLD = 1, CTX_GAMEPLAY = 2, CTX_INVENTORY = 3, CTX_MAP = 4, CTX_PAUSED = 5, CTX_MESSAGE = 6 };
 
 int PcActions_CtxQuery(unsigned short outCfg[13])
 {
@@ -49,6 +49,7 @@ int PcActions_CtxQuery(unsigned short outCfg[13])
         /* The PC pause menu takes Cancel; the original PAUSED screen only the
          * pause button. */
         case gs::SysState::GamePaused: return sh::ui::pause_menu().replaces_pause() ? CTX_MENU : CTX_PAUSED;
+        case gs::SysState::ReadMessage: return CTX_MESSAGE;
         case gs::SysState::LoadOverlay:
         case gs::SysState::LoadRoom:
         case gs::SysState::EventCallback:

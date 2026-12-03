@@ -145,6 +145,13 @@ SH_TEST(input_actions_translate_by_context) {
     SH_CHECK(tap_bits(Action::Interact, Context::Menu, c) == 0);
     SH_CHECK(tap_bits(Action::Pause, Context::Paused, c) == 0);
     SH_CHECK(pad_bits(Action::Attack, Context::Gameplay, c) == kPadCross);
+    // A map message being read: a click (Attack) turns its page as the Action button, the other gameplay buttons
+    // stay as silent as in a menu (Run is a cancel bit there).
+    SH_CHECK(pad_bits(Action::Attack, Context::Message, c) == kPadCross);
+    SH_CHECK(pad_bits(Action::Attack, Context::Menu, c) == 0);
+    SH_CHECK(pad_bits(Action::Run, Context::Message, c) == 0);
+    SH_CHECK(pad_bits(Action::Aim, Context::Message, c) == 0);
+    SH_CHECK(pad_bits(Action::Back, Context::Message, c) == kPadCircle);
     SH_CHECK(pad_bits(Action::MoveForward, Context::Menu, c) == kPadUp);
     SH_CHECK(pad_bits(Action::Flashlight, Context::Gameplay, c) == 0);
 

@@ -351,8 +351,8 @@ unsigned short PcActions_PadWord(void) {
             s_kbLatch[i] = pad_bits(a, ctx, cfg);
         }
         if (mouse && !s_mouseHeld[i]) {
-            // Outside the world the mouse is the menu cursor.
-            const bool world = ctx == Context::World || ctx == Context::Gameplay;
+            // Outside the world the mouse is the menu cursor; a map message has none, and a click turns its page.
+            const bool world = ctx == Context::World || ctx == Context::Gameplay || ctx == Context::Message;
             s_mouseLatch[i] = world ? pad_bits(a, ctx, cfg) : 0;
         }
         if ((kb && !s_kbHeld[i]) || (mouse && !s_mouseHeld[i])) {

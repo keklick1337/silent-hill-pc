@@ -370,7 +370,7 @@ void BindingsScreen::begin_capture() {
     cue(gs::sfx::kMenuConfirm);
     sh::debug::console_notice(table().rebind_toast(row, column).c_str());
     capturing_ = true;
-    const sh::input::CaptureFilter accepts = cursor_.tab() == Tab::Keyboard ? sh::input::CaptureFilter::KeysOnly
+    const sh::input::CaptureFilter accepts = cursor_.tab() == Tab::Keyboard ? sh::input::CaptureFilter::KeysAndExtraMouse
                                              : cursor_.tab() == Tab::Mouse  ? sh::input::CaptureFilter::MouseOnly
                                                                             : sh::input::CaptureFilter::KeysAndMouse;
     sh::input::begin_bind_capture(row, column, accepts);

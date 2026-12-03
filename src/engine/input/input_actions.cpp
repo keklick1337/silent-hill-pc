@@ -209,7 +209,7 @@ std::uint16_t pad_bits(Action action, Context context, const PadConfig& c) {
         case Action::StepLeft: return in_world ? c.step_left : 0;
         case Action::StepRight: return in_world ? c.step_right : 0;
         case Action::Run: return in_world ? c.run : 0;
-        case Action::Attack: return in_world ? c.action : 0;
+        case Action::Attack: return in_world || context == Context::Message ? c.action : 0;
         case Action::Aim: return in_world ? c.aim : 0;
         case Action::View: return in_world ? c.view : 0;
         case Action::Pause: return (in_world || context == Context::Paused) ? c.pause : 0;  // it also resumes

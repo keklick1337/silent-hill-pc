@@ -125,6 +125,8 @@ enum class Context {
     Inventory,  // status screen: the Inventory action closes it
     Map,        // paper map: the Map action closes it
     Paused,     // the original PAUSED screen (pause_menu = 0): only the pause button resumes
+    Message,    // a map message is read (examining): as Menu, and the mouse's Attack is the Action button, so a
+                // click turns the page as the click that opened it did
 };
 
 inline constexpr std::uint16_t kPadUp = 0x10, kPadRight = 0x20, kPadDown = 0x40, kPadLeft = 0x80;

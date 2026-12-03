@@ -138,12 +138,36 @@ SH_TEST(bind_capture_mouse_and_wheel_follow_the_cell_and_the_filter) {
         d.keys[kKeyW] = 0;
     }
     {
+        // The Keyboard tab (#24): the middle button, the side buttons and the wheel bind, the left and right
+        // buttons that click the screen's cells do not.
         BindCapture cap;
-        cap.begin({false, true, true}, CaptureFilter::KeysOnly, 0);
+        cap.begin({false, true, true}, CaptureFilter::KeysAndExtraMouse, 0);
         cap.step(d.at(0));
+        d.mouse = 1u << 0;
+        SH_CHECK(cap.step(d.at(16)).status == Status::Waiting);
+        d.mouse = 1u << 1;
+        SH_CHECK(cap.step(d.at(32)).status == Status::Waiting);
+        d.mouse = 1u << 2;
+        auto got = cap.step(d.at(48));
+        SH_CHECK(got.status == Status::Captured && got.name == "Mouse3");
+        d.mouse = 0;
+        cap.begin({false, true, true}, CaptureFilter::KeysAndExtraMouse, 0);
+        cap.step(d.at(64));
+        d.mouse = 1u << 4;
+        got = cap.step(d.at(80));
+        SH_CHECK(got.status == Status::Captured && got.name == "Mouse5");
+        d.mouse = 0;
+        cap.begin({false, true, true}, CaptureFilter::KeysAndExtraMouse, 0);
+        cap.step(d.at(96));
         d.wheel_up = true;
-        SH_CHECK(cap.step(d.at(16)).status == Status::Waiting);  // keys only
+        got = cap.step(d.at(112));
+        SH_CHECK(got.status == Status::Captured && got.name == "MouseWheelUp");
         d.wheel_up = false;
+        cap.begin({false, false, false}, CaptureFilter::KeysAndExtraMouse, 0);
+        cap.step(d.at(128));
+        d.mouse = 1u << 2;
+        SH_CHECK(cap.step(d.at(144)).status == Status::Waiting);  // the cell takes no mouse
+        d.mouse = 0;
     }
     {
         BindCapture cap;

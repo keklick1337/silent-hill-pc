@@ -45,8 +45,10 @@ private:
     std::array<std::uint32_t, kNavKeys> repeat_at_{};
 };
 
-// Which devices a keyboard cell's capture listens to.
-enum class CaptureFilter { KeysAndMouse, KeysOnly, MouseOnly };
+// Which devices a keyboard cell's capture listens to. KeysAndExtraMouse (the Keyboard tab) takes keys and, for a cell
+// that takes the mouse, the buttons a click on the screen does not use: the middle one (the wheel's press), the two
+// side buttons and the wheel. The left and right buttons stay the screen's own there.
+enum class CaptureFilter { KeysAndMouse, KeysAndExtraMouse, MouseOnly };
 
 // The cell being rebound.
 struct CaptureTarget {

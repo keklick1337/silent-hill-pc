@@ -17,6 +17,8 @@ constexpr std::size_t kScrollLock = 71;
 constexpr std::size_t kNumLock = 83;
 
 constexpr unsigned kAllMouseButtons = 0x1F;
+// Mouse3: the middle button; Mouse1 and Mouse2 click the screen's cells.
+constexpr int kFirstExtraMouseButton = 3;
 
 bool held(std::span<const std::uint8_t> keys, std::size_t position) {
     return position < keys.size() && keys[position] != 0;
@@ -141,8 +143,9 @@ BindCapture::Result BindCapture::step_keys(const CaptureInput& in) {
         }
     }
 
-    if (target_.mouse && filter_ != CaptureFilter::KeysOnly) {
-        for (int n = 1; n <= 5; ++n) {
+    if (target_.mouse) {
+        const int first = filter_ == CaptureFilter::KeysAndExtraMouse ? kFirstExtraMouseButton : 1;
+        for (int n = first; n <= 5; ++n) {
             if ((in.mouse_buttons & (1u << (n - 1))) != 0) {
                 return captured("Mouse" + std::to_string(n));
             }
