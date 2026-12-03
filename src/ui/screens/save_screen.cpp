@@ -21,6 +21,7 @@
 #include "ui/menu/nm_draw.h"
 #include "engine/mods/data_reload.h"
 #include "engine/mods/save_mods_check.h"
+#include "engine/mods/stories.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -684,6 +685,18 @@ std::string newer_line(const SaveEntry& e) {
     return nm::font_text(line);
 }
 
+// "Story: Cybil: The Other Side" in the game font: the story of a save of a mod's story, its title from the mod that
+// declares it (its id when no active mod does).
+std::string story_line(const SaveEntry& e) {
+    std::string line = sh::i18n::ui_text(T().story_line.c_str());
+    const sh::mods::Story* story = sh::mods::find_story(e.story);
+    const std::string title = story != nullptr ? sh::i18n::ui_text(story->decl.title.c_str()) : e.story;
+    if (const std::size_t at = line.find("{story}"); at != std::string::npos) {
+        line.replace(at, 7, title);
+    }
+    return nm::font_text(line);
+}
+
 // How to delete the selected save, for the device in use: the keys, the touch gesture and button, or the pad's button
 // as its picture where the text has its {button}.
 void delete_hint_draw() {
@@ -735,6 +748,9 @@ void draw() {
     } else if (lists && sel != nullptr && !sel->is_new && !sel->mods.empty()) {
         // in place of the delete hint: what differs in the save's mods
         fitted_centred(L().hint_y, sel->mods.warn ? C().mods_warn : C().mods_note, mods_line(sel->mods));
+    } else if (lists && sel != nullptr && !sel->is_new && !sel->entry.story.empty()) {
+        // in place of the delete hint: the save belongs to a mod's story
+        fitted_centred(L().hint_y, C().mods_note, story_line(sel->entry));
     } else if (s.step == Step::List && selected_number() > 0) {
         delete_hint_draw();
     }

@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -34,6 +35,8 @@
 #include "ui/menu/nm_draw.h"
 #include "ui/screens/title_style.h"
 #include "engine/mods/data_reload.h"
+#include "engine/mods/stories.h"
+#include "engine/runtime/game_hooks.h"
 
 extern "C" {
 void Title_FogInit(void);
@@ -109,10 +112,20 @@ void warp_story_apply(int map_id) {
     }
 }
 
+// How the new game of a mod's story is placed and shown (mod.json "stories", sh.story.new_game); the game's own new
+// game has neither.
+struct StoryBoot {
+    int point = -1;           // map point of the player; -1: the game's choice
+    bool skip_movie = false;  // straight to the map, without the opening movie
+};
+StoryBoot g_story_boot;
+
 // The New Game boot of the title menu, also run by the map warp: the savegame wipe, the run hooks, the player and
-// the first map load.
-void new_game_boot(int map_id, std::int32_t base_difficulty, bool warp = false) {
+// the first map load. `story`: the story the game belongs to (a mod's), empty for the game's own.
+void new_game_boot(int map_id, std::int32_t base_difficulty, bool warp = false, const std::string& story = {}) {
     link::boot_savegame_initialize(map_id, base_difficulty);
+    // Before the run hooks: the scripts ask sh.story.active() in game.new_game.
+    sh::game::session().game.save.story = story;
     if (g_PcNewGameDifficulty != kNoDifficultyOverride) {
         gs::set_save_difficulty(g_PcNewGameDifficulty);
     }
@@ -132,7 +145,8 @@ void new_game_boot(int map_id, std::int32_t base_difficulty, bool warp = false) 
 void new_game_player_place() {
     // A new game started straight on map2_s00 (map = config): its point 0 is a parking spot outside the town, which
     // the original never uses because Harry always arrives through the cafe door, point 1.
-    const gf::MapPointRecord point = link::map_point(link::saved_map() == kMapCafeExit ? 1 : 0);
+    const int number = g_story_boot.point >= 0 ? g_story_boot.point : link::saved_map() == kMapCafeExit ? 1 : 0;
+    const gf::MapPointRecord point = link::map_point(number);
     Chara_PositionSet(&point);
 }
 
@@ -214,6 +228,36 @@ void title_background_draw() {
 }
 
 sh::game::PadState& pad0() { return sh::game::session().game.pads[0]; }
+
+// The new game of a mod's story: its map (the request's, the declaration's, else the difficulty's or the game's
+// first), its player point and whether the opening movie plays. `difficulty_index`: the row of the difficulty list,
+// -1 when the story's start chose the difficulty itself.
+void story_new_game(const sh::mods::StoryNewGame& game, int difficulty_index) {
+    const sh::mods::Story* story = sh::mods::find_story(game.story);
+    if (story == nullptr) {
+        SH_ERR("[GAMEFLOW] story \"%s\": no active mod declares it; the game's own new game", game.story.c_str());
+        g_story_boot = {};
+        new_game_boot(0, game.difficulty);
+        return;
+    }
+    std::string map = !game.map.empty() ? game.map : story->decl.start_map;
+    if (map.empty()) {
+        const char* difficulty_map = difficulty_index >= 0 ? link::difficulty_start_map(difficulty_index) : nullptr;
+        map = difficulty_map != nullptr ? difficulty_map : g_PcConfig.mapName;
+    }
+    int map_id = sh::loader::find_map(map.c_str());
+    if (map_id < 0) {
+        if (!map.empty()) {
+            SH_ERR("[GAMEFLOW] story %s: no map \"%s\"; the game's first map", game.story.c_str(), map.c_str());
+        }
+        map_id = 0;
+    }
+    g_story_boot.point = game.point >= 0 ? game.point : story->decl.start_point;
+    g_story_boot.skip_movie = !game.opening_movie.value_or(story->decl.opening_movie);
+    SH_LOG("[GAMEFLOW] new game of story %s on %s (difficulty %d)", game.story.c_str(),
+           sh::loader::map_name(map_id) != nullptr ? sh::loader::map_name(map_id) : "?", game.difficulty);
+    new_game_boot(map_id, game.difficulty, false, game.story);
+}
 
 class TitleMenuHost : public gf::TitleHost {
 public:
@@ -330,8 +374,50 @@ public:
         if (map_id < 0) {
             map_id = 0;
         }
+        g_story_boot = {};
         new_game_boot(map_id, link::difficulty_base(difficulty));
     }
+    int story_count() const override { return static_cast<int>(sh::mods::active_stories().size()); }
+    const char* story_label(int row) const override {
+        if (row == 0) {
+            return sh::i18n::ui_menu_text("ui.title.main_story");
+        }
+        const std::vector<sh::mods::Story>& stories = sh::mods::active_stories();
+        return row <= static_cast<int>(stories.size()) ? sh::i18n::ui_menu_text(stories[row - 1].decl.title.c_str())
+                                                       : "";
+    }
+    StoryStart start_story(int row) override {
+        const std::vector<sh::mods::Story>& stories = sh::mods::active_stories();
+        if (row < 1 || row > static_cast<int>(stories.size())) {
+            return StoryStart::Refused;
+        }
+        const sh::mods::Story& story = stories[row - 1];
+        sh::mods::StoryStart& start = sh::mods::story_start();
+        start.begin(story.decl.id);
+        const bool go_on = sh::hooks::game_story_start(sh::mods::story_start_event(story), story.decl.id);
+        start.end();
+        if (std::optional<sh::mods::StoryNewGame> game = start.take()) {
+            story_new_game(*game, -1);
+            return StoryStart::Started;
+        }
+        if (!go_on) {
+            SH_LOG("[GAMEFLOW] story %s: its start declined", story.decl.id.c_str());
+            return StoryStart::Refused;
+        }
+        return StoryStart::Difficulty;
+    }
+    void start_story_game(int row, int difficulty) override {
+        const std::vector<sh::mods::Story>& stories = sh::mods::active_stories();
+        if (row < 1 || row > static_cast<int>(stories.size())) {
+            start_new_game(difficulty);
+            return;
+        }
+        sh::mods::StoryNewGame game;
+        game.story = stories[row - 1].decl.id;
+        game.difficulty = link::difficulty_base(difficulty);
+        story_new_game(game, difficulty);
+    }
+    bool skip_opening_movie() const override { return g_story_boot.skip_movie; }
     void load_movie_stream() override { link::load_movie_stream(); }
     int file_queue_length() override { return link::file_queue_length(); }
     void quit() override {
@@ -434,10 +520,13 @@ extern "C" void Pc_MapWarp_Run(void) {
     SH_LOG_INFO(MAP, "[WARP] to %s (%s) from the %s", sh::loader::map_name(map_id), sh::loader::map_description(map_id),
                 from_title ? "title" : "game");
 
+    // From play a mod's story stays the game's story (its rules keep applying on the new map).
+    const std::string story = from_title ? std::string() : sh::game::session().game.save.story;
     // The exit to the title first: it stops the audio, the file queue, a demo and the pause menu and clears the play
     // state, the same reset the pause menu's Exit runs.
     link::warm_boot();
-    new_game_boot(map_id, difficulty, true);
+    g_story_boot = {};
+    new_game_boot(map_id, difficulty, true, story);
     link::screen_refresh();
     link::wait_file_queue();
     new_game_player_place();

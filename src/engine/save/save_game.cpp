@@ -381,6 +381,9 @@ std::string to_json(const SaveGame& g) {
     w.begin_object();
     w.member("format", kSaveGameFormat);
     w.member("flag_names", kFlagNamesVersion);
+    if (!g.story.empty()) {
+        w.member("story", g.story);
+    }
     write_ref(w, "map", g.map);
     w.member("room", g.room);
     write_ref(w, "location", g.location);
@@ -488,6 +491,13 @@ Result<SaveGame> from_json(std::string_view text) {
     SaveGame g;
     g.old_format = old_format;
     Reader r;
+    if (const json::Value* story = v.find("story"); story != nullptr && !story->is_null()) {
+        if (story->is_string()) {
+            g.story = story->string();
+        } else {
+            r.fail("\"story\" is not a string");
+        }
+    }
     r.ref(v, "map", g.map);
     r.integer(v, "room", g.room);
     r.ref(v, "location", g.location);
@@ -699,6 +709,7 @@ SaveGame from_live_state(const game::SaveRecord& r, const NameTable& names) {
     }
     g.current_ending_flags = r.current_ending;
     g.continue_count = r.continues;
+    g.story = r.story;
     return g;
 }
 
@@ -804,6 +815,7 @@ Result<game::SaveRecord> to_live_state(const SaveGame& g, const NameTable& names
     }
     r.current_ending = g.current_ending_flags;
     r.continues = g.continue_count;
+    r.story = g.story;
     return R::ok(r);
 }
 

@@ -623,7 +623,7 @@ void boot_savegame_initialize(int map, std::int32_t difficulty) {
 }
 void new_game_hooks() {
     ShScript_OnNewGame();
-    sh::hooks::game_new(save().difficulty());
+    sh::hooks::game_new(save().difficulty(), save().story);
 }
 void console_apply_pending_flags() { sh::debug::apply_remembered_flags(); }
 

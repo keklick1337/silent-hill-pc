@@ -7,6 +7,7 @@
 // state table, the player and the scripts call.
 
 #include <cstdint>
+#include <string>
 
 #include "audio/game/game_sound_driver.h"
 #include "engine/game_state/game_state.h"
@@ -225,7 +226,10 @@ public:
         if (save.difficulty() <= kNormalDifficulty)
             save.set_difficulty(save.difficulty() + 1);
 
+        // A mod's story carries over into its next game, as the clears and the endings do.
+        const std::string story = save.story;
         link::boot_savegame_initialize(0, save.difficulty());
+        save.story = story;
         sh::screens::apply_ranking_carry_over();
     }
 

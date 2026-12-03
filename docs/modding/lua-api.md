@@ -6,7 +6,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 
 **Units.** Positions and lengths are Q12 integers (4096 = 1 m, Y grows downwards), angles Q12 (4096 = a full turn), times Q12 seconds, health Q12 (409600 = 100), unless a line says otherwise. A character is its slot number: 0 the player, 1 and up the others. Items, flags, characters, sounds and messages are given by name.
 
-**Coverage.** 1081 functions are listed, 1081 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
+**Coverage.** 1087 functions are listed, 1087 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
 
 ## Contents
 
@@ -27,7 +27,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 - [`sh.entity`](#shentity) — 240 of 240 described
 - [`sh.event`](#shevent) — 34 of 34 described
 - [`sh.flag`](#shflag) — 4 of 4 described
-- [`sh.game`](#shgame) — 30 of 30 described
+- [`sh.game`](#shgame) — 31 of 31 described
 - [`sh.hooks`](#shhooks) — 5 of 5 described
 - [`sh.input`](#shinput) — 15 of 15 described
 - [`sh.item`](#shitem) — 4 of 4 described
@@ -51,6 +51,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 - [`sh.screen`](#shscreen) — 18 of 18 described
 - [`sh.session`](#shsession) — 2 of 2 described
 - [`sh.sound`](#shsound) — 26 of 26 described
+- [`sh.story`](#shstory) — 5 of 5 described
 - [`sh.timer`](#shtimer) — 5 of 5 described
 - [`sh.ui`](#shui) — 3 of 3 described
 - [`sh.vec`](#shvec) — 4 of 4 described
@@ -1338,6 +1339,18 @@ Sounds by registry name: playing, positions, the sound driver.
 | `sh.sound.streaming() -> state` | The state of the streamed voice audio: 0 idle, 1 a line plays, 2 loading, 3 a line being positioned, 4 a line queued, 5 another task. |
 | `sh.sound.swap([sound[, file[, {volume, pitch, loop}]]]) -> bool` | While set, every call of the game's sound (a registry name or number) plays a file of the active mods instead (a path inside the mod folder, "sounds/mymod/hiss.wav" or a .opus file; volume 1, pitch 0 semitones and loop true by default); the sound stops first if it plays. sh.sound.swap(sound) ends it, sh.sound.swap() ends every one. Not saved: set it again after a load (a map.load hook). false when no active mod has the file. Example: sh.sound.swap("radio_static_loop", "sounds/mymod/static.wav", {volume = 0.9}). |
 | `sh.sound.xa_preload(sound)` | Queues the preload of a streamed voice line of the registry ("phone_call_voice") so that it starts without delay when played. |
+
+## sh.story
+
+The stories of mods and the story of the game played ([mod-json.md](mod-json.md#stories)).
+
+| Function | What it does |
+| --- | --- |
+| `sh.story.active() -> id or nil` | The story of the game played: a mod's story id ("cybil_story:main", mod.json "stories"), nil for the game's own. Kept by every save and load. |
+| `sh.story.is(id) -> bool` | True when the game played is that story; a short name from a mod's script is that mod's story ("main"), nil or "" the game's own. |
+| `sh.story.list() -> stories` | The stories of the enabled mods in load order: {id, mod, title (text key), start (its hook event), start_map, start_point, opening_movie}. |
+| `sh.story.new_game([{story, difficulty, map, point, opening_movie}]) -> true or false, error` | Inside a story's start (its story.start event) begins the story's new game at once, without the game's difficulty list; difficulty is "easy", "normal" (default) or "hard", the other keys default to the story's declaration. |
+| `sh.story.set(id or nil) -> true or false, error` | Makes the game played a story of the calling mod (a save made before the mod declared its story, recognised by the mod's own flags); nil gives the mod's story back to the game's own. |
 
 ## sh.timer
 

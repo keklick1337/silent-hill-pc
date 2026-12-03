@@ -21,6 +21,21 @@ struct ModRef {
     VersionRange versions;
 };
 
+// A story of the mod (mod.json "stories"): a campaign of its own, offered when a new game starts (story_choice.h).
+struct StoryDecl {
+    std::string id;     // in full, "<mod id>:<name>"
+    std::string title;  // text key of the mod: the story's row on the new game's choice
+    // The hook event the choice emits (sh.story, events.md); empty: "story.start".
+    std::string start;
+    // The new game the game starts when the start leaves it to the game (after its difficulty list).
+    std::string start_map;      // map name; empty: the difficulty's or the game's first map
+    int start_point = -1;       // map point the player is placed on; -1: the game's choice
+    bool opening_movie = true;  // false: the new game goes straight to its map, without the opening movie
+    std::string load_boot;      // a file of the mod in config/load_boot.json's format: its start_loadout in this story
+
+    friend bool operator==(const StoryDecl&, const StoryDecl&) = default;
+};
+
 struct Manifest {
     std::string id;           // the mod's namespace: "hd_harry" -> ids "hd_harry:Name"
     std::string name;         // shown to the player; defaults to the id
@@ -52,6 +67,7 @@ struct Manifest {
     // Layered Lua files (maps/<map>/events.lua, chara/<Name>/behavior.lua...) the mod's copy replaces whole
     // instead of extending; gamedata paths with '/'. Two active mods replacing one path: the later is an error.
     std::vector<std::string> replace;
+    std::vector<StoryDecl> stories;  // the mod's stories, in the order mod.json lists them
     std::string icon;       // image paths inside the mod folder
     std::string preview;
 

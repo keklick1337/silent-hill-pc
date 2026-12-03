@@ -305,13 +305,23 @@ void game_boot() {
     }
 }
 
-void game_new(int difficulty) {
+void game_new(int difficulty, const std::string& story) {
     s_flags_valid = false;
     if (listening("game.new_game")) {
         Event ev("game.new_game");
         ev.set("difficulty", std::string(difficulty < 0 ? "easy" : difficulty > 0 ? "hard" : "normal"), true);
+        ev.set("story", story, true);
         bus().emit(ev);
     }
+}
+
+bool game_story_start(const std::string& event, const std::string& story) {
+    if (!listening(event)) {
+        return true;
+    }
+    Event ev(event, true);
+    ev.set("story", story, true);
+    return bus().emit(ev);
 }
 
 void game_load(int slot, bool quick) {

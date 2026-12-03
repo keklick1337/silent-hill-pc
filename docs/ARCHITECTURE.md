@@ -76,6 +76,7 @@ Read order: mods in load order (later wins; JSON merges by field, Lua runs in la
 | Models, textures, sounds, animations, texts, fonts | a file in a mod at `gamedata/convert/...` or `gamedata/text/...` |
 | Characters, items, weapons, flags, game configs, map data | JSON in a mod, merged by field |
 | Logic: map events, character behaviour, menus | Lua in a mod (`"scripts": true`), `extend` by function name, the `sh.hooks` bus |
+| A story of its own (a campaign beside the game's) | `mod.json` `"stories"`: offered on *New Game*, saved by name with the game, asked with `sh.story.active()` ([mod-json.md](modding/mod-json.md#stories)) |
 | A new map | a folder `gamedata/maps/<map>/` + resources |
 | User settings | `config.cfg` |
 

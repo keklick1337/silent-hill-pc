@@ -8,6 +8,7 @@
 #include "engine/script/bind_flags.h"
 #include "engine/script/bind_player.h"
 #include "engine/script/bind_sound.h"
+#include "engine/script/bind_story.h"
 #include "engine/script/bind_world.h"
 #include "engine/script/bind_console.h"
 #include "engine/script/bind_timers.h"
@@ -2671,6 +2672,7 @@ void Host::open_sandbox() {
     install_world_family(L_, this);
     install_world_pickup_family(L_, this);
     install_light_family(L_, this);
+    install_story_family(L_, this);
     if (lua_getfield(L_, -1, "event") != LUA_TTABLE) {
         lua_pop(L_, 1);
         lua_newtable(L_);

@@ -420,6 +420,47 @@ SH_TEST(save_store_records_the_mods) {
     SH_CHECK(sh::save::mods_of_meta(R"({"format": "sh-save-meta/3", "mods": []})").has_value());
 }
 
+// The story of a game (a mod's, mod.json "stories") is saved by name in the state and in META for the list; a game of
+// the game's own story writes neither key, so its save is the same as before stories existed.
+SH_TEST(save_store_records_the_story) {
+    SaveGame own;
+    own.map = Ref::of_number(5);
+    own.location = Ref::of_name("Cafe");
+    const std::string own_json = to_json(own);
+    SH_CHECK(own_json.find("\"story\"") == std::string::npos);
+    SaveGame hers = own;
+    hers.story = "cybil_story:main";
+    const std::string her_json = to_json(hers);
+    SH_CHECK(her_json.find("\"story\": \"cybil_story:main\"") != std::string::npos);
+    const auto back = from_json(her_json);
+    SH_CHECK(back && back.value().story == "cybil_story:main" && back.value() == hers);
+    std::string bad = her_json;
+    bad.replace(bad.find("\"cybil_story:main\""), 18, "3");
+    SH_CHECK(!from_json(bad));
+
+    // The running record carries it both ways.
+    sh::game::SaveRecord live{};
+    live.story = "cybil_story:main";
+    SH_CHECK(from_live_state(live, NameTable{}).story == "cybil_story:main");
+    Warnings warnings;
+    const auto to_live = to_live_state(hers, NameTable{}, warnings);
+    SH_CHECK(to_live && to_live.value().story == "cybil_story:main");
+
+    const fs::path dir = fresh_dir("sh_save_story");
+    SaveStore store(dir / ".savegames");
+    SlotRecord a;
+    a.summary = record_of(9, 4).summary;
+    a.state = own_json;
+    SlotRecord b;
+    b.summary = record_of(9, 5).summary;
+    b.state = her_json;
+    SH_CHECK(store.write(0, a) && store.write(0, b));
+    const std::vector<SaveEntry> list = store.list();
+    SH_CHECK(list.size() == 2 && list[0].number == 2 && list[0].story == "cybil_story:main" && list[1].story.empty());
+    const auto read = from_json(store.read(2).record.state);
+    SH_CHECK(read && read.value().story == "cybil_story:main");
+}
+
 // Versions compare by their numbers; what follows the numbers does not count; a save that does not say is older
 // than everything, a version that does not parse is taken for a newer game's.
 SH_TEST(save_version_comparison) {

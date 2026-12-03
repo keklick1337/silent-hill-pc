@@ -130,6 +130,7 @@ const TextKey kTextKeys[] = {
     {"newer_line", &SaveScreenTexts::newer_line},
     {"newer_refused", &SaveScreenTexts::newer_refused},
     {"newer_data", &SaveScreenTexts::newer_data},
+    {"story_line", &SaveScreenTexts::story_line},
 };
 
 template <class K, std::size_t N>

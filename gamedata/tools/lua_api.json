@@ -4328,6 +4328,26 @@
     "sh.sound.fade": {
       "signature": "sh.sound.fade(sound, level[, seconds[, stop]]) -> bool",
       "description": "Moves a sound that plays a file (a \"file\" entry of sounds/*.json, or sh.sound.swap) to level of its volume (0 silent, 1 as it plays, up to 4) over seconds (0 or left out: at once), evenly in the mix, so there is no step in what is heard; with stop it ends when it gets there. A sound that is not playing keeps the level for its next play: sh.sound.fade(name, 0), sh.sound.play(name, 0, 0), sh.sound.fade(name, 1, 1.5) is a fade-in from silence. True when the sound was playing. The game's bank sounds are not changed. Example: sh.sound.fade(\"mymod:hum\", 0, 2.0, true)."
+    },
+    "sh.story.active": {
+      "signature": "sh.story.active() -> id or nil",
+      "description": "The story of the game played: a mod's story id (\"cybil_story:main\", mod.json \"stories\"), nil for the game's own. Kept by every save and load."
+    },
+    "sh.story.is": {
+      "signature": "sh.story.is(id) -> bool",
+      "description": "True when the game played is that story; a short name from a mod's script is that mod's story (\"main\"), nil or \"\" the game's own."
+    },
+    "sh.story.list": {
+      "signature": "sh.story.list() -> stories",
+      "description": "The stories of the enabled mods in load order: {id, mod, title (text key), start (its hook event), start_map, start_point, opening_movie}."
+    },
+    "sh.story.new_game": {
+      "signature": "sh.story.new_game([{story, difficulty, map, point, opening_movie}]) -> true or false, error",
+      "description": "Inside a story's start (its story.start event) begins the story's new game at once, without the game's difficulty list; difficulty is \"easy\", \"normal\" (default) or \"hard\", the other keys default to the story's declaration."
+    },
+    "sh.story.set": {
+      "signature": "sh.story.set(id or nil) -> true or false, error",
+      "description": "Makes the game played a story of the calling mod (a save made before the mod declared its story, recognised by the mod's own flags); nil gives the mod's story back to the game's own."
     }
   }
 }

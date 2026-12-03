@@ -50,6 +50,8 @@ struct SaveScreenTexts {
     // read at all.
     std::string newer_line = "ui.save.newer_line", newer_refused = "ui.save.newer_refused",
                 newer_data = "ui.save.newer_data";
+    // A save of a mod's story: the line under the list ({story} is the story's title).
+    std::string story_line = "ui.save.story_line";
 };
 
 // The device the delete hint is for: the keyboard and mouse, a touch screen, a pad (the one used last).

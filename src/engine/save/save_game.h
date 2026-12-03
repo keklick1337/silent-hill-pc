@@ -95,6 +95,9 @@ struct GameOptions {
 };
 
 struct SaveGame {
+    // The story of the game: a mod's id ("cybil_story:main"); empty: the game's own, and the key stays out of the JSON.
+    std::string story;
+
     // Where.
     Ref map;
     int room = 0;

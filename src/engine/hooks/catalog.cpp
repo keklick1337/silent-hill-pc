@@ -6,7 +6,11 @@ namespace sh::hooks {
 
 namespace {
 
-constexpr FieldInfo kNewGame[] = {{"difficulty", "string", false, "easy, normal or hard"}};
+constexpr FieldInfo kNewGame[] = {
+    {"difficulty", "string", false, "easy, normal or hard"},
+    {"story", "string", false, "the story of the new game (a mod's, mod.json \"stories\"); \"\" for the game's own"},
+};
+constexpr FieldInfo kStory[] = {{"story", "string", false, "the story's id, e.g. cybil_story:main"}};
 constexpr FieldInfo kSlot[] = {
     {"slot", "int", false, "save number (0 when a save writes a new entry); the quick slot (1..) of a quick save"},
     {"quick", "bool", false, "an instant quick save (quick_save_instant), not a save of the list"},
@@ -89,6 +93,8 @@ constexpr std::array kEvents = {
     EventInfo{"game.boot", false, std::span<const FieldInfo>{}, "the game and mod scripts were loaded"},
     EventInfo{"game.new_game", false, kNewGame, "a new game starts, before its first map loads"},
     EventInfo{"game.load", false, kSlot, "a save was read, before its map loads"},
+    EventInfo{"story.start", true, kStory,
+              "a mod's story was chosen for a new game (the story's start); cancel keeps the title on the choice"},
     EventInfo{"game.save", false, kSlot, "before a save is written"},
     EventInfo{"game.quick_save", true, kQuickKey,
               "the quick save key opens the save screen, or saves at once (instant); cancel does neither"},

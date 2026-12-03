@@ -2,7 +2,8 @@
 
 // The title menu game state: the entry list (load, continue, new game,
 // options, exit) with its visibility rules, the selection and its wrap, the exit confirmation, the
-// difficulty picker, the hand-off to the chosen game state and the idle timer
+// story choice of a new game (only while mods declare stories), the difficulty picker, the hand-off to the chosen
+// game state and the idle timer
 // that starts the attract demo or the intro movie. The entries, their labels, sounds and target states and the
 // layout are data (gamedata/menu/title_menu.json); the host owns the game objects (pad, mouse, saves, fades,
 // loading, text drawing).
@@ -140,6 +141,18 @@ public:
     virtual const char* difficulty_label(int index) const = 0;
     virtual int difficulty_default() const = 0;
     virtual void start_new_game(int difficulty) = 0;  // the new savegame and the map load
+    // Stories of mods (mod.json "stories"). With none the new game goes to the difficulty list as the original;
+    // with some, a choice comes first: row 0 the game's own story, rows 1.. the mods'.
+    virtual int story_count() const { return 0; }                      // the mods' stories
+    virtual const char* story_label(int /*row*/) const { return ""; }  // translated text of a row of the choice
+    enum class StoryStart : std::uint8_t { Difficulty, Started, Refused };
+    // Story `story` (1..) was chosen: its start runs. Difficulty: the game's difficulty list follows; Started: the
+    // start began the new game itself; Refused: the start declined, the choice stays.
+    virtual StoryStart start_story(int /*story*/) { return StoryStart::Difficulty; }
+    // The new game of story `story` (1..) on `difficulty`, from the difficulty list.
+    virtual void start_story_game(int /*story*/, int difficulty) { start_new_game(difficulty); }
+    // The story's new game goes to its map without the opening movie (the entry's next_alt).
+    virtual bool skip_opening_movie() const { return false; }
     virtual void load_movie_stream() = 0;
     virtual int file_queue_length() = 0;
     virtual void quit() = 0;
@@ -163,7 +176,7 @@ public:
 
 class TitleMenu {
 public:
-    enum class State : std::uint8_t { Start, Main, LoadGame, Difficulty, NewGameStart };
+    enum class State : std::uint8_t { Start, Main, LoadGame, StoryChoice, Difficulty, NewGameStart };
 
     void set_data(TitleMenuData data);
     const TitleMenuData& data() const { return data_; }
@@ -181,6 +194,7 @@ public:
     int selected() const { return selected_; }
     std::uint32_t visible() const { return visible_; }
     int difficulty() const { return difficulty_; }
+    int story() const { return story_; }  // the story choice's row (0: the game's own)
     int previous_saves() const { return previous_saves_; }
     int skip_step() const { return skip_step_; }
     bool confirm_open() const { return confirm_open_; }
@@ -201,6 +215,10 @@ private:
     int confirm_hover(const TitleHost& host, const TitleMouse& m) const;
     void mouse_rows(TitleHost& host);
     void pick(TitleHost& host);
+    void story_frame(TitleHost& host, bool demo);
+    void begin_new_game(TitleHost& host);
+    // Mouse rows of a list under the menu (story choice, difficulties): hover moves `current`, a click confirms.
+    void list_mouse(TitleHost& host, int rows, int& current);
     void difficulty_frame(TitleHost& host, bool demo);
     void hand_off(TitleHost& host);
     void idle_timer(TitleHost& host, bool demo);
@@ -208,10 +226,11 @@ private:
     void draw_rows(TitleHost& host) const;
     void draw_confirm(TitleHost& host) const;
     void draw_difficulty(TitleHost& host) const;
+    void draw_stories(TitleHost& host) const;
     int half_width(const TitleHost& host, const char* label) const;
     int pitch() const;
     int lead() const;
-    int difficulty_top(const TitleHost& host) const;
+    int difficulty_top(int rows) const;
 
     TitleMenuData data_;
     bool touch_ = false;  // TitleHost::touch_screen of the frame
@@ -219,6 +238,9 @@ private:
     int selected_ = 2;
     std::uint32_t visible_ = 0;
     int difficulty_ = 1;
+    int story_ = 0;
+    // A story's start began the new game: the fade shows the choice, not the difficulty list.
+    bool started_from_choice_ = false;
     bool difficulty_from_data_ = false;
     int previous_saves_ = 0;
     int skip_step_ = 0;

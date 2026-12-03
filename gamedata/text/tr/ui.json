@@ -158,11 +158,13 @@
     "ui.save.save_count": "Kayıt",
     "ui.save.save_failed": "Kayıt başarısız!",
     "ui.save.saved": "Kayıt tamamlandı.",
+    "ui.save.story_line": "Hikaye: {story}",
     "ui.save.time": "Süre",
     "ui.save.yes": "Evet",
     "ui.save.quick_off": "Hızlı kayıt kapalı: Ayarlar > Oynanış > Anında hızlı kayıt.",
     "ui.gpu.no_vulkan.title": "Grafik desteklenmiyor",
     "ui.gpu.no_vulkan": "Bu cihazın grafik sürücüsü Vulkan'ı oyunun ihtiyaç duyduğu şekilde desteklemiyor, bu yüzden oyun başlatılamıyor.",
-    "ui.gpu.preparing_shaders": "Gölgelendiriciler hazırlanıyor… %{percent}"
+    "ui.gpu.preparing_shaders": "Gölgelendiriciler hazırlanıyor… %{percent}",
+    "ui.title.main_story": "ANA HİKAYE"
   }
 }

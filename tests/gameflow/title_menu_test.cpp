@@ -68,6 +68,22 @@ public:
     }
     int difficulty_default() const override { return difficulty_default_index; }
     void start_new_game(int d) override { log.push_back("new game " + std::to_string(d)); }
+    int stories = 0;
+    StoryStart story_answer = StoryStart::Difficulty;
+    bool skip_movie = false;
+    int story_count() const override { return stories; }
+    const char* story_label(int row) const override {
+        static const char* const kLabels[] = {"MAIN_STORY", "STORY_ONE", "STORY_TWO"};
+        return kLabels[row];
+    }
+    StoryStart start_story(int story) override {
+        log.push_back("start story " + std::to_string(story));
+        return story_answer;
+    }
+    void start_story_game(int story, int d) override {
+        log.push_back("story game " + std::to_string(story) + " " + std::to_string(d));
+    }
+    bool skip_opening_movie() const override { return skip_movie; }
     void load_movie_stream() override { log.push_back("stream"); }
     int file_queue_length() override { return queue; }
     void quit() override { log.push_back("quit"); }
@@ -309,4 +325,108 @@ SH_TEST(title_menu_mouse_hover_and_click) {
     h.m.y = 244;  // OPTION row
     t.frame(h);
     SH_CHECK(has(h.log, "options"));
+}
+
+// Stories of mods: START asks which story first (row 0 the game's own); the game's own goes on as without mods.
+SH_TEST(title_menu_story_choice_main_story_is_the_original) {
+    gf::TitleMenu t = menu();
+    Host h;
+    h.stories = 2;
+    t.frame(h);
+    h.tap(&gf::TitlePad::enter);
+    t.frame(h);
+    SH_CHECK(t.state() == gf::TitleMenu::State::StoryChoice && t.story() == 0);
+    SH_CHECK(has(h.log, "text MAIN_STORY") && has(h.log, "text STORY_ONE") && has(h.log, "text STORY_TWO"));
+    h.tap(&gf::TitlePad::enter);
+    t.frame(h);
+    SH_CHECK(t.state() == gf::TitleMenu::State::Difficulty);
+    // Cancel on the difficulty list goes back to the choice, and from there to the menu.
+    h.tap(&gf::TitlePad::cancel);
+    t.frame(h);
+    SH_CHECK(t.state() == gf::TitleMenu::State::StoryChoice);
+    h.tap(&gf::TitlePad::enter);
+    t.frame(h);
+    h.tap(&gf::TitlePad::enter);
+    h.log.clear();
+    t.frame(h);
+    SH_CHECK(has(h.log, "new game 1") && t.state() == gf::TitleMenu::State::NewGameStart);
+    h.p = gf::TitlePad{};
+    h.fade_done = true;
+    h.log.clear();
+    t.frame(h);
+    SH_CHECK((h.log == std::vector<std::string>{"finish", "place", "state MovieOpening"}));
+}
+
+SH_TEST(title_menu_story_choice_mod_story) {
+    gf::TitleMenu t = menu();
+    Host h;
+    h.stories = 2;
+    h.skip_movie = true;
+    t.frame(h);
+    h.tap(&gf::TitlePad::enter);
+    t.frame(h);
+    h.tap(&gf::TitlePad::up);  // wraps to the last story
+    t.frame(h);
+    SH_CHECK(t.story() == 2);
+    h.tap(&gf::TitlePad::up);
+    t.frame(h);
+    SH_CHECK(t.story() == 1);
+    // The start leaves it to the game: the difficulty list, then the story's new game.
+    h.tap(&gf::TitlePad::enter);
+    t.frame(h);
+    SH_CHECK(has(h.log, "start story 1") && t.state() == gf::TitleMenu::State::Difficulty);
+    h.tap(&gf::TitlePad::down);
+    t.frame(h);
+    h.tap(&gf::TitlePad::enter);
+    h.log.clear();
+    t.frame(h);
+    SH_CHECK(has(h.log, "story game 1 2") && !has(h.log, "new game 2"));
+    h.p = gf::TitlePad{};
+    h.fade_done = true;
+    h.log.clear();
+    t.frame(h);
+    SH_CHECK((h.log == std::vector<std::string>{"finish", "place", "state MainLoadScreen"}));
+}
+
+SH_TEST(title_menu_story_start_begins_or_declines) {
+    gf::TitleMenu t = menu();
+    Host h;
+    h.stories = 1;
+    h.story_answer = gf::TitleHost::StoryStart::Refused;
+    t.frame(h);
+    h.tap(&gf::TitlePad::enter);
+    t.frame(h);
+    h.tap(&gf::TitlePad::down);
+    t.frame(h);
+    h.tap(&gf::TitlePad::enter);
+    h.log.clear();
+    t.frame(h);
+    SH_CHECK(has(h.log, "start story 1") && has(h.log, "sound menu_cancel"));
+    SH_CHECK(t.state() == gf::TitleMenu::State::StoryChoice);
+    // A start that began the new game itself: no difficulty list, straight to the fade.
+    h.story_answer = gf::TitleHost::StoryStart::Started;
+    h.tap(&gf::TitlePad::enter);
+    h.log.clear();
+    t.frame(h);
+    SH_CHECK(t.state() == gf::TitleMenu::State::NewGameStart);
+    SH_CHECK((std::vector<std::string>(h.log.begin(), h.log.begin() + 4) ==
+              std::vector<std::string>{"start story 1", "stream", "sound menu_start_game", "fade out"}));
+    h.p = gf::TitlePad{};
+    h.fade_done = true;
+    t.frame(h);
+    SH_CHECK(has(h.log, "state MovieOpening"));
+}
+
+// Skipping to the game with stories installed plays the game's own story.
+SH_TEST(title_menu_story_choice_skip_to_game) {
+    gf::TitleMenu t = menu();
+    Host h;
+    h.stories = 1;
+    h.skip = true;
+    t.frame(h);  // START
+    h.p = gf::TitlePad{};
+    t.frame(h);  // the game's own story
+    h.p = gf::TitlePad{};
+    t.frame(h);  // NORMAL
+    SH_CHECK(has(h.log, "new game 1") && !has(h.log, "start story 1"));
 }

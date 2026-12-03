@@ -8,6 +8,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace sh::game {
@@ -65,6 +66,9 @@ struct SaveRecord {
     // words as the flags handed out need (it grows on a set). Saves keep flags by name: these bits are run-time
     // numbers, written nowhere.
     std::vector<std::uint32_t> extra_flags;
+    // The story the game belongs to: a mod's ("cybil_story:main", mod.json "stories"), empty for the game's own.
+    // Set by the story's new game, kept by every save and load of the record.
+    std::string story;
 
     bool operator==(const SaveRecord&) const = default;
 

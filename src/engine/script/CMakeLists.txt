@@ -20,6 +20,7 @@ add_library(sh_script STATIC
     bind_mods.cpp
     bind_player.cpp
     bind_sound.cpp
+    bind_story.cpp
     bind_timers.cpp
     bind_world.cpp
     bind_world_pickups.cpp

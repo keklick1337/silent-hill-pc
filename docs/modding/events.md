@@ -38,8 +38,9 @@ Units as in the rest of the API: positions Q12 (4096 = 1 m, Y grows downwards), 
 | Event | C | Fields | When |
 | --- | --- | --- | --- |
 | `game.boot` | | — | the scripts of the game and the mods are loaded |
-| `game.new_game` | | `difficulty` (`"easy"`, `"normal"`, `"hard"`) | a new game, before the first map |
+| `game.new_game` | | `difficulty` (`"easy"`, `"normal"`, `"hard"`), `story` (the new game's story, `""` for the game's own) | a new game, before the first map |
 | `game.load` | | `slot`, `quick` | a save was read, before its map loads |
+| `story.start` | C | `story` | a mod's story was chosen on the new game's story choice (its `start` in `mod.json` may name another event). A handler may begin the new game with `sh.story.new_game{...}`; without one the game's difficulty list follows. Cancelled: the choice stays ([mod-json.md](mod-json.md#stories)) |
 | `game.save` | | `slot` (0 for a new entry), `quick` | before a save is written |
 | `game.quick_save` | C | `map`, `instant` | the quick save key. Cancelled: no screen and no save |
 | `game.quick_load` | C | `map`, `instant` | the quick load key. Cancelled: no screen and no load |

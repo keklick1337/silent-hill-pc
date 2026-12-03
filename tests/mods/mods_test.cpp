@@ -4,6 +4,7 @@
 #include "engine/mods/mods_admin.h"
 #include "engine/mods/registry.h"
 #include "engine/mods/semver.h"
+#include "engine/mods/stories.h"
 #include "framework/mod_fixture.h"
 #include "framework/sh_test.h"
 
@@ -201,6 +202,69 @@ SH_TEST(mods_manifest_json_errors) {
 
     const ManifestResult escape = parse_manifest_json(R"({"id": "x", "version": "1", "icon": "../../etc"})", "x");
     SH_CHECK(escape.manifest && escape.manifest->icon.empty());
+}
+
+// Stories (mod.json "stories"): ids in the mod's namespace, the start's defaults, what is refused.
+SH_TEST(mods_manifest_stories) {
+    const ManifestResult r = parse_manifest_json(R"({"id": "cybil_story", "version": "1.0.0", "stories": [
+        {"id": "main", "title": "cybil_story:story.title", "start_map": "map2_s00", "opening_movie": false,
+         "load_boot": "stories/main/load_boot.json", "description": "notes"},
+        {"id": "cybil_story:epilogue", "title": "cybil_story:story.epilogue", "start": "cybil_story:epilogue",
+         "start_point": 3}]})",
+                                                 "cybil_story");
+    SH_CHECK(r.errors.empty() && r.warnings.empty() && r.manifest.has_value());
+    const std::vector<StoryDecl>& s = r.manifest->stories;
+    SH_CHECK(s.size() == 2);
+    SH_CHECK(s[0].id == "cybil_story:main" && s[0].title == "cybil_story:story.title" && s[0].start.empty());
+    SH_CHECK(s[0].start_map == "map2_s00" && !s[0].opening_movie && s[0].start_point == -1);
+    SH_CHECK(s[0].load_boot == "stories/main/load_boot.json");
+    SH_CHECK(s[1].id == "cybil_story:epilogue" && s[1].start == "cybil_story:epilogue" && s[1].start_point == 3 &&
+             s[1].opening_movie && s[1].start_map.empty());
+    // Written back and read again: the same stories.
+    const ManifestResult again = parse_manifest_json(write_manifest_json(*r.manifest), "cybil_story");
+    SH_CHECK(again.manifest && again.manifest->stories == s);
+
+    const auto refused = [](std::string_view stories) {
+        return !parse_manifest_json(R"({"id": "m", "version": "1", "stories": )" + std::string(stories) + "}", "m")
+                    .manifest.has_value();
+    };
+    SH_CHECK(refused(R"([{"id": "main"}])"));                                              // no title
+    SH_CHECK(refused(R"([{"title": "m:t"}])"));                                            // no id
+    SH_CHECK(refused(R"([{"id": "other:main", "title": "m:t"}])"));                        // another mod's namespace
+    SH_CHECK(refused(R"([{"id": "a b", "title": "m:t"}])"));                               // not a name
+    SH_CHECK(refused(R"([{"id": "a", "title": "m:t"}, {"id": "m:a", "title": "m:u"}])"));  // twice
+    SH_CHECK(refused(R"([{"id": "a", "title": "m:t", "load_boot": "../x.json"}])"));
+    SH_CHECK(refused(R"([{"id": "a", "title": "m:t", "opening_movie": "no"}])"));
+    SH_CHECK(refused(R"({"id": "a"})"));
+    const ManifestResult extra =
+        parse_manifest_json(R"({"id": "m", "version": "1", "stories": [{"id": "a", "title": "m:t", "x": 1}]})", "m");
+    SH_CHECK(extra.manifest && has(extra.warnings, "unknown key 'stories.x'"));
+
+    // The stories of the running mods in load order, each mod's in its own order; a mod without any adds none.
+    ResolvedMod first;
+    first.candidate.manifest = *r.manifest;
+    first.candidate.root = "/mods/cybil_story";
+    ResolvedMod plain;
+    plain.candidate.manifest.id = "hd_harry";
+    ResolvedMod last;
+    last.candidate.manifest.id = "m";
+    last.candidate.manifest.stories.push_back(StoryDecl{"m:a", "m:t", "", "", -1, true, ""});
+    const std::vector<Story> all = stories_of({&first, &plain, &last});
+    SH_CHECK(all.size() == 3 && all[0].decl.id == "cybil_story:main" && all[0].mod == "cybil_story" &&
+             all[0].root == fs::path("/mods/cybil_story") && all[2].decl.id == "m:a" && all[2].mod == "m");
+    SH_CHECK(story_start_event(all[0]) == "story.start" && story_start_event(all[1]) == "cybil_story:epilogue");
+
+    // A script asks for the new game only while the story's start runs.
+    StoryStart start;
+    std::string error;
+    SH_CHECK(!start.request(StoryNewGame{}, error) && !error.empty());
+    start.begin("cybil_story:main");
+    StoryNewGame game;
+    game.difficulty = 1;
+    SH_CHECK(start.request(game, error));
+    start.end();
+    const std::optional<StoryNewGame> taken = start.take();
+    SH_CHECK(taken && taken->story == "cybil_story:main" && taken->difficulty == 1 && !start.take());
 }
 
 SH_TEST(mods_manifest_legacy_cfg) {

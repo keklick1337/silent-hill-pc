@@ -65,6 +65,7 @@ GROUPS = {
     "sh.save": "Values kept in the save.",
     "sh.screen": "Full-screen pictures, fades, the staff roll.",
     "sh.sound": "Sounds by registry name: playing, positions, the sound driver.",
+    "sh.story": "The stories of mods and the story of the game played ([mod-json.md](mod-json.md#stories)).",
     "sh.timer": "The game's timers.",
     "sh.world": "The loaded world: ground, rays, walkable points, pickups, effect slots.",
 }

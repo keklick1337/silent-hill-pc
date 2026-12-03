@@ -178,6 +178,7 @@ SlotDescription SaveStore::describe_state(const SaveGame& game) const {
     d.play_time_seconds = game.play_time / 4096.0;
     d.next_fear = game.next_fear;
     d.save_count = game.save_count;
+    d.story = game.story;
     return d;
 }
 
@@ -320,6 +321,7 @@ std::vector<SaveEntry> SaveStore::list() const {
                                                        meta->data.size()));
                 e.game_version = game_version_of_meta(
                     std::string_view(reinterpret_cast<const char*>(meta->data.data()), meta->data.size()));
+                e.story = string_member(doc.value(), "story");
             }
         }
         out.push_back(std::move(e));
@@ -519,6 +521,9 @@ std::string describe(const SlotDescription& d, int number, int quick_index) {
     w.key("play_time_seconds").value_shortest(d.play_time_seconds);
     w.member("save_count", d.save_count);
     w.member("next_fear", d.next_fear);
+    if (!d.story.empty()) {
+        w.member("story", d.story);
+    }
     if (d.mods) {
         w.key("mods").begin_array();
         for (const SavedMod& mod : *d.mods) {

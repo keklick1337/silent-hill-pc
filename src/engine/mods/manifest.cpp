@@ -160,6 +160,66 @@ public:
         }
     }
 
+    // "stories": [{"id", "title", "start", "start_map", "start_point", "opening_movie", "load_boot"}, ...]. Ids stay
+    // as written here; the caller puts the mod's namespace on them once the id is known.
+    void stories(const json::Value& v, std::vector<StoryDecl>& dst) {
+        if (!v.is_array()) {
+            error("stories must be a list of objects" + at(v));
+            return;
+        }
+        for (const json::Value& item : v.array()) {
+            if (!item.is_object()) {
+                error("stories must hold objects" + at(item));
+                continue;
+            }
+            StoryDecl s;
+            bool ok = true;
+            for (const json::Value::Member& member : item.members()) {
+                const std::string key = "stories." + member.first;
+                const json::Value& f = member.second;
+                if (member.first == "id") {
+                    ok = string(f, key, s.id) && ok;
+                } else if (member.first == "title") {
+                    ok = string(f, key, s.title) && ok;
+                } else if (member.first == "start") {
+                    ok = string(f, key, s.start) && ok;
+                } else if (member.first == "start_map") {
+                    ok = string(f, key, s.start_map) && ok;
+                } else if (member.first == "start_point") {
+                    if (!f.is_integer() || f.integer() < 0 || f.integer() > 255) {
+                        error(key + " must be a map point number from 0 to 255" + at(f));
+                        ok = false;
+                    } else {
+                        s.start_point = static_cast<int>(f.integer());
+                    }
+                } else if (member.first == "opening_movie") {
+                    if (!f.is_bool()) {
+                        error(key + " must be true or false" + at(f));
+                        ok = false;
+                    } else {
+                        s.opening_movie = f.boolean();
+                    }
+                } else if (member.first == "load_boot") {
+                    if (string(f, key, s.load_boot) && !inside_path(s.load_boot)) {
+                        error(key + " '" + s.load_boot + "' must be a path inside the mod folder" + at(f));
+                        ok = false;
+                    }
+                } else if (member.first == "description" || member.first.starts_with('_')) {
+                    // Notes for people.
+                } else {
+                    warn("unknown key '" + key + "' ignored" + at(f));
+                }
+            }
+            if (s.id.empty() || s.title.empty()) {
+                error("a story needs an \"id\" and a \"title\" (a text key)" + at(item));
+                ok = false;
+            }
+            if (ok) {
+                dst.push_back(std::move(s));
+            }
+        }
+    }
+
 private:
     std::string file_;
     ManifestResult& out_;
@@ -277,6 +337,8 @@ ManifestResult parse_manifest_json(std::string_view text, std::string_view folde
                 }
             }
             std::erase_if(m.replace, [](const std::string& p) { return p.empty(); });
+        } else if (key == "stories") {
+            r.stories(v, m.stories);
         } else if (key == "icon") {
             r.image(v, key, m.icon);
         } else if (key == "preview") {
@@ -312,6 +374,27 @@ ManifestResult parse_manifest_json(std::string_view text, std::string_view folde
     }
     if (m.name.empty()) {
         m.name = m.id;
+    }
+    // A story's id is in the mod's namespace: "main" or "<mod id>:main".
+    for (StoryDecl& s : m.stories) {
+        const std::size_t colon = s.id.find(':');
+        if (colon != std::string::npos && s.id.substr(0, colon) != m.id) {
+            r.error("story '" + s.id + "' is not in the mod's namespace '" + m.id + ":'");
+            continue;
+        }
+        const std::string name = colon == std::string::npos ? s.id : s.id.substr(colon + 1);
+        if (!valid_mod_id(name)) {
+            r.error("story '" + s.id + "': the name after the mod id must be letters, digits, '_', '-', '.'");
+            continue;
+        }
+        s.id = m.id + ":" + name;
+    }
+    for (std::size_t i = 0; i < m.stories.size(); ++i) {
+        for (std::size_t j = 0; j < i; ++j) {
+            if (m.stories[i].id == m.stories[j].id) {
+                r.error("story '" + m.stories[i].id + "' is declared twice");
+            }
+        }
     }
     if (out.errors.empty()) {
         out.manifest = std::move(m);
@@ -448,6 +531,21 @@ std::string write_manifest_json(const Manifest& m) {
         w.key("replace").begin_array();
         for (const std::string& p : m.replace) {
             w.value(p);
+        }
+        w.end_array();
+    }
+    if (!m.stories.empty()) {
+        w.key("stories").begin_array();
+        for (const StoryDecl& s : m.stories) {
+            w.begin_object();
+            w.member("id", s.id);
+            w.member("title", s.title);
+            if (!s.start.empty()) w.member("start", s.start);
+            if (!s.start_map.empty()) w.member("start_map", s.start_map);
+            if (s.start_point >= 0) w.member("start_point", s.start_point);
+            if (!s.opening_movie) w.member("opening_movie", false);
+            if (!s.load_boot.empty()) w.member("load_boot", s.load_boot);
+            w.end_object();
         }
         w.end_array();
     }

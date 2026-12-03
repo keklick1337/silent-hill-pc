@@ -141,6 +141,7 @@
     "ui.save.quick_not_now": "Сейчас быстро сохранить нельзя.",
     "ui.save.quick_saved": "Быстрое сохранение сделано.",
     "ui.save.save_count": "Сохр.",
+    "ui.save.story_line": "История: {story}",
     "ui.save.time": "Время",
     "ui.save.yes": "Да",
     "ui.save.quick_off": "Быстрое сохранение выключено: Настройки > Игровой процесс > Мгновенное сохранение.",
@@ -148,6 +149,7 @@
     "ui.save.location.motel": "Мотель",
     "ui.gpu.no_vulkan.title": "Графика не поддерживается",
     "ui.gpu.no_vulkan": "Графический драйвер этого устройства не поддерживает Vulkan так, как нужно игре, поэтому игра не может запуститься.",
-    "ui.gpu.preparing_shaders": "Подготовка шейдеров… {percent}%"
+    "ui.gpu.preparing_shaders": "Подготовка шейдеров… {percent}%",
+    "ui.title.main_story": "ОСНОВНАЯ ИСТОРИЯ"
   }
 }

@@ -8,6 +8,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <iterator>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -37,6 +40,7 @@
 #include "engine/game_state/game_state_ui.h"
 #include "engine/loader/queue/disc_files.h"
 #include "engine/mods/data_reload.h"
+#include "engine/mods/stories.h"
 
 extern "C" {
 const char* PcPort_GetGameDataPath(void);
@@ -108,6 +112,41 @@ struct LoadBootParams {
         return params;
     }
 };
+
+// The map entry of the game played: a mod's story with a "load_boot" file of its own takes that file's start loadout
+// (and its tutorial maps, the game's when it names none); every other game the game's.
+const gf::MapEntryParams& map_entry_params() {
+    const gf::MapEntryParams& game = LoadBootParams::get().map_entry;
+    const std::string& id = save_record().story;
+    const sh::mods::Story* story = id.empty() ? nullptr : sh::mods::find_story(id);
+    if (story == nullptr || story->decl.load_boot.empty()) {
+        return game;
+    }
+    static std::map<std::string, gf::MapEntryParams> cache;
+    static std::uint32_t cache_epoch = sh::mods::kNeverRead;
+    if (sh::mods::data_stale(cache_epoch)) {
+        cache.clear();
+    }
+    if (const auto it = cache.find(id); it != cache.end()) {
+        return it->second;
+    }
+    gf::MapEntryParams params = game;
+    const std::filesystem::path file = story->root / story->decl.load_boot;
+    std::ifstream in(file, std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    if (!in.is_open()) {
+        SH_ERR("[BOOT] story %s: %s cannot be read (the game's start loadout)", id.c_str(), file.string().c_str());
+    } else if (const sh::Result<gf::MapEntryParams> m = gf::MapEntryParams::parse(text); !m) {
+        SH_ERR("[BOOT] story %s: %s: %s (the game's start loadout)", id.c_str(), story->decl.load_boot.c_str(),
+               m.error().c_str());
+    } else {
+        params = m.value();
+        if (params.tutorial_maps.empty()) {
+            params.tutorial_maps = game.tutorial_maps;
+        }
+    }
+    return cache.emplace(id, std::move(params)).first->second;
+}
 
 // True only when every slot holds the empty marker: the slot count carries no occupancy (a reset leaves it at 8
 // with all slots empty, the player info clamps it to 8..40 whatever is held).
@@ -220,7 +259,7 @@ void sh::app::view::map_load(int mapIdx) {
     // force_enemy_spawn (gameplay change, off by default) and the starting loadout of a New Game booted straight
     // onto a map.
     MapEntryHost entry;
-    const gf::MapEntryParams& params = LoadBootParams::get().map_entry;
+    const gf::MapEntryParams& params = map_entry_params();
     gf::map_entry_spawn_gate(entry, mapIdx, params);
     gf::map_entry_start_loadout(entry, mapIdx, params);
 

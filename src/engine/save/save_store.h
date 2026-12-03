@@ -46,6 +46,7 @@ struct SlotDescription {
     double play_time_seconds = 0;
     bool next_fear = false;
     int save_count = 0;
+    std::string story;  // the story of the game (SaveGame::story); empty: the game's own, no "story" key
     // The mods the save was made with; none: the save does not say (it keeps the "mods" key out of META).
     std::optional<std::vector<SavedMod>> mods;
     // When the save was made ("2026-11-06T14:30:00Z"); empty: now.
@@ -102,6 +103,7 @@ struct SaveEntry {
     double play_time_seconds = 0;
     std::optional<std::vector<SavedMod>> mods;  // as SlotRecord::mods
     std::string game_version;                   // as SlotRecord::game_version
+    std::string story;                          // META "story": a mod's story; empty: the game's own
     // Damaged only: the file is of a save format later than this build reads, so a newer game made it. Nothing in
     // it is read; the list says so instead of calling it damaged.
     bool newer_format = false;

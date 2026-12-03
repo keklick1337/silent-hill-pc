@@ -216,9 +216,8 @@ int TitleMenu::lead() const {
                                                       : data_.layout.hover_lead;
 }
 
-// The taller touch rows of the difficulty list end no lower than the menu's last row.
-int TitleMenu::difficulty_top(const TitleHost& host) const {
-    const int rows = host.difficulty_count();
+// The taller touch rows of the difficulty list (and the story choice) end no lower than the menu's last row.
+int TitleMenu::difficulty_top(int rows) const {
     if (!touch_ || rows <= 0) return data_.layout.difficulty_y;
     return std::min(data_.layout.difficulty_y, data_.layout.last_row_y - (rows - 1) * pitch());
 }
@@ -269,6 +268,9 @@ void TitleMenu::frame(TitleHost& host) {
         break;
     case State::Main:
         main_frame(host, demo);
+        break;
+    case State::StoryChoice:
+        story_frame(host, demo);
         break;
     case State::Difficulty:
         difficulty_frame(host, demo);
@@ -525,7 +527,10 @@ void TitleMenu::pick(TitleHost& host) {
         break;
     case TitleEntryKind::NewGame:
         host.fade_reset();
-        state_ = State::Difficulty;
+        story_ = 0;
+        started_from_choice_ = false;
+        // Stories of mods: the choice of the story comes first; without any the difficulty list, as the original.
+        state_ = host.story_count() > 0 ? State::StoryChoice : State::Difficulty;
         break;
     case TitleEntryKind::Options:
         host.load_options_screen();
@@ -534,6 +539,96 @@ void TitleMenu::pick(TitleHost& host) {
         host.quit();
         quit_ = true;
         break;
+    }
+}
+
+void TitleMenu::list_mouse(TitleHost& host, int rows, int& current) {
+    const TitleMouse m = host.mouse();
+    if (m.in_view) {
+        const int pitch = this->pitch();
+        for (int i = 0; i < rows; ++i) {
+            const int top = difficulty_top(rows) + i * pitch - lead();
+            if (m.y < top || m.y >= top + pitch) {
+                continue;
+            }
+            if (m.left) {
+                current = i;
+                host.press_enter();
+            } else if (m.moved && current != i) {
+                current = i;
+                host.play_sound(data_.sounds.move);
+            }
+            break;
+        }
+    }
+    if (m.right) {
+        host.press_cancel();
+    }
+}
+
+// The new game is under way (the difficulty list confirmed, or a story's start began it): the opening movie's stream,
+// the start sound and the fade; hand_off goes on once the fade is over.
+void TitleMenu::begin_new_game(TitleHost& host) {
+    host.load_movie_stream();
+    host.play_sound(data_.sounds.start_game);
+    host.fade_out();
+    state_ = State::NewGameStart;
+}
+
+void TitleMenu::story_frame(TitleHost& host, bool demo) {
+    if (demo) {
+        demo_tick(host);
+    }
+    const int rows = host.story_count() + 1;
+    list_mouse(host, rows, story_);
+
+    TitlePad p = host.pad();
+    if (p.up || p.down || p.enter || p.cancel) {
+        host.stay_in_title();
+        if (host.state_step() != 1) {
+            host.set_state_step(1);
+            host.reset_file_queue();
+        }
+    }
+    if (p.up) {
+        story_ = story_ > 0 ? story_ - 1 : rows - 1;
+    }
+    if (p.down) {
+        story_ = story_ < rows - 1 ? story_ + 1 : 0;
+    }
+    if (p.up || p.down) {
+        host.play_sound(data_.sounds.move);
+    }
+    // Skipping to the game plays the game's own story.
+    if (skip_step_ == 2) {
+        story_ = 0;
+        host.press_enter();
+    }
+
+    p = host.pad();
+    if (p.enter) {
+        const int entry = data_.find(TitleEntryKind::NewGame);
+        if (story_ == 0) {
+            host.play_sound(entry >= 0 ? data_.entries[entry].sound : data_.sounds.open_confirm);
+            state_ = State::Difficulty;
+            return;
+        }
+        switch (host.start_story(story_)) {
+        case TitleHost::StoryStart::Difficulty:
+            host.play_sound(entry >= 0 ? data_.entries[entry].sound : data_.sounds.open_confirm);
+            state_ = State::Difficulty;
+            break;
+        case TitleHost::StoryStart::Started:
+            begin_new_game(host);
+            started_from_choice_ = true;
+            break;
+        case TitleHost::StoryStart::Refused:
+            host.play_sound(data_.sounds.cancel);
+            break;
+        }
+    } else if (p.cancel) {
+        host.play_sound(data_.sounds.cancel);
+        state_ = State::Main;
     }
 }
 
@@ -547,27 +642,7 @@ void TitleMenu::difficulty_frame(TitleHost& host, bool demo) {
     }
 
     const int rows = host.difficulty_count();
-    const TitleMouse m = host.mouse();
-    if (m.in_view) {
-        const int pitch = this->pitch();
-        for (int i = 0; i < rows; ++i) {
-            const int top = difficulty_top(host) + i * pitch - lead();
-            if (m.y < top || m.y >= top + pitch) {
-                continue;
-            }
-            if (m.left) {
-                difficulty_ = i;
-                host.press_enter();
-            } else if (m.moved && difficulty_ != i) {
-                difficulty_ = i;
-                host.play_sound(data_.sounds.move);
-            }
-            break;
-        }
-    }
-    if (m.right) {
-        host.press_cancel();
-    }
+    list_mouse(host, rows, difficulty_);
 
     TitlePad p = host.pad();
     if (p.up || p.down || p.enter || p.cancel) {
@@ -596,14 +671,15 @@ void TitleMenu::difficulty_frame(TitleHost& host, bool demo) {
 
     p = host.pad();
     if (p.enter) {
-        host.start_new_game(difficulty_);
-        host.load_movie_stream();
-        host.play_sound(data_.sounds.start_game);
-        host.fade_out();
-        state_ = State::NewGameStart;
+        if (story_ > 0) {
+            host.start_story_game(story_, difficulty_);
+        } else {
+            host.start_new_game(difficulty_);
+        }
+        begin_new_game(host);
     } else if (p.cancel) {
         host.play_sound(data_.sounds.cancel);
-        state_ = State::Main;
+        state_ = host.story_count() > 0 ? State::StoryChoice : State::Main;
     }
 }
 
@@ -619,6 +695,10 @@ void TitleMenu::hand_off(TitleHost& host) {
     }
     if (e.kind == TitleEntryKind::NewGame) {
         host.place_new_game_player();
+        // A story of a mod that begins on its map.
+        if (story_ > 0 && host.skip_opening_movie() && !e.next_alt.empty()) {
+            next = e.next_alt;
+        }
     }
     // Skipping to the game drops the opening movie, once.
     if (skip_step_ == 3) {
@@ -670,6 +750,8 @@ void TitleMenu::draw(TitleHost& host) {
         } else {
             draw_rows(host);
         }
+    } else if (state_ == State::StoryChoice || (state_ == State::NewGameStart && started_from_choice_)) {
+        draw_stories(host);
     } else {
         draw_difficulty(host);
     }
@@ -724,9 +806,27 @@ void TitleMenu::draw_difficulty(TitleHost& host) const {
             // Centre the label itself; the "[" / "_" marker hangs to its left.
             off = (host.text_width(label) >> 1) + host.text_width("[");
         }
-        host.text_position(data_.layout.column_x - off, difficulty_top(host) + i * pitch());
+        host.text_position(data_.layout.column_x - off, difficulty_top(rows) + i * pitch());
         host.text_white();
         const bool sel = i == difficulty_;
+        host.text(sel ? "[" : "_");
+        host.text(label);
+        if (sel) {
+            host.text("]");
+        }
+        host.text("\n");
+    }
+}
+
+// The story choice as the difficulty list: the same rows, the labels (already translated) centred.
+void TitleMenu::draw_stories(TitleHost& host) const {
+    const int rows = host.story_count() + 1;
+    for (int i = 0; i < rows; ++i) {
+        const char* label = host.story_label(i);
+        host.text_position(data_.layout.column_x - ((host.text_width(label) >> 1) + host.text_width("[")),
+                           difficulty_top(rows) + i * pitch());
+        host.text_white();
+        const bool sel = i == story_;
         host.text(sel ? "[" : "_");
         host.text(label);
         if (sel) {

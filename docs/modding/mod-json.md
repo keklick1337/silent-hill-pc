@@ -30,6 +30,7 @@
 | `scripts` | boolean | `false` | the mod runs Lua. Without `true` **no** `.lua` file of the mod is run: not `scripts/main.lua`, not the layers of maps and characters, not `menus/*.lua` |
 | `requires_restart` | boolean | `true` | `false`: switching and moving the mod takes effect at once, without a restart (textures and models on the next map). Only for a mod that has nothing but such files; with `scripts`, `gameplay` or `replace` the key is ignored with a warning |
 | `replace` | list of paths | — | files of the game the mod replaces whole instead of extending: Lua layers (`"maps/map0_s01/events.lua"`) and JSON files with `"$replace": true` at their root. Two mods naming one path conflict |
+| `stories` | list of objects | — | the mod's own stories, campaigns beside the game's: [Stories](#stories) |
 | `icon` | path inside the mod | — | an icon for the mods screen |
 | `preview` | path inside the mod | — | a preview picture |
 
@@ -82,6 +83,42 @@ Broken JSON, a missing `id` or `version`, a key of the wrong type, a bad version
 ### Files that are not data
 
 The game does not treat these files in the root of a mod as data: `mod.json`, the `icon` and `preview` files of the manifest, `icon.png`, `preview.png`, `README*`, `LICENSE*` / `LICENCE*`, `CHANGELOG*`, `CREDITS*`.
+
+### Stories
+
+A story mod can tell its story as a campaign of its own, like a story DLC: the game's own story stays as it is, and the mod's is started on its own. While at least one enabled mod declares a story, *New Game* on the title first asks which story: *Main Story* (the game's own, a text of the game in every language) and one row per story of the enabled mods. *Main Story* goes on exactly as without mods; with no story declared there is no extra screen at all.
+
+```json
+{
+  "id": "cybil_story",
+  "version": "1.0.0",
+  "scripts": true,
+  "stories": [
+    {
+      "id": "main",
+      "title": "cybil_story:story.title",
+      "start_map": "map2_s00",
+      "opening_movie": false,
+      "load_boot": "stories/main/load_boot.json"
+    }
+  ]
+}
+```
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `id` | string | required | the story's name in the mod's namespace: `"main"` is `"<mod id>:main"` (a prefix of another mod is an error) |
+| `title` | string | required | a text key of the mod (`text/<lang>/*.json`, for example `messages.json`): the story's row on the choice and its name in the save list, in the player's language, the mod's English when the language has none |
+| `start` | string | `"story.start"` | the hook event the choice emits for the story, with the field `story` ([events.md](events.md)) |
+| `start_map` | string | the difficulty's, else the game's first map | the map the story's new game begins on |
+| `start_point` | integer 0…255 | the game's choice | the map point the player is placed on |
+| `opening_movie` | boolean | `true` | `false`: the new game goes straight to its map, without the opening movie of Harry's drive |
+| `load_boot` | path inside the mod | — | a file in the format of `config/load_boot.json`: its `map_entry.start_loadout` is the kit of the story's new game (the game's own new game keeps its own) |
+| `description` | string | — | a note for people |
+
+**How a story starts.** Choosing the story emits its `start` event. A handler may begin the new game itself with `sh.story.new_game{difficulty = "normal", map = ..., point = ..., opening_movie = ...}` (every key may be left out), or cancel the event to keep the player on the choice. When the handler does neither, or nobody listens, the game shows its own difficulty list and then begins the story's new game from the declaration. A mod that only needs the usual start declares the story and writes no handler.
+
+**The active story.** The story's new game makes it the game's story before `game.new_game` (whose field `story` names it); the game's own New Game has none. The save keeps the story by name (`"story"` of the game state and of the save's META; a save of the game's own story has no such key), loading it restores it, and the save list says which story a save belongs to. Scripts ask `sh.story.active()` (`nil` for the game's own) or `sh.story.is("main")`; with the mod enabled but the game's own story chosen, a story mod should change nothing: its hooks look at the active story, its map patches are gated by a flag the script keeps ([scripting.md](scripting.md#a-story-mod-playing-as-another-character)). A save of the mod's story made before the mod declared it is adopted with `sh.story.set("main")`, from the mod's own flags on `game.load`. The Lua side is in [lua-api.md](lua-api.md#shstory).
 
 ## Where mods live
 
