@@ -33,6 +33,6 @@ add_library(sh_script STATIC
 
 target_compile_features(sh_script PRIVATE cxx_std_20)
 target_include_directories(sh_script PUBLIC ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(sh_script PUBLIC lua_static sh_hooks PRIVATE sh_common sh_menu sh_mods sh_engine_version sh_log sh_sound_registry sh_console sh_world sh_gameflow)
+target_link_libraries(sh_script PUBLIC lua_static sh_hooks PRIVATE sh_common sh_menu sh_mods sh_engine_version sh_log sh_sound_registry sh_console sh_world sh_gameflow sh_maps)
 target_compile_options(sh_script PRIVATE
     $<$<OR:$<CXX_COMPILER_ID:GNU>,$<CXX_COMPILER_ID:Clang>,$<CXX_COMPILER_ID:AppleClang>>:-Wall -Wextra -Wpedantic>)

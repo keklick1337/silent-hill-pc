@@ -339,6 +339,10 @@ public:
         log_script(param);
         // A Lua port in maps/<map>/events.lua may own the handler (handlers.json names it).
         if (!link::script_map_handler(param)) {
+            // A mod's event whose function is missing ends here; it has no handler of the game's to fall back on.
+            if (link::mod_event_slot(param)) {
+                return false;
+            }
             link::overlay_event_script(param);
         }
         return true;

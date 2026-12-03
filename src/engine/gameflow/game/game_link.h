@@ -299,6 +299,8 @@ const char* difficulty_start_map(int index);
 void* map_event_table();
 const MapPointRecord* map_point_table();
 bool overlay_event_script_present(int index);
+// The slot is a mod's own event's (maps/<map>/mod_events.json): no handler of the game's stands behind it.
+bool mod_event_slot(int index);
 void overlay_event_script(int index);
 bool overlay_chara_path(void* chara, std::int32_t anim, std::int32_t* waypoints, std::int16_t heading,
                         std::int32_t count);

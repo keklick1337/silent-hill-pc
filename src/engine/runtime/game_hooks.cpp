@@ -545,7 +545,7 @@ void game_player_death() {
     }
 }
 
-bool game_map_event_allowed(int param) {
+bool game_map_event_allowed(int param, const std::string& event) {
     const bool continuing = param == s_event_param && s_ticks <= s_event_tick + 1;
     s_event_param = param;
     s_event_tick = s_ticks;
@@ -557,7 +557,8 @@ bool game_map_event_allowed(int param) {
         Event ev("map.event", true);
         ev.set("map", map_name(), true)
             .set("handler", std::string(ShScript_MapHandlerName(param)), true)
-            .set("index", std::int64_t{param}, true);
+            .set("index", std::int64_t{param}, true)
+            .set("event", event, true);
         s_event_allowed = bus().emit(ev);
     }
     return s_event_allowed;

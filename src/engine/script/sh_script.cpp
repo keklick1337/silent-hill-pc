@@ -5,6 +5,7 @@
 
 #include "engine/log/sh_log.h"
 #include "engine/hooks/hook_bus.h"
+#include "engine/maps/map_runtime.h"
 #include "engine/mods/data_merge.h"
 #include "engine/mods/mods.h"
 #include "engine/mods/registry.h"
@@ -72,6 +73,18 @@ void load_map_handlers(const std::string& map) {
     map_handlers() = sh::script::read_map_handlers(g_gamedata_dir, g_mods_dir, map, &error);
     if (!error.empty()) {
         script_log(1, error + "; the C++ handlers stay");
+    }
+    // The mods' own events of the map (maps/<map>/mod_events.json) run their functions from the slots the map load
+    // gave them; first, so they win over a slot of handlers.json that names no handler.
+    const sh::maps::MapRuntime& rt = sh::maps::map_runtime();
+    if (rt.name() == map) {
+        std::vector<MapHandler> own;
+        for (const sh::maps::ModEventInfo& e : rt.mod_events()) {
+            if (!e.handler.empty()) {
+                own.push_back({e.slot, e.handler, e.handler});
+            }
+        }
+        map_handlers().insert(map_handlers().begin(), own.begin(), own.end());
     }
 }
 
@@ -489,6 +502,11 @@ void load_map_script(const std::string& map) {
         const bool defined = map_host() && ((!handler.name.empty() && map_host()->has_global(handler.name)) ||
                                             map_host()->has_global(handler.symbol));
         if (!defined) {
+            if (const sh::maps::ModEventInfo* own = sh::maps::map_runtime().mod_event_at_slot(handler.index)) {
+                script_log(1, "maps/" + map + "/mod_events.json: the event " + own->id + " names the handler '" +
+                                  own->handler + "', which no events.lua of the map defines; the event does nothing");
+                continue;
+            }
             script_log(1, "maps/" + map + "/handlers.json: slot " + std::to_string(handler.index) +
                               " names the handler '" + (handler.name.empty() ? handler.symbol : handler.name) +
                               "', which no events.lua of the map defines; the slot does nothing");

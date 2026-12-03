@@ -54,7 +54,7 @@ A left click on the world casts a ray from the camera and finds the first solid 
 
 The menu *Overlays* draws the data the game actually runs on, so what a mod merged is what you see:
 
-- map events and pickups with the shape of their trigger, the handler's name and what kind of event it is;
+- map events and pickups with the shape of their trigger, the handler's name and what kind of event it is; an event of a mod's own (`mod_events.json`) by its id, marked `[mod]`;
 - doors and map transitions with their targets;
 - spawn points, camera zones, collision triggers, rooms and world objects;
 - the scripts' live things (*Scripts: pickups, marks, characters*): the pickups a script put down (`sh.world.pickup_create`), the places a script marked (`sh.world.mark`: its trigger zones, save points, the doors it shuts, monsters waiting to come) and every character in the world now.

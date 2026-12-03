@@ -104,6 +104,7 @@ MapLoad MapStore::load(std::string_view map) {
                                    " (game data) but does not declare \"gameplay\": true in mod.json");
                     }
                 }
+                load_mod_events(map, result.data);
                 return result;
             }
         }
@@ -222,7 +223,34 @@ MapLoad MapStore::load(std::string_view map) {
             }
         }
     }
+    load_mod_events(map, result.data);
     return result;
+}
+
+void MapStore::load_mod_events(std::string_view map, md::MapData& data) const {
+    // Base file + every mod's (entries by "id"), in load order; the events go after the map's own at load.
+    const fs::path relative = fs::path("maps") / map / "mod_events.json";
+    const std::optional<Merged> chosen = read_merged(relative, true);
+    if (!chosen) {
+        return;
+    }
+    std::vector<std::string> warnings;
+    Result<std::vector<md::ModEvent>> read = md::read_mod_events(chosen->text, warnings);
+    for (const std::string& w : warnings) {
+        log(1, chosen->path + ": " + w);
+    }
+    if (!read) {
+        log(1, chosen->path + ": " + read.error() + "; the map gets none of its events");
+        return;
+    }
+    for (const ModDir* m : chosen->mods) {
+        if (!m->gameplay) {
+            log(1, "mod " + m->id + " changes " + relative.generic_string() +
+                       " (game data) but does not declare \"gameplay\": true in mod.json");
+        }
+    }
+    data.mod_events = std::move(read.value());
+    log(0, "mod events: " + chosen->path + ": " + std::to_string(data.mod_events.size()));
 }
 
 std::optional<MapStore::Merged> MapStore::read_merged(const fs::path& relative, bool with_base, bool with_mods) const {

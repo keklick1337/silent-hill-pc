@@ -4,6 +4,8 @@
 #include "formats/convert/mapdata/mapdata.h"
 
 #include <algorithm>
+#include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -1780,5 +1782,164 @@ bool read_spawn_variants(Reader& r, const Value& v, SpawnVariants& out) {
 }
 
 void set_id_naming(const IdNaming& n) { naming() = n; }
+
+namespace {
+
+// The words of mod_events.json for the event data's trigger shapes and activations.
+struct NamedValue {
+    std::string_view name;
+    int value;
+};
+constexpr std::array<NamedValue, 5> kModEventShapes = {{{"always", 0},
+                                                        {"box", 1},
+                                                        {"facing_point", 2},
+                                                        {"facing_segment", 3},
+                                                        {"oriented_box", 4}}};
+constexpr std::array<NamedValue, 3> kModEventTriggers = {{{"walk_in", 0}, {"action", 2}, {"item", 3}}};
+constexpr int kStateEventCallback = 10;
+constexpr int kOptionSetsDoneFlag = 1;  // the event sets its done flag as it starts
+
+template <std::size_t N>
+bool read_word(Reader& r, const Value& obj, const std::string& path, std::string_view key,
+               const std::array<NamedValue, N>& words, int& out) {
+    const Value* v = r.member(obj, path, key);
+    if (v == nullptr) {
+        return false;
+    }
+    std::string known;
+    for (const NamedValue& w : words) {
+        if (v->is_string() && v->string() == w.name) {
+            out = w.value;
+            return true;
+        }
+        known += (known.empty() ? "" : ", ") + std::string(w.name);
+    }
+    return r.fail(*v, path + "." + std::string(key), "expected one of " + known);
+}
+
+bool lua_name(std::string_view s) {
+    if (s.empty() || std::isdigit(static_cast<unsigned char>(s[0]))) {
+        return false;
+    }
+    return std::all_of(s.begin(), s.end(), [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; });
+}
+
+bool read_mod_event(Reader& r, const Value& v, const std::string& p, ModEvent& e) {
+    if (!r.object(v, p)) {
+        return false;
+    }
+    const Value* id = r.member(v, p, "id");
+    if (id == nullptr) {
+        return false;
+    }
+    // "event_<n>" names the map's own events (map.json "entities"); a mod's event cannot take one.
+    if (!id->is_string() || id->string().empty() || id->string().starts_with("event_")) {
+        return r.fail(*id, p + ".id", "expected a name of the mod's own (\"<mod id>:<name>\")");
+    }
+    e.id = id->string();
+
+    int shape = 0;
+    int trigger = 0;
+    if (!read_word(r, v, p, "shape", kModEventShapes, shape) ||
+        !read_word(r, v, p, "trigger", kModEventTriggers, trigger)) {
+        return false;
+    }
+    if (shape == 0 && trigger != 0) {
+        return r.fail(v, p + ".trigger", "an \"always\" event runs whenever its flags allow: its trigger is walk_in");
+    }
+
+    const bool has_x = v.find("x") != nullptr || v.find("z") != nullptr;
+    const Value* point = v.find("point");
+    if (has_x == (point != nullptr)) {
+        return r.fail(v, p, "needs either \"point\" (a point of the map) or \"x\" and \"z\" (a point of its own)");
+    }
+    const bool shape_bytes = shape == 1 || shape == 3 || shape == 4;
+    if (point != nullptr) {
+        if (!set(r, v, p, "point", e.point_index, 0, 255)) {
+            return false;
+        }
+        for (const char* key : {"heading_q8", "half_width_q4", "half_x_q2", "half_z_q2"}) {
+            if (const Value* k = v.find(key)) {
+                return r.fail(*k, p + "." + key, "the shape of a map point is the point's own (map.json \"points\")");
+            }
+        }
+    } else {
+        e.own_point = true;
+        if (!set_fixed(r, v, p, "x", "x_q12", 4096.0, e.point.positionX) ||
+            !set_fixed(r, v, p, "z", "z_q12", 4096.0, e.point.positionZ) ||
+            (shape_bytes && !read_point_shape(r, v, p, e.point))) {
+            return false;
+        }
+        if (shape == 1 && (v.find("heading_q8") != nullptr || v.find("half_width_q4") != nullptr)) {
+            return r.fail(v, p, "a box is half_x_q2 and half_z_q2 (1/4 m) wide on each side");
+        }
+        if ((shape == 3 || shape == 4) && (v.find("half_x_q2") != nullptr || v.find("half_z_q2") != nullptr)) {
+            return r.fail(v, p, "a segment or an oriented box is heading_q8 and half_width_q4");
+        }
+    }
+
+    ShMapEvent& rec = e.record;
+    rec.triggerType = static_cast<std::int8_t>(shape);
+    rec.activationType = static_cast<std::uint8_t>(trigger);
+    rec.sysState = kStateEventCallback;
+    if (!set_flag(r, v, p, "required_flag", rec.requiredFlag, false) ||
+        !set_flag(r, v, p, "forbidden_flag", rec.completeFlag, false) ||
+        !set_item(r, v, p, "item", rec.requiredItemId, trigger == 3)) {
+        return false;
+    }
+    if (trigger != 3 && v.find("item") != nullptr) {
+        return r.fail(*v.find("item"), p + ".item", "only an \"item\" trigger waits for an item");
+    }
+    if (const Value* once = v.find("once")) {
+        if (!once->is_bool()) {
+            return r.fail(*once, p + ".once", "expected true or false");
+        }
+        if (once->boolean()) {
+            if (rec.completeFlag == 0) {
+                return r.fail(*once, p + ".once", "the event is done by setting its \"forbidden_flag\": name one");
+            }
+            rec.transitionFlags = kOptionSetsDoneFlag;
+        }
+    }
+    if (const Value* handler = v.find("handler")) {
+        if (!handler->is_string() || !lua_name(handler->string())) {
+            return r.fail(*handler, p + ".handler", "expected the name of a Lua function (letters, digits, _)");
+        }
+        e.handler = handler->string();
+    }
+    return true;
+}
+
+}  // namespace
+
+Result<std::vector<ModEvent>> read_mod_events(std::string_view text, std::vector<std::string>& warnings) {
+    Result<Value> doc = json::parse(text);
+    if (!doc) {
+        return Result<std::vector<ModEvent>>::fail(doc.error());
+    }
+    Reader r(warnings);
+    const Value& root = doc.value();
+    if (!r.object(root, "mod_events.json")) {
+        return Result<std::vector<ModEvent>>::fail(r.error);
+    }
+    const Value* list = r.array(root, "mod_events.json", "events", SH_MAP_EVENTS_MAX);
+    if (list == nullptr) {
+        return Result<std::vector<ModEvent>>::fail(r.error);
+    }
+    std::vector<ModEvent> out;
+    for (std::size_t i = 0; i < list->array().size(); ++i) {
+        ModEvent e;
+        const std::string p = "events[" + std::to_string(i) + "]";
+        if (!read_mod_event(r, list->array()[i], p, e)) {
+            return Result<std::vector<ModEvent>>::fail(r.error);
+        }
+        if (std::any_of(out.begin(), out.end(), [&](const ModEvent& o) { return o.id == e.id; })) {
+            r.fail(list->array()[i], p + ".id", "a second event \"" + e.id + "\"");
+            return Result<std::vector<ModEvent>>::fail(r.error);
+        }
+        out.push_back(std::move(e));
+    }
+    return Result<std::vector<ModEvent>>::ok(std::move(out));
+}
 
 }  // namespace sh::convert::mapdata

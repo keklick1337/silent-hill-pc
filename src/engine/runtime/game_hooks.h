@@ -10,6 +10,8 @@
 
 #pragma once
 
+#include <string>
+
 namespace sh::hooks {
 
 void install_game_script_hosts();
@@ -41,8 +43,9 @@ bool game_quick_load(bool instant = false);
 // The damage the player takes (a handler may change or cancel it); attacker_npc: NPC index, -1 none.
 int game_player_damage(int amount, int attacker_npc);
 void game_player_death();
-// map.event: asked every tick a map event runs; emitted once per run.
-bool game_map_event_allowed(int param);
+// map.event: asked every tick a map event runs; emitted once per run. `event`: the running event's name
+// (MapRuntime::event_name).
+bool game_map_event_allowed(int param, const std::string& event);
 // radio.static: the radio is switched on and is about to sound for the monsters it hears (`heard` of them, the
 // nearest in slot `nearest_slot`, `nearest_sq` square metres away; -1 and 0 when none). False (a handler cancelled):
 // the radio's own noise stays silent this tick.

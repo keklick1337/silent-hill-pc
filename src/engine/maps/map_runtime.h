@@ -43,6 +43,8 @@ inline constexpr int kGroupCharas = 4;  // the header's group words; the spawn t
 inline constexpr int kMapPoints = 256;  // an event names its point by a byte
 inline constexpr int kMapEvents = 256;
 inline constexpr int kEventHandlers = 256;
+// The handler slots an event can run (an event names its slot by a byte; the game runs the first 64).
+inline constexpr int kEventScriptSlots = 64;
 inline constexpr int kCollisionTriggers = 200;
 inline constexpr int kEffectSlots = 500;   // the largest map's table
 inline constexpr int kBloodSplats = 150;
@@ -74,6 +76,14 @@ struct MapEventRecord {
     int trigger_type() const { return static_cast<std::int8_t>(static_cast<std::uint8_t>(trigger << 4)) >> 4; }
 };
 static_assert(sizeof(MapEventRecord) == 12);
+
+// An event a mod declared for the map (maps/<map>/mod_events.json), after the map's own in the event list.
+struct ModEventInfo {
+    std::string id;       // its name, "<mod id>:<name>"
+    std::string handler;  // the function of the map's events.lua layers it runs; empty: none (the hook map.event)
+    int index = -1;       // its place in the event list
+    int slot = -1;        // the handler slot it runs (its parameter): one no handler of the map's table has
+};
 
 // A collision trigger (4 bytes): end-of-list bit, position (10-bit signed metres), size (4-bit metres), height
 // (3-bit half metres).
@@ -186,6 +196,8 @@ public:
         bool cameras = false;
         bool collision = false;
     };
+    // A mod's events (data.mod_events) go after the map's own, their own points after the map's points; the
+    // handler slots (set_event_handler) must be in place before.
     void load_data(const sh::convert::mapdata::MapData& data, const Kinds& kinds);
 
     const std::string& name() const { return name_; }
@@ -219,6 +231,14 @@ public:
     MapPointRecord* points() { return points_.data(); }
     // The event list (kMapEvents, zero past the map's own; the list ends at trigger type -1).
     MapEventRecord* events() { return events_.data(); }
+
+    // The events mods added after the map's own (load_data), in list order.
+    const std::vector<ModEventInfo>& mod_events() const { return mod_events_; }
+    // The mod's event that runs handler slot `slot`, nullptr when it is a slot of the map's own table.
+    const ModEventInfo* mod_event_at_slot(int slot) const;
+    // The name of event `index` of the list: a mod's event its id, one of the map's own "event_<index>" (the id of
+    // map.json "entities"); "" outside the list.
+    std::string event_name(int index) const;
 
     // The event handler slots (handlers.json): a slot with a handler runs the map's events.lua function of that
     // index.
@@ -315,6 +335,8 @@ public:
     void set_blood_splat_count(int count) { blood_splat_count_ = count; }
 
 private:
+    void add_mod_events(const sh::convert::mapdata::MapData& data, int point_count, int event_count);
+
     struct Rooms {
         std::string rule;
         bool zone_table = false;
@@ -336,6 +358,7 @@ private:
     std::array<MapPointRecord, kMapPoints> points_{};
     std::array<MapEventRecord, kMapEvents> events_{};
     std::array<bool, kEventHandlers> handlers_{};
+    std::vector<ModEventInfo> mod_events_;
     std::array<CollisionTriggerRecord, kCollisionTriggers> collision_{};
     bool has_world_objects_ = false;
     bool has_cast_ = false;

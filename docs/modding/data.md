@@ -235,6 +235,31 @@ Every map is data in `gamedata/maps/<map>/`: `overlay.json`, `tables.json`, `han
   `when` also takes `{"flags_set": [...], "flags_clear": [...]}` and `{"difficulty_min": "normal"}`; whole spawn tables by condition are `spawn_variants`. Event-driven spawns are `sh.entity.spawn` in a script.
 - **World objects**, `maps/<map>/world_objects.json`: a patch adds, removes or moves models and changes their cells and flag conditions; motion is `world_objects.lua`. Keep the names of objects the map's variables refer to and their `"script": true`. An object can be drawn from a mod's own model: `"item_model": {"file": "<mod>/<name>.glb", "scale": 1.0}` names a glb below the mod's `convert/models/` ([assets.md](assets.md#world-objects-from-a-mods-model)); while the file is missing the object is simply not drawn. `"collision": [{"offset": [x, y, z], "radius": r, "height": h}]` (metres, from the object's position) makes an object solid for characters while it is drawn.
 - **Map events** call the function of `events.lua` named by the `name` of the slot in `handlers.json` (`MapEvent_CafeCutscene`, ...). A mod wraps one with `extend` or adds a new one ([scripting.md](scripting.md#script-layers)); it can also cancel one through the event `map.event` ([events.md](events.md)).
+- **Events of a mod's own**, `maps/<map>/mod_events.json` (merged by `id`, `"gameplay": true`). The game's event list of a map has a fixed length, so a mod does not re-point one of the game's events (that would take it from the game's story): it declares its own, which the map load puts after the map's events. They trigger like the game's — the same gates, shapes and activations — and are listed by name in the editor's overlay ([editor.md](editor.md)):
+
+  ```json
+  {
+    "events": [
+      { "id": "mymod:gate_cut", "point": 14, "shape": "facing_segment", "trigger": "item",
+        "item": "mymod:BoltCutters", "required_flag": "mymod:my_story", "forbidden_flag": "mymod:gate_open",
+        "once": true, "handler": "MyModGateCut" }
+    ]
+  }
+  ```
+
+  | Key | What it is |
+  | --- | --- |
+  | `id` | the event's name, `<mod id>:<name>` (`event_<n>` names the map's own events) |
+  | `point` | a point of the map (`map.json` `points`): the event takes its place and its shape bytes |
+  | `x`, `z` | instead of `point`, a point of its own (metres), with the shape bytes as a point has them: `half_x_q2`, `half_z_q2` (1/4 m, each side) for `box`; `heading_q8` (256 a turn, 0 faces +Z), `half_width_q4` (1/16 m) for `facing_segment` and `oriented_box` |
+  | `shape` | `box` (Harry inside the box), `facing_point` (near the point and facing it), `facing_segment` (his facing crosses the segment through the point), `oriented_box`, `always` (whenever the flags allow; trigger `walk_in`) |
+  | `trigger` | `action` (the action button), `item` (the `item` used from the inventory there; anywhere else the inventory says the game's "Can't use it here"), `walk_in` (being inside is enough: shut it with `forbidden_flag`, or it starts again on every free frame) |
+  | `item` | the item an `item` event waits for (an item of the game or of a mod) |
+  | `required_flag`, `forbidden_flag` | the event works only while the first is set and the second is clear (event flags of the game or of a mod; a paper map mark as `forbidden_flag` shuts only a `walk_in` event, as in the game) |
+  | `once` | `true`: the event sets its `forbidden_flag` as it starts |
+  | `handler` | optional: a function of the map's `events.lua` layers, run every tick of the event as a handler of `handlers.json` (until it calls `sh.state_set(0)`); without one the event runs for one tick and ends |
+
+  Every run sends the event `map.event` with `event` = the id ([events.md](events.md)): a mod's `main.lua` answers an event without a `handler` there, or cancels it. An item used up on an event (`used_up_on_event` of the item) leaves the inventory as the game's keys do; a script gives it back when it is to stay. The event keeps no state of its own: what it changes lives in flags, saved by name. A broken file is logged (`[MAPDATA] ...mod_events.json: line …`) and the map gets none of its events.
 - **Lights**, `maps/<map>/lights.json` (rendering only, no `"gameplay"` needed): point and spot lights for the modern lighting, patched light by light (`name`). Positions are metres in the game's axes (y grows downwards), colour is linear 0..1:
 
   ```json
@@ -292,7 +317,7 @@ Save points: `menu/save_screen.json` `location_keys` lists the text key of every
 
 Mods do not touch saves. They are files in `.savegames/` beside the game, one per slot, and they store the names of things and flags, not numbers.
 
-Since engine 1.3.0 a save (file format 3, game state `"sh-savegame/2"`) lists the set event flags by name only (`"flags"`); `"flag_bits"` holds only set bits of the original layout that have no name. A save made with a mod that is no longer installed loads: the flags nobody declares any more are dropped with a log line (`the save has event flag <name>, which no installed data has; it is dropped`), the rest of the game loads as saved.
+Since engine 1.3.0 a save (file format 3, game state `"sh-savegame/2"`) lists the set event flags by name only (`"flags"`); `"flag_bits"` holds only set bits of the original layout that have no name. A save made with a mod that is no longer installed loads: the flags nobody declares any more are dropped with a log line (`the save has event flag <name>, which no installed data has; it is dropped`), the rest of the game loads as saved. A game of a mod's story ([mod-json.md](mod-json.md#stories)) also has `"story": "<mod>:<name>"` in its game state and its META; a game of the game's own story has no such key. A save whose story no enabled mod declares any more still loads and keeps the story's name.
 
 A save also records the mods it was made with: the descriptive `META` chunk (format `"sh-save-meta/3"`) lists every active mod with its `id`, `name`, `version` and whether it is a `gameplay` change. A save without this list (an older build's) loads as before, with no note. The save list compares the list with the mods of the run: a save made with a mod that is not installed, switched off or at an older version now gets a red `!` beside its name and a line under the list (`Mods: Cybil: The Other Side (not enabled)`), and loading it asks first (*Load anyway?*). A newer version of the same mod, or a story (`gameplay`) mod active now that the save was made without, gives a grey line only. The log says what differs when such a save loads (`save N was made with other mods: ...`).
 

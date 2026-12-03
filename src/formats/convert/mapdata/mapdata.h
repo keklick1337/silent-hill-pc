@@ -111,6 +111,19 @@ struct SpawnVariants {
 // Fails, naming the variant, when the map has no such table.
 Result<void> resolve_spawn_variant_rows(const std::vector<SpawnVariantRows>& tables, SpawnVariants& variants);
 
+// An event a mod adds to a map's list (maps/<map>/mod_events.json): the game's lists have a fixed length, so these
+// go after the map's own events at load (engine/maps/map_runtime.h). `record` is a callback event (system state
+// 10) whose parameter, the handler slot, is chosen at load; its point is `point_index`, or a point of its own
+// (`own_point`) placed after the map's points.
+struct ModEvent {
+    std::string id;       // the event's name, "<mod id>:<name>"
+    std::string handler;  // a function of the map's events.lua layers; empty: only the hook map.event
+    bool own_point = false;
+    ShMapPoint point{};   // own_point: its place and the shape's two bytes
+    std::uint8_t point_index = 0;
+    ShMapEvent record{};
+};
+
 struct MapData {
     std::string map;
     ShMapHeaderInfo header{};
@@ -123,6 +136,7 @@ struct MapData {
     std::vector<ShMapEvent> events;
     std::array<ShMapCamera, SH_MAP_CAMERA_PATHS> cameras{};
     std::array<ShMapCollision, SH_MAP_COLLISION_COUNT> collision{};
+    std::vector<ModEvent> mod_events;  // maps/<map>/mod_events.json only; never written to the map's own files
 };
 
 // A part of the overlay file that one kind occupies.
@@ -210,5 +224,11 @@ Result<void> read_spawn_overrides_file(std::string_view text, MapData& data,
                                        std::vector<std::string>& warnings);
 Result<void> read_unified_json(std::string_view text, const MapLayout& layout, MapData& data,
                                std::vector<std::string>& warnings);
+
+/* maps/<map>/mod_events.json (the base file, if any, with every mod's merged over it by "id"): {"events": [...]},
+ * each entry {id, point | x and z, shape, trigger, item, required_flag, forbidden_flag, once, handler}
+ * (docs/modding/data.md). Flags and items are read by name through set_id_naming. A broken entry fails the whole
+ * file, its message naming the line and the field. */
+Result<std::vector<ModEvent>> read_mod_events(std::string_view text, std::vector<std::string>& warnings);
 
 }  // namespace sh::convert::mapdata

@@ -64,6 +64,8 @@ private:
     std::optional<Merged> read_merged(const std::filesystem::path& relative, bool with_base,
                                       bool with_mods = true) const;
 
+    // maps/<map>/mod_events.json into data.mod_events (logged and left empty when broken).
+    void load_mod_events(std::string_view map, sh::convert::mapdata::MapData& data) const;
     void log(int level, const std::string& message) const;
     void discover_mods();
 

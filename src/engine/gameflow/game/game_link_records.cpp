@@ -147,6 +147,7 @@ void paper_map_reupload() {
 void* map_event_table() { return sh::maps::map_runtime().events(); }
 const MapPointRecord* map_point_table() { return sh::maps::map_runtime().points(); }
 bool overlay_event_script_present(int index) { return sh::maps::map_runtime().event_handler(index); }
+bool mod_event_slot(int index) { return sh::maps::map_runtime().mod_event_at_slot(index) != nullptr; }
 void overlay_event_script(int index) { sh::maps::map_runtime().run_event_handler(index); }
 bool overlay_chara_path(void* c, std::int32_t anim, std::int32_t* waypoints, std::int16_t heading, std::int32_t count) {
     return sh::chara::game::cast::path_step(chara(c), anim, reinterpret_cast<const ent::Vec3*>(waypoints), heading,

@@ -673,7 +673,10 @@ void pause_menu_reset() { sh::ui::pause_menu().reset(); }
 void pause_menu_update() { sh::ui::pause_menu().update(); }
 bool pause_menu_stops_clock() { return sh::ui::pause_menu().stops_clock(); }
 bool pause_menu_return_pending() { return sh::ui::pause_menu().return_pending(); }
-bool hook_map_event_allowed(int param) { return sh::hooks::game_map_event_allowed(param); }
+bool hook_map_event_allowed(int param) {
+    const int index = map_event_index(sh::gameflow::map_event_state().event, sh::maps::kMapEvents);
+    return sh::hooks::game_map_event_allowed(param, sh::maps::map_runtime().event_name(index));
+}
 bool hook_item_pickup(int item, int count, int flag) { return sh::hooks::game_item_pickup(item, count, flag); }
 int hook_item_pickup_count(int item, int flag, int count) { return sh::hooks::game_item_pickup_count(item, flag, count); }
 void hook_item_picked(int item, int count, int flag) { sh::hooks::game_item_picked(item, count, flag); }

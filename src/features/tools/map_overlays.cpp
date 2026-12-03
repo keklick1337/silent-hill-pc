@@ -261,8 +261,19 @@ std::string door_target(const sh::maps::MapEventRecord& e) {
     return std::string(m ? m : "?") + " point " + std::to_string(ev_param(e));
 }
 
+// A mod's own event of the map (mod_events.json), nullptr for one of the map's.
+const sh::maps::ModEventInfo* mod_event_of(int i) {
+    for (const sh::maps::ModEventInfo& m : rt().mod_events()) {
+        if (m.index == i) return &m;
+    }
+    return nullptr;
+}
+
 std::string event_label(int i, const sh::maps::MapEventRecord& e) {
     std::string s = "#" + std::to_string(i) + " ";
+    if (const sh::maps::ModEventInfo* m = mod_event_of(i)) {
+        return s + m->id + (m->handler.empty() ? "" : " -> " + m->handler) + " [mod]";
+    }
     if (is_door(e)) return s + "-> " + door_target(e);
     if (const HandlerInfo* h = handler_of(e)) return s + handler_name(*h) + (h->shape.empty() ? "" : " [" + h->shape + "]");
     s += sys_state_name(ev_sys_state(e));
@@ -1032,6 +1043,8 @@ dt::PointEntry point_entry(int i) {
 void inspect_event(int i) {
     const sh::maps::MapEventRecord& e = rt().events()[i];
     const dt::EventEntry x = event_entry(i);
+    field("name", rt().event_name(i));
+    if (mod_event_of(i) != nullptr) field("source", "maps/" + rt().name() + "/mod_events.json");
     field("kind", sys_state_name(x.sys_state));
     field("trigger", std::string(shape_name(x.trigger_type)) + " / " + activation_name(x.activation_type));
     field("map point", x.map_point);

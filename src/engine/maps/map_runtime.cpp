@@ -297,6 +297,10 @@ void MapRuntime::load_data(const sh::convert::mapdata::MapData& data, const Kind
         for (std::size_t i = 0; i < data.events.size() && i < events_.size(); ++i) {
             events_[i] = map_event_of(data.events[i]);
         }
+        if (!data.mod_events.empty()) {
+            add_mod_events(data, kinds.points ? static_cast<int>(data.points.size()) : -1,
+                           static_cast<int>(data.events.size()));
+        }
     }
     if (kinds.cameras) {
         camera_zones_ = camera_zones_of(data.cameras.data(), data.cameras.size());
@@ -306,6 +310,75 @@ void MapRuntime::load_data(const sh::convert::mapdata::MapData& data, const Kind
             collision_[i] = collision_trigger_of(data.collision[i]);
         }
     }
+}
+
+void MapRuntime::add_mod_events(const sh::convert::mapdata::MapData& data, int point_count, int event_count) {
+    // The list ends at the first event of trigger type -1; the mods' events take its place and the end follows them.
+    int end = 0;
+    while (end < event_count && end < kMapEvents && events_[static_cast<std::size_t>(end)].trigger_type() != -1) {
+        ++end;
+    }
+    MapEventRecord end_mark = end < event_count ? events_[static_cast<std::size_t>(end)] : MapEventRecord{};
+    end_mark.trigger = static_cast<std::uint8_t>((end_mark.trigger & 0xF0u) | 0x0Fu);
+    int next_point = point_count;
+    int next_slot = kEventScriptSlots - 1;
+    for (const sh::convert::mapdata::ModEvent& e : data.mod_events) {
+        if (end + 1 >= kMapEvents) {
+            SH_ERR("[MAPDATA] %s: mod event %s: the event list is full (%d)", name_.c_str(), e.id.c_str(), kMapEvents);
+            break;
+        }
+        ShMapEvent record = e.record;
+        if (e.own_point) {
+            if (next_point < 0 || next_point >= kMapPoints) {
+                SH_ERR("[MAPDATA] %s: mod event %s: no room for a point of its own (the map's points %s)",
+                       name_.c_str(), e.id.c_str(), next_point < 0 ? "are not loaded" : "are full");
+                continue;
+            }
+            points_[static_cast<std::size_t>(next_point)] = map_point_of(e.point);
+            record.mapPointIdx = static_cast<std::uint8_t>(next_point++);
+        } else {
+            record.mapPointIdx = e.point_index;
+        }
+        // Slots from the top down: the map's own handlers and the slots mods add to handlers.json count up from 0.
+        while (next_slot >= 0 && handlers_[static_cast<std::size_t>(next_slot)]) {
+            --next_slot;
+        }
+        if (next_slot < 0) {
+            SH_ERR("[MAPDATA] %s: mod event %s: every handler slot below %d is taken", name_.c_str(), e.id.c_str(),
+                   kEventScriptSlots);
+            break;
+        }
+        record.eventParam = static_cast<std::uint8_t>(next_slot);
+        if (!e.handler.empty()) {
+            handlers_[static_cast<std::size_t>(next_slot)] = true;
+        }
+        events_[static_cast<std::size_t>(end)] = map_event_of(record);
+        mod_events_.push_back({e.id, e.handler, end, next_slot});
+        ++end;
+        --next_slot;
+    }
+    events_[static_cast<std::size_t>(end)] = end_mark;
+}
+
+const ModEventInfo* MapRuntime::mod_event_at_slot(int slot) const {
+    for (const ModEventInfo& e : mod_events_) {
+        if (e.slot == slot) {
+            return &e;
+        }
+    }
+    return nullptr;
+}
+
+std::string MapRuntime::event_name(int index) const {
+    if (index < 0 || index >= kMapEvents) {
+        return std::string();
+    }
+    for (const ModEventInfo& e : mod_events_) {
+        if (e.index == index) {
+            return e.id;
+        }
+    }
+    return "event_" + std::to_string(index);
 }
 
 MapRuntime& map_runtime() {

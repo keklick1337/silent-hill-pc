@@ -82,6 +82,7 @@ constexpr FieldInfo kMapEvent[] = {
     {"map", "string", false, "map name"},
     {"handler", "string", false, "readable handler name, \"\" when the map has none for it"},
     {"index", "int", false, "the handler's index in the map's table"},
+    {"event", "string", false, "the event's name: \"event_<n>\" for one of the map's own, the id of a mod's"},
 };
 
 constexpr std::array kEvents = {

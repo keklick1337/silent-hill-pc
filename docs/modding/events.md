@@ -47,7 +47,7 @@ Units as in the rest of the API: positions Q12 (4096 = 1 m, Y grows downwards), 
 | `map.load` | | `map` | the map is loaded (after `on_map_load`) |
 | `map.unload` | | `map` | leaving the map, before the next one loads |
 | `map.room_enter` | | `map`, `room`, `prev_room` (−1 for the first room after a load) | Harry moved into another room of the map's grid |
-| `map.event` | C | `map`, `handler` (a name of `handlers.json`), `index` | a map event handler is about to start. Cancelled: the handler does not run and its "done" flag is not set |
+| `map.event` | C | `map`, `handler` (a name of `handlers.json` or of `mod_events.json`, `""` when it has none), `index` (the handler slot), `event` (the event's name: `event_<n>` for the map's own, as in `map.json` `entities`; the `id` of a mod's own, [data.md](data.md#maps)) | a map event handler is about to start. Cancelled: the handler does not run and its "done" flag is not set |
 | `item.pickup` | C | `item`, `count` (M), `flag`, `map`, `x`, `z`, `y` | Harry starts picking an item up, before the question. Cancelled: the item stays |
 | `item.picked` | | `item`, `count`, `flag`, `map` | the item was added to the inventory |
 | `item.use` | C | `item` | an item is used from the inventory. Cancelled: the command does nothing |

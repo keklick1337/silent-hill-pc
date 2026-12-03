@@ -220,3 +220,61 @@ SH_TEST(map_runtime_variables_live_through_maps) {
     SH_CHECK(big != nullptr && big != a && big[4999] == 0);
     SH_CHECK(vars.block("bones", 5000) == big && vars.count() == 2);
 }
+
+SH_TEST(map_runtime_mod_events_follow_the_maps_own) {
+    md::MapData data;
+    data.points.resize(3);
+    data.events.resize(3);
+    data.events[0].triggerType = 2;
+    data.events[0].sysState = 10;
+    data.events[0].eventParam = 1;
+    data.events[1].triggerType = 3;
+    data.events[2].triggerType = -1;  // the end of the list
+    md::ModEvent at_point;
+    at_point.id = "mod:gate";
+    at_point.handler = "GateOpen";
+    at_point.point_index = 1;
+    at_point.record.triggerType = 3;
+    at_point.record.activationType = 3;
+    at_point.record.requiredItemId = 9;
+    at_point.record.sysState = 10;
+    md::ModEvent own;
+    own.id = "mod:walk";
+    own.own_point = true;
+    own.point.positionX = 4096;
+    own.point.positionZ = -8192;
+    own.record.triggerType = 1;
+    own.record.sysState = 10;
+    data.mod_events = {at_point, own};
+
+    MapRuntime rt;
+    rt.begin("map5_s00");
+    rt.set_event_handler(1, true);
+    rt.set_event_handler(sh::maps::kEventScriptSlots - 1, true);  // a mod's slot of handlers.json
+    MapRuntime::Kinds kinds;
+    kinds.points = kinds.events = true;
+    rt.load_data(data, kinds);
+
+    const sh::maps::MapEventRecord* ev = rt.events();
+    SH_CHECK(ev[0].trigger_type() == 2 && ev[1].trigger_type() == 3);
+    SH_CHECK(ev[2].trigger_type() == 3 && ev[2].point == 1 && ev[2].required_item == 9);
+    SH_CHECK(ev[3].trigger_type() == 1 && ev[3].point == 3);
+    SH_CHECK(ev[4].trigger_type() == -1);
+    SH_CHECK(rt.points()[3].x == 4096 && rt.points()[3].z == -8192);
+    SH_CHECK(rt.mod_events().size() == 2);
+    const int gate_slot = sh::maps::kEventScriptSlots - 2;
+    SH_CHECK(rt.mod_events()[0].index == 2 && rt.mod_events()[0].slot == gate_slot);
+    SH_CHECK(((ev[2].action >> 5) & 0xFF) == static_cast<std::uint32_t>(gate_slot));
+    SH_CHECK(rt.mod_events()[1].index == 3 && rt.mod_events()[1].slot == gate_slot - 1);
+    SH_CHECK(rt.event_handler(gate_slot));       // it names a function
+    SH_CHECK(!rt.event_handler(gate_slot - 1));  // the hook map.event only
+    SH_CHECK(rt.mod_event_at_slot(gate_slot) == &rt.mod_events()[0]);
+    SH_CHECK(rt.mod_event_at_slot(1) == nullptr);
+    SH_CHECK(rt.event_name(0) == "event_0");
+    SH_CHECK(rt.event_name(2) == "mod:gate" && rt.event_name(3) == "mod:walk");
+    SH_CHECK(rt.event_name(-1).empty());
+
+    // A new map forgets them.
+    rt.begin("map5_s01");
+    SH_CHECK(rt.mod_events().empty());
+}
