@@ -1,0 +1,13 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "zh-Hant",
+  "map": "map5_s01",
+  "strings": {
+    "map5_s01.there_is_a_resort_area": "{hires}這裡有一張{color 5}度假區地圖{/color}。\n要拿嗎？{choice 4}",
+    "map5_s01.nothing_unusual": "沒什麼異常。{end}",
+    "map5_s01.used_the_kaufmann_key": "使用了{color 2}考夫曼的鑰匙{/color}。{end}",
+    "map5_s01.what": "{wait 1.0}什麼？{end}",
+    "map5_s01.that_light": "{wait 2.5}那道光！？{end}"
+  }
+}

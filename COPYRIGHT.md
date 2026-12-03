@@ -18,6 +18,8 @@ The engine contains no code of the original game and no decompiled code. The beh
 
 **Translations.** Every translation in `gamedata/text/<language>/` is the project's own. The game's text in the twelve languages other than English — `common.json`, `items.json` and `maps/*.json` for Arabic, Chinese, French, German, Italian, Japanese, Korean, Polish, Portuguese, Russian, Spanish and Turkish — was translated for this project from the English of the disc, and the interface text (`menu.json`, `ui.json`, `options_menu.json` and the other files of those directories) from the project's English in `gamedata/text/en/`, without using the text of other releases or of fan translations. These translations are the project's work under the license above; the game's text is also a derivative of Konami's script (section 4). The English text of the game itself, `common.json`, `items.json` and `maps/*.json` of `gamedata/text/en/`, is Konami's (section 3).
 
+**Traditional Chinese.** `gamedata/text/zh-Hant/` was written by [boygo2239](https://github.com/boygo2239) (issue #25) from the project's English and Simplified Chinese text and contributed under the license above (section 5); the lines added to the interface after that contribution are the project's.
+
 ## 2. Third-party components
 
 Each keeps its own license; none is covered by section 1.

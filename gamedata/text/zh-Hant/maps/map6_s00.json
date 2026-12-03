@@ -1,0 +1,20 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "zh-Hant",
+  "map": "map6_s00",
+  "strings": {
+    "map6_s00.whats_this": "{wait 1.5}這是怎麼回事！{end}",
+    "map6_s00.msg16": "{wait 0.1}{end}",
+    "map6_s00.msg17": "{wait 0.1}{end}",
+    "map6_s00.msg18": "{wait 0.1}{end}",
+    "map6_s00.not_again_no_this_time": "{wait1 4.0}又來了……！？\n不，這次感覺不一樣。",
+    "map6_s00.rather_than_shifting_from": "{wait1 4.5}與其說是從現實\n轉移到惡夢，",
+    "map6_s00.this_is_more_like_reality": "{wait1 4.5}這更像是現實\n正在變成惡夢。",
+    "map6_s00.i_dont_like_this_feeling": "{wait1 6.0}我不喜歡這種感覺。\n就像有什麼壞事\n即將發生……",
+    "map6_s00.no_doubt_something_terrible_is": "{wait1 4.0}毫無疑問，有什麼\n可怕的事情正在發生……{end}",
+    "map6_s00.the_cover_has_been_removed": "蓋子被移開了……",
+    "map6_s00.could_cybil_have_gotten_to": "西比爾難道是從這裡到達遊樂園的嗎？{end}",
+    "map6_s00.lake_side_amusement_park": "{color 3}湖畔遊樂園{end}"
+  }
+}

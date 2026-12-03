@@ -1,0 +1,15 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "zh-Hant",
+  "map": "map0_s02",
+  "strings": {
+    "map0_s02.there_is_a_chain_saw": "這裡有一把{color 2}電鋸{/color}。\n要拿嗎？{choice 4}",
+    "map0_s02.some_oil_cans_are_on": "架子上放著幾罐機油。{end}",
+    "map0_s02.a_car_engine_no_problem": "汽車引擎。\n看不出有什麼問題。{end}",
+    "map0_s02.theres_a_tv_set_it": "有台電視機。\n打不開。{end}",
+    "map0_s02.there_is_a_gasoline_tank": "這裡有一個{color 2}汽油桶{/color}。\n要拿嗎？{choice 4}",
+    "map0_s02.there_is_a_katana_take": "這裡有一把{color 2}武士刀{/color}。\n要拿嗎？{choice 4}",
+    "map0_s02.there_is_a_channeling_stone": "這裡有一顆{color 2}通靈石{/color}。\n要拿嗎？{choice 4}"
+  }
+}

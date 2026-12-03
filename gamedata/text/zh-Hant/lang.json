@@ -1,0 +1,16 @@
+{
+  "format": "sh-text-lang",
+  "version": 1,
+  "code": "zh-Hant",
+  "name": "繁體中文",
+  "english_name": "Chinese (Traditional)",
+  "direction": "ltr",
+  "fonts": [
+    "Noto Sans CJK TC",
+    "Noto Sans TC",
+    "Microsoft JhengHei",
+    "PingFang TC",
+    "Source Han Sans TC",
+    "WenQuanYi Zen Hei"
+  ]
+}

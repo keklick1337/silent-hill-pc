@@ -1,0 +1,22 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "zh-Hant",
+  "strings": {
+    "common.yes": "是",
+    "common.no": "否",
+    "common.notes_useful": "也許有一天，還會有人\n遭遇這些離奇的事。\n希望我的筆記能幫上忙。{end}",
+    "common.no_map": "{instant}我沒有這裡的地圖。{end}",
+    "common.too_dark_for_map": "{instant}這裡太暗，\n看不清地圖。{end}",
+    "common.take_first_aid_kit": "這裡有一個{color 2}急救包{/color}。\n要拿嗎？{choice 4}",
+    "common.take_health_drink": "這裡有一瓶{color 2}營養飲料{/color}。\n要拿嗎？{choice 4}",
+    "common.take_ampoule": "這裡有一支{color 2}安瓿{/color}。\n要拿嗎？{choice 4}",
+    "common.take_handgun_bullets": "這裡有{color 2}手槍子彈{/color}。\n要拿嗎？{choice 4}",
+    "common.take_rifle_shells": "這裡有{color 2}獵槍子彈{/color}。\n要拿嗎？{choice 4}",
+    "common.take_shotgun_shells": "這裡有{color 2}霰彈槍子彈{/color}。\n要拿嗎？{choice 4}",
+    "common.lock_jammed": "鎖卡住了。\n這扇門打不開。{end}",
+    "common.locked": "鎖著。{end}",
+    "common.unlocked": "鎖開了。{end}",
+    "common.now_making": "{color 6}製作中！{/color}{end}"
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "zh-Hant",
+  "strings": {
+    "ui.bind.attack": "攻擊",
+    "ui.bind.back_cancel": "返回 / 取消",
+    "ui.bind.confirm_skip": "確認 / 跳過",
+    "ui.bind.flashlight_cancel": "手電筒 / 取消",
+    "ui.bind.map_cancel": "地圖 / 取消",
+    "ui.bind.run_cancel": "奔跑 / 取消",
+    "ui.bind.view": "視角",
+    "ui.controls_ref.category.camera": "視角",
+    "ui.controls_ref.category.combat": "戰鬥",
+    "ui.controls_ref.category.debug": "除錯",
+    "ui.controls_ref.category.menu": "選單",
+    "ui.controls_ref.category.movement": "移動",
+    "ui.controls_ref.category.system": "系統",
+    "ui.controls_ref.close_hint": "按任意鍵關閉",
+    "ui.controls_ref.scheme_altcam": "其他視角",
+    "ui.controls_ref.scheme_classic": "經典視角",
+    "ui.controls_ref.stick": "搖桿/方向鍵",
+    "ui.controls_ref.title": "操作一覽",
+    "ui.options.controls_reference": "操作一覽",
+    "ui.options.controls_reference.help": "顯示目前所有的按鍵和按鈕。"
+  }
+}

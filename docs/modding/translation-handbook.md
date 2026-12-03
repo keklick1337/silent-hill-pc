@@ -264,8 +264,8 @@ Check against the map script (`gamedata/maps/<map>/events.lua`, `world_objects.l
 ### ja (Japanese)
 
 - Kana and kanji are drawn by a fallback font from `fonts` in `lang.json` (Noto Sans CJK JP etc.), else the bitmap `gamedata/font/shinonome16.shbf` (JIS X 0208). A wide character is a 12 px cell: up to 25 per message line, 16 in an item name, 22 per description line.
-- Kinsoku (ja, zh, ko — any line with wide characters): no line starts with a closing mark (`。、」？！`), small kana or `ー`, none ends with an opening bracket; an ellipsis may start a line.
-- `NO_SPACE` languages (`ja`, `zh`): `build_lang.py` breaks after punctuation, before `「` and a coloured word, and for `ja` inside text only at a kana → kanji/katakana boundary. A space in the draft marks an allowed break and is dropped (a real space is U+3000).
+- Kinsoku (ja, zh, zh-Hant, ko — any line with wide characters): no line starts with a closing mark (`。、」？！`), small kana or `ー`, none ends with an opening bracket; an ellipsis may start a line.
+- `NO_SPACE` languages (`ja`, `zh`, `zh-Hant`): `build_lang.py` breaks after punctuation, before `「` and a coloured word, and for `ja` inside text only at a kana → kanji/katakana boundary. A space in the draft marks an allowed break and is dropped (a real space is U+3000).
 - Digits, `PTV` and `K` are half-width ASCII; `？！、。` full-width; `[ ]` become `「 」`; the noise row `=====` becomes `―` (U+2015).
 - Japanese is shorter: do not split lines just to match the English count.
 - Voices (役割語) in `glossary_ja.json` → `style.voices`; Dahlia is prophetic with Harry and Kaufmann, motherly with Alessa. Names follow the series' Japanese forms (ハリー・メイソン, シビル, ダリア, アレッサ, ホワイト・クロジェア, メタトロンの印章); every sentence is written anew.
@@ -278,3 +278,9 @@ Check against the map script (`gamedata/maps/<map>/events.lua`, `world_objects.l
 - Names follow the Chinese fan community (寂静岭, 哈利·梅森, 雪柔, 里世界); only `PTV` and `K` stay Latin (K·戈登); times, 0886, dates and counts are digits; `[...]` becomes “...”, book titles and the bird riddles 《...》.
 - Address 你 everywhere; Dahlia literary (岂不正如我所言, 万事皆休); the five-items inscription uses 汝; the deity 祂; the aliens 你们.
 - The videotape fragments (`map3_s03`) are built from the words of the full text (`map7_s02`), gaps are rows of "—".
+
+### zh-Hant (Traditional Chinese)
+
+- Contributed by boygo2239 (#25): Traditional characters and Taiwanese terms (光碟, 映像檔, 存檔, 控制器, 預設), not a character-for-character conversion of `zh`.
+- Wrapping, widths, kinsoku and the markup as for `zh`; `fonts` in `lang.json` names Traditional Chinese families (Noto Sans CJK TC, Microsoft JhengHei, PingFang TC).
+- Names as in `zh` in Traditional characters (哈利·梅森, 雪柔, 達莉亞, 阿蕾莎, 裡世界, K·戈登); quotations and plate names in 「...」.

@@ -1,0 +1,12 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "zh-Hant",
+  "map": "map4_s05",
+  "strings": {
+    "map4_s05.what": "{wait 1.0}什麼？{end}",
+    "map4_s05.that_light": "{wait 2.5}那道光！？{end}",
+    "map4_s05.the_stairs_are_wrecked": "樓梯塌了！{end}",
+    "map4_s05.alchemilla_hospital": "{color 3}阿爾凱米拉醫院{end}"
+  }
+}

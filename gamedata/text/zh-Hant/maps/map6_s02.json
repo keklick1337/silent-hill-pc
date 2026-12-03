@@ -1,0 +1,18 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "zh-Hant",
+  "map": "map6_s02",
+  "strings": {
+    "map6_s02.msg15": "{wait 1.0}...!{end}",
+    "map6_s02.wait": "{wait 1.0}等等！{end}",
+    "map6_s02.damn_i_was_too_late": "{wait 1.7}該死！\n我太晚來了……{end}",
+    "map6_s02.sorry": "{wait 1.5}抱歉……",
+    "map6_s02.ah": "{wait 0.6}啊……",
+    "map6_s02.msg20": "{wait 1.5} ",
+    "map6_s02.let_me_ask_you_have": "{wait 3.6}請問一下，你們在這附近\n有見過一個小女孩嗎？{end}",
+    "map6_s02.short_black_hair": "{wait 2.8}黑色短髮……{end}",
+    "map6_s02.what": "{wait 1.0}什麼？{end}",
+    "map6_s02.that_light": "{wait 2.5}那道光！？{end}"
+  }
+}

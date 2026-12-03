@@ -1,0 +1,14 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "zh-Hant",
+  "map": "map4_s03",
+  "strings": {
+    "map4_s03.daddy_where_are_you": "爸爸……你在哪裡……？",
+    "map4_s03.cheryl": "{wait 1.0}雪柔！{end}",
+    "map4_s03.there_is_a_hunting_rifle": "這裡有一把{color 2}獵槍{/color}。\n要拿嗎？{choice 4}",
+    "map4_s03.nothing_unusual": "沒什麼異常。{end}",
+    "map4_s03.a_picture_is_projected_on": "螢幕上投影著影像。",
+    "map4_s03.cheryl_where_could_she_be": "雪柔……\n她到底會在哪裡？{end}"
+  }
+}

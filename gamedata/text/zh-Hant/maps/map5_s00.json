@@ -1,0 +1,14 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "zh-Hant",
+  "map": "map5_s00",
+  "strings": {
+    "map5_s00.used_the_sewer_key": "使用了{color 2}下水道鑰匙{/color}。{end}",
+    "map5_s00.used_the_sewer_exit_key": "使用了{color 2}下水道出口鑰匙{/color}。{end}",
+    "map5_s00.there_is_a_sewer_key": "這裡有一把{color 2}下水道鑰匙{/color}。\n要拿嗎？{choice 4}",
+    "map5_s00.there_is_a_sewer_exit": "水裡有一把{color 2}下水道出口鑰匙{/color}。\n要拿嗎？{choice 4}",
+    "map5_s00.got_to_find_cheryl_no": "我必須去找雪柔。\n沒時間回頭了。{end}",
+    "map5_s00.there_is_a_sewer_map": "{hires}這裡有一張{color 5}下水道地圖\n（通往度假區）{/color}。\n要拿嗎？{choice 4}"
+  }
+}

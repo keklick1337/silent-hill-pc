@@ -1,0 +1,10 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "zh-Hant",
+  "map": "map3_s02",
+  "strings": {
+    "map3_s02.nothing_happens_when_the": "按了電梯的按鈕，\n卻沒有任何反應。{end}",
+    "map3_s02.its_locked": "鎖著！{end}"
+  }
+}

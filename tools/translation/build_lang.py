@@ -25,7 +25,7 @@ Line breaks: "|" is a line break the translator chose and is kept. A string with
 by the tool into the fewest lines that fit the box, as even as possible (the renderer does not wrap).
 The limits are those of tools/scripts/check_translation.py.
 
-A language written without spaces (NO_SPACE: ja, zh) has no words to wrap by. Its lines break after
+A language written without spaces (NO_SPACE: ja, zh, zh-Hant) has no words to wrap by. Its lines break after
 a punctuation mark, before an opening bracket or a colour span, and inside a run of text where the
 language allows it: Japanese where kana is followed by kanji or katakana (a phrase starts there),
 Chinese between any two characters; never against kinsoku (check_translation.py), never inside a
@@ -96,7 +96,7 @@ TRAILERS["de"] = {"—"}
 # Languages written without spaces between words, and where a run of their text may break:
 #   "phrase"     where the script shows that a phrase starts: kana followed by kanji or katakana
 #   "character"  between any two characters: the script does not mark its words
-NO_SPACE = {"ja": "phrase", "zh": "character"}
+NO_SPACE = {"ja": "phrase", "zh": "character", "zh-Hant": "character"}
 _CLAUSE_END = "、。，．！？…‥」』）”’—"
 _OPENERS = "「『（<"
 _HONORIFIC = "おご"     # kana prefixes that belong to the kanji after them

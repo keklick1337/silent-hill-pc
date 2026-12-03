@@ -2,7 +2,7 @@
 
 [Back to the guide](README.md)
 
-There are no languages in the engine's code: a language is a folder of text with a descriptor. The game ships thirteen (`ar de en es fr it ja ko pl pt ru tr zh` under [`gamedata/text/`](../../gamedata/text/)); a mod can add one, complete one or change any line. The full translator's handbook — markup, the limits of the message window, glossaries, notes per language — is the [translation handbook](translation-handbook.md); the text file format and markup are in [assets.md](assets.md#text).
+There are no languages in the engine's code: a language is a folder of text with a descriptor. The game ships fourteen (`ar de en es fr it ja ko pl pt ru tr zh zh-Hant` under [`gamedata/text/`](../../gamedata/text/)); a mod can add one, complete one or change any line. The full translator's handbook — markup, the limits of the message window, glossaries, notes per language — is the [translation handbook](translation-handbook.md); the text file format and markup are in [assets.md](assets.md#text).
 
 ## What the text consists of
 

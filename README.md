@@ -45,7 +45,7 @@ In development. The goal is the original game "about 1:1" — controls, camera, 
 - **Engine version for mods**: the engine has its own version (the [`VERSION`](VERSION) file, shown by `--version`), and a mod can require one with `min_engine_version`.
 - **Built-in modding tools** (F2 when enabled in *Options > Interface*): the game pauses and a free camera flies through the map; viewer switches for fog, light, wireframe and collision; map and room navigation; point picking that copies coordinates as Lua or JSON; map-data overlays and an inspector; a placement editor that moves, turns and resizes the things of a map and gives the corrected line of their file; a Lua editor; texture and model viewers. See [docs/modding/tools.md](docs/modding/tools.md).
 - **Developer console** (`` ` ``) and a categorised log.
-- **13 interface languages**: Arabic, Chinese, English, French, German, Italian, Japanese, Korean, Polish, Portuguese, Russian, Spanish, Turkish. The English game text is in `gamedata/text/en/`. Who wrote which translation is in [COPYRIGHT.md](COPYRIGHT.md) (sections 1 and 3); making your own is described in [docs/modding/translation.md](docs/modding/translation.md).
+- **14 interface languages**: Arabic, Chinese (Simplified and Traditional), English, French, German, Italian, Japanese, Korean, Polish, Portuguese, Russian, Spanish, Turkish. The English game text is in `gamedata/text/en/`. Who wrote which translation is in [COPYRIGHT.md](COPYRIGHT.md) (sections 1 and 3); making your own is described in [docs/modding/translation.md](docs/modding/translation.md).
 - **Saves** as named files in `.savegames/` beside the executable.
 - **Optional gameplay changes** (save anywhere, instant quick save and others) exist only as options marked `GAMEPLAY CHANGE` in the config, each with a note saying which value is the original game; nearly all are off by default.
 
@@ -252,6 +252,7 @@ The project is free software under the **GNU General Public License, version 3 o
 
 Thanks to:
 
+- [boygo2239](https://github.com/boygo2239), who translated the game into Traditional Chinese (#25);
 - the contributors of [silent-hill-decomp](https://github.com/shdecompilations/silent-hill-decomp), whose decompilation made it possible to describe the game's behaviour;
 - the authors of the libraries the engine uses: SDL3, OpenAL Soft, FFmpeg, libjpeg-turbo, Opus, Lua, Dear ImGui, miniz, stb, cgltf, bcdec, volk, Vulkan Memory Allocator, Vulkan-Headers, ncnn and the Real-ESRGAN model, Mesa llvmpipe; the fonts JetBrains Mono, Oswald, Barlow Semi Condensed and Shinonome; Kenney's input prompts; SDL_GameControllerDB. Their licenses are listed in [COPYRIGHT.md](COPYRIGHT.md), section 2, and their texts are in `licenses/` of every package.
 
