@@ -45,6 +45,9 @@ public:
     // Control change 7 on one channel, which is how the game fades music layers in and out.
     void set_channel_volume(int channel, int volume);
     int channel_volume(int channel) const;
+    // The volume the playing song gives the channel in its opening steps (control 7; 127 when it sets none). Known
+    // from the moment of play(): the game's layer mix starts from it, whatever the timer has played by then.
+    int opening_volume(int channel) const;
 
     // One root-counter interrupt.
     void timer_tick();
@@ -111,6 +114,7 @@ private:
     const SongStep* next_step(Track& t);
     std::uint32_t read_delta(Track& t);
     void convert_delta(Track& t);
+    void scan_opening_volumes();
     bool read_event(Track& t);  // true when no delta time follows
     void channel_message(Track& t, std::uint8_t controller, std::uint8_t value);
     void song_tick();
@@ -137,6 +141,7 @@ private:
     Song song_;
     std::vector<Track> tracks_;
     std::array<Channel, 16> channels_{};
+    std::array<std::uint8_t, 16> opening_volumes_{};
     std::array<Port, kVoices> ports_{};
     bool playing_ = false;
     std::uint16_t division_ = 480;

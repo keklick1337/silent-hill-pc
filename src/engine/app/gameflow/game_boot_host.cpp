@@ -25,6 +25,7 @@
 #include "engine/config/pc_config.h"
 #include "engine/game_state/save_record.h"
 #include "engine/game_state/session.h"
+#include "engine/game_state/session_audio.h"
 #include "engine/gameflow/flow_data.h"
 #include "engine/gameflow/load_boot.h"
 #include "engine/ids/game_numbers.h"
@@ -53,6 +54,7 @@ void Game_TurnFlashlightOff(void);
 void Game_TurnFlashlightOn(void);
 std::int32_t Inventory_ItemsSort(void* save);
 void Map_EffectTexturesLoad(std::int32_t mapIdx);
+unsigned int Bgm_ActiveBgmTrackCheck(std::int32_t bgmIdx);
 void GameFs_PlayerMapAnimLoad(std::int32_t mapIdx);
 std::int32_t WorldGfx_PlayerPrevHeldItem(void* combat);
 void Gfx_PlayerHeldItemAttach(std::int32_t weaponAttack);
@@ -264,10 +266,13 @@ void sh::app::view::map_load(int mapIdx) {
     gf::map_entry_start_loadout(entry, mapIdx, params);
 
     sh::loader::load_map(mapIdx);
-    // The new header is live at once (the console swapped it only when the overlay read landed): the loaded track
-    // is cleared so the new map's music logic does not replay the previous area's track for a frame before the
-    // music init loads the right one.
-    session().game.music_track = kNoMusicTrack;
+    // The new header is live at once (the console swapped it only when the overlay read landed): when the new map
+    // names another track, the loaded one is cleared so the new map's music logic does not replay the previous
+    // area's track for a frame before the music init loads the right one. A map that names the playing track, or
+    // none, leaves it playing, as the original's music init does.
+    if (Bgm_ActiveBgmTrackCheck(sh::game_state::audio::map_music_track()) != 0) {
+        session().game.music_track = kNoMusicTrack;
+    }
     std::fflush(g_ShDebugLog);
     // The overlay read keeps the file queue's state as the game expects it.
     sh::loader::queue_read(sh::loader::disc_files().find_in_run("VIN/MAP0_S00.BIN", mapIdx), sh::game_state::map_overlay_buffer());

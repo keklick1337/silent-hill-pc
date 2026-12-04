@@ -118,7 +118,9 @@ public:
     virtual void set_voice_pitch(int voice, int pitch) = 0;
     virtual void set_voice_volume(int voice, int left, int right) = 0;
     virtual std::uint32_t take_released_voices() = 0;
-    virtual int channel_volume(int channel) = 0;
+    // The volume the song that plays opens the channel with: the same answer from song_play() on, whatever the
+    // audio output has rendered by then.
+    virtual int opening_volume(int channel) = 0;
     virtual void set_channel_volume(int channel, int volume) = 0;
 
     // Banks and songs come from their converted form, by the disc sector they start at.
@@ -235,6 +237,7 @@ public:
     void stop_last_voice();
     bool effect_has_voice(std::uint16_t id);
 
+    // The volume the playing song opens `layer` with (its first channel of that layer); 0 for layer 0.
     std::uint8_t layer_volume(std::uint8_t layer);
     void set_layer_volume(std::uint8_t layer, std::uint8_t volume);
 

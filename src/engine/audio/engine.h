@@ -96,7 +96,7 @@ public:
     void song_close();
     void set_song_volume(int left, int right);
     void set_channel_volume(int channel, int volume);
-    int channel_volume(int channel);
+    int opening_volume(int channel);  // Sequencer::opening_volume of the playing song
 
     // --- Whole mix -------------------------------------------------------------------------------------------
     void set_main_volume(int left, int right);    // 0..127

@@ -242,6 +242,50 @@ SH_TEST(AudioSequencerMutedChannelIsNotKeyed) {
     }
 }
 
+SH_TEST(AudioSequencerOpeningVolumesDoNotDependOnTheTimer) {
+    using K = sh::audio::SongStep::Kind;
+    const auto wait = [](std::uint32_t ticks) { return sh::audio::SongStep{K::Wait, 0, 0, ticks}; };
+    const auto channel = [](int c) {
+        return sh::audio::SongStep{K::Channel, static_cast<std::uint8_t>(0x80 | c), 0, 0};
+    };
+    const auto volume = [](int v) { return sh::audio::SongStep{K::Control, 7, static_cast<std::uint8_t>(v), 0}; };
+    const sh::audio::SongStep pan{K::Control, 10, 64, 0};
+    const sh::audio::SongStep end{K::End, 0xFF, 0, 0};
+    sh::audio::Song song;
+    // Channel 1 mutes itself 37 song ticks in (9 steps), channel 2 opens at 110 at once, channel 3 sets nothing,
+    // channel 4 only seconds later.
+    song.tracks = {{wait(0), channel(1), pan, wait(33), pan, wait(4), volume(0), wait(4000), end},
+                   {wait(0), channel(2), volume(110), wait(4000), end},
+                   {wait(0), channel(3), pan, wait(4000), end},
+                   {wait(0), channel(4), pan, wait(4000), volume(5), wait(10), end}};
+    auto bank = sh::audio::parse_vab(synthetic_vab(0x000F, 0x1FC0));
+    Synth spu;
+    sh::audio::Sequencer seq(spu);
+    seq.open_bank(bank.value());
+    SH_CHECK(seq.play(song));
+    const auto opening_is_right = [&seq] {
+        return seq.opening_volume(1) == 0 && seq.opening_volume(2) == 110 && seq.opening_volume(3) == 127 &&
+               seq.opening_volume(4) == 127;
+    };
+    // Before the timer ran at all the channels still hold the reset volume; the opening is known already.
+    SH_CHECK(seq.channel_volume(1) == 127 && seq.channel_volume(2) == 127);
+    SH_CHECK(opening_is_right());
+    for (int i = 0; i < 12; ++i) {
+        seq.timer_tick();
+    }
+    SH_CHECK(seq.channel_volume(2) == 110 && seq.channel_volume(1) == 127);  // channel 1's event is still ahead
+    SH_CHECK(opening_is_right());
+    for (int i = 0; i < 200; ++i) {
+        seq.timer_tick();
+    }
+    SH_CHECK(seq.channel_volume(1) == 0);
+    SH_CHECK(opening_is_right());
+    // A stop puts the channels back to 127; the same song restarted opens the same way.
+    seq.stop();
+    SH_CHECK(seq.play(song));
+    SH_CHECK(seq.channel_volume(1) == 127 && opening_is_right());
+}
+
 SH_TEST(AudioRenderMusicLoopsAndSpills) {
     // Reverb on the tone (mode bit 2) so the spill carries the reverb tail too.
     const Bytes kdt = synthetic_kdt({0xC6, 0x00, 0x00, 0xC9, 0x00, 0x00, 0xC7, 0x3F, 0x00, 0xE3, 0x14, 0x00,

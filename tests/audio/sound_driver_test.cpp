@@ -71,7 +71,7 @@ public:
         released = 0;
         return r;
     }
-    int channel_volume(int c) override { return 10 + c; }
+    int opening_volume(int c) override { return 10 + c; }
     void set_channel_volume(int c, int v) override { log("channel " + std::to_string(c) + " " + std::to_string(v)); }
     void load_bank(int s, std::int32_t l) override { log("load_bank " + std::to_string(s) + " " + std::to_string(l)); }
     bool open_song(std::int32_t l) override {

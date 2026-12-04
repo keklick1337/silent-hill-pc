@@ -36,7 +36,7 @@ public:
 
     void set_volume(int left, int right);             // 0..127
     void set_channel_volume(int channel, int volume);  // control 7
-    int channel_volume(int channel) const;
+    int opening_volume(int channel) const;             // Sequencer::opening_volume
     void set_reverb_depth(int left, int right);        // 0..127
 
     void timer_tick();

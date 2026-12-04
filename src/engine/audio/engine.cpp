@@ -253,9 +253,9 @@ void AudioEngine::set_channel_volume(int channel, int volume) {
     music_.set_channel_volume(channel, volume);
 }
 
-int AudioEngine::channel_volume(int channel) {
+int AudioEngine::opening_volume(int channel) {
     std::lock_guard<std::mutex> lock(mutex_);
-    return music_.channel_volume(channel);
+    return music_.opening_volume(channel);
 }
 
 void AudioEngine::set_main_volume(int left, int right) {

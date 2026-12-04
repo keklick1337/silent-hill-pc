@@ -556,7 +556,7 @@ std::uint8_t SoundDriver::layer_volume(std::uint8_t layer) {
     }
     for (int i = 0; i < kMusicLayerChannels; ++i) {
         if (t_.layer_channels[row][i] == layer) {
-            return static_cast<std::uint8_t>(host_->channel_volume(i));
+            return static_cast<std::uint8_t>(host_->opening_volume(i));
         }
     }
     return 0;

@@ -52,7 +52,7 @@ void ShSound_SongStop(void);
 void ShSound_SongClose(void);
 void ShSound_SetSongVolume(int left, int right);
 void ShSound_SetChannelVolume(int channel, int volume);
-int ShSound_ChannelVolume(int channel);
+int ShSound_OpeningVolume(int channel);
 
 /* Whole mix: 0..127. Gains 0..1 from the configuration. */
 void ShSound_SetMainVolume(int left, int right);

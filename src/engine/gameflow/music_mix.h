@@ -36,6 +36,8 @@ public:
     virtual ~MusicDriver() = default;
     // Driver status word: 0 = idle, 0xFFFF = busy; anything else = a song is loaded and playing.
     virtual std::uint16_t status() const = 0;
+    // The volume the playing song itself opens the layer with. It must not depend on how much of the song has
+    // sounded: the mix reads it once, two frames after a restart, and fades every layer from there.
     virtual std::uint8_t layer_volume(std::uint8_t layer) const = 0;
     virtual void set_layer_volume(std::uint8_t layer, std::uint8_t volume) = 0;
     virtual void stop_music() = 0;
@@ -65,7 +67,7 @@ public:
     // All nine volumes to zero.
     static void silence(std::array<std::int16_t, kMusicVolumes>& volumes);
 
-    // The volumes back from what the driver plays (after a channel restart).
+    // The volumes back from what the restarted song opens its layers with.
     static void read_back(std::array<std::int16_t, kMusicVolumes>& volumes, const MusicDriver& driver);
 
     int handshake() const { return handshake_; }

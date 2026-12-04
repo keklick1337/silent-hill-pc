@@ -77,7 +77,7 @@ void MusicPlayer::set_volume(int left, int right) {
 
 void MusicPlayer::set_channel_volume(int channel, int volume) { seq_->set_channel_volume(channel, volume); }
 
-int MusicPlayer::channel_volume(int channel) const { return seq_->channel_volume(channel); }
+int MusicPlayer::opening_volume(int channel) const { return seq_->opening_volume(channel); }
 
 void MusicPlayer::set_reverb_depth(int left, int right) {
     synth_->set_reverb_depth(static_cast<std::int16_t>((left << 16) >> 8), static_cast<std::int16_t>((right << 16) >> 8));

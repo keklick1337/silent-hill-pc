@@ -81,7 +81,7 @@ void ShSound_SongStop(void) { audio_engine().song_stop(); }
 void ShSound_SongClose(void) { audio_engine().song_close(); }
 void ShSound_SetSongVolume(int left, int right) { audio_engine().set_song_volume(left, right); }
 void ShSound_SetChannelVolume(int channel, int volume) { audio_engine().set_channel_volume(channel, volume); }
-int ShSound_ChannelVolume(int channel) { return audio_engine().channel_volume(channel); }
+int ShSound_OpeningVolume(int channel) { return audio_engine().opening_volume(channel); }
 
 void ShSound_SetMainVolume(int left, int right) { audio_engine().set_main_volume(left, right); }
 void ShSound_SetReverbDepth(int left, int right) { audio_engine().set_reverb_depth(left, right); }

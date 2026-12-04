@@ -74,8 +74,39 @@ Result<void> Sequencer::play(const Song& song) {
         t.delta = static_cast<std::uint16_t>(read_delta(t));
         convert_delta(t);
     }
+    scan_opening_volumes();
     playing_ = true;
     return Result<void>::ok();
+}
+
+// The console read the channel volumes back two frames after it started the song, when the timer had played the
+// song's opening for about 1/15 s: 15 steps at the starting tempo. Every song of the game sets its channel volumes
+// within the first 10 steps and none again for seconds, so the window's exact end does not matter.
+void Sequencer::scan_opening_volumes() {
+    constexpr std::uint32_t kOpeningSteps = 15;
+    opening_volumes_.fill(127);
+    for (std::size_t i = 0; i < tracks_.size(); ++i) {
+        Track t;
+        t.steps = i;
+        std::uint32_t at = 0;
+        while (const SongStep* s = next_step(t)) {
+            using K = SongStep::Kind;
+            if (s->kind == K::Wait) {
+                t.delta = static_cast<std::uint16_t>(s->ticks);
+                convert_delta(t);
+                at += t.delta;
+                if (at > kOpeningSteps) {
+                    break;
+                }
+            } else if (s->kind == K::Channel) {
+                t.channel = s->a & 0xF;
+            } else if (s->kind == K::Control && (s->a & 0x7F) == 7) {
+                opening_volumes_[t.channel & 15] = s->b & 0x7F;
+            } else if (s->kind == K::End) {
+                break;
+            }
+        }
+    }
 }
 
 void Sequencer::stop() {
@@ -99,6 +130,8 @@ void Sequencer::set_volume(int left, int right) {
 void Sequencer::set_channel_volume(int channel, int volume) { control_change(channel & 15, 7, volume & 0x7F); }
 
 int Sequencer::channel_volume(int channel) const { return channels_[static_cast<std::size_t>(channel & 15)].volume; }
+
+int Sequencer::opening_volume(int channel) const { return opening_volumes_[static_cast<std::size_t>(channel & 15)]; }
 
 bool Sequencer::playing() const {
     if (!playing_) {

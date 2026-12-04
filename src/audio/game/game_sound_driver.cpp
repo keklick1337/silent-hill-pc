@@ -135,7 +135,7 @@ public:
     void set_voice_pitch(int voice, int pitch) override { ShSound_SetVoicePitch(voice, pitch); }
     void set_voice_volume(int voice, int left, int right) override { ShSound_SetVoiceVolume(voice, left, right); }
     std::uint32_t take_released_voices() override { return ShSound_TakeReleasedVoices(); }
-    int channel_volume(int channel) override { return ShSound_ChannelVolume(channel); }
+    int opening_volume(int channel) override { return ShSound_OpeningVolume(channel); }
     void set_channel_volume(int channel, int volume) override { ShSound_SetChannelVolume(channel, volume); }
 
     void load_bank(int slot, std::int32_t sector) override {
