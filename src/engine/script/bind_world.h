@@ -14,6 +14,7 @@ class Host;
 
 // Pushes the queries mods need into the sh table on top of the stack (WorldQueryHost):
 //   sh.game.difficulty()                          -> "easy" | "normal" | "hard", nil outside a game
+//   sh.light.flashlight_lit()                     -> bool, the flashlight is on
 //   sh.player.facing()                            -> Q12 angle; forward is (sin, cos) of it
 //   sh.world.walkable(x, z [, from_x, from_z])    -> bool, ground y
 //   sh.world.nearest_walkable(x, z [, radius [, from_x, from_z]]) -> x, z, y | nil

@@ -6,7 +6,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 
 **Units.** Positions and lengths are Q12 integers (4096 = 1 m, Y grows downwards), angles Q12 (4096 = a full turn), times Q12 seconds, health Q12 (409600 = 100), unless a line says otherwise. A character is its slot number: 0 the player, 1 and up the others. Items, flags, characters, sounds and messages are given by name.
 
-**Coverage.** 1098 functions are listed, 1098 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
+**Coverage.** 1099 functions are listed, 1099 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
 
 ## Contents
 
@@ -33,7 +33,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 - [`sh.input`](#shinput) — 15 of 15 described
 - [`sh.item`](#shitem) — 4 of 4 described
 - [`sh.item_view`](#shitem_view) — 13 of 13 described
-- [`sh.light`](#shlight) — 23 of 23 described
+- [`sh.light`](#shlight) — 24 of 24 described
 - [`sh.load`](#shload) — 13 of 13 described
 - [`sh.map`](#shmap) — 47 of 47 described
 - [`sh.map6_s02`](#shmap6_s02) — 1 of 1 described
@@ -894,6 +894,7 @@ The flashlight and its light.
 | `sh.light.carry(id, {slot, bone, position, direction, cone, color, intensity, range, radius, shadows, gi, flare, flashlight}) -> true \| nil, err` | Gives the character in slot (0 the player, the default) a light that follows one of its bones until sh.light.drop or a map change: a flashlight for a character of a scene. bone is a bone index of the character's skeleton or a bone name of the player's ("Torso", the default); position {x, y, z} is in metres in the bone's space (y down), direction {x, y, z} the beam's axis there (none: a point light), cone the beam's half-angle in degrees or {inner, outer}; color {r, g, b} linear, intensity, range and radius in metres as in maps/<map>/lights.json; shadows and gi (true) are for ray tracing; flare (false) gives a light with a direction the lens flare of the player's flashlight at its place, by the same rules: the halo and the rays grow as the beam turns to the camera, sh.world.water_enable hides it. flashlight = true makes it the player's flashlight on that character, and {slot = n, flashlight = true} is enough: bone, position and direction default to the player's flashlight rig (effects/map_lighting.json) on the character's skeleton, and the beam, its shadows and its lens flare (flare = false takes it off) are the flashlight's own, by the player's settings (flashlight mode, intensity, size, colour); cone, color, intensity and range are not read. Rendering only: shaded per pixel by every renderer whatever the light settings, without a shadow map of its own. |
 | `sh.light.drop([id]) -> bool` | Takes away the light id that sh.light.carry gave (every light of the calling mod without an id); true when one went. |
 | `sh.light.flashlight_fix()` | Puts the flashlight light back on its normal rig: intensity, the bones of the light and the lens flare, position and rotation (after a scene moved it or the load-screen rig). |
+| `sh.light.flashlight_lit() -> bool` | Whether the flashlight is on (switched by the player or by a script). |
 | `sh.light.flashlight_off()` | Turns the flashlight off. |
 | `sh.light.flashlight_on()` | Turns the flashlight on. |
 | `sh.light.intensity() -> intensity` | The intensity of the flashlight's light. |

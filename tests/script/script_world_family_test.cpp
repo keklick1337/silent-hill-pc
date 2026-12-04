@@ -1,6 +1,6 @@
 // The mods' world queries (bind_world.cpp): sh.game.difficulty, sh.player.facing, sh.world.walkable /
 // nearest_walkable and sh.entity.spawn{...} against a fake WorldQueryHost; the flow reads of sh.game against the
-// session.
+// session, and sh.light.flashlight_lit.
 
 #include "framework/sh_test.h"
 
@@ -132,6 +132,7 @@ function on_boot()
   sh.log("prev " .. tostring(sh.game.screen_prev()))
   sh.log("steps " .. sh.game.screen_step() .. " " .. sh.game.state_step(2))
   sh.log("cutscene " .. tostring(sh.game.cutscene()))
+  sh.log("lit " .. tostring(sh.light.flashlight_lit()))
   if pcall(sh.game.state_step, 3) then sh.log("BAD level") end
   sh.log("done")
 end
@@ -139,6 +140,8 @@ end
     sh::game::Session& s = sh::game::session();
     const sh::game::SessionFlow saved_flow = s.system.flow;
     const sh::game::GameBlock saved_game = s.game;
+    const std::uint8_t saved_lit = s.system.environment.flashlight_on;
+    s.system.environment.flashlight_on = 1;
     s.game.game_state = sh::game::game_state::kInGame;
     s.game.game_state_previous = sh::game::game_state::kMainLoadScreen;
     s.system.flow.sys_state = sh::game::sys_state::kPaused;
@@ -157,6 +160,7 @@ end
     }
     s.system.flow = saved_flow;
     s.game = saved_game;
+    s.system.environment.flashlight_on = saved_lit;
     std::string all;
     for (const auto& l : lines) all += l + "\n";
     const auto has = [&](const char* t) { return all.find(t) != std::string::npos; };
@@ -164,6 +168,7 @@ end
     SH_CHECK(has("steps 4 9"));
     SH_CHECK(has("prev MainLoadScreen"));
     SH_CHECK(has("cutscene false"));
+    SH_CHECK(has("lit true"));
     SH_CHECK(!has("BAD"));
     if (!has("done") || has("BAD")) ::sh::test::record_failure(__FILE__, __LINE__, all.c_str());
     std::error_code ec;

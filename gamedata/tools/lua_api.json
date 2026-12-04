@@ -2281,6 +2281,10 @@
       "signature": "sh.light.flashlight_fix()",
       "description": "Puts the flashlight light back on its normal rig: intensity, the bones of the light and the lens flare, position and rotation (after a scene moved it or the load-screen rig)."
     },
+    "sh.light.flashlight_lit": {
+      "signature": "sh.light.flashlight_lit() -> bool",
+      "description": "Whether the flashlight is on (switched by the player or by a script)."
+    },
     "sh.light.flashlight_off": {
       "signature": "sh.light.flashlight_off()",
       "description": "Turns the flashlight off."

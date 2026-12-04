@@ -108,6 +108,11 @@ int l_cutscene(lua_State* L) {
     return 1;
 }
 
+int l_flashlight_lit(lua_State* L) {
+    lua_pushboolean(L, sh::game::session().system.environment.flashlight_on != 0 ? 1 : 0);
+    return 1;
+}
+
 int l_facing(lua_State* L) {
     lua_pushinteger(L, world(L, "sh.player.facing")->player_facing() & 0xFFF);
     return 1;
@@ -279,6 +284,7 @@ void install_world_family(lua_State* L, Host* host) {
     set_in_group(L, "game", "screen_step", l_screen_step, host);
     set_in_group(L, "game", "state_step", l_state_step, host);
     set_in_group(L, "game", "cutscene", l_cutscene, host);
+    set_in_group(L, "light", "flashlight_lit", l_flashlight_lit, host);
     set_in_group(L, "player", "facing", l_facing, host);
     set_in_group(L, "world", "walkable", l_walkable, host);
     set_in_group(L, "world", "nearest_walkable", l_nearest_walkable, host);
