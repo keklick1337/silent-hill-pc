@@ -5,6 +5,9 @@
 [![Build Windows](https://github.com/keklick1337/silent-hill-pc/actions/workflows/build-windows.yml/badge.svg)](https://github.com/keklick1337/silent-hill-pc/actions/workflows/build-windows.yml)
 [![Build macOS](https://github.com/keklick1337/silent-hill-pc/actions/workflows/build-macos.yml/badge.svg)](https://github.com/keklick1337/silent-hill-pc/actions/workflows/build-macos.yml)
 [![Build Android](https://github.com/keklick1337/silent-hill-pc/actions/workflows/build-android.yml/badge.svg)](https://github.com/keklick1337/silent-hill-pc/actions/workflows/build-android.yml)
+[![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/RBnthNWfe)
+
+**Discord:** the project's server for players, modders and contributors — [discord.gg/RBnthNWfe](https://discord.gg/RBnthNWfe).
 
 A from-scratch engine that plays **Silent Hill** (PlayStation, 1999) on Windows, Linux and macOS from **your own disc image**.
 
