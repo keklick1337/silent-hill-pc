@@ -31,7 +31,7 @@ struct GraphicsSettings {
     int post_process = 0;
     float post_process_intensity = 1.0f;
     float grain_size = 2.0f;      // film grain cells in pixels of a 1080-line picture (grain_size)
-    float grain_strength = 1.0f;  // film grain amplitude (grain_strength)
+    float grain_strength = 1.5f;  // film grain amplitude (grain_strength)
     int tonemap = 0;
     float tonemap_intensity = 1.0f;
     float brightness = 1.0f;

@@ -26,7 +26,7 @@ struct PostInputs {
     float tonemap_intensity = 1.f;  // tonemap mix, 0..1
     std::uint32_t frame = 0;        // post passes run so far: seeds the grain
     float grain_size = 2.f;         // grain cells in pixels of a 1080-line picture (grain_size)
-    float grain_strength = 1.f;     // grain amplitude, 1 = the filter's own (grain_strength)
+    float grain_strength = 1.5f;    // grain amplitude, 1 = the filter's own (grain_strength)
     int width = 0, height = 0;      // scene target size
     // The scene target was rendered with its top row at texture v = 0 (SDL3 GPU); GL keeps v = 1 at the top.
     bool sample_flip_y = false;

@@ -291,7 +291,7 @@ inline constexpr Setting kSettings[] = {
     keys::flag("smooth_models", &keys::C::smoothModels, 1, "full-precision bone transforms for drawing"),
     keys::real("post_process_intensity", &keys::C::postProcessIntensity, 1.0, 0.0, 1.0, "post-process mix"),
     keys::real("grain_size", &keys::C::grainSize, 2.0, 1.0, 8.0, "film grain cells in pixels of a 1080-line picture"),
-    keys::real("grain_strength", &keys::C::grainStrength, 1.0, 0.0, 4.0, "film grain amplitude, 1 = the filter's own"),
+    keys::real("grain_strength", &keys::C::grainStrength, 1.5, 0.0, 4.0, "film grain amplitude, 1 = the filter's own"),
     keys::real("tonemap_intensity", &keys::C::tonemapIntensity, 1.0, 0.0, 1.0, "tone-map mix"),
     keys::flag("hdr_frame", &keys::C::hdrFrame, 0, "Vulkan: float scene target, light past white kept"),
     keys::whole("hdr_tonemap", &keys::C::hdrTonemap, 0, 0, 3, "HDR frame: 0 clamp, 1 soft, 2 ACES, 3 Reinhard"),
