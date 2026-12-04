@@ -262,6 +262,13 @@ SH_TEST(results_info_layout_rows_and_right_alignment) {
     SH_CHECK(items != nullptr && items->x == 198 && items->y == 112 && items->width_min == 3 && items->color == 0);
     const ResultsDraw* total = find_number(out, 204);
     SH_CHECK(total != nullptr && total->width_min == 3 && total->color == 0 && !total->positioned);
+    // A story's own total (sh.story.finish items_total) stands in for the data's.
+    {
+        ResultsInfoInput own = full_input();
+        own.items_total = 21;
+        const ResultsInfoLayout other = layout_results_info(sheet(), own);
+        SH_CHECK(find_number(other, 21) != nullptr && find_number(other, 204) == nullptr);
+    }
     const std::size_t plus = index_of(out, ResultsText::Plus);
     SH_CHECK(plus < out.draws.size());
     SH_CHECK(out.draws[plus + 1].number == 2 && out.draws[plus + 1].width_min == 1);

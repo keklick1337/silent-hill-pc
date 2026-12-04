@@ -71,6 +71,9 @@ struct StoryFinish {
     // The streamed recording that plays (the story's ending music) goes on under the sheet; the game stops streamed
     // audio when the item screen opens.
     bool keep_music = false;
+    // The divisor of the sheet's "Items" row: how many things the story lets its player pick up. 0: the game's own
+    // total (menu/results_info.json), which counts the game's story.
+    int items_total = 0;
 };
 
 class StoryEnd {

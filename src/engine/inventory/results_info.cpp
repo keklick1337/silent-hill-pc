@@ -469,7 +469,7 @@ ResultsInfoLayout layout_results_info(const ResultsInfoData& data, const Results
     push_text(ResultsText::Items, white);
     push_number(ResultsValue::Items, in.items, in.color_items, 112);
     push_text(ResultsText::Slash, in.color_items);
-    push_cursor_number(data.items_total, 3, in.color_items);
+    push_cursor_number(in.items_total > 0 ? in.items_total : data.items_total, 3, in.color_items);
     push_text(ResultsText::ParenLeft, in.color_special_items);
     if (in.special_items != 0) {
         push_text(ResultsText::Plus, in.color_special_items);

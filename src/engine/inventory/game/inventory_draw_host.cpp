@@ -492,6 +492,8 @@ void Results_DisplayInfo(std::uint32_t* /*unused: the original ignored it*/)
     in.run_fraction = r.run_m;
     in.items = r.items;
     in.special_items = r.special_items;
+    if (const sh::mods::StoryFinish* end = sh::mods::story_end().shown(); end != nullptr)
+        in.items_total = end->items_total;
     in.clears = r.clear_count;
     in.ending_bits = r.current_ending_flags;
     in.rank = r.score;

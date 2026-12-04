@@ -105,6 +105,7 @@ struct ResultsInfoInput {
     std::int32_t walk_km = 0, walk_fraction = 0, run_km = 0, run_fraction = 0;
     std::int32_t items = 0;
     std::int32_t special_items = 0;
+    std::int32_t items_total = 0;  // the divisor of the Items row; 0: the data's (the game's own story)
     std::int32_t clears = 0;
     std::int32_t ending_bits = 0;  // exactly one of 1,2,4,8,16 picks the ending word
     std::int32_t rank = 0;         // 0..100

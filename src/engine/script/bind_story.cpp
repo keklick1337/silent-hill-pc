@@ -153,7 +153,7 @@ int l_set(lua_State* L) {
     return 1;
 }
 
-// sh.story.finish{clear_save = bool, ending = text, keep_music = bool}: declares the end of the game played. The item screen shows
+// sh.story.finish{clear_save = bool, ending = text, keep_music = bool, items_total = n}: declares the end of the game played. The item screen shows
 // the results sheet when it opens next (sh.state_set of the status menu).
 int l_finish(lua_State* L) {
     sh::mods::StoryFinish finish;
@@ -165,6 +165,12 @@ int l_finish(lua_State* L) {
         lua_pop(L, 1);
         if (lua_getfield(L, 1, "keep_music") != LUA_TNIL) {
             finish.keep_music = lua_toboolean(L, -1) != 0;
+        }
+        lua_pop(L, 1);
+        if (lua_getfield(L, 1, "items_total") != LUA_TNIL) {
+            const lua_Integer total = luaL_checkinteger(L, -1);
+            luaL_argcheck(L, total >= 0 && total <= 9999, 1, "items_total is 0 to 9999");
+            finish.items_total = static_cast<int>(total);
         }
         lua_pop(L, 1);
         if (lua_getfield(L, 1, "ending") != LUA_TNIL) {
