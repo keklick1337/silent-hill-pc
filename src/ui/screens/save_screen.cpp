@@ -112,6 +112,17 @@ const char* location_key(const SaveEntry& e) {
     return (e.location_id >= 0 && e.location_id < n ? keys[e.location_id] : keys[0]).c_str();
 }
 
+// The row's name: the save point, or the story's title for a save of a mod's story that has no save point yet
+// (the story's id when no active mod declares it).
+std::string row_name(const SaveEntry& e) {
+    const int locations = static_cast<int>(L().location_keys.size());
+    if (sh::screens::save_row_name(e.location_id, locations, !e.story.empty()) == sh::screens::SaveRowName::Story) {
+        const sh::mods::Story* story = sh::mods::find_story(e.story);
+        return story != nullptr ? text(story->decl.title.c_str()) : e.story;
+    }
+    return text(location_key(e));
+}
+
 const char* difficulty_key(const SaveEntry& e) {
     if (!e.has_difficulty) {
         return nullptr;
@@ -541,11 +552,12 @@ void rows_draw() {
         }
         // Next Fear saves are gold, as on the original screen.
         const int color = e.summary.next_fear ? C().row_next_fear : C().row;
-        text_draw(L().row_text_x, y, color, text(location_key(e)));
+        const std::string name = row_name(e);
+        text_draw(L().row_text_x, y, color, name.c_str());
         if (row.newer || row.mods.warn) {
             // a save of a newer game, or made with mods that are not active: marked in the list, the line below
             // says which
-            verbatim_draw(L().row_text_x + nm::text_width(text(location_key(e))) + 6, y,
+            verbatim_draw(L().row_text_x + nm::text_width(name.c_str()) + 6, y,
                           row.newer ? C().newer_version : C().mods_warn, "!");
         }
         if (const char* key = difficulty_key(e)) {

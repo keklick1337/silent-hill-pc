@@ -64,6 +64,20 @@ SH_TEST(save_layout_json_matches_original_constants) {
     SH_CHECK(d.answer_frame_glow == a.answer_frame_glow && d.center_x == a.center_x);
 }
 
+// A save of a mod's story with no save point of its own names its story; the game's saves and a story's saves made
+// after one of its save points name the point, as before.
+SH_TEST(save_row_names_a_story_without_a_save_point) {
+    constexpr int kPoints = 31;  // the game's 25 and a mod's 6
+    SH_CHECK(save_row_name(0, kPoints, false) == SaveRowName::Location);
+    SH_CHECK(save_row_name(9, kPoints, false) == SaveRowName::Location);
+    SH_CHECK(save_row_name(-1, kPoints, false) == SaveRowName::Location);
+    SH_CHECK(save_row_name(0, kPoints, true) == SaveRowName::Story);
+    SH_CHECK(save_row_name(-1, kPoints, true) == SaveRowName::Story);
+    SH_CHECK(save_row_name(40, kPoints, true) == SaveRowName::Story);  // a point of a mod that is not active
+    SH_CHECK(save_row_name(25, kPoints, true) == SaveRowName::Location);
+    SH_CHECK(save_row_name(9, kPoints, true) == SaveRowName::Location);
+}
+
 SH_TEST(save_layout_refuses_bad_files) {
     SH_CHECK(!parse_save_layout("{\"nope\": 1}"));
     SH_CHECK(!parse_save_layout("{\"row_pitch\": 0}"));

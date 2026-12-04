@@ -103,6 +103,15 @@ struct SaveScreenLayout {
     };
 };
 
+// What a save's row in the list is named by. A save names the save point it was last made at. A save of a mod's story
+// made before the story's first save point (through Save Anywhere, the quick slot, an autosave) has no point: it
+// names its story, so that in every list it is told from the game's own saves, which show "Anywhere" there.
+enum class SaveRowName { Location, Story };
+constexpr SaveRowName save_row_name(int location_id, int locations, bool mod_story) {
+    const bool at_point = location_id > 0 && location_id < locations;
+    return mod_story && !at_point ? SaveRowName::Story : SaveRowName::Location;
+}
+
 // Names of the menu font's palette slots (the game's text colours).
 struct MenuTextColorName {
     const char* name;
