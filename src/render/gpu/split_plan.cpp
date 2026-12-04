@@ -64,6 +64,8 @@ SplitDraw plan_split(const Split& split, std::span<const Vertex> vertices, const
         key.depthWrite = false;
     }
 
+    d.floor = ctx.float_target && split.blend == Blend::Subtract;
+
     // Uniform blocks.
     d.rgba = split.format == TexFormat::Rgba32;
     d.vs.projection = ctx.projection;
@@ -162,6 +164,75 @@ std::vector<DrawStep> order_splits(const SplitBatch& batch) {
     return steps;
 }
 
+namespace {
+
+struct ScreenTri {
+    float x[3], y[3];
+    float lo_x, hi_x, lo_y, hi_y;
+};
+
+ScreenTri screen_tri(const Vertex* v) {
+    ScreenTri t;
+    for (int k = 0; k < 3; ++k) {
+        // The position the vertex shader takes: the precise one where the vertex has it.
+        const bool precise = v[k].ppw > 0.f;
+        t.x[k] = precise ? v[k].ppx : static_cast<float>(v[k].x);
+        t.y[k] = precise ? v[k].ppy : static_cast<float>(v[k].y);
+    }
+    t.lo_x = std::min({t.x[0], t.x[1], t.x[2]});
+    t.hi_x = std::max({t.x[0], t.x[1], t.x[2]});
+    t.lo_y = std::min({t.y[0], t.y[1], t.y[2]});
+    t.hi_y = std::max({t.y[0], t.y[1], t.y[2]});
+    return t;
+}
+
+// Separating axes over the edges of both; touching along an edge or at a corner is not an overlap.
+bool overlap(const ScreenTri& a, const ScreenTri& b) {
+    if (a.hi_x <= b.lo_x || b.hi_x <= a.lo_x || a.hi_y <= b.lo_y || b.hi_y <= a.lo_y) return false;
+    for (const ScreenTri* t : {&a, &b}) {
+        for (int k = 0; k < 3; ++k) {
+            const int n = (k + 1) % 3;
+            const float ax = t->y[k] - t->y[n], ay = t->x[n] - t->x[k];
+            const float len = std::abs(ax) + std::abs(ay);
+            if (len == 0.f) continue;
+            float lo_a = INFINITY, hi_a = -INFINITY, lo_b = INFINITY, hi_b = -INFINITY;
+            for (int j = 0; j < 3; ++j) {
+                const float pa = a.x[j] * ax + a.y[j] * ay, pb = b.x[j] * ax + b.y[j] * ay;
+                lo_a = std::min(lo_a, pa), hi_a = std::max(hi_a, pa);
+                lo_b = std::min(lo_b, pb), hi_b = std::max(hi_b, pb);
+            }
+            // 1/64 of a pixel: the same corner reached through different sums.
+            const float eps = len * (1.f / 64.f);
+            if (hi_a <= lo_b + eps || hi_b <= lo_a + eps) return false;
+        }
+    }
+    return true;
+}
+
+}  // namespace
+
+std::vector<VertexRun> exclusive_runs(std::span<const Vertex> vertices, std::uint32_t first, std::uint32_t count) {
+    std::vector<VertexRun> runs;
+    std::vector<ScreenTri> in_run;
+    const std::uint32_t end = static_cast<std::uint32_t>(
+        std::min<std::size_t>(vertices.size(), static_cast<std::size_t>(first) + count));
+    VertexRun run{first, 0};
+    for (std::uint32_t v = first; v + 2 < end; v += 3) {
+        const ScreenTri t = screen_tri(&vertices[v]);
+        bool hit = false;
+        for (std::size_t i = in_run.size(); i-- > 0 && !hit;) hit = overlap(in_run[i], t);
+        if (hit) {
+            runs.push_back(run);
+            run = {v, 0};
+            in_run.clear();
+        }
+        in_run.push_back(t);
+        run.count += 3;
+    }
+    if (run.count > 0) runs.push_back(run);
+    return runs;
+}
+
 Result<void> issue_split(rhi::RenderPass& pass, rhi::PrimRenderer& prims, const SplitDraw& draw,
                          const SplitBindings& textures, BoundTextures& bound) {
     if (draw.skip) return Result<void>::ok();
@@ -176,6 +247,12 @@ Result<void> issue_split(rhi::RenderPass& pass, rhi::PrimRenderer& prims, const 
     if (draw.shadow && textures.shadow && textures.shadow != bound.shadow) {
         pass.bindSampler(rhi::ShaderStage::Fragment, rhi::kPrimSamplerShadow, textures.shadow, textures.shadow_sampler);
         bound.shadow = textures.shadow;
+    }
+    if (draw.floor) {
+        rhi::PrimPipelineKey floor = draw.key;
+        floor.floor = true;
+        auto r = prims.drawSplit(pass, floor, draw.vs, draw.fs, draw.fog, draw.first, draw.count, draw.damp);
+        if (!r) return r;
     }
     return prims.drawSplit(pass, draw.key, draw.vs, draw.fs, draw.fog, draw.first, draw.count, draw.damp);
 }

@@ -324,3 +324,55 @@ SH_TEST(gpu_split_issue_on_fake_device) {
     SH_CHECK(static_cast<bool>(gpu::issue_split(pass, pr, d, tex, bound)));
     SH_CHECK(pass.draws.size() == 3);
 }
+
+// A subtractive split on a float target stops at black: max(B, F), then B - F, in runs whose triangles share no pixel.
+SH_TEST(gpu_split_subtract_floor_on_float_target) {
+    gpu::ShadeInputs in;
+    gpu::SplitContext ctx;
+    auto v = triangles(4);
+    auto place = [&](int tri, std::array<std::int16_t, 6> xy) {
+        for (int k = 0; k < 3; ++k) {
+            v[static_cast<std::size_t>(tri) * 3 + k].x = xy[static_cast<std::size_t>(k) * 2];
+            v[static_cast<std::size_t>(tri) * 3 + k].y = xy[static_cast<std::size_t>(k) * 2 + 1];
+        }
+    };
+    // A quad's two halves, a triangle that shares an edge with it, and one laid over the first.
+    place(0, {0, 0, 16, 0, 0, 16});
+    place(1, {16, 0, 0, 16, 16, 16});
+    place(2, {16, 0, 16, 16, 32, 8});
+    place(3, {2, 2, 10, 2, 2, 10});
+
+    SH_CHECK(!gpu::plan_split(prims(Blend::Subtract, 0, 12), v, in, ctx).floor);
+    ctx.float_target = true;
+    SH_CHECK(!gpu::plan_split(prims(Blend::Add, 0, 12), v, in, ctx).floor);
+    const gpu::SplitDraw d = gpu::plan_split(prims(Blend::Subtract, 0, 12), v, in, ctx);
+    SH_CHECK(d.floor);
+
+    const auto runs = gpu::exclusive_runs(v, 0, 12);
+    SH_CHECK(runs.size() == 2);
+    SH_CHECK(runs[0].first == 0 && runs[0].count == 9);
+    SH_CHECK(runs[1].first == 9 && runs[1].count == 3);
+    // The precise position is the one drawn: moved off the first triangle, the last one joins the run.
+    for (int k = 9; k < 12; ++k) {
+        v[static_cast<std::size_t>(k)].ppx = static_cast<float>(v[static_cast<std::size_t>(k)].x) + 40.f;
+        v[static_cast<std::size_t>(k)].ppy = static_cast<float>(v[static_cast<std::size_t>(k)].y);
+        v[static_cast<std::size_t>(k)].ppw = 1.f;
+    }
+    SH_CHECK(gpu::exclusive_runs(v, 0, 12).size() == 1);
+
+    FakeDevice dev;
+    auto made = rhi::PrimRenderer::create(dev, rhi::TextureFormat::RGBA8, true, 1024);
+    SH_CHECK(static_cast<bool>(made));
+    if (!made) return;
+    rhi::PrimRenderer& pr = *made.value();
+    FakePass pass;
+    pr.beginDraws(pass, {}, {});
+    gpu::BoundTextures bound;
+    gpu::SplitBindings tex;
+    SH_CHECK(static_cast<bool>(gpu::issue_split(pass, pr, d, tex, bound)));
+    SH_CHECK(pass.draws.size() == 2 && pass.draws[0] == pass.draws[1]);
+    SH_CHECK(dev.pipelines.size() == 2);
+    SH_CHECK(dev.pipelines[0].blend.colorOp == rhi::BlendOp::Max);
+    SH_CHECK(dev.pipelines[0].blend.srcAlpha == rhi::BlendFactor::Zero);
+    SH_CHECK(dev.pipelines[1].blend.colorOp == rhi::BlendOp::ReverseSubtract);
+}

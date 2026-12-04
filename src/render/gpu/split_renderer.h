@@ -96,6 +96,7 @@ struct SplitContext {
     bool shadow_map = false;             // a shadow map exists to sample
     float target_height = 0.f;           // backends with a top-left gl_FragCoord: the dither phase flip
     bool multisampled = false;           // the pass draws into the multisampled scene target
+    bool float_target = false;           // the pass draws into a float target (the HDR frame): nothing clamps a blend
 };
 
 // One Prims split as prim_batch draws it.
@@ -108,6 +109,9 @@ struct SplitDraw {
     bool rgba = false;     // the RGBA override program (s_rgba)
     bool shadow = false;   // samples the shadow map (s_shadow)
     float damp = 1.f;      // blend constant of ConstantAlpha
+    // A subtractive split on a float target: drawn as max(B, F) and then B - F, which stops at black like the
+    // console's subtraction. Right only where no two of its triangles share a pixel (exclusive_runs).
+    bool floor = false;
     std::uint32_t first = 0, count = 0;
 };
 
@@ -125,6 +129,13 @@ struct DrawStep {
     bool item_pass = false;
 };
 std::vector<DrawStep> order_splits(const SplitBatch& batch);
+
+// The triangles `first .. first + count` of the stream cut into runs in which no two triangles overlap on screen
+// (a shared edge or corner is not an overlap), in order: what a floored subtractive split is drawn in.
+struct VertexRun {
+    std::uint32_t first = 0, count = 0;
+};
+std::vector<VertexRun> exclusive_runs(std::span<const Vertex> vertices, std::uint32_t first, std::uint32_t count);
 
 // GPU time of the split kinds inside the scene passes (RenderPass::beginTimedSection: "~prims", "~scene world",
 // "~scene item"), for a profiling capture: a timestamp inside a pass can change how a tile-based GPU runs it.

@@ -63,11 +63,14 @@ struct PrimPipelineKey {
     bool depthAlways = false;  // painter pass of precise geometry: the depth test always passes
     StencilMode stencil = StencilMode::Off;
     bool alphaToCoverage = false;  // foliage_edge 2 on a multisampled target
+    // Subtract on a float target: max(B, F) in place of B - F, drawn before it, so the pair leaves max(B - F, 0) as
+    // an 8-bit target does (a negative rest would be taken off whatever is added later: a glow, the fog).
+    bool floor = false;
 
     std::uint32_t pack() const {
         return static_cast<std::uint32_t>(blend) | (depthTest ? 1u << 3 : 0u) | (depthWrite ? 1u << 4 : 0u) |
                (depthAlways ? 1u << 5 : 0u) | (static_cast<std::uint32_t>(stencil) << 6) |
-               (alphaToCoverage ? 1u << 9 : 0u);
+               (alphaToCoverage ? 1u << 9 : 0u) | (floor ? 1u << 10 : 0u);
     }
 };
 

@@ -517,6 +517,9 @@ SplitContext SplitRenderer::context(const SplitBatch& batch, bool item_pass) con
     ctx.multisampled = owner_.targets().samples() > 1 && pass_->target.color == owner_.targets().draw_color();
     ctx.force_item_depth = batch.force_item_depth;
     ctx.shadow_map = static_cast<bool>(owner_.shadow().map());
+    ctx.float_target = owner_.targets().scene_format() == rhi::TextureFormat::RGBA16F &&
+                       (pass_->target.color == owner_.targets().draw_color() ||
+                        pass_->target.color == owner_.targets().scene_color());
     ctx.target_height = owner_.device().caps().fragCoordTopLeft ? static_cast<float>(pass_->target_h) : 0.f;
     return ctx;
 }
@@ -606,8 +609,19 @@ void SplitRenderer::draw_prims(rhi::CommandList& cmd, const Split& split, const 
         b.shadow_sampler = owner_.shadow().sampler();
     }
 
-    auto r = issue_split(*p.pass, owner_.prims(), d, b, p.bound);
-    stats_.draws++;
+    Result<void> r = Result<void>::ok();
+    if (d.floor) {
+        for (const VertexRun& run : exclusive_runs(batch.vertices, d.first, d.count)) {
+            d.first = run.first;
+            d.count = run.count;
+            r = issue_split(*p.pass, owner_.prims(), d, b, p.bound);
+            stats_.draws += 2;
+            if (!r) break;
+        }
+    } else {
+        r = issue_split(*p.pass, owner_.prims(), d, b, p.bound);
+        stats_.draws++;
+    }
     if (!r) {
         stats_.failures++;
         static int s_logs = 0;

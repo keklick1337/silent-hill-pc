@@ -230,6 +230,10 @@ PipelineDesc PrimRenderer::describe(const PrimPipelineKey& key) const {
     desc.fragmentShader = fs_;
     desc.vertexLayout = {sizeof(PrimVertex), kAttributes};
     desc.blend = primBlendState(key.blend);
+    if (key.floor && key.blend == BlendMode::Subtract) {
+        desc.blend.colorOp = BlendOp::Max;
+        desc.blend.srcAlpha = BlendFactor::Zero;
+    }
     desc.blend.alphaToCoverage = key.alphaToCoverage;
     desc.depthStencil = primDepthStencil(key);
     desc.colorFormat = colorFormat_;
