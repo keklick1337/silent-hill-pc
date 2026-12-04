@@ -1,0 +1,11 @@
+{
+  "description": "The score of the results sheet (0 to 100, a star for every ten): its parts and their thresholds, as the game's ranking has them. Ending: 10 for Good+, 5 Good, 3 Bad+, 1 Bad. Items: a point for every tenth of items_for_full picked up, 10 at most. Saves, continues, play time (minutes): fewer is better, the bands are the exclusive upper limits of 5, 4, 3, 2 and 1 points (the time's of 10, 5, 3, 2 and 1). Clears and special items: 2 points each, 10 for five. Shooting: the shots' distance shares, 10 at most (10 without a shot). Kills: up to 30, the shooting and the fighting kills each divided by kills_per_point plus the attacks of the other kind (Hyper Blaster shots, heavy weapons' swings) past attack_allowance and allowance_per_clear for every clear, the smaller count halved. Easy takes 5 off. A mod's story may give its own file of this format (the \"ranking\" key of its mod.json story) over this one: the keys it gives replace these, and its \"parts\" names the parts that count, the score being their share of their points, out of 100.",
+  "items_for_full": 150,
+  "save_bands": [3, 6, 11, 21, 31],
+  "continue_bands": [2, 4, 6, 8, 10],
+  "minute_bands": [90, 180, 240, 360, 720],
+  "kills_per_point": 5,
+  "attack_allowance": 15,
+  "allowance_per_clear": 5,
+  "parts": ["ending", "items", "saves", "continues", "time", "clears", "special_items", "shooting", "kills"]
+}

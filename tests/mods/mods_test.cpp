@@ -248,7 +248,7 @@ SH_TEST(mods_manifest_stories) {
     plain.candidate.manifest.id = "hd_harry";
     ResolvedMod last;
     last.candidate.manifest.id = "m";
-    last.candidate.manifest.stories.push_back(StoryDecl{"m:a", "m:t", "", "", -1, true, ""});
+    last.candidate.manifest.stories.push_back(StoryDecl{"m:a", "m:t", "", "", -1, true, "", ""});
     const std::vector<Story> all = stories_of({&first, &plain, &last});
     SH_CHECK(all.size() == 3 && all[0].decl.id == "cybil_story:main" && all[0].mod == "cybil_story" &&
              all[0].root == fs::path("/mods/cybil_story") && all[2].decl.id == "m:a" && all[2].mod == "m");

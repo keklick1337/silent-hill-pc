@@ -5,11 +5,20 @@
 // counters the record keeps while the game is played.
 
 #include <cstdint>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <vector>
 
+#include "engine/app/pc_paths.h"
 #include "engine/game_state/save_record.h"
 #include "engine/game_state/session.h"
+#include "engine/gameflow/flow_data.h"
+#include "engine/gameflow/game/game_link.h"
 #include "engine/ids/game_numbers.h"
 #include "engine/inventory/game/item_stage.h"
+#include "engine/log/sh_log.h"
+#include "engine/mods/stories.h"
 #include "engine/screens/screens_view.h"
 
 // The inventory's unlock test of the Hyper Blaster: -1 when there
@@ -49,6 +58,49 @@ enum Counter { Fired, Close, Mid, Long, Far, MidKill, LongKill, FarKill, Melee, 
 
 constexpr std::uint32_t kHitDistanceMask = 0x0FFFFFFFu;
 
+// The score's thresholds: gamedata/config/ranking.json (the game's rule; built in when it is missing), and for a mod's
+// story its "ranking" file over them. A story that declares how many things it has to pick up (sh.story.finish
+// items_total) earns the Items part's full points for all of them unless its file says otherwise.
+RankRules rank_rules() {
+    RankRules rules;
+    char mods[1024];
+    PcPaths_ExeFile(mods, sizeof(mods), "mods");
+    std::vector<std::string> warnings;
+    std::string source;
+    if (const Result<std::string> text =
+            sh::gameflow::read_config_file(sh::gameflow::game::gamedata_path(), mods, "ranking.json", &source,
+                                           warnings)) {
+        if (Result<RankRules> parsed = RankRules::parse(text.value(), rules)) {
+            rules = parsed.value();
+        } else {
+            SH_ERR("[RANKING] config/ranking.json: %s (the game's rule)", parsed.error().c_str());
+        }
+    }
+    const std::string& id = game::save_record().story;
+    const sh::mods::Story* story = id.empty() ? nullptr : sh::mods::find_story(id);
+    if (story == nullptr) {
+        return rules;
+    }
+    if (const sh::mods::StoryFinish* end = sh::mods::story_end().declared(); end != nullptr && end->items_total > 0) {
+        rules.items_for_full = end->items_total;
+    }
+    if (story->decl.ranking.empty()) {
+        return rules;
+    }
+    const std::filesystem::path file = story->root / story->decl.ranking;
+    std::ifstream in(file, std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    if (!in.is_open()) {
+        SH_ERR("[RANKING] story %s: %s cannot be read (the game's rule)", id.c_str(), file.string().c_str());
+    } else if (Result<RankRules> parsed = RankRules::parse(text, rules); !parsed) {
+        SH_ERR("[RANKING] story %s: %s: %s (the game's rule)", id.c_str(), story->decl.ranking.c_str(),
+               parsed.error().c_str());
+    } else {
+        rules = parsed.value();
+    }
+    return rules;
+}
+
 }  // namespace
 
 void evaluate_ranking() {
@@ -82,7 +134,8 @@ void evaluate_ranking() {
     s.hyper_blaster_locked = Inventory_HyperBlasterUnlockTest() == -1;
 
     Ranking& r = ranking();
-    r.evaluate(s);
+    r.evaluate(s, rank_rules());
+    SH_LOG("[RANKING] score %d (shooting kills %u, fighting kills %u)", r.score, r.kills_shooting, r.kills_melee);
     sh::inventory::item_stage().results_mask = r.carousel_mask;
 }
 

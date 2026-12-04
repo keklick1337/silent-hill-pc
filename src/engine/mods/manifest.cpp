@@ -160,8 +160,8 @@ public:
         }
     }
 
-    // "stories": [{"id", "title", "start", "start_map", "start_point", "opening_movie", "load_boot"}, ...]. Ids stay
-    // as written here; the caller puts the mod's namespace on them once the id is known.
+    // "stories": [{"id", "title", "start", "start_map", "start_point", "opening_movie", "load_boot", "ranking"}, ...].
+    // Ids stay as written here; the caller puts the mod's namespace on them once the id is known.
     void stories(const json::Value& v, std::vector<StoryDecl>& dst) {
         if (!v.is_array()) {
             error("stories must be a list of objects" + at(v));
@@ -202,6 +202,11 @@ public:
                 } else if (member.first == "load_boot") {
                     if (string(f, key, s.load_boot) && !inside_path(s.load_boot)) {
                         error(key + " '" + s.load_boot + "' must be a path inside the mod folder" + at(f));
+                        ok = false;
+                    }
+                } else if (member.first == "ranking") {
+                    if (string(f, key, s.ranking) && !inside_path(s.ranking)) {
+                        error(key + " '" + s.ranking + "' must be a path inside the mod folder" + at(f));
                         ok = false;
                     }
                 } else if (member.first == "description" || member.first.starts_with('_')) {
@@ -545,6 +550,7 @@ std::string write_manifest_json(const Manifest& m) {
             if (s.start_point >= 0) w.member("start_point", s.start_point);
             if (!s.opening_movie) w.member("opening_movie", false);
             if (!s.load_boot.empty()) w.member("load_boot", s.load_boot);
+            if (!s.ranking.empty()) w.member("ranking", s.ranking);
             w.end_object();
         }
         w.end_array();

@@ -5,6 +5,10 @@
 #include "framework/sh_test.h"
 
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
 
 namespace sc = sh::screens;
 
@@ -80,4 +84,60 @@ SH_TEST(ranking_count_attack_rules) {
     c.shots_fired = 50000;
     sc::count_attack(c, 0, false, 100);  // full: nothing counted
     SH_CHECK(c.close_hits == 0);
+}
+
+namespace {
+std::string ranking_file() {
+    std::ifstream in(std::filesystem::path(SH_PROJECT_ROOT) / "gamedata/config/ranking.json", std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+sc::RankingSave story_run() {
+    sc::RankingSave s;
+    s.difficulty = 1;
+    s.picked_up_items = 18;
+    s.save_count = 3;
+    s.continue_count = 0;
+    s.play_time = 55u * 60 << 12;
+    s.shots_fired = 100;
+    s.close_hits = 20;
+    s.mid_hits = 50;
+    s.long_hits = 25;  // no aim 5%: 20 + 100 + 75 - 20 = 175 -> 10 points
+    s.ranged_kills = 60;
+    s.melee_kills = 4;
+    return s;
+}
+}  // namespace
+
+// The shipped thresholds are the game's own: parsed, they equal the built-in rule, and a run scores as before.
+SH_TEST(ranking_rules_shipped_are_the_games) {
+    const sh::Result<sc::RankRules> shipped = sc::RankRules::parse(ranking_file(), sc::RankRules{});
+    SH_CHECK(shipped && shipped.value() == sc::RankRules{});
+    const sh::Result<sc::RankRules> empty = sc::RankRules::parse("{}", sc::RankRules{});
+    SH_CHECK(empty && empty.value() == sc::RankRules{});
+    sc::Ranking r;
+    r.evaluate(story_run(), shipped.value());
+    // items 18/15 = 1, saves 3: 4, continues 0: 5, 55 min: 10, shooting 10, kills 60/5 = 12 (the larger rate
+    // halved: 6) + 4/5 = 0: 6
+    SH_CHECK(r.score == 1 + 4 + 5 + 10 + 10 + 6);
+    SH_CHECK(!sc::RankRules::parse("{\"save_bands\": [3, 2, 1, 4, 5]}", sc::RankRules{}));
+    SH_CHECK(!sc::RankRules::parse("{\"parts\": [\"luck\"]}", sc::RankRules{}));
+    SH_CHECK(!sc::RankRules::parse("{\"kills_per_point\": 0}", sc::RankRules{}));
+}
+
+// A story's thresholds over the game's: the parts it leaves out do not count, the rest is scaled to 100.
+SH_TEST(ranking_rules_of_a_story) {
+    const sh::Result<sc::RankRules> rules = sc::RankRules::parse(
+        "{\"items_for_full\": 18, \"minute_bands\": [60, 75, 90, 120, 240], \"kills_per_point\": 2, "
+        "\"parts\": [\"items\", \"saves\", \"continues\", \"time\", \"shooting\", \"kills\"]}",
+        sc::RankRules{});
+    SH_CHECK(rules && rules.value().save_bands == sc::RankRules{}.save_bands);
+    sc::Ranking r;
+    r.evaluate(story_run(), rules.value());
+    // items 10, saves 4, continues 5, time 10, shooting 10, kills 60/2 = 30 halved: 15 + 4/2 = 2: 56 of 70 -> 80
+    SH_CHECK(r.score == 56 * 100 / 70);
+    SH_CHECK(r.colors.items == 0 && r.colors.enemy_kills == 7);
+    sc::RankingSave easy = story_run();
+    easy.difficulty = -1;
+    r.evaluate(easy, rules.value());
+    SH_CHECK(r.score == 56 * 100 / 70 - 5);
 }

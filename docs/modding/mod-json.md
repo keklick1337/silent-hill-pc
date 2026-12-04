@@ -99,7 +99,8 @@ A story mod can tell its story as a campaign of its own, like a story DLC: the g
       "title": "cybil_story:story.title",
       "start_map": "map2_s00",
       "opening_movie": false,
-      "load_boot": "stories/main/load_boot.json"
+      "load_boot": "stories/main/load_boot.json",
+      "ranking": "stories/main/ranking.json"
     }
   ]
 }
@@ -114,6 +115,7 @@ A story mod can tell its story as a campaign of its own, like a story DLC: the g
 | `start_point` | integer 0…255 | the game's choice | the map point the player is placed on |
 | `opening_movie` | boolean | `true` | `false`: the new game goes straight to its map, without the opening movie of Harry's drive |
 | `load_boot` | path inside the mod | — | a file in the format of `config/load_boot.json`: its `map_entry.start_loadout` is the kit of the story's new game (the game's own new game keeps its own) |
+| `ranking` | path inside the mod | — | a file in the format of `config/ranking.json`: the thresholds of the rank on the story's results sheet, over the game's (the keys it gives replace them; `parts` names the parts of the score that count, the score being their share of their points, out of 100). Without it, and without `items_for_full` in it, a story whose `sh.story.finish` gives `items_total` earns the Items part's full points for all of its items |
 | `description` | string | — | a note for people |
 
 **How a story starts.** Choosing the story emits its `start` event. A handler may begin the new game itself with `sh.story.new_game{difficulty = "normal", map = ..., point = ..., opening_movie = ...}` (every key may be left out), or cancel the event to keep the player on the choice. When the handler does neither, or nobody listens, the game shows its own difficulty list and then begins the story's new game from the declaration. A mod that only needs the usual start declares the story and writes no handler.

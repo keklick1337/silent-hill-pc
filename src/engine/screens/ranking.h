@@ -5,7 +5,11 @@
 // in the save while it is played. Pure: the host reads and writes the save.
 #pragma once
 
+#include <array>
 #include <cstdint>
+#include <string_view>
+
+#include "formats/common/status.h"
 
 namespace sh::screens {
 
@@ -37,11 +41,36 @@ struct RankingColors {
                  special_items = 7, enemy_kills = 7, shot_percent = 7;
 };
 
+// The parts of the score: each earns up to its points (in this order: 10, 10, 5, 5, 10, 10, 10, 10, 30).
+enum class RankPart { Ending, Items, Saves, Continues, Time, Clears, SpecialItems, Shooting, Kills, Count };
+
+// The thresholds of the score (gamedata/config/ranking.json; a mod's story may give its own over them, the
+// "ranking" file of its mod.json story). The defaults are the game's own rule.
+struct RankRules {
+    int items_for_full = 150;  // items picked up for the Items part's 10 points (one point per tenth of it)
+    // The upper limits (exclusive) of the bands of fewer is better: 5, 4, 3, 2, 1 points (the time: 10, 5, 3, 2, 1).
+    std::array<int, 5> save_bands{3, 6, 11, 21, 31};
+    std::array<int, 5> continue_bands{2, 4, 6, 8, 10};
+    std::array<int, 5> minute_bands{90, 180, 240, 360, 720};
+    // The kills part: kills per point, raised by every attack of the other kind past an allowance (more with each
+    // clear).
+    int kills_per_point = 5;
+    int attack_allowance = 15;
+    int allowance_per_clear = 5;
+    // The parts that count. A story without some of them (no clears carried over, none of Harry's special items)
+    // leaves them out: the score is then the share of the counted parts' points, out of 100.
+    std::array<bool, static_cast<int>(RankPart::Count)> parts{true, true, true, true, true, true, true, true, true};
+
+    // `json` (the file's format) over `base`: keys it does not give keep base's value.
+    static Result<RankRules> parse(std::string_view json, const RankRules& base);
+    bool operator==(const RankRules&) const = default;
+};
+
 class Ranking {
 public:
     // Fills the sheet from the save. The shot percentages (and their digit strings) keep their last values when
     // no shot was fired, as the game's did.
-    void evaluate(const RankingSave& save);
+    void evaluate(const RankingSave& save, const RankRules& rules = RankRules{});
 
     std::int8_t difficulty = 0;
     std::int16_t save_count = 0;

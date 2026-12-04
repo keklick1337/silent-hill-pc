@@ -4,6 +4,9 @@
 #include "engine/screens/screens_view.h"
 
 #include <algorithm>
+#include <string>
+
+#include "formats/common/json.h"
 
 namespace sh::screens {
 namespace {
@@ -12,6 +15,9 @@ namespace {
 // with 0x7); kept, it shows on the sheet.
 constexpr std::uint8_t kSpecialItemsMask = 0xF;
 constexpr std::uint16_t kCounterMax = 50000;
+// The most each part of the score earns (RankPart order) and their sum.
+constexpr int kPartPoints[static_cast<int>(RankPart::Count)] = {10, 10, 5, 5, 10, 10, 10, 10, 30};
+constexpr int kAllPartsPoints = 100;
 
 void write_percent(char* out, std::uint32_t percent) {
     out[0] = static_cast<char>((percent / 100) % 10 + '0');
@@ -20,7 +26,7 @@ void write_percent(char* out, std::uint32_t percent) {
 }
 
 // Points for a count under the thresholds (fewer is better): the best band also earns the best colour.
-int banded(int value, std::uint8_t& color, const int (&limits)[5], const int (&points)[5]) {
+int banded(int value, std::uint8_t& color, const std::array<int, 5>& limits, const int (&points)[5]) {
     for (int i = 0; i < 5; ++i) {
         if (value < limits[i]) {
             if (i == 0) color = 0;
@@ -32,8 +38,15 @@ int banded(int value, std::uint8_t& color, const int (&limits)[5], const int (&p
 
 }  // namespace
 
-void Ranking::evaluate(const RankingSave& s) {
+void Ranking::evaluate(const RankingSave& s, const RankRules& rules) {
     int total = 0;
+    int counted_max = 0;
+    const auto add = [&](RankPart part, int points) {
+        if (rules.parts[static_cast<int>(part)]) {
+            total += points;
+            counted_max += kPartPoints[static_cast<int>(part)];
+        }
+    };
     difficulty = static_cast<std::int8_t>(s.difficulty);
     save_count = std::clamp<std::int16_t>(s.save_count, 0, 999);
     continue_count = s.continue_count;
@@ -81,36 +94,40 @@ void Ranking::evaluate(const RankingSave& s) {
     if (s.hyper_blaster_locked || (current_ending_flags & 0x10)) carousel_mask |= 0x20;
 
     colors = RankingColors{};
+    int ending_points = 0;
     switch (current_ending_flags) {
-        case 1: colors.ending = 0; total += 10; break;
-        case 2: total += 5; break;
-        case 4: total += 3; break;
-        case 8: total += 1; break;
+        case 1: colors.ending = 0; ending_points = 10; break;
+        case 2: ending_points = 5; break;
+        case 4: ending_points = 3; break;
+        case 8: ending_points = 1; break;
         default: break;
     }
+    add(RankPart::Ending, ending_points);
 
-    if (items / 15 >= 10) {
+    // A tenth of items_for_full a point (the game's 150: one point per 15 items).
+    const int item_points = items * 10 / std::max(rules.items_for_full, 1);
+    if (item_points >= 10) {
         colors.items = 0;
-        total += 10;
+        add(RankPart::Items, 10);
     } else {
-        total += items / 15;
+        add(RankPart::Items, item_points);
     }
 
-    total += banded(save_count, colors.save_count, {3, 6, 11, 21, 31}, {5, 4, 3, 2, 1});
-    total += banded(continue_count, colors.continue_count, {2, 4, 6, 8, 10}, {5, 4, 3, 2, 1});
-    total += banded(total_minutes, colors.play_time, {90, 180, 240, 360, 720}, {10, 5, 3, 2, 1});
+    add(RankPart::Saves, banded(save_count, colors.save_count, rules.save_bands, {5, 4, 3, 2, 1}));
+    add(RankPart::Continues, banded(continue_count, colors.continue_count, rules.continue_bands, {5, 4, 3, 2, 1}));
+    add(RankPart::Time, banded(total_minutes, colors.play_time, rules.minute_bands, {10, 5, 3, 2, 1}));
 
     if (clear_count >= 5) {
         colors.clear_count = 0;
-        total += 10;
+        add(RankPart::Clears, 10);
     } else {
-        total += clear_count * 2;
+        add(RankPart::Clears, clear_count * 2);
     }
     if (special_items >= 5) {
         colors.special_items = 0;
-        total += 10;
+        add(RankPart::SpecialItems, 10);
     } else {
-        total += special_items * 2;
+        add(RankPart::SpecialItems, special_items * 2);
     }
 
     if (has_fired_shot) {
@@ -118,17 +135,17 @@ void Ranking::evaluate(const RankingSave& s) {
         const auto weighted =
             static_cast<std::int32_t>(close_percent + mid_percent * 2 + long_percent * 3 - no_aim_percent * 4);
         const int points = std::clamp(weighted / 10, 0, 10);
-        total += points;
+        add(RankPart::Shooting, points);
         if (points == 10) colors.shot_percent = 0;
     } else {
         colors.shot_percent = 0;
-        total += 10;
+        add(RankPart::Shooting, 10);
     }
 
     // Kills per attack beyond an allowance that grows with each clear; the smaller of the two rates counts half.
-    int per = s.other_attacks - 15 - clear_count * 5;
+    int per = s.other_attacks - rules.attack_allowance - clear_count * rules.allowance_per_clear;
     if (per < 0) per = 0;
-    per += 5;
+    per += std::max(rules.kills_per_point, 1);
     const std::uint16_t shooting = has_fired_shot ? kills_shooting : 100;
     int shoot_rate = shooting / per;
     int melee_rate = kills_melee / per;
@@ -138,11 +155,85 @@ void Ranking::evaluate(const RankingSave& s) {
         melee_rate /= 2;
     }
     const int kill_points = std::clamp(shoot_rate + melee_rate, 0, 30);
-    total += kill_points;
+    add(RankPart::Kills, kill_points);
     if (kill_points == 30) colors.enemy_kills = 0;
 
+    // Parts left out: the counted ones' share of their points, out of 100 (all of them: the sum as it is).
+    if (counted_max != kAllPartsPoints) {
+        total = counted_max > 0 ? total * kAllPartsPoints / counted_max : 0;
+    }
     if (difficulty == -1) total -= 5;
     score = static_cast<std::int8_t>(std::clamp(total, 0, 100));
+}
+
+Result<RankRules> RankRules::parse(std::string_view text, const RankRules& base) {
+    namespace json = sh::json;
+    const Result<json::Value> doc = json::parse(text);
+    if (!doc) return Result<RankRules>::fail(doc.error());
+    const json::Value& root = doc.value();
+    if (!root.is_object()) return Result<RankRules>::fail("the ranking rules must be an object");
+    RankRules r = base;
+    std::string error;
+    const auto integer = [&](const json::Value& v, std::string_view key, int lo, int hi, int& out) {
+        if (!v.is_integer() || v.integer() < lo || v.integer() > hi) {
+            error = "\"" + std::string(key) + "\" must be a whole number from " + std::to_string(lo) + " to " +
+                    std::to_string(hi);
+            return;
+        }
+        out = static_cast<int>(v.integer());
+    };
+    const auto bands = [&](const json::Value& v, std::string_view key, std::array<int, 5>& out) {
+        if (!v.is_array() || v.array().size() != 5) {
+            error = "\"" + std::string(key) + "\" must be a list of 5 rising limits";
+            return;
+        }
+        std::array<int, 5> b{};
+        for (std::size_t i = 0; i < 5 && error.empty(); ++i) {
+            integer(v.array()[i], key, i == 0 ? 0 : b[i - 1], 99999, b[i]);
+        }
+        if (error.empty()) out = b;
+    };
+    static constexpr std::string_view kPartNames[] = {"ending", "items", "saves", "continues", "time",
+                                                      "clears", "special_items", "shooting", "kills"};
+    for (const json::Value::Member& m : root.members()) {
+        const std::string& key = m.first;
+        const json::Value& v = m.second;
+        if (key == "items_for_full") {
+            integer(v, key, 1, 9999, r.items_for_full);
+        } else if (key == "save_bands") {
+            bands(v, key, r.save_bands);
+        } else if (key == "continue_bands") {
+            bands(v, key, r.continue_bands);
+        } else if (key == "minute_bands") {
+            bands(v, key, r.minute_bands);
+        } else if (key == "kills_per_point") {
+            integer(v, key, 1, 9999, r.kills_per_point);
+        } else if (key == "attack_allowance") {
+            integer(v, key, 0, 50000, r.attack_allowance);
+        } else if (key == "allowance_per_clear") {
+            integer(v, key, 0, 50000, r.allowance_per_clear);
+        } else if (key == "parts") {
+            if (!v.is_array()) {
+                error = "\"parts\" must be a list of part names";
+            } else {
+                r.parts.fill(false);
+                for (const json::Value& p : v.array()) {
+                    const auto* at = p.is_string() ? std::find(std::begin(kPartNames), std::end(kPartNames), p.string())
+                                                   : std::end(kPartNames);
+                    if (at == std::end(kPartNames)) {
+                        error = "\"parts\": unknown part (ending, items, saves, continues, time, clears, "
+                                "special_items, shooting, kills)";
+                        break;
+                    }
+                    r.parts[static_cast<std::size_t>(at - std::begin(kPartNames))] = true;
+                }
+            }
+        } else if (key != "description" && !key.starts_with('_')) {
+            error = "unknown key \"" + key + "\"";
+        }
+        if (!error.empty()) return Result<RankRules>::fail(error);
+    }
+    return Result<RankRules>::ok(r);
 }
 
 Ranking& ranking() {
