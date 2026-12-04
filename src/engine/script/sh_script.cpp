@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -652,8 +653,12 @@ std::unique_ptr<sh::script::Host> behaviour_host(const std::string& script, cons
         return nullptr;
     }
     std::string extended;
+    std::vector<std::string> named;  // a mod with several extension files is named once
     for (const std::string& id : host->extension_mods()) {
-        extended += (extended.empty() ? " (extended by " : ", ") + id;
+        if (std::find(named.begin(), named.end(), id) == named.end()) {
+            named.push_back(id);
+            extended += (extended.empty() ? " (extended by " : ", ") + id;
+        }
     }
     script_log(0, "character behaviour " + script + (extended.empty() ? "" : extended + ")"));
     return host;

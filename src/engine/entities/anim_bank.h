@@ -79,8 +79,12 @@ public:
     // How many keyframes the import has for `game_path`, -1 when it has no such file.
     int file_keyframes(const std::string& game_path);
 
+    // A keyframe number no file reaches: a script that poses the bones itself points the animation here, and the
+    // sample leaves them alone without a log line.
+    static constexpr int kHoldKeyframe = 32000;
+
     // Samples keyframes k0/k1 at `alpha` of the file at `hdr` into `bones`. False when the bank has no data for
-    // them (the pose holds; the first ones are logged).
+    // them (the pose holds; the first ones are logged, except from kHoldKeyframe up).
     bool sample(const void* hdr, BoneCoord* bones, int k0, int k1, int alpha);
     // One step of `entry` on the model's animation record; samples into `bones` when the step poses. `timestep`
     // gives the Q12 advance (read after a loop pulled the time into range, with the time written back first).

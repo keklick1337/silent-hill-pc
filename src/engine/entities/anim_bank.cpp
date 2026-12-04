@@ -214,7 +214,7 @@ bool AnimBank::sample(const void* hdr, BoneCoord* bones, int k0, int k1, int alp
         }
     }
     if (resident == nullptr || frame0.empty() || frame1.empty()) {
-        if (unresolved_) {
+        if (unresolved_ && k0_asked < kHoldKeyframe) {
             unresolved_(hdr, k0_asked, k1_asked);
         }
         return false;
