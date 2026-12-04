@@ -4,6 +4,7 @@
 // Console commands of the program itself: quit, restart, version, the key reference, the menus, key binds, the window,
 // the log, the frame counter, the console's own scale, the menu style and the voice volume.
 
+#include "audio/game/game_sound_driver.h"
 #include "audio/voice/voice_line_player.h"
 #include "engine/audio/engine.h"
 #include "engine/audio/file_player.h"
@@ -383,11 +384,18 @@ void register_system_commands(Registry& registry) {
                     sh::audio::FilePlayer::kUnity, v.loop ? ", loop" : "",
                     static_cast<int>(static_cast<std::int64_t>(v.fade) * 100 / sh::audio::FilePlayer::kFadeUnity));
             }
-            int keyed = 0;
+            int keyed = 0, kept = 0;
             for (int voice = 0; voice < sh::audio::kVoices; ++voice) {
-                if (sh::audio::audio_engine().key_status(voice) != sh::audio::KeyStatus::Off) ++keyed;
+                if (sh::audio::audio_engine().key_status(voice) != sh::audio::KeyStatus::Off) {
+                    ++keyed;
+                    if (sh::audio::audio_engine().voice_kept(voice)) ++kept;
+                }
             }
-            say(ctx, "bank voices keyed: %d", keyed);
+            say(ctx, "bank voices keyed: %d (%d of them past the fades)", keyed, kept);
+            // What a world fade (sh.sound.world_fade) leaves of the bank voices, the file sounds and the music.
+            say(ctx, "world sounds level: %d%%, streamed audio state: %d",
+                static_cast<int>(sh::audio::audio_engine().world_gain() * 100.0f + 0.5f),
+                static_cast<int>(sh::audio::game_sound_driver().streaming_state()));
             return done();
         });
 }

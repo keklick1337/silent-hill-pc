@@ -18,6 +18,7 @@
 #include "engine/gameflow/map_event_state.h"
 #include "engine/app/game_view.h"
 #include "engine/audio/sound_api.h"
+#include "audio/game/game_sound_driver.h"
 #include "engine/runtime/game_hooks.h"
 #include "engine/script/host_interfaces.h"
 #include "engine/script/named_api.h"
@@ -28,6 +29,7 @@
 #include "engine/app/loader/game_files.h"
 #include "engine/scripting/cutscene_calls.h"
 
+#include <vector>
 #include <cstring>
 
 extern int g_PcMapScreenActive;  // src/engine/app/loop/main_loop.cpp
@@ -400,6 +402,12 @@ public:
     bool fade(int id, float level, float seconds, bool stop) override {
         return ShSound_FadeFile(id, level, seconds, stop ? 1 : 0) != 0;
     }
+    void world_fade(float level, float seconds, bool keep_steps, const int* keep, int keep_count) override {
+        std::vector<std::uint16_t> sounds;
+        for (int i = 0; i < keep_count; i++) sounds.push_back(static_cast<std::uint16_t>(keep[i]));
+        sh::audio::world_fade_set(level, seconds, keep_steps, std::move(sounds));
+    }
+    float world_level() override { return ShSound_WorldGain(); }
     int position_ref(const char* ref, int out[3], char* err, int err_cap) override {
         return PcScriptNamed_PositionRef(ref, out, err, err_cap);
     }

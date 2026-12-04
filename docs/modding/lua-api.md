@@ -6,7 +6,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 
 **Units.** Positions and lengths are Q12 integers (4096 = 1 m, Y grows downwards), angles Q12 (4096 = a full turn), times Q12 seconds, health Q12 (409600 = 100), unless a line says otherwise. A character is its slot number: 0 the player, 1 and up the others. Items, flags, characters, sounds and messages are given by name.
 
-**Coverage.** 1096 functions are listed, 1096 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
+**Coverage.** 1098 functions are listed, 1098 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
 
 ## Contents
 
@@ -51,7 +51,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 - [`sh.savegame`](#shsavegame) — 2 of 2 described
 - [`sh.screen`](#shscreen) — 18 of 18 described
 - [`sh.session`](#shsession) — 2 of 2 described
-- [`sh.sound`](#shsound) — 26 of 26 described
+- [`sh.sound`](#shsound) — 28 of 28 described
 - [`sh.story`](#shstory) — 6 of 6 described
 - [`sh.timer`](#shtimer) — 5 of 5 described
 - [`sh.ui`](#shui) — 3 of 3 described
@@ -1352,6 +1352,8 @@ Sounds by registry name: playing, positions, the sound driver.
 | `sh.sound.stop(sound)` | Stops a playing sound, by its name of gamedata/sounds or its number. |
 | `sh.sound.streaming() -> state` | The state of the streamed voice audio: 0 idle, 1 a line plays, 2 loading, 3 a line being positioned, 4 a line queued, 5 another task. |
 | `sh.sound.swap([sound[, file[, {volume, pitch, loop}]]]) -> bool` | While set, every call of the game's sound (a registry name or number) plays a file of the active mods instead (a path inside the mod folder, "sounds/mymod/hiss.wav" or a .opus file; volume 1, pitch 0 semitones and loop true by default); the sound stops first if it plays. sh.sound.swap(sound) ends it, sh.sound.swap() ends every one. Not saved: set it again after a load (a map.load hook). false when no active mod has the file. Example: sh.sound.swap("radio_static_loop", "sounds/mymod/static.wav", {volume = 0.9}). |
+| `sh.sound.world_fade(level[, seconds[, {keep_steps, keep}]])` | Moves everything the world plays to level (0 silent .. 1 as it plays) evenly over seconds (0: at once), in the mix, so nothing clicks: the effects of the sound banks (the map's loops and ambience, monsters, doors, the radio's static), the sounds that play files and the sequenced music. Streamed audio (voice lines, a streamed recording started with sh.sd_call) keeps its level, and so does whatever is keyed while a menu is open. keep_steps (default true) keeps the step sounds of the sound banks at their level; keep is a list of sounds (names or numbers) of the sound banks that keep theirs, for the cues a scene plays itself (a sound that plays a file always follows the fade). A sound already playing when the fade starts follows it whatever the lists say: they decide for the sounds keyed from then on. The fade lasts until the script sets level 1 again; every map load and every return to the title puts the world back at once, so nothing stays silent. |
+| `sh.sound.world_level() -> 0..1` | The level of the world's sounds at this moment (sh.sound.world_fade); 1 when nothing is faded. |
 | `sh.sound.xa_preload(sound)` | Queues the preload of a streamed voice line of the registry ("phone_call_voice") so that it starts without delay when played. |
 
 ## sh.story

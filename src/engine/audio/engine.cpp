@@ -211,6 +211,32 @@ void AudioEngine::set_main_exempt(bool on) {
     effects_.set_main_exempt(on);
 }
 
+void AudioEngine::set_world_exempt(bool on) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    effects_.set_world_exempt(on);
+}
+
+void AudioEngine::set_world_gain(float level, float seconds) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    world_target_ = std::clamp(level, 0.0f, 1.0f);
+    if (seconds <= 0.0f) {
+        world_gain_ = world_target_;
+        world_step_ = 0.0f;
+    } else {
+        world_step_ = std::abs(world_target_ - world_gain_) / (seconds * 44100.0f);
+    }
+}
+
+bool AudioEngine::voice_kept(int voice) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return voice >= 0 && voice < kVoices && effects_synth_.voice_tag(voice) != 0;
+}
+
+float AudioEngine::world_gain() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return world_gain_;
+}
+
 Result<void> AudioEngine::open_song(std::string_view name) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!reader_) {
@@ -532,15 +558,40 @@ void AudioEngine::mix_block(std::int16_t* out, std::uint32_t frames) {
         left_[i] = (fx_scratch_[2 * i] * fx) >> 15;
         right_[i] = (fx_scratch_[2 * i + 1] * fx) >> 15;
     }
+    // The world fade: its gain of every frame of this block, moving a step a frame so no level jumps.
+    const bool world = world_gain_ != 1.0f || world_target_ != 1.0f;
+    if (world) {
+        world_ramp_.resize(frames);
+        for (std::uint32_t i = 0; i < frames; ++i) {
+            if (world_gain_ < world_target_) {
+                world_gain_ = std::min(world_gain_ + world_step_, world_target_);
+            } else if (world_gain_ > world_target_) {
+                world_gain_ = std::max(world_gain_ - world_step_, world_target_);
+            }
+            world_ramp_[i] = static_cast<std::int32_t>(world_gain_ * 32768.0f);
+            left_[i] = (left_[i] * world_ramp_[i]) >> 15;
+            right_[i] = (right_[i] * world_ramp_[i]) >> 15;
+        }
+    }
     if (files_.active_count() > 0) {
         std::vector<std::int32_t> fl(frames, 0), fr(frames, 0);
         files_.mix(fl.data(), fr.data(), frames);
         for (std::uint32_t i = 0; i < frames; ++i) {
-            left_[i] += (fl[i] * fx) >> 15;
-            right_[i] += (fr[i] * fx) >> 15;
+            const std::int32_t g = world ? (fx * world_ramp_[i]) >> 15 : fx;
+            left_[i] += (fl[i] * g) >> 15;
+            right_[i] += (fr[i] * g) >> 15;
         }
     }
-    if (music_gain_ >= 1.0f) {
+    if (world) {
+        std::vector<std::int32_t> ml(frames, 0), mr(frames, 0);
+        music_.render(ml.data(), mr.data(), frames);
+        const auto g = static_cast<std::int32_t>(std::min(music_gain_, 1.0f) * 32768.0f);
+        for (std::uint32_t i = 0; i < frames; ++i) {
+            const std::int32_t gi = (g * world_ramp_[i]) >> 15;
+            left_[i] += (ml[i] * gi) >> 15;
+            right_[i] += (mr[i] * gi) >> 15;
+        }
+    } else if (music_gain_ >= 1.0f) {
         music_.render(left_.data(), right_.data(), frames);
     } else {
         std::vector<std::int32_t> ml(frames, 0), mr(frames, 0);

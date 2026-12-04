@@ -75,6 +75,14 @@ public:
     std::uint32_t take_released_voices();
     void set_mono(bool mono);
     void set_main_exempt(bool on);
+    // The world fade (world_fade.h). The gain of the effects' main bus, the file sounds and the music moves to
+    // `level` (0..1) evenly over `seconds`; voice lines and the voices keyed while `set_world_exempt` is on keep
+    // theirs (those also pass the main volume by, as the exempt ones do).
+    void set_world_gain(float level, float seconds);
+    float world_gain();
+    void set_world_exempt(bool on);
+    // Whether a keyed voice passes the main volume and the world fade by (keyed exempt).
+    bool voice_kept(int voice);
 
     // Own files of the sound registry (sound_registry.h): `path` is a WAV on disk (cached by path), `tag` the
     // sound id, volumes in the units of the key-on calls (0..0x3FFF), `semitones` on top of the file's rate.
@@ -170,6 +178,8 @@ private:
     std::int32_t cd_left_ = 0, cd_right_ = 0;
     bool cd_mix_ = false;
     float effects_gain_ = 1.0f, music_gain_ = 1.0f, voice_gain_ = 1.0f;
+    float world_gain_ = 1.0f, world_target_ = 1.0f, world_step_ = 0.0f;  // step: per output frame
+    std::vector<std::int32_t> world_ramp_;
 
     std::uint64_t timer_phase_ = 0;
     int timer_slow_ = 0;

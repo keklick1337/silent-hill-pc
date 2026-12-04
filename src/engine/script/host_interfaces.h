@@ -95,6 +95,18 @@ public:
         return false;
     }
 
+    // The world fade: everything the world plays (bank and file effects, the sequenced music) moves to `level`
+    // (0..1) over `seconds`; streamed audio keeps its level, as do the step sounds when `keep_steps` and the sounds
+    // of `keep` (`keep_count` sound numbers). world_level is the level of this moment.
+    virtual void world_fade(float level, float seconds, bool keep_steps, const int* keep, int keep_count) {
+        (void)level;
+        (void)seconds;
+        (void)keep_steps;
+        (void)keep;
+        (void)keep_count;
+    }
+    virtual float world_level() { return 1.0f; }
+
     // The named family sh.sound.*. A position is a Q12 point or nullptr (the
     // sound has no place: centred, unattenuated by distance); a string reference ("vec:0", a map
     // variable, "<object>.pos") is resolved by position_ref: 1 = out filled, 0 = the reference

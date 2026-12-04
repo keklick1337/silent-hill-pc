@@ -38,6 +38,13 @@ struct Recorder final : sh::script::SoundHost, sh::script::MusicHost {
     void play_at_pos(int, int, int, int, int, int) override {}
     void play_falloff_pitch(int, int, int, int, int, int, int) override {}
     void sd_call(int c) override { rec("sd " + std::to_string(c)); }
+    void world_fade(float level, float seconds, bool keep_steps, const int* keep, int n) override {
+        std::string line = "world " + std::to_string(static_cast<int>(level * 100)) + " " +
+                           std::to_string(static_cast<int>(seconds * 10)) + (keep_steps ? " steps" : " nosteps");
+        for (int i = 0; i < n; i++) line += " " + std::to_string(keep[i]);
+        rec(line);
+    }
+    float world_level() override { return 0.25f; }
     int sd_command_number(const char*) override { return -1; }
     void attributes_update(int id, int b, int v, int p) override {
         rec("attr " + std::to_string(id) + " " + std::to_string(b) + " " + std::to_string(v) + " " + std::to_string(p));
@@ -122,6 +129,11 @@ function on_boot()
   if pcall(sh.sound.play, 1, "x", 3) then sh.log("BAD string") end
   if pcall(sh.sound.play_3d, 1, "nowhere", 3, 0) then sh.log("BAD ref") end
   if pcall(sh.sound.play_3d, 1, 5, 3, 0) then sh.log("BAD pointer") end
+  sh.sound.world_fade(0, 2.5)
+  sh.sound.world_fade(0.5, 1, { keep_steps = false, keep = { 7, 9 } })
+  sh.sound.world_fade(1)
+  sh.log("world " .. sh.sound.world_level())
+  if pcall(sh.sound.world_fade, 2) then sh.log("BAD level") end
   sh.log("done")
 end
 )";
@@ -145,6 +157,7 @@ end
     SH_CHECK(all.find("MISSING") == std::string::npos);
     SH_CHECK(all.find("BAD") == std::string::npos);
     SH_CHECK(all.find("ret 7") != std::string::npos);
+    SH_CHECK(all.find("world 0.25") != std::string::npos);
     SH_CHECK(all.find("stream 1") != std::string::npos);
     SH_CHECK(all.find("flags 6") != std::string::npos);
     SH_CHECK(all.find("amb true") != std::string::npos);
@@ -152,7 +165,7 @@ end
         "sd 5", "stop 9", "attr 1 0 255 1", "play 2 0 128", "flags 3 1,2,3 128 0", "flags 3 nil 255 3",
         "flags 3 nil 1 0", "falloff 4 10,20,30 5 65536 -2", "3d 6 1,2,3 128 0",
         "3dfo 1563 665600,-4608,210739 128 196608 0", "xa 565", "crossfade 40", "bgm 4", "radio_stop",
-        "radio_npc_clear"};
+        "radio_npc_clear", "world 0 25 steps", "world 50 10 nosteps 7 9", "world 100 0 steps"};
     SH_CHECK(rec.calls == want);
     if (rec.calls != want) {
         std::string got;

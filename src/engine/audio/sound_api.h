@@ -35,6 +35,11 @@ unsigned ShSound_TakeReleasedVoices(void);
 void ShSound_SetMono(int mono);
 /* Effects keyed while on are left out of the main volume (a menu's cues under the game's mute). */
 void ShSound_SetMainExempt(int on);
+// The world fade (engine/audio/world_fade.h): the gain of the world's sounds and music moving to level (0..1) over
+// seconds; voices keyed while the exempt switch is on keep their level.
+void ShSound_SetWorldGain(float level, float seconds);
+float ShSound_WorldGain(void);
+void ShSound_SetWorldExempt(int on);
 
 /* Own files of the sound registry: a WAV on disk played for sound id `tag` (volumes as the key-on calls, pitch in
  * semitones). 1 when it plays; 0 when the file cannot be read. */

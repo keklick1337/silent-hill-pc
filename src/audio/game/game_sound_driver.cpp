@@ -20,6 +20,7 @@
 #include "audio/voice/voice_line_player.h"
 #include "engine/audio/disc_drive.h"
 #include "engine/audio/sound_api.h"
+#include "engine/audio/world_fade.h"
 #include "engine/config/pc_config.h"
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/session_audio.h"
@@ -106,6 +107,29 @@ DriverTables game_tables() {
     return t;
 }
 
+WorldFade& fade_state() {
+    static WorldFade fade;
+    return fade;
+}
+
+// Keys one sound past the world fade when it keeps its level.
+class KeptKey {
+public:
+    KeptKey(std::uint16_t sound, bool step) {
+        const WorldFade& fade = fade_state();
+        on_ = fade.active && world_fade_keeps(fade, sound, step, sh::game_state::game_state() == sh::game_state::GameState::InGame);
+        if (on_) ShSound_SetWorldExempt(1);
+    }
+    ~KeptKey() {
+        if (on_) ShSound_SetWorldExempt(0);
+    }
+    KeptKey(const KeptKey&) = delete;
+    KeptKey& operator=(const KeptKey&) = delete;
+
+private:
+    bool on_ = false;
+};
+
 class GameDriverHost final : public DriverHost {
 public:
     void set_mono(bool mono) override { ShSound_SetMono(mono ? 1 : 0); }
@@ -119,13 +143,18 @@ public:
     void song_stop() override { ShSound_SongStop(); }
     void song_close() override { ShSound_SongClose(); }
     void close_bank(int slot) override { ShSound_CloseBank(slot); }
+    // In a world fade a sound that keeps its level is keyed past the fade (the driver asks for the effect's slot
+    // just before it keys it, which names the sound; the tone path is the steps').
     int key_on_program(int slot, int program, int note, int fine, int left, int right) override {
+        const KeptKey kept(keyed_sound_, false);
         return ShSound_KeyOnProgram(slot, program, note, fine, left, right);
     }
     int key_on_tone(int slot, int program, int tone, int note, int fine, int left, int right) override {
+        const KeptKey kept(keyed_sound_, true);
         return ShSound_KeyOnTone(slot, program, tone, note, fine, left, right);
     }
     int key_on_voice(int voice, int slot, int program, int tone, int note, int fine, int left, int right) override {
+        const KeptKey kept(keyed_sound_, false);
         return ShSound_KeyOnVoice(voice, slot, program, tone, note, fine, left, right);
     }
     void key_off_program(int slot, int program, int note) override { ShSound_KeyOffProgram(slot, program, note, 0); }
@@ -198,12 +227,36 @@ public:
         return g_PcSfxObserver != nullptr && g_PcSfxObserver(static_cast<int>(request), id, balance, volume, pitch) != 0;
     }
 
-    int effect_slot(std::uint16_t id, int slot) override { return guest_effect_slot(id, slot); }
+    int effect_slot(std::uint16_t id, int slot) override {
+        keyed_sound_ = id;
+        return guest_effect_slot(id, slot);
+    }
+
+private:
+    std::uint16_t keyed_sound_ = 0;
 };
 
 SoundDriver& drv() { return game_sound_driver(); }
 
 }  // namespace
+
+void world_fade_set(float level, float seconds, bool keep_steps, std::vector<std::uint16_t> keep) {
+    WorldFade& fade = fade_state();
+    fade.active = level < 1.0f;
+    fade.keep_steps = keep_steps;
+    fade.keep = std::move(keep);
+    ShSound_SetWorldGain(level, seconds);
+    SH_LOG_INFO(AUDIO, "world fade: to %.2f over %.1f s, steps %s, %zu sounds kept", static_cast<double>(level),
+                static_cast<double>(seconds), keep_steps ? "kept" : "faded", fade.keep.size());
+}
+
+void world_fade_reset() {
+    if (fade_state().active || ShSound_WorldGain() != 1.0f) {
+        SH_LOG_INFO(AUDIO, "world fade: lifted");
+    }
+    fade_state() = WorldFade{};
+    ShSound_SetWorldGain(1.0f, 0.0f);
+}
 
 const SoundRules& game_sound_rules() {
     static const SoundRules rules = load_rules();

@@ -4373,6 +4373,14 @@
       "signature": "sh.credits.start(file[, {duration}]) -> true or false, error",
       "description": "Starts a veil roll: the credits of a data file of the game or of a mod (\"menu/credits.json\"; its keys are in the modding guide, data.md, \"Credits of a mod\"), drawn over the picture with an outline font: the lines rise slowly, fade in at the bottom and out at the top through soft bands and each sways and breathes a little; the file may list silent parts of the game's movies that play behind the lines, in a shuffled order when it says so. The roll lasts the file's duration, or as long as its backgrounds run; duration (seconds) replaces that. The game goes on under it, so the script waits (sh.credits.running) and keeps the player frozen. A roll already running is replaced; a file that cannot be used leaves it alone."
     },
+    "sh.sound.world_fade": {
+      "signature": "sh.sound.world_fade(level[, seconds[, {keep_steps, keep}]])",
+      "description": "Moves everything the world plays to level (0 silent .. 1 as it plays) evenly over seconds (0: at once), in the mix, so nothing clicks: the effects of the sound banks (the map's loops and ambience, monsters, doors, the radio's static), the sounds that play files and the sequenced music. Streamed audio (voice lines, a streamed recording started with sh.sd_call) keeps its level, and so does whatever is keyed while a menu is open. keep_steps (default true) keeps the step sounds of the sound banks at their level; keep is a list of sounds (names or numbers) of the sound banks that keep theirs, for the cues a scene plays itself (a sound that plays a file always follows the fade). A sound already playing when the fade starts follows it whatever the lists say: they decide for the sounds keyed from then on. The fade lasts until the script sets level 1 again; every map load and every return to the title puts the world back at once, so nothing stays silent."
+    },
+    "sh.sound.world_level": {
+      "signature": "sh.sound.world_level() -> 0..1",
+      "description": "The level of the world's sounds at this moment (sh.sound.world_fade); 1 when nothing is faded."
+    },
     "sh.credits.stop": {
       "signature": "sh.credits.stop()",
       "description": "Ends the running veil roll at once (the skip button of a script)."

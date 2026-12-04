@@ -93,7 +93,7 @@ int Effects::key_on_voice(int voice, int slot, int program, int tone, int note, 
     synth_.set_pitch(voice, note_to_pitch(note, fine, atr->root_key, atr->fine_tune));
     synth_.set_sample(voice, b->sample(atr->sample));
     synth_.set_adsr(voice, atr->adsr1, atr->adsr2);
-    synth_.set_key_on_tag(exempt_ ? 1 : 0);
+    synth_.set_key_on_tag(exempt_ || world_exempt_ ? 1 : 0);
     synth_.key_on(voice_bit(voice));
     synth_.set_reverb_voices(voice_bit(voice), (atr->mode & 4) != 0);
     return voice;

@@ -3,6 +3,7 @@
 
 #include "engine/script/bind_sound.h"
 
+#include <vector>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -433,6 +434,46 @@ int l_sound_fade(lua_State* L) {
     lua_pushboolean(L, h->fade(id, static_cast<float>(level), static_cast<float>(seconds), lua_toboolean(L, 4) != 0));
     return 1;
 }
+// sh.sound.world_fade(level[, seconds[, {keep_steps = bool, keep = {sounds}}]]): everything the world plays moves to
+// `level` (0 silent .. 1 as it plays) over `seconds`; step sounds (keep_steps, default true) and the sounds of `keep`
+// keep their level, as streamed audio does.
+int l_sound_world_fade(lua_State* L) {
+    NAMED_SOUND("sound.world_fade")
+    const char* fn = "sound.world_fade";
+    named_arity(L, 3, fn);
+    const lua_Number level = luaL_checknumber(L, 1);
+    const lua_Number seconds = luaL_optnumber(L, 2, 0.0);
+    luaL_argcheck(L, level >= 0.0 && level <= 1.0, 1, "a level is 0 (silent) to 1");
+    luaL_argcheck(L, seconds >= 0.0 && seconds <= 600.0, 2, "a time is 0 to 600 seconds");
+    bool keep_steps = true;
+    std::vector<int> keep;
+    if (!lua_isnoneornil(L, 3)) {
+        luaL_checktype(L, 3, LUA_TTABLE);
+        if (lua_getfield(L, 3, "keep_steps") != LUA_TNIL) {
+            keep_steps = lua_toboolean(L, -1) != 0;
+        }
+        lua_pop(L, 1);
+        if (lua_getfield(L, 3, "keep") != LUA_TNIL) {
+            luaL_checktype(L, -1, LUA_TTABLE);
+            const int list = lua_gettop(L);
+            const lua_Integer n = luaL_len(L, list);
+            for (lua_Integer i = 1; i <= n; i++) {
+                lua_geti(L, list, i);
+                keep.push_back(named_sfx(L, lua_gettop(L), fn));
+                lua_pop(L, 1);
+            }
+        }
+        lua_pop(L, 1);
+    }
+    h->world_fade(static_cast<float>(level), static_cast<float>(seconds), keep_steps, keep.data(),
+                  static_cast<int>(keep.size()));
+    return 0;
+}
+int l_sound_world_level(lua_State* L) {
+    NAMED_SOUND("sound.world_level")
+    lua_pushnumber(L, static_cast<lua_Number>(h->world_level()));
+    return 1;
+}
 int l_sound_play(lua_State* L) {
     NAMED_SOUND("sound.play")
     const char* fn = "sound.play";
@@ -623,6 +664,8 @@ void install_sound_families(lua_State* L, Host* host) {
         {"sound", "stop", nullptr, l_sound_stop},
         {"sound", "attributes", nullptr, l_sound_attributes},
         {"sound", "fade", nullptr, l_sound_fade},
+        {"sound", "world_fade", nullptr, l_sound_world_fade},
+        {"sound", "world_level", nullptr, l_sound_world_level},
         {"sound", "play", nullptr, l_sound_play},
         {"sound", "play_with_flags", nullptr, l_sound_play_with_flags},
         {"sound", "play_falloff", nullptr, l_sound_play_falloff},

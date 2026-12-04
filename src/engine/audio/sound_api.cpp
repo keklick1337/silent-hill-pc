@@ -64,6 +64,9 @@ void ShSound_SetVoiceVolume(int voice, int left, int right) { audio_engine().set
 unsigned ShSound_TakeReleasedVoices(void) { return audio_engine().take_released_voices(); }
 void ShSound_SetMono(int mono) { audio_engine().set_mono(mono != 0); }
 void ShSound_SetMainExempt(int on) { audio_engine().set_main_exempt(on != 0); }
+void ShSound_SetWorldGain(float level, float seconds) { audio_engine().set_world_gain(level, seconds); }
+float ShSound_WorldGain(void) { return audio_engine().world_gain(); }
+void ShSound_SetWorldExempt(int on) { audio_engine().set_world_exempt(on != 0); }
 
 int ShSound_PlayFile(const char* path, int tag, int left, int right, float semitones, int loop) {
     return path != nullptr && audio_engine().play_file(path, tag, left, right, semitones, loop != 0) ? 1 : 0;

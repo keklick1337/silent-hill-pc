@@ -53,6 +53,7 @@ public:
     void set_mono(bool mono) { mono_ = mono; }
     // Voices keyed while set are left out of the game's main volume (the pause menu's cues sound under its mute).
     void set_main_exempt(bool on) { exempt_ = on; }
+    void set_world_exempt(bool on) { world_exempt_ = on; }
 
     KeyStatus key_status(int voice) const { return synth_.key_status(voice); }
     bool port_busy(int voice) const { return ports_[static_cast<std::size_t>(voice)].busy != 0; }
@@ -79,6 +80,7 @@ private:
     std::uint32_t released_ = 0;
     bool mono_ = false;
     bool exempt_ = false;
+    bool world_exempt_ = false;
 };
 
 }  // namespace sh::audio

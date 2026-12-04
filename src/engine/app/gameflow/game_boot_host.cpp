@@ -15,6 +15,7 @@
 #include <string_view>
 #include <vector>
 
+#include "audio/game/game_sound_driver.h"
 #include "engine/loader/map_list.h"
 #include "engine/app/game_view.h"
 #include "engine/app/gameflow/game_flow.h"
@@ -298,6 +299,8 @@ void sh::app::view::map_load(int mapIdx) {
 
     // The game script and the mod hooks see the map as final, in that order.
     ShScript_OnMapLoad(sh::loader::map_name(mapIdx));
+    // A scene's world fade ends with its map.
+    sh::audio::world_fade_reset();
     sh::hooks::game_map_load(sh::loader::map_name(mapIdx),
                              (session().system.process.process_flags & kRestoredGame) != 0);
 }

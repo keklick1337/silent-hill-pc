@@ -4,6 +4,7 @@
 // session, and the warm reset's host.
 
 #include "engine/mods/stories.h"
+#include "audio/game/game_sound_driver.h"
 #include "engine/app/gameflow/game_flow.h"
 
 #include <array>
@@ -147,6 +148,8 @@ void warm_boot()
     static SessionWarmBootHost host;
     // An end a script declared and never showed does not reach the next game.
     sh::mods::story_end().reset();
+    // Nor does a scene's world fade: the title and the next game sound as always.
+    sh::audio::world_fade_reset();
     sh::gameflow::WarmBoot(host).run();
 }
 
