@@ -238,7 +238,7 @@ function MapEvent_SewerLadderDown1()
     if sh.input_action("skip", 1) and step > 0 and step < 3 then
         sh.screen_fade_reset_timestep()
         sh.event_step_reset()
-        step = 0
+        step = -1
     end
 
     if step == 0 then
@@ -282,7 +282,7 @@ local function sewerLadder(o)
     if sh.input_action("skip", 1) and step > 0 and step < 6 then
         sh.screen_fade_reset_timestep()
         sh.event_step_reset()
-        step = 0
+        step = -1
     end
 
     if o.mute then
