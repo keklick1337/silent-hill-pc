@@ -165,6 +165,10 @@
     "ui.gpu.no_vulkan.title": "Graphics not supported",
     "ui.gpu.no_vulkan": "This device's graphics driver does not support Vulkan in the way the game needs, so the game cannot start.",
     "ui.gpu.preparing_shaders": "Preparing shaders… {percent}%",
-    "ui.title.main_story": "MAIN STORY"
+    "ui.title.main_story": "MAIN STORY",
+    "ui.editor.story": "Story: {story}",
+    "ui.editor.story_note": "The editor shows every map as this story has it, and a map warp starts the map in it.",
+    "ui.editor.story_view_only": "View only: the running game is {story}. Its flags and scripts stay that story's until a map warp.",
+    "ui.editor.story_restart": "Start this map again in the story shown"
   }
 }

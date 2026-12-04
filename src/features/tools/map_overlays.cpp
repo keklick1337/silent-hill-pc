@@ -269,6 +269,40 @@ const sh::maps::ModEventInfo* mod_event_of(int i) {
     return nullptr;
 }
 
+// Camera zone markers: the map's zones by index, then the zones mods and scripts gave the map (mod_cameras.json,
+// sh.camera.zone_add) in their order.
+const sh::maps::ModCameraInfo* mod_camera_of(int i) {
+    const int own = static_cast<int>(rt().camera_zones().size());
+    const auto& mods = rt().mod_cameras();
+    return i >= own && i - own < static_cast<int>(mods.size()) ? &mods[static_cast<std::size_t>(i - own)] : nullptr;
+}
+
+const cam::CameraRoad* camera_zone_of_marker(int i) {
+    const auto& zones = rt().camera_zones();
+    if (i >= 0 && i < static_cast<int>(zones.size())) return &zones[static_cast<std::size_t>(i)];
+    const sh::maps::ModCameraInfo* m = mod_camera_of(i);
+    return m != nullptr ? &m->road : nullptr;
+}
+
+const char* mod_camera_kind_name(const sh::maps::ModCameraInfo& m) {
+    using Kind = sh::convert::mapdata::ModCamera::Kind;
+    return m.kind == Kind::Fixed ? "fixed" : m.kind == Kind::Off ? "off" : "zone";
+}
+
+// "story cybil_story:main, flags a, !b" of a condition, "" when there is none.
+std::string condition_text(const sh::convert::mapdata::StoryCondition& when) {
+    std::string s;
+    if (!when.any_story) {
+        s = "story " + (when.story.empty() ? std::string(sh::convert::mapdata::kMainStory) : when.story);
+    }
+    const auto add = [&](const std::string& name, bool negated) {
+        s += (s.empty() ? "flags " : ", ") + std::string(negated ? "!" : "") + name;
+    };
+    for (const std::string& f : when.required_flags) add(f, false);
+    for (const std::string& f : when.forbidden_flags) add(f, true);
+    return s;
+}
+
 std::string event_label(int i, const sh::maps::MapEventRecord& e) {
     std::string s = "#" + std::to_string(i) + " ";
     if (const sh::maps::ModEventInfo* m = mod_event_of(i)) {
@@ -441,6 +475,27 @@ std::vector<Marker> collect_markers() {
         m.label = "cam " + std::to_string(i) + " " + camera_move_name(static_cast<int>(c.camera_move)) + "/" +
                   road_type_name(static_cast<int>(c.road_type));
         m.search = lower(m.label + " camera");
+        out.push_back(std::move(m));
+    }
+    for (const sh::maps::ModCameraInfo& mc : rt().mod_cameras()) {
+        if (mc.removed) continue;
+        // An entry that only replaces or switches off a zone of the map lies over that zone's box.
+        const cam::CameraRoad& c = mc.kind == sh::convert::mapdata::ModCamera::Kind::Off
+                                       ? zones[static_cast<std::size_t>(mc.replaces)]
+                                       : mc.road;
+        Marker m;
+        m.kind = Kind::Camera;
+        m.index = mc.index;
+        m.area = true;
+        m.min_x = c.switch_area.min_x / 16.0;
+        m.max_x = c.switch_area.max_x / 16.0;
+        m.min_z = c.switch_area.min_z / 16.0;
+        m.max_z = c.switch_area.max_z / 16.0;
+        m.pos = {(m.min_x + m.max_x) * 0.5, y, (m.min_z + m.max_z) * 0.5};
+        m.label = "cam " + mc.id + " " + mod_camera_kind_name(mc) +
+                  (mc.replaces >= 0 ? " for cam " + std::to_string(mc.replaces) : "") +
+                  (mc.from_script ? " [script]" : " [mod]");
+        m.search = lower(m.label + " camera " + condition_text(mc.when));
         out.push_back(std::move(m));
     }
     const auto boxes = collision_boxes();
@@ -799,11 +854,39 @@ void maybe_label(Draw3D& d, const Marker& m, double dist, const Vec3& at, const 
     if (is_selected(m.kind, m.index) || (s_settings.labels && dist <= s_settings.label_distance)) d.label(at, m.label, c);
 }
 
+// With stories to choose from, a thing whose flags shut it now is drawn grey: the map as the story shown has it. The
+// flags are the running game's (a mod's script sets its story's flags when a game of the story starts).
+const Color kNotInStory{0.6f, 0.6f, 0.6f, 0.45f};
+
+bool event_shut(const sh::maps::MapEventRecord& e) {
+    return (e.required_flag > 0 && !gs::event_flag(e.required_flag)) ||
+           (e.done_flag > 0 && gs::event_flag(e.done_flag));
+}
+
+bool object_shut(int i) {
+    if (i < 0 || static_cast<std::size_t>(i) >= s_extras.objects.size()) return false;
+    const auto set = [](const std::string& name) {
+        const int f = sh::ids::flag_number(name.c_str());
+        return f >= 0 && gs::event_flag(f);
+    };
+    const sh::world::WorldObjectDef& o = s_extras.objects[static_cast<std::size_t>(i)];
+    return !std::all_of(o.flags_set.begin(), o.flags_set.end(), set) ||
+           std::any_of(o.flags_clear.begin(), o.flags_clear.end(), set);
+}
+
+void maybe_label_off(Draw3D& d, const Marker& m, double dist, const Vec3& at, const Color& c, bool shut) {
+    if (is_selected(m.kind, m.index) || (s_settings.labels && dist <= s_settings.label_distance)) {
+        d.label(at, m.label + (shut ? "  (off)" : ""), c);
+    }
+}
+
 void draw_events_common(Draw3D& d, Kind k) {
     each_visible(k, [&](const Marker& m, double dist) {
         const sh::maps::MapEventRecord& e = rt().events()[m.index];
         const bool sel = is_selected(m.kind, m.index);
+        const bool shut = story_filter_shown() && event_shut(e);
         Color c = k == Kind::Door ? Color{1.0f, 0.55f, 0.1f, 1.0f} : colour_of(e);
+        if (shut) c = kNotInStory;
         if (sel) c = kSelected;
         draw_trigger_shape(d, e, c, sel ? 3.0f : 1.5f);
         if (k == Kind::Door && ev_sys_state(e) == 5 && gs::map_name(ev_map_idx(e)) != nullptr &&
@@ -811,7 +894,7 @@ void draw_events_common(Draw3D& d, Kind k) {
             // A door within the map: the line to where it puts the player.
             d.line(m.pos, point_pos(ev_param(e)), c, 1.0f);
         }
-        maybe_label(d, m, dist, {m.pos.x, m.pos.y - 1.35, m.pos.z}, c);
+        maybe_label_off(d, m, dist, {m.pos.x, m.pos.y - 1.35, m.pos.z}, c, shut);
     });
 }
 
@@ -835,28 +918,70 @@ void draw_spawns(Draw3D& d) {
 void draw_objects(Draw3D& d) {
     each_visible(Kind::Object, [&](const Marker& m, double dist) {
         const bool sel = is_selected(m.kind, m.index);
-        const Color c = sel ? kSelected : Color{0.3f, 1.0f, 0.8f, 1.0f};
+        const bool shut = story_filter_shown() && object_shut(m.index);
+        const Color c = sel ? kSelected : shut ? kNotInStory : Color{0.3f, 1.0f, 0.8f, 1.0f};
         const double h = 0.2;
         d.box({m.pos.x - h, m.pos.y - h, m.pos.z - h}, {m.pos.x + h, m.pos.y + h, m.pos.z + h}, c, sel ? 3.0f : 1.5f);
-        maybe_label(d, m, dist, {m.pos.x, m.pos.y - 0.35, m.pos.z}, c);
+        maybe_label_off(d, m, dist, {m.pos.x, m.pos.y - 0.35, m.pos.z}, c, shut);
     });
+    // The blood pools the data laid on the ground (blood_pools.json): not objects of the map, drawn with them.
+    const Vec3 eye = camera_position();
+    for (const sh::convert::mapdata::GroundPool& pool : rt().blood_pools()) {
+        const Vec3 at{metres(pool.x), ground_y(), metres(pool.z)};
+        const double dist = std::hypot(at.x - eye.x, at.z - eye.z);
+        if (dist > s_settings.distance) continue;
+        const bool on = story_view(pool.when) == sh::maps::MapRuntime::StoryView::On;
+        const Color c = on ? Color{0.9f, 0.15f, 0.15f, 1.0f} : kNotInStory;
+        d.circle_xz(at, metres(pool.radius), c, 16, 1.5f);
+        if (s_settings.labels && dist <= s_settings.label_distance) {
+            d.label({at.x, at.y - 0.2, at.z}, "pool " + pool.id + " [mod]" + story_view_suffix(pool.when), c);
+        }
+    }
 }
 
 void draw_cameras(Draw3D& d) {
     const int active = active_camera_zone();
-    const auto& zones = rt().camera_zones();
     each_visible(Kind::Camera, [&](const Marker& m, double dist) {
-        const cam::CameraRoad& z = zones[static_cast<std::size_t>(m.index)];
-        const bool sel = is_selected(m.kind, m.index), on = m.index == active;
-        const Color c = sel ? kSelected : on ? Color{0.2f, 1.0f, 0.2f, 1.0f} : Color{0.45f, 0.6f, 1.0f, 0.7f};
+        const cam::CameraRoad* zone = camera_zone_of_marker(m.index);
+        if (zone == nullptr) return;
+        const cam::CameraRoad& z = *zone;
+        const sh::maps::ModCameraInfo* mod = mod_camera_of(m.index);
+        // A mod's zone is the game camera's while it is on: in its own place, or in the place of the zone it replaces.
+        // Orange or grey by the story shown, which is the running game's unless the user chose another to look at.
+        const bool mod_on = mod != nullptr && !mod->removed && mod->enabled &&
+                            story_view(mod->when) == sh::maps::MapRuntime::StoryView::On;
+        const bool on = mod == nullptr ? m.index == active && rt().mod_camera_at(active) == nullptr
+                                       : rt().mod_camera_on(*mod) && rt().mod_camera_at(active) == mod;
+        const bool sel = is_selected(m.kind, m.index);
+        const Color c = sel              ? kSelected
+                        : on             ? Color{0.2f, 1.0f, 0.2f, 1.0f}
+                        : mod == nullptr ? Color{0.45f, 0.6f, 1.0f, 0.7f}
+                        : mod_on         ? Color{1.0f, 0.7f, 0.25f, 0.9f}
+                                         : Color{0.6f, 0.6f, 0.6f, 0.5f};
         const double y = m.pos.y;
         rect_xz(d, m.min_x, m.max_x, m.min_z, m.max_z, y, c, sel || on ? 3.0f : 1.2f);
-        // The road area: where the camera itself may travel, at its height limits.
-        const Color road{c.r, c.g, c.b, c.a * 0.6f};
-        rect_xz(d, z.road_area.min_x / 16.0, z.road_area.max_x / 16.0, z.road_area.min_z / 16.0,
-                z.road_area.max_z / 16.0, z.road_min_y / 16.0, road, 1.0f);
+        if (z.fixed.enabled) {
+            // Where the camera stands and the point it keeps in the picture.
+            const Vec3 at{metres(z.fixed.position.x), metres(z.fixed.position.y), metres(z.fixed.position.z)};
+            d.cross(at, 0.3, c, 2.0f);
+            d.line(at,
+                   z.fixed.has_look_at
+                       ? Vec3{metres(z.fixed.look_at.x), metres(z.fixed.look_at.y), metres(z.fixed.look_at.z)}
+                       : m.pos,
+                   c, 1.2f);
+        } else if (mod == nullptr || mod->kind != sh::convert::mapdata::ModCamera::Kind::Off) {
+            // The road area: where the camera itself may travel, at its height limits.
+            const Color road{c.r, c.g, c.b, c.a * 0.6f};
+            rect_xz(d, z.road_area.min_x / 16.0, z.road_area.max_x / 16.0, z.road_area.min_z / 16.0,
+                    z.road_area.max_z / 16.0, z.road_min_y / 16.0, road, 1.0f);
+        }
         if (on || sel || (s_settings.labels && dist <= s_settings.label_distance))
-            d.label(m.pos, m.label + (on ? "  (active)" : ""), c);
+            d.label(m.pos,
+                    m.label + (on               ? "  (active)"
+                               : mod == nullptr ? ""
+                               : !mod->enabled  ? "  (switched off)"
+                                                : story_view_suffix(mod->when)),
+                    c);
     });
     // The game camera itself and where it looks (Q12 state of the rig, frozen while the editor is open).
     const cam::CameraState& st = cam::game_camera().state();
@@ -1154,9 +1279,36 @@ void inspect_object(int i) {
 }
 
 void inspect_camera(int i) {
-    const auto& zones = rt().camera_zones();
-    if (i >= static_cast<int>(zones.size())) return;
-    const cam::CameraRoad& z = zones[static_cast<std::size_t>(i)];
+    const cam::CameraRoad* zone = camera_zone_of_marker(i);
+    if (zone == nullptr) return;
+    const cam::CameraRoad& z = *zone;
+    const sh::maps::ModCameraInfo* mod = mod_camera_of(i);
+    if (mod != nullptr) {
+        field("id", mod->id + (mod->from_script ? " [script]" : " [mod]"));
+        field("kind", mod_camera_kind_name(*mod));
+        if (mod->replaces >= 0) field("replaces", "cam " + std::to_string(mod->replaces));
+        const std::string when = condition_text(mod->when);
+        field("when", when.empty() ? "always" : when);
+        field("on", !mod->enabled              ? "no (switched off, sh.camera.zone_enable)"
+                    : rt().mod_camera_on(*mod) ? "yes"
+                                               : "no (its condition does not hold in the running game)");
+        if (story_filter_shown()) {
+            const std::string shown = story_view_suffix(mod->when);
+            field("in the story shown", shown.empty() ? "yes" : "no" + shown);
+        }
+        if (z.fixed.enabled) {
+            char at[160];
+            std::snprintf(at, sizeof(at), "%.2f %.2f %.2f", metres(z.fixed.position.x), metres(z.fixed.position.y),
+                          metres(z.fixed.position.z));
+            field("position", at);
+            if (z.fixed.has_look_at) {
+                std::snprintf(at, sizeof(at), "%.2f %.2f %.2f, follow %.2f", metres(z.fixed.look_at.x),
+                              metres(z.fixed.look_at.y), metres(z.fixed.look_at.z), z.fixed.follow / 4096.0);
+                field("look at", at);
+            }
+            if (z.fixed.projection != 0) field("projection", static_cast<int>(z.fixed.projection));
+        }
+    }
     dt::CameraEntry x;
     x.index = i;
     x.switch_area_q4 = {z.switch_area.min_x, z.switch_area.max_x, z.switch_area.min_z, z.switch_area.max_z};
@@ -1172,7 +1324,10 @@ void inspect_camera(int i) {
     x.lens_flare = z.lens_flare;
     x.fix_angle_x = z.fix_angle_x;
     x.fix_angle_y = z.fix_angle_y;
-    field("active", i == active_camera_zone() ? "yes (the game camera runs on it)" : "no");
+    const sh::maps::ModCameraInfo* running = rt().mod_camera_at(active_camera_zone());
+    field("active", (mod != nullptr ? running == mod : i == active_camera_zone() && running == nullptr)
+                        ? "yes (the game camera runs on it)"
+                        : "no");
     field("type", std::string(camera_move_name(x.camera_move)) + " / " + road_type_name(x.road_type));
     char buf[160];
     std::snprintf(buf, sizeof(buf), "x %.2f..%.2f  z %.2f..%.2f", x.switch_area_q4[0] / 16.0, x.switch_area_q4[1] / 16.0,
@@ -1187,6 +1342,11 @@ void inspect_camera(int i) {
     field("fixed angles", std::to_string(x.fix_angle_x) + ", " + std::to_string(x.fix_angle_y) + " (Q8)");
     field("flags", x.flags);
     ImGui::SeparatorText("Source");
+    if (mod != nullptr) {
+        ImGui::TextWrapped("%s", mod->from_script ? "a script (sh.camera.zone_add)"
+                                                  : ("maps/" + rt().name() + "/mod_cameras.json").c_str());
+        return;
+    }
     ImGui::TextWrapped("%s", kind_source("cameras.json").c_str());
     ImGui::SeparatorText("Copy as");
     copy_row("cj", "cameras.json entry", dt::camera_json(x));

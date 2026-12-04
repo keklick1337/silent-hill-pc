@@ -165,6 +165,10 @@
     "ui.gpu.no_vulkan.title": "グラフィックス非対応",
     "ui.gpu.no_vulkan": "この端末のグラフィックスドライバーは、ゲームに必要な形で Vulkan に対応していないため、ゲームを起動できません。",
     "ui.gpu.preparing_shaders": "シェーダーを準備しています… {percent}%",
-    "ui.title.main_story": "メインストーリー"
+    "ui.title.main_story": "メインストーリー",
+    "ui.editor.story": "ストーリー：{story}",
+    "ui.editor.story_note": "エディターは各マップをこのストーリーでの状態で表示し、マップ移動はそのストーリーでマップを開始します。",
+    "ui.editor.story_view_only": "表示のみ：実行中のゲームは{story}です。マップ移動まで、フラグとスクリプトはそのストーリーのままです。",
+    "ui.editor.story_restart": "表示中のストーリーでこのマップをやり直す"
   }
 }

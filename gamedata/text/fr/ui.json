@@ -165,6 +165,10 @@
     "ui.gpu.no_vulkan.title": "Graphismes non pris en charge",
     "ui.gpu.no_vulkan": "Le pilote graphique de cet appareil ne prend pas en charge Vulkan comme le jeu l'exige : le jeu ne peut pas démarrer.",
     "ui.gpu.preparing_shaders": "Préparation des shaders… {percent} %",
-    "ui.title.main_story": "HISTOIRE PRINCIPALE"
+    "ui.title.main_story": "HISTOIRE PRINCIPALE",
+    "ui.editor.story": "Histoire : {story}",
+    "ui.editor.story_note": "L'éditeur montre chaque carte telle que cette histoire l'a, et un changement de carte la lance dans cette histoire.",
+    "ui.editor.story_view_only": "Affichage seulement : la partie en cours est {story}. Ses drapeaux et ses scripts restent ceux de cette histoire jusqu'à un changement de carte.",
+    "ui.editor.story_restart": "Relancer cette carte dans l'histoire affichée"
   }
 }

@@ -144,6 +144,10 @@
     "ui.gpu.no_vulkan.title": "Grafika nieobsługiwana",
     "ui.gpu.no_vulkan": "Sterownik grafiki tego urządzenia nie obsługuje Vulkana w sposób wymagany przez grę, więc gra nie może się uruchomić.",
     "ui.gpu.preparing_shaders": "Przygotowywanie shaderów… {percent}%",
-    "ui.title.main_story": "GŁÓWNA HISTORIA"
+    "ui.title.main_story": "GŁÓWNA HISTORIA",
+    "ui.editor.story": "Historia: {story}",
+    "ui.editor.story_note": "Edytor pokazuje każdą mapę tak, jak ma ją ta historia, a przejście na mapę uruchamia ją w tej historii.",
+    "ui.editor.story_view_only": "Tylko podgląd: trwająca gra to {story}. Jej flagi i skrypty pozostają flagami tej historii do przejścia na mapę.",
+    "ui.editor.story_restart": "Uruchom tę mapę ponownie w pokazywanej historii"
   }
 }

@@ -50,13 +50,25 @@ A left click on the world casts a ray from the camera and finds the first solid 
 
 "Place player here" puts Harry at the point; "Camera here" puts the camera 1.7 m above it.
 
+### The story shown
+
+With a mod that declares a story (`mod.json` `"stories"`, [mod-json.md](mod-json.md#stories)) the menu bar has a *Story* menu: MAIN STORY and every story of the enabled mods by its title. Without such a mod the menu is not there and the editor works as it always did. When the editor opens, the story shown is the one of the game being played (`sh.story.active()`).
+
+- **The maps are shown as that story has them.** The overlays read every condition against the story shown: a camera zone of a mod (`mod_cameras.json`) and a blood pool (`blood_pools.json`) of another story are drawn grey with that story's name after their label (`(story CYBIL'S STORY)`), one that is of the story shown and shut by its flags grey with `(off)`. Map events, the mods' own events and world objects are gated by flags, not by a story's name: one whose flags shut it in the running game is grey with `(off)` (the placement editor's list says `(off now)`), and the inspector's *live* switch leaves it out. Nothing is hidden outright, so a thing of another story can still be found and read.
+- **A warp starts the map in that story.** The map list, the arrows, PageUp and PageDown and `editorwarp` start a new game on the map, as before; with a story chosen that game is of the story shown (`sh.story.active()` names it, and the mods' `game.new_game` hooks run for it), on every map travelled to, until another story is chosen. The game's own `map` command still keeps the story of the game played.
+- **Choosing a story does not change the game that runs.** A running game keeps its story, its flags and its scripts: after a choice the editor only shows the map by the other story's names (the menu shows `*` and says which story runs) until the next warp, or *Start this map again in the story shown*. The editor's games are warps: nothing is written to a save unless you save.
+- **What the editor cannot know.** A flag is whatever the running game holds. A mod that switches its content with a flag its own script sets in the middle of its story (a scene's end) has that flag clear after a warp onto a later map, and the content shows as `(off)`; a condition written as `"story"` in the data needs no script. Content a script places at run time (pickups, marks, spawned characters) is in the *Scripts* overlay when the script has placed it, and nowhere before.
+- **New things belong to the story shown.** An object made in the Mod panel ([editor.md](editor.md)) while a mod's story is shown gets that story as its condition, and the log says so (`[EDIT] mod object lever1: story mymod:main`); made with MAIN STORY shown it has none, as before. An object's story is kept when the object is edited, and can be changed in the panel.
+
+`editorstory [main|<story id>]` chooses the story from the console (no argument tells it).
+
 ### Map data overlays and the inspector
 
 The menu *Overlays* draws the data the game actually runs on, so what a mod merged is what you see:
 
 - map events and pickups with the shape of their trigger, the handler's name and what kind of event it is; an event of a mod's own (`mod_events.json`) by its id, marked `[mod]`;
 - doors and map transitions with their targets;
-- spawn points, camera zones, collision triggers, rooms and world objects;
+- spawn points, camera zones, collision triggers, rooms and world objects; a camera zone a mod or a script gave the map ([data.md](data.md#camera-zones-of-a-mod)) by its id, marked `[mod]` or `[script]`, orange while it is on and grey while it is off, with a cross where a fixed camera stands and a line to the point it looks at; the blood pools of `blood_pools.json` as red circles with the world objects;
 - the scripts' live things (*Scripts: pickups, marks, characters*): the pickups a script put down (`sh.world.pickup_create`), the places a script marked (`sh.world.mark`: its trigger zones, save points, the doors it shuts, monsters waiting to come) and every character in the world now.
 
 The inspector's *live* switch (on by default) shows what runs now rather than what the files hold: an event whose flags shut it (its condition unmet, or already done) and a world object that is not drawn now are left out. A story mod that shuts the game's doors, takes the game's pickups away and places its own shows its own world this way; switch *live* off to see the files as they are.

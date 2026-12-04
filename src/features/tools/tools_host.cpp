@@ -32,6 +32,8 @@
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/session.h"
 #include "engine/log/sh_log.h"
+#include "engine/mods/stories.h"
+#include "i18n/text_bridge.h"
 #include "engine/platform/window.h"
 #include "render/gpu/frame_driver.h"
 #include "render/gpu/render_queries.h"
@@ -44,6 +46,7 @@
 extern SDL_Window* g_window;
 extern int g_DebugCamEnabled;
 extern "C" {
+void Pc_MapWarp_SetStory(const char* story);
 extern int g_PcConsoleInputActive;
 extern int g_PcDebugMenuActive;
 void Pc_FreeCam_Set(int on);
@@ -292,6 +295,20 @@ Saved s_saved;
 
 bool s_reenter = false;     // a warp left the editor: open it again when the new map is in play
 int s_reenter_frames = 0;   // frames waited for it
+
+std::string s_view_story;
+bool s_keep_view_story = false;  // the editor opens again after its own warp: the choice stays
+
+const std::string& played_story() { return sh::game::session().game.save.story; }
+
+// An interface text with its {story} filled in.
+std::string story_text(const char* key, const std::string& story) {
+    const char* text = Pc_TextGet(key);
+    std::string s = text != nullptr ? text : key;
+    if (const std::size_t at = s.find("{story}"); at != std::string::npos) s.replace(at, 7, story);
+    return s;
+}
+
 int s_play_frames = 0;      // frames in a row the editor could hold the game
 
 // The editor holds the game, so it opens in play and also over a script scene or a message (their next step waits
@@ -351,6 +368,12 @@ void enter_editor() {
         return;
     }
     init_imgui();
+    // Opened from play: the story shown is the one played. After the editor's own warp it is still the user's choice
+    // (and the warp's game is of it).
+    if (!s_keep_view_story || (!s_view_story.empty() && sh::mods::find_story(s_view_story) == nullptr)) {
+        s_view_story = sh::mods::find_story(played_story()) != nullptr ? played_story() : std::string();
+    }
+    s_keep_view_story = false;
     s_saved.fog_disabled = fog_debug_disabled();
     s_saved.fog_enabled = world_fog_enabled();
     s_saved.free_camera = g_DebugCamEnabled;
@@ -407,10 +430,59 @@ void leave_editor() {
 
 bool tool_mode_active() { return sh::devtools::tool_mode().active; }
 
+// --- the story shown ---
+
+const std::string& view_story() { return s_view_story; }
+
+bool story_filter_shown() { return !sh::mods::active_stories().empty(); }
+
+std::string story_label(const std::string& id) {
+    if (id.empty()) {
+        const char* main_story = Pc_TextGet("ui.title.main_story");
+        return main_story != nullptr ? main_story : "MAIN STORY";
+    }
+    const sh::mods::Story* story = sh::mods::find_story(id);
+    const char* title =
+        story != nullptr && !story->decl.title.empty() ? Pc_TextGet(story->decl.title.c_str()) : nullptr;
+    return title != nullptr ? title : id;
+}
+
+bool set_view_story(const std::string& id) {
+    std::string full = id == "main" || id == sh::convert::mapdata::kMainStory ? std::string() : id;
+    if (!full.empty() && sh::mods::find_story(full) == nullptr) return false;
+    if (full != s_view_story) {
+        s_view_story = std::move(full);
+        SH_LOG("[EDITOR] story shown: %s (%s)%s", s_view_story.empty() ? "silenthill:main" : s_view_story.c_str(),
+               story_label(s_view_story).c_str(),
+               s_view_story == played_story() ? "" : "; view only until a map warp, the running game is another story");
+    }
+    return true;
+}
+
+sh::maps::MapRuntime::StoryView story_view(const sh::convert::mapdata::StoryCondition& when) {
+    return sh::maps::MapRuntime::condition_view(when, s_view_story);
+}
+
+std::string story_view_suffix(const sh::convert::mapdata::StoryCondition& when) {
+    switch (story_view(when)) {
+        case sh::maps::MapRuntime::StoryView::On:
+            return {};
+        case sh::maps::MapRuntime::StoryView::Off:
+            return "  (off)";
+        default:
+            return "  (story " + story_label(when.story) + ")";
+    }
+}
+
 void warp_to_map(const std::string& map) {
     defer([map] {
         const bool was = tool_mode_active();
         leave_editor();
+        // The new game of the warp is of the story shown; without stories the warp keeps the game's, as ever.
+        if (story_filter_shown()) {
+            Pc_MapWarp_SetStory(s_view_story.c_str());
+            s_keep_view_story = was;
+        }
         s_reenter = was;
         sh::devtools::tool_mode().hold_events = was;
         s_reenter_frames = 0;
@@ -706,6 +778,35 @@ void draw_maps_menu() {
     ImGui::EndMenu();
 }
 
+// The story the maps are shown and warped to in: only with a mod that declares one.
+void draw_story_menu() {
+    if (!story_filter_shown()) return;
+    const bool view_only = s_view_story != played_story();
+    const std::string label =
+        story_text("ui.editor.story", story_label(s_view_story)) + (view_only ? " *" : "") + "###story";
+    if (!ImGui::BeginMenu(label.c_str())) return;
+    if (ImGui::MenuItem(story_label({}).c_str(), nullptr, s_view_story.empty())) set_view_story("main");
+    for (const sh::mods::Story& story : sh::mods::active_stories()) {
+        const std::string name = story_label(story.decl.id) + "##" + story.decl.id;
+        if (ImGui::MenuItem(name.c_str(), story.decl.id.c_str(), s_view_story == story.decl.id)) {
+            set_view_story(story.decl.id);
+        }
+    }
+    ImGui::Separator();
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 26.0f);
+    ImGui::TextDisabled("%s", story_text("ui.editor.story_note", {}).c_str());
+    if (view_only) {
+        ImGui::TextUnformatted(story_text("ui.editor.story_view_only", story_label(played_story())).c_str());
+    }
+    ImGui::PopTextWrapPos();
+    if (view_only) {
+        const int here = gs::current_map();
+        const char* name = here >= 0 ? gs::map_name(here) : nullptr;
+        if (name != nullptr && ImGui::MenuItem(story_text("ui.editor.story_restart", {}).c_str())) warp_to_map(name);
+    }
+    ImGui::EndMenu();
+}
+
 void draw_menu_bar() {
     Host& h = host();
     if (!ImGui::BeginMainMenuBar()) return;
@@ -731,6 +832,7 @@ void draw_menu_bar() {
         if (h.overlays.empty()) ImGui::TextDisabled("none registered");
         ImGui::EndMenu();
     }
+    draw_story_menu();
     draw_maps_menu();
 
     // The current map with its neighbours one click away.
@@ -1207,6 +1309,28 @@ void register_commands() {
         return Result<void>::ok();
     };
     (void)r.add(std::move(cam));
+
+    sh::console::CommandSpec story;
+    story.name = "editorstory";
+    story.group = "debug";
+    story.help =
+        "the story the editor shows the maps in and warps to: main, or a story's id (mymod:main); no "
+        "argument tells it";
+    story.args = {ArgSpec{"story", ArgType::String, true, "main or a story's id", {}, {}}};
+    story.run = [](sh::console::Context& ctx, const sh::console::Args& args) -> Result<void> {
+        if (args.has(0) && !set_view_story(args.str(0))) {
+            ctx.out.error("editorstory: no active mod declares the story " + args.str(0));
+            return Result<void>::ok();
+        }
+        ctx.out.info("editorstory: " + (view_story().empty() ? std::string("silenthill:main") : view_story()) + " (" +
+                     story_label(view_story()) + ")" +
+                     (view_story() == played_story()
+                          ? ""
+                          : ", view only: the running game is " +
+                                (played_story().empty() ? std::string("silenthill:main") : played_story())));
+        return Result<void>::ok();
+    };
+    (void)r.add(std::move(story));
 
     sh::console::CommandSpec warp;
     warp.name = "editorwarp";

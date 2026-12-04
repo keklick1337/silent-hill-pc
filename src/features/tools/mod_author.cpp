@@ -24,7 +24,9 @@
 #include "engine/devtools/mod_authoring.h"
 #include "engine/game_state/game_state.h"
 #include "engine/mods/manifest.h"
+#include "engine/log/sh_log.h"
 #include "engine/mods/registry.h"
+#include "engine/mods/stories.h"
 #include "engine/version/engine_version.h"
 #include "features/tools/tools.h"
 #include "features/tools/tools_internal.h"
@@ -232,6 +234,9 @@ Result<void> add_object(dt::ModObjectKind kind, const Vec3& at, std::int32_t yaw
         o.ai = "full";
     }
     if (kind == dt::ModObjectKind::Pickup) o.item = "HealthDrink";
+    // Made while a mod's story is shown, it belongs to that story unless the user says otherwise.
+    o.story = view_story();
+    if (!o.story.empty()) SH_LOG("[EDIT] mod object %s: story %s", id.c_str(), o.story.c_str());
     s.objects.push_back(std::move(o));
     s.selected = static_cast<int>(s.objects.size()) - 1;
     s.dirty = true;
@@ -380,6 +385,26 @@ void draw_object(dt::ModObject& o) {
         changed = true;
     }
     if (!o.flag.empty()) changed |= ImGui::Checkbox("the flag must be set", &o.flag_value);
+    if (story_filter_shown() || !o.story.empty()) {
+        // The story it belongs to: any, the game's own, or one of the active mods'.
+        const std::string now = o.story.empty()                               ? "any story"
+                                : o.story == sh::convert::mapdata::kMainStory ? story_label({})
+                                                                              : story_label(o.story);
+        if (ImGui::BeginCombo("story", now.c_str())) {
+            const auto choice = [&](const std::string& label, const std::string& id) {
+                if (ImGui::Selectable(label.c_str(), o.story == id)) {
+                    o.story = id;
+                    changed = true;
+                }
+            };
+            choice("any story", "");
+            choice(story_label({}) + "##main", std::string(sh::convert::mapdata::kMainStory));
+            for (const sh::mods::Story& story : sh::mods::active_stories()) {
+                choice(story_label(story.decl.id) + "##" + story.decl.id, story.decl.id);
+            }
+            ImGui::EndCombo();
+        }
+    }
     switch (o.kind) {
         case dt::ModObjectKind::Message:
             if (ImGui::InputTextMultiline("text (English)", s.text, sizeof s.text, ImVec2(0, 70))) {
@@ -589,6 +614,7 @@ Result<void> set_field(dt::ModObject& o, const std::string& key, const std::stri
     if (key == "once") return o.once = value == "1" || value == "true", Result<void>::ok();
     if (key == "flag") return o.flag = value == "-" ? "" : value, Result<void>::ok();
     if (key == "flag_value") return o.flag_value = value == "1" || value == "true", Result<void>::ok();
+    if (key == "story") return o.story = value == "-" ? "" : value, Result<void>::ok();
     if (key == "text") return o.text = value, Result<void>::ok();
     if (key == "chara") return o.chara = value, Result<void>::ok();
     if (key == "ai") return o.ai = value, Result<void>::ok();
@@ -629,7 +655,8 @@ void register_commands() {
               ArgSpec{"rest", ArgType::Rest, true, "the action's arguments", {}, {}}};
     c.details =
         "docs/modding/editor.md. Kinds: message, script, spawn, pickup. move and the x, y, z, radius, height fields "
-        "are metres, yaw degrees; fields: activation, once, flag (- clears), flag_value, text, chara, ai, item, "
+        "are metres, yaw degrees; fields: activation, once, flag (- clears), flag_value, story (- clears), text, "
+        "chara, ai, item, "
         "count.";
     c.run = [](sh::console::Context& ctx, const sh::console::Args& args) -> Result<void> {
         State& s = st();

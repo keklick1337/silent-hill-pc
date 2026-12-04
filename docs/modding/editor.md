@@ -29,6 +29,8 @@ A selected object is moved:
 
 Triggers (every kind but `pickup`) also have a radius and a height: the zone is a circle on the ground, and Harry counts as inside when he stands within the radius and his height differs from the object's by at most the height. *activation* is `enter` (Harry walks into the zone), `action` (Harry presses the action button inside it) or, for spawns, `load` (when the map loads). *once per playthrough* keeps a "done" flag of the mod so the trigger fires only once. *flag* is an optional condition: the name of an event flag of the game or of a mod, which must be set (or, with the box cleared, clear) for the object to work. A pickup with a flag is placed only while the condition holds.
 
+*story* (shown when a mod declares a story) is one more condition: the object works only in that story — *any story*, the game's own (MAIN STORY) or a story of an enabled mod. An object made while a mod's story is shown in the editor's *Story* menu ([tools.md](tools.md#the-story-shown)) starts with that story; editing an object keeps its story.
+
 The overlay *Mod objects* (menu *Overlays*) draws every object: a cross at its place, a short line along its yaw, the zone's circle and height, its id; the selected one has three axis lines (x red, y green, z blue).
 
 Triggers fire only while the player controls Harry: not during a cutscene, a map event or a message. A `message` stops the world until it is read, like the game's own messages.
@@ -90,7 +92,7 @@ The panel's actions have console commands, for scripted runs (`-consolecmd`):
 | `modobj add <kind> [player\|camera\|pick\|<x> <y> <z>] [id]` | adds an object at Harry, the camera, the last pick or a point in metres, and selects it |
 | `modobj select <id>`, `modobj del` | selects an object, deletes the selected one |
 | `modobj move <dx> <dy> <dz>` | moves the selected object, in metres |
-| `modobj set <field> <value>` | `x`, `y`, `z`, `radius`, `height` (metres), `yaw` (degrees), `activation`, `once`, `flag` (`-` clears it), `flag_value`, `text`, `chara`, `ai`, `item`, `count` |
+| `modobj set <field> <value>` | `x`, `y`, `z`, `radius`, `height` (metres), `yaw` (degrees), `activation`, `once`, `flag` (`-` clears it), `flag_value`, `story` (a story's id, `silenthill:main` for the game's own, `-` for any), `text`, `chara`, `ai`, `item`, `count` |
 | `modobj list`, `modobj save`, `modobj script`, `modobj reload` | lists the objects, saves, creates the handler of the selected script object, reloads |
 
 ```

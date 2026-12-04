@@ -165,6 +165,10 @@
     "ui.gpu.no_vulkan.title": "Grafica non supportata",
     "ui.gpu.no_vulkan": "Il driver grafico di questo dispositivo non supporta Vulkan come richiesto dal gioco, quindi il gioco non può avviarsi.",
     "ui.gpu.preparing_shaders": "Preparazione degli shader… {percent}%",
-    "ui.title.main_story": "STORIA PRINCIPALE"
+    "ui.title.main_story": "STORIA PRINCIPALE",
+    "ui.editor.story": "Storia: {story}",
+    "ui.editor.story_note": "L'editor mostra ogni mappa come la ha questa storia, e un cambio di mappa la avvia in essa.",
+    "ui.editor.story_view_only": "Solo vista: la partita in corso è {story}. I suoi flag e script restano di quella storia fino a un cambio di mappa.",
+    "ui.editor.story_restart": "Riavvia questa mappa nella storia mostrata"
   }
 }

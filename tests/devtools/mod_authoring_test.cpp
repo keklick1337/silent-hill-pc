@@ -54,7 +54,7 @@ bool same(const dt::ModObject& a, const dt::ModObject& b) {
     return a.id == b.id && a.kind == b.kind && a.x == b.x && a.y == b.y && a.z == b.z && a.yaw == b.yaw &&
            (!trigger ||
             (a.radius == b.radius && a.height == b.height && a.activation == b.activation && a.once == b.once)) &&
-           a.flag == b.flag && (a.flag.empty() || a.flag_value == b.flag_value) &&
+           a.flag == b.flag && (a.flag.empty() || a.flag_value == b.flag_value) && a.story == b.story &&
            (a.kind != dt::ModObjectKind::Message || a.text == b.text) &&
            (a.kind != dt::ModObjectKind::Spawn || (a.chara == b.chara && a.ai == b.ai)) &&
            (a.kind != dt::ModObjectKind::Pickup || (a.item == b.item && a.count == b.count));
@@ -135,4 +135,31 @@ SH_TEST(devtools_mod_authoring_script_stub_and_manifest) {
         SH_CHECK(mv.value().find("engine")->string() == ">=1.0.0 <2.0.0");
         SH_CHECK(mv.value().find("scripts")->boolean());
     }
+}
+
+// An object made while a mod's story is shown keeps that story in its file and in the runtime, which asks sh.story.
+SH_TEST(devtools_mod_authoring_object_of_a_story) {
+    dt::ModMapObjects m = sample();
+    m.objects[1].story = "mymod:main";
+    m.objects[3].story = "silenthill:main";
+    const std::string text = dt::write_map_objects(m);
+    SH_CHECK(text.find("\"story\": \"mymod:main\"") != std::string::npos ||
+             text.find("\"story\":\"mymod:main\"") != std::string::npos);
+    auto back = dt::parse_map_objects(text);
+    SH_CHECK(static_cast<bool>(back));
+    if (!back) return;
+    SH_CHECK(back.value().objects[0].story.empty());
+    SH_CHECK(back.value().objects[1].story == "mymod:main" && back.value().objects[3].story == "silenthill:main");
+    // Edited and written again, the condition is still there.
+    back.value().objects[1].radius = 8192;
+    auto again = dt::parse_map_objects(dt::write_map_objects(back.value()));
+    SH_CHECK(again && again.value().objects[1].story == "mymod:main");
+
+    const std::string region = dt::runtime_region("mymod", {m});
+    SH_CHECK(region.find("story = \"mymod:main\"") != std::string::npos);
+    SH_CHECK(region.find("story = \"silenthill:main\"") != std::string::npos);
+    SH_CHECK(region.find("if not story_is(o.story) then return false end") != std::string::npos);
+    // Without a story nothing of it is written for the object.
+    const std::string plain = dt::runtime_region("mymod", {sample()});
+    SH_CHECK(plain.find("story = \"") == std::string::npos);
 }

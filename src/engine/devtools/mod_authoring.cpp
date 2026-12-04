@@ -164,6 +164,7 @@ std::string write_map_objects(const ModMapObjects& objects) {
             v.set("flag", str(o.flag));
             v.set("flag_value", json::Value::from_bool(o.flag_value));
         }
+        if (!o.story.empty()) v.set("story", str(o.story));
         switch (o.kind) {
             case ModObjectKind::Message:
                 v.set("text", str(o.text));
@@ -208,8 +209,9 @@ Result<ModMapObjects> parse_map_objects(std::string_view text) {
             !read_int(v, "radius", &o.radius, &err) || !read_int(v, "height", &o.height, &err) ||
             !read_str(v, "activation", &activation, &err) || !read_bool(v, "once", &o.once, &err) ||
             !read_str(v, "flag", &o.flag, &err) || !read_bool(v, "flag_value", &o.flag_value, &err) ||
-            !read_str(v, "text", &o.text, &err) || !read_str(v, "chara", &o.chara, &err) ||
-            !read_str(v, "ai", &o.ai, &err) || !read_str(v, "item", &o.item, &err)) {
+            !read_str(v, "story", &o.story, &err) || !read_str(v, "text", &o.text, &err) ||
+            !read_str(v, "chara", &o.chara, &err) || !read_str(v, "ai", &o.ai, &err) ||
+            !read_str(v, "item", &o.item, &err)) {
             return Result<ModMapObjects>::fail(err);
         }
         std::int32_t count = 0;
@@ -292,6 +294,7 @@ std::string runtime_region(std::string_view mod, const std::vector<ModMapObjects
                  pos + ", on = " + lua_quote(mod_activation_name(o.activation));
             if (!o.flag.empty())
                 s += ", flag = " + lua_quote(o.flag) + ", flag_value = " + (o.flag_value ? "true" : "false");
+            if (!o.story.empty()) s += ", story = " + lua_quote(o.story);
             const std::string done = object_done_flag(o);
             if (!done.empty()) s += ", done = " + lua_quote(ns + done);
             switch (o.kind) {
@@ -326,7 +329,13 @@ do
         return v == want
     end
 
+    -- "silenthill:main" is the game's own story, which sh.story names nil.
+    local function story_is(id)
+        return id == nil or sh.story.is(id ~= "silenthill:main" and id or nil)
+    end
+
     local function allowed(o)
+        if not story_is(o.story) then return false end
         if o.flag and not flag_is(o.flag, o.flag_value) then return false end
         if o.done and o.kind ~= "pickup" and flag_is(o.done, true) then return false end
         return true
@@ -356,7 +365,7 @@ do
         inside, hold = {}, 0
         for _, o in ipairs(EDITOR_OBJECTS[ev.map] or {}) do
             if o.kind == "pickup" then
-                if o.flag == nil or flag_is(o.flag, o.flag_value) then
+                if story_is(o.story) and (o.flag == nil or flag_is(o.flag, o.flag_value)) then
                     local id, err = sh.world.pickup_create{ item = o.item, id = o.id, flag = o.done,
                         count = o.count > 0 and o.count or nil, x = o.x, y = o.y, z = o.z, rot = o.yaw }
                     if id then

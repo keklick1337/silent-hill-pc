@@ -165,6 +165,10 @@
     "ui.gpu.no_vulkan.title": "Grafik nicht unterstützt",
     "ui.gpu.no_vulkan": "Der Grafiktreiber dieses Geräts unterstützt Vulkan nicht so, wie das Spiel es braucht. Das Spiel kann nicht starten.",
     "ui.gpu.preparing_shaders": "Shader werden vorbereitet… {percent} %",
-    "ui.title.main_story": "HAUPTGESCHICHTE"
+    "ui.title.main_story": "HAUPTGESCHICHTE",
+    "ui.editor.story": "Geschichte: {story}",
+    "ui.editor.story_note": "Der Editor zeigt jede Karte so, wie diese Geschichte sie hat; ein Kartenwechsel startet die Karte in ihr.",
+    "ui.editor.story_view_only": "Nur Ansicht: Das laufende Spiel ist {story}. Seine Flags und Skripte bleiben bis zu einem Kartenwechsel die dieser Geschichte.",
+    "ui.editor.story_restart": "Diese Karte in der gezeigten Geschichte neu starten"
   }
 }

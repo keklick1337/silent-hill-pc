@@ -456,6 +456,7 @@ public:
 };
 
 int g_warp_map = -1;
+std::optional<std::string> g_warp_story;  // the story the next warp asks for; none: the running game's
 
 }  // namespace
 
@@ -503,6 +504,11 @@ extern "C" int Pc_MapWarp_Request(int mapId) {
     return 1;
 }
 
+// The story of the next warp's new game ("" the game's own), for that warp only.
+extern "C" void Pc_MapWarp_SetStory(const char* story) {
+    g_warp_story = story != nullptr ? std::string(story) : std::string();
+}
+
 extern "C" int Pc_MapWarp_Due(void) {
     return g_warp_map >= 0;
 }
@@ -520,8 +526,12 @@ extern "C" void Pc_MapWarp_Run(void) {
     SH_LOG_INFO(MAP, "[WARP] to %s (%s) from the %s", sh::loader::map_name(map_id), sh::loader::map_description(map_id),
                 from_title ? "title" : "game");
 
-    // From play a mod's story stays the game's story (its rules keep applying on the new map).
-    const std::string story = from_title ? std::string() : sh::game::session().game.save.story;
+    // From play a mod's story stays the game's story (its rules keep applying on the new map), unless the warp names
+    // its own (the editor's story choice).
+    const std::string story = g_warp_story ? *g_warp_story
+                              : from_title ? std::string()
+                                           : sh::game::session().game.save.story;
+    g_warp_story.reset();
     // The exit to the title first: it stops the audio, the file queue, a demo and the pause menu and clears the play
     // state, the same reset the pause menu's Exit runs.
     link::warm_boot();

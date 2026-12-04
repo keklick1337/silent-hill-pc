@@ -12,6 +12,8 @@
 
 #include "formats/common/status.h"
 
+#include "engine/maps/map_runtime.h"
+
 namespace sh::tools {
 
 // The viewer panel's choices. Applied only while the editor is open; written to
@@ -34,8 +36,23 @@ void save_viewer_settings();
 bool tool_mode_active();
 void enter_editor();
 void leave_editor();
-// Leaves the editor, warps to the map and opens the editor again when the map is in play.
+// Leaves the editor, warps to the map and opens the editor again when the map is in play. With a story chosen
+// (view_story) the warp's new game is of that story.
 void warp_to_map(const std::string& map);
+
+// The story the editor shows the maps in and starts its warps in: a mod's ("mymod:main"), "" for the game's own.
+// It is the running game's when the editor opens and stays the user's choice across the editor's warps.
+const std::string& view_story();
+// False when no active mod declares a story: there is nothing to choose, and the editor works as without stories.
+bool story_filter_shown();
+// "mymod:main" or "main": the choice by id; false when no active mod declares that story.
+bool set_view_story(const std::string& id);
+// A story's name for people: its title's text, the game's MAIN STORY for "".
+std::string story_label(const std::string& id);
+// How a thing of the map's data reads in the story shown (engine/maps/map_runtime.h).
+sh::maps::MapRuntime::StoryView story_view(const sh::convert::mapdata::StoryCondition& when);
+// " (off)" or " (story <name>)" after the label of a thing that is not there in the story shown, "" for one that is.
+std::string story_view_suffix(const sh::convert::mapdata::StoryCondition& when);
 
 // The places of the loaded map to step through (map_overlays.cpp): one map point per room where the map has
 // rooms, else every map point. `room` is 0 without rooms.

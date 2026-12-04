@@ -165,6 +165,10 @@
     "ui.gpu.no_vulkan.title": "不支援的圖形功能",
     "ui.gpu.no_vulkan": "此裝置的圖形驅動程式無法以遊戲所需的方式支援 Vulkan，因此遊戲無法啟動。",
     "ui.gpu.preparing_shaders": "正在準備著色器…… {percent}%",
-    "ui.title.main_story": "主線故事"
+    "ui.title.main_story": "主線故事",
+    "ui.editor.story": "故事：{story}",
+    "ui.editor.story_note": "編輯器按此故事中的樣子顯示每張地圖，切換地圖時會以此故事開始該地圖。",
+    "ui.editor.story_view_only": "僅供檢視：正在執行的遊戲是{story}。在切換地圖之前，其旗標和腳本仍屬於那個故事。",
+    "ui.editor.story_restart": "以所顯示的故事重新開始此地圖"
   }
 }

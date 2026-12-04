@@ -45,6 +45,9 @@ struct ModObject {
     ModActivation activation = ModActivation::Enter;
     std::string flag;  // optional condition: the flag must have `flag_value`
     bool flag_value = true;
+    // Optional condition: the story played, a story's id ("mymod:main") or "silenthill:main" for the game's own;
+    // empty: any story.
+    std::string story;
     bool once = false;        // fires once per playthrough (a "done" flag of the mod)
     std::string text;         // message: the English text
     std::string chara;        // spawn: a folder of chara/
