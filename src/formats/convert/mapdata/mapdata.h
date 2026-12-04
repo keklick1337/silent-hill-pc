@@ -124,6 +124,72 @@ struct ModEvent {
     ShMapEvent record{};
 };
 
+// When a thing of a map that data adds is there: every listed flag as asked, and the story played. Checked while the
+// map runs, so a script's flag switches the thing at once.
+struct StoryCondition {
+    std::vector<std::string> required_flags;   // event flag names, all set
+    std::vector<std::string> forbidden_flags;  // all clear
+    bool any_story = true;
+    std::string story;  // !any_story: the story's id ("mymod:main"), empty for the game's own ("silenthill:main")
+    bool unconditional() const { return any_story && required_flags.empty() && forbidden_flags.empty(); }
+    bool operator==(const StoryCondition&) const = default;
+};
+
+// The name data gives the game's own story in a "story" key.
+inline constexpr std::string_view kMainStory = "silenthill:main";
+
+// A camera zone a mod gives a map (maps/<map>/mod_cameras.json): one more zone, or one that stands in for a zone of
+// the map's own (`replaces`) while its condition holds, so the game's story keeps the map's camera.
+struct ModCamera {
+    enum class Kind : std::uint8_t {
+        Zone,   // a record as the map's own (cameras.json)
+        Fixed,  // the camera stands at `position` and turns to the character
+        Off,    // the replaced zone of the map does not engage
+    };
+    // The keys of a zone record the file gave (bits of `given`); with `replaces` the others are the replaced zone's.
+    enum Key : std::uint32_t {
+        kSwitchArea = 1u << 0,
+        kRoadArea = 1u << 1,
+        kFlags = 1u << 2,
+        kAreaSize = 1u << 3,
+        kRoadType = 1u << 4,
+        kMoveY = 1u << 5,
+        kCameraMove = 1u << 6,
+        kRoadMaxY = 1u << 7,
+        kRoadMinY = 1u << 8,
+        kWatchOffsetY = 1u << 9,
+        kLensFlare = 1u << 10,
+        kFixAngleX = 1u << 11,
+        kFixAngleY = 1u << 12,
+    };
+    std::string id;  // "<mod id>:<name>"
+    Kind kind = Kind::Zone;
+    int replaces = -1;    // index of the map's own zone, -1: a zone of its own
+    bool enabled = true;  // false: off until a script switches it on (sh.camera.zone_enable)
+    StoryCondition when;
+    ShMapCamera record{};
+    std::uint32_t given = 0;
+    // Kind::Fixed, Q12 metres (y grows downwards).
+    std::int32_t position[3] = {};
+    bool has_look_at = false;
+    std::int32_t look_at[3] = {};
+    std::int32_t follow = 4096;  // Q12 share of the way from look_at to the character the camera aims at
+    int projection = 0;          // the projection distance in the zone, 0: the game's
+};
+
+// A blood pool lying on the ground of a map (maps/<map>/blood_pools.json): the pool a wounded monster leaves, there
+// from the start and for good.
+struct GroundPool {
+    std::string id;      // "<mod id>:<name>"
+    std::int32_t x = 0;  // Q12
+    std::int32_t z = 0;
+    std::int32_t radius = 0;    // Q12, half of the pool's side
+    std::int32_t rotation = 0;  // Q12 angle about the vertical
+    int shape = 0;              // 0..3, the pool's outline
+    std::string blood;          // a kind of effects/blood.json ("Default" when empty)
+    StoryCondition when;
+};
+
 struct MapData {
     std::string map;
     ShMapHeaderInfo header{};
@@ -137,6 +203,8 @@ struct MapData {
     std::array<ShMapCamera, SH_MAP_CAMERA_PATHS> cameras{};
     std::array<ShMapCollision, SH_MAP_COLLISION_COUNT> collision{};
     std::vector<ModEvent> mod_events;  // maps/<map>/mod_events.json only; never written to the map's own files
+    std::vector<ModCamera> mod_cameras;   // maps/<map>/mod_cameras.json only
+    std::vector<GroundPool> blood_pools;  // maps/<map>/blood_pools.json only
 };
 
 // A part of the overlay file that one kind occupies.
@@ -230,5 +298,17 @@ Result<void> read_unified_json(std::string_view text, const MapLayout& layout, M
  * (docs/modding/data.md). Flags and items are read by name through set_id_naming. A broken entry fails the whole
  * file, its message naming the line and the field. */
 Result<std::vector<ModEvent>> read_mod_events(std::string_view text, std::vector<std::string>& warnings);
+
+/* maps/<map>/mod_cameras.json (merged by "id" like mod_events.json): {"cameras": [...]}, each entry {id, kind
+ * ("zone", "fixed", "off"), replaces, enabled, story, required_flags, forbidden_flags}, the keys of a cameras.json
+ * record for a zone, and position, look_at, follow, projection, cut for a fixed camera (docs/modding/data.md). Flag
+ * names are kept as written: the game looks them up while the map runs. A broken entry fails the whole file. */
+Result<std::vector<ModCamera>> read_mod_cameras(std::string_view text, std::vector<std::string>& warnings);
+// One entry of that list (a script's sh.camera.zone_add gives the same keys).
+Result<ModCamera> read_mod_camera(std::string_view text, std::vector<std::string>& warnings);
+
+/* maps/<map>/blood_pools.json (merged by "id"): {"pools": [...]}, each entry {id, x, z, radius, rotation, shape,
+ * blood, story, required_flags, forbidden_flags} (docs/modding/data.md). A broken entry fails the whole file. */
+Result<std::vector<GroundPool>> read_blood_pools(std::string_view text, std::vector<std::string>& warnings);
 
 }  // namespace sh::convert::mapdata

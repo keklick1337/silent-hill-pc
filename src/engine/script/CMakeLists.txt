@@ -10,6 +10,7 @@ endif()
 
 add_library(sh_script STATIC
     api_registry.cpp
+    bind_camera_zones.cpp
     bind_config.cpp
     bind_console.cpp
     bind_engine.cpp

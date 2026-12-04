@@ -95,6 +95,14 @@ Pickups live while the map is loaded: every map load starts from an empty list, 
 
 `sh.world.pickup_take(id)` opens a pickup's question at once, wherever the player stands: the end of a scene hands the player its item with the game's own prompt (the item's model, Yes and No). It starts as soon as no map event runs and the player is free; the pickup's flag tells afterwards whether it was taken.
 
+### The camera in play
+
+In play the camera belongs to the game's zone selection: every camera update it picks the zone the character stands in and moves by that zone's rule. There are three ways to have another camera, and they differ in who holds it.
+
+- **A zone in data**, `maps/<map>/mod_cameras.json` ([data.md](data.md#camera-zones-of-a-mod)): the right way for a camera that belongs to a place — a fixed view of a yard, another follow camera in a corridor — in one story or while a flag is set. The camera itself selects it, so it holds through teleports, loads, pickups and events, and it gives way to a cutscene by itself.
+- **A zone from a script**, for a camera that depends on what the script knows: `sh.camera.zone_add("hold", {kind = "fixed", switch_area = {x0, x1, z0, z1}, position = {x, y, z}, look_at = {x, y, z}})` adds a zone with the keys of a `mod_cameras.json` entry (metres) to the running map, and `sh.camera.zone_remove("hold")` takes it back: the camera is overridden inside the box until released. `sh.camera.zone_enable(id, false)` switches a zone of the data or of a script off and `true` on again; `sh.camera.zones()` lists them (`on`: its switch and condition hold; `current`: the camera runs on it now). A script's zones and switches live while the map is loaded and are not saved: set them up on every load (`map.load`), or let a flag of the save decide in the data (`required_flags`).
+- **The event camera**, for a shot of a scene: `sh.camera.position` / `sh.camera.look_at` (or `sh.camera_pos` / `sh.camera_look` in metres) give the camera to the script, and `sh.camera.auto_return(warp)` gives it back. The script owns the camera only as long as it keeps it: placing the camera again — a map start, the console's or a script's teleport of the player — ends it, an error in the hook that sets it every tick switches that hook off for the session ([events.md](events.md)), and nothing ends it when the player walks away. Do not build a camera of a place on it from a `game.tick` hook; that is what a zone is for.
+
 ## A story mod: playing as another character
 
 A mod can tell its own story with the game's maps. What it uses:

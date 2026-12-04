@@ -4,6 +4,8 @@
 #include "engine/maps/weather_control.h"
 #include "framework/sh_test.h"
 
+#include <algorithm>
+
 #include <string>
 #include <vector>
 
@@ -277,4 +279,170 @@ SH_TEST(map_runtime_mod_events_follow_the_maps_own) {
     // A new map forgets them.
     rt.begin("map5_s01");
     SH_CHECK(rt.mod_events().empty());
+}
+
+namespace {
+
+std::vector<std::string> g_set_flags;
+std::string g_story;
+
+bool test_flag(const char* name) {
+    return std::find(g_set_flags.begin(), g_set_flags.end(), name) != g_set_flags.end();
+}
+const char* test_story() { return g_story.c_str(); }
+
+// Engages nowhere: the zone selection skips a zone that asks for an enemy near and for none at once.
+bool off(const sh::camera::CameraRoad& road) {
+    constexpr std::uint8_t both = sh::camera::road_flags::use_without_enemy | sh::camera::road_flags::use_with_enemy;
+    return (road.flags & both) == both;
+}
+
+}  // namespace
+
+SH_TEST(map_runtime_mod_cameras_follow_the_story_and_the_flags) {
+    MapRuntime::set_story_probe({test_flag, test_story});
+    g_set_flags.clear();
+    g_story.clear();
+
+    md::MapData data;
+    for (int i = 0; i < 3; ++i) {
+        data.cameras[static_cast<std::size_t>(i)].switchArea[1] = static_cast<std::int16_t>(16 * (i + 1));
+        data.cameras[static_cast<std::size_t>(i)].roadMaxY = static_cast<std::int8_t>(10 + i);
+    }
+    data.cameras[3].flags = 1;  // the end of the list
+
+    md::ModCamera fixed;  // her yard camera, a zone of its own
+    fixed.id = "mod:yard";
+    fixed.kind = md::ModCamera::Kind::Fixed;
+    fixed.when.any_story = false;
+    fixed.when.story = "mod:main";
+    fixed.record.switchArea[1] = 80;
+    fixed.record.roadType = 2;
+    fixed.given = md::ModCamera::kSwitchArea | md::ModCamera::kRoadType;
+    fixed.position[1] = -8192;
+    fixed.projection = 300;
+    md::ModCamera replace;  // zone 1 with another height while a flag is set
+    replace.id = "mod:low";
+    replace.replaces = 1;
+    replace.when.required_flags = {"mod:night"};
+    replace.record.roadMaxY = -5;
+    replace.given = md::ModCamera::kRoadMaxY;
+    md::ModCamera gone;  // zone 2 off in the game's own story unless a flag forbids
+    gone.id = "mod:off";
+    gone.kind = md::ModCamera::Kind::Off;
+    gone.replaces = 2;
+    gone.when.any_story = false;
+    gone.when.forbidden_flags = {"mod:keep"};
+    data.mod_cameras = {fixed, replace, gone};
+
+    MapRuntime rt;
+    rt.begin("map5_s01");
+    MapRuntime::Kinds kinds;
+    kinds.cameras = true;
+    rt.load_data(data, kinds);
+    SH_CHECK(rt.camera_zones().size() == 3 && rt.mod_cameras().size() == 3);
+    SH_CHECK(rt.mod_cameras()[0].index == 3 && rt.mod_cameras()[2].index == 5);
+
+    // The game's own story, no flags: the map's zones 0 and 1 as they are, zone 2 off, her camera nowhere.
+    std::vector<sh::camera::CameraRoad> zones;
+    rt.camera_zones_in_force(zones);
+    SH_CHECK(zones.size() == 6);
+    SH_CHECK(!off(zones[0]) && zones[0].road_max_y == 10);
+    SH_CHECK(!off(zones[1]) && zones[1].road_max_y == 11 && zones[1].switch_area.max_x == 32);
+    SH_CHECK(off(zones[2]));
+    SH_CHECK(off(zones[3]) && off(zones[4]) && off(zones[5]));
+    SH_CHECK(rt.mod_camera_at(2) == &rt.mod_cameras()[2] && rt.mod_camera_at(1) == nullptr);
+
+    // A flag a script sets switches at once: zone 2 is back, zone 1 takes the mod's height and keeps its box.
+    g_set_flags = {"mod:keep", "mod:night"};
+    rt.camera_zones_in_force(zones);
+    SH_CHECK(!off(zones[2]) && zones[2].road_max_y == 12);
+    SH_CHECK(!off(zones[1]) && zones[1].road_max_y == -5 && zones[1].switch_area.max_x == 32);
+    SH_CHECK(rt.mod_camera_at(1) == &rt.mod_cameras()[1] && rt.mod_camera_at(2) == nullptr);
+
+    // Her story: the fixed camera is a zone at its own place.
+    g_story = "mod:main";
+    rt.camera_zones_in_force(zones);
+    SH_CHECK(!off(zones[3]) && zones[3].fixed.enabled && zones[3].fixed.position.y == -8192);
+    SH_CHECK(zones[3].fixed.projection == 300 && zones[3].road_type == sh::camera::RoadType::Event);
+    SH_CHECK(zones[3].switch_area.max_x == 80 && zones[3].road_area.max_x == 80);
+    SH_CHECK(rt.mod_camera_at(3) == &rt.mod_cameras()[0]);
+
+    // The script's switch, and a zone of a script's own.
+    SH_CHECK(rt.enable_mod_camera("mod:yard", false) && !rt.enable_mod_camera("mod:none", false));
+    rt.camera_zones_in_force(zones);
+    SH_CHECK(off(zones[3]));
+    md::ModCamera held = fixed;
+    held.id = "mod:hold";
+    held.when = {};
+    SH_CHECK(rt.add_mod_camera(held, true));
+    SH_CHECK(!rt.add_mod_camera(fixed, true));  // the data's own id
+    rt.camera_zones_in_force(zones);
+    SH_CHECK(zones.size() == 7 && !off(zones[6]));
+    SH_CHECK(rt.remove_mod_camera("mod:hold"));
+    rt.camera_zones_in_force(zones);
+    SH_CHECK(zones.size() == 7 && off(zones[6]));  // its place stays: the camera's references keep their meaning
+    SH_CHECK(rt.add_mod_camera(held, true) && rt.mod_cameras().size() == 4);
+    md::ModCamera bad = replace;
+    bad.id = "mod:bad";
+    bad.replaces = 7;
+    SH_CHECK(!rt.add_mod_camera(bad, false));
+
+    // Without mod zones the list is the map's own.
+    rt.begin("map5_s00");
+    data.mod_cameras.clear();
+    rt.load_data(data, kinds);
+    rt.camera_zones_in_force(zones);
+    SH_CHECK(zones.size() == 3 && rt.mod_cameras().empty());
+    MapRuntime::set_story_probe({});
+}
+
+SH_TEST(map_runtime_conditions_without_a_probe) {
+    MapRuntime::set_story_probe({});
+    md::StoryCondition when;
+    SH_CHECK(MapRuntime::condition_holds(when));
+    when.forbidden_flags = {"a"};
+    SH_CHECK(MapRuntime::condition_holds(when));
+    when.required_flags = {"b"};
+    SH_CHECK(!MapRuntime::condition_holds(when));
+    md::StoryCondition main_only;
+    main_only.any_story = false;
+    SH_CHECK(MapRuntime::condition_holds(main_only));
+    main_only.story = "mod:main";
+    SH_CHECK(!MapRuntime::condition_holds(main_only));
+}
+
+// What a tool that shows the map as one story has it (the editor's story choice) makes of a condition: the story is
+// the tool's, the flags are the running game's.
+SH_TEST(map_runtime_condition_view_for_a_story_shown) {
+    using View = MapRuntime::StoryView;
+    MapRuntime::set_story_probe({test_flag, test_story});
+    g_set_flags = {"mod:night"};
+    g_story = "mod:main";  // the running game; the view below does not ask it
+
+    md::StoryCondition always;
+    SH_CHECK(MapRuntime::condition_view(always, "") == View::On);
+    SH_CHECK(MapRuntime::condition_view(always, "other:main") == View::On);
+
+    md::StoryCondition hers;
+    hers.any_story = false;
+    hers.story = "mod:main";
+    SH_CHECK(MapRuntime::condition_view(hers, "mod:main") == View::On);
+    SH_CHECK(MapRuntime::condition_view(hers, "") == View::OtherStory);
+    SH_CHECK(MapRuntime::condition_view(hers, "other:main") == View::OtherStory);
+
+    md::StoryCondition games_own;
+    games_own.any_story = false;
+    SH_CHECK(MapRuntime::condition_view(games_own, "") == View::On);
+    SH_CHECK(MapRuntime::condition_view(games_own, "mod:main") == View::OtherStory);
+
+    // Of the story shown, shut by a flag of the running game.
+    hers.required_flags = {"mod:night"};
+    SH_CHECK(MapRuntime::condition_view(hers, "mod:main") == View::On);
+    hers.forbidden_flags = {"mod:night"};
+    SH_CHECK(MapRuntime::condition_view(hers, "mod:main") == View::Off);
+    SH_CHECK(MapRuntime::condition_view(hers, "") == View::OtherStory);
+    always.required_flags = {"mod:day"};
+    SH_CHECK(MapRuntime::condition_view(always, "") == View::Off);
+    MapRuntime::set_story_probe({});
 }

@@ -260,6 +260,8 @@ Every map is data in `gamedata/maps/<map>/`: `overlay.json`, `tables.json`, `han
   | `handler` | optional: a function of the map's `events.lua` layers, run every tick of the event as a handler of `handlers.json` (until it calls `sh.state_set(0)`); without one the event runs for one tick and ends |
 
   Every run sends the event `map.event` with `event` = the id ([events.md](events.md)): a mod's `main.lua` answers an event without a `handler` there, or cancels it. An item used up on an event (`used_up_on_event` of the item) leaves the inventory as the game's keys do; a script gives it back when it is to stay. The event keeps no state of its own: what it changes lives in flags, saved by name. A broken file is logged (`[MAPDATA] ...mod_events.json: line …`) and the map gets none of its events.
+- **Camera zones of a mod's own**, `maps/<map>/mod_cameras.json`: zones added to the map's, or standing in for one of them, by story and flags ([below](#camera-zones-of-a-mod)).
+- **Blood pools on the ground**, `maps/<map>/blood_pools.json`: the game's blood pool laid where the data says, for good ([below](#blood-pools-on-the-ground)).
 - **Lights**, `maps/<map>/lights.json` (rendering only, no `"gameplay"` needed): point and spot lights for the modern lighting, patched light by light (`name`). Positions are metres in the game's axes (y grows downwards), colour is linear 0..1:
 
   ```json
@@ -277,6 +279,69 @@ Every map is data in `gamedata/maps/<map>/`: `overlay.json`, `tables.json`, `han
 - **Map variables** that the map's scripts read with `sh.map.get` and `sh.map.set` are declared in `maps/<map>/map_vars.json` (shared ones in `config/map_vars.json`).
 
 A mod that changes map data declares `"gameplay": true`.
+
+### Camera zones of a mod
+
+The camera of the game runs on the map's camera zones (`cameras` of `map.json`, or `cameras.json`): a zone engages while the character stands in its `switch_area`, and the camera travels inside its `road_area`. A patch of that list changes the camera for every story played on the map. `maps/<map>/mod_cameras.json` (merged by `id`, `"gameplay": true`) gives a map zones that belong to one story or one moment of it: each entry is on only while its condition holds, and the condition is checked on every camera update, so a flag a script sets switches a zone at once, without a map reload. Without such a file, or while no entry is on, the camera is the map's own.
+
+```json
+{
+  "cameras": [
+    { "id": "mymod:yard", "kind": "fixed", "story": "mymod:main",
+      "switch_area": [-61.6, -55.0, 9.4, 14.7],
+      "position": [-56.6, -4.4, 14.0], "look_at": [-61.0, -0.7, 13.9], "follow": 0.75,
+      "projection": 288, "cut": true },
+    { "id": "mymod:hall_low", "kind": "zone", "replaces": 5, "required_flags": ["mymod:lights_out"],
+      "road_max_y": -1.5, "road_min_y": -2.5 },
+    { "id": "mymod:no_rail", "kind": "off", "replaces": 7, "story": "mymod:main" }
+  ]
+}
+```
+
+| Key | What it is |
+| --- | --- |
+| `id` | the zone's name, `<mod id>:<name>`; scripts and the editor's overlay name it so |
+| `kind` | `zone`: a record as the map's own, with the keys of a `cameras.json` record (`switch_area`, `road_area`, `flags`, `area_size`, `road_type`, `move_y`, `camera_move`, `road_max_y`, `road_min_y`, `watch_offset_y`, `lens_flare`, `fix_angle_x`, `fix_angle_y`; metres, the `_q4` twins work too). `fixed`: the camera stands at `position` and turns to the character. `off`: the map's zone named by `replaces` does not engage |
+| `replaces` | the index of one of the map's own zones: while the entry is on it stands in that zone's place, and the keys it does not name are that zone's (a `zone` entry may change only `camera_move`, or only the heights). Without it the entry is one more zone, and needs a `switch_area`. When several entries that are on replace one zone, the last in load order wins |
+| `story` | the entry is on only in that story: a story's id (`mymod:main`, [mod-json.md](mod-json.md#stories)), or `silenthill:main` for the game's own. Without it, in every story |
+| `required_flags`, `forbidden_flags` | a flag name or a list: every required flag set and every forbidden one clear (flags of the game or of a mod, written in full) |
+| `enabled` | `false`: off until a script calls `sh.camera.zone_enable` (default `true`) |
+| `switch_area` | `[min x, max x, min z, max z]` in metres: where the character stands for the zone to engage |
+| `road_type` | which zone wins where several engage: `2` (an event zone) goes before the roads (`0`) as soon as the character is inside its box. A `fixed` camera of its own is an event zone unless the entry says otherwise; a `zone` is a road |
+| `flags` | the zone's flag byte as in `cameras.json` (2 and 4 cut the camera in and out, 32 and 64 ask for no enemy or an enemy near, ...) |
+| `position` | `fixed`: where the camera stands, `[x, y, z]` in metres (y grows downwards: 4 m above the ground is `-4`). Check in the editor (F2) that it is inside the room and nothing stands in its view |
+| `look_at`, `follow` | `fixed`: without them the camera aims at the character. With `look_at` (`[x, y, z]`) it aims at the point `follow` of the way from `look_at` to the character (0 the point itself, 1 the character, default 0.5), so the thing at `look_at` stays in the picture while the camera turns with the character; the character is kept inside the screen in any case |
+| `watch_offset_y` | the height of the point of the character the camera aims at, from the feet (default −1 m for a `fixed` camera) |
+| `projection` | `fixed`: the projection distance in the zone (the game's is 224; larger zooms in), reached and left in steps |
+| `cut` | `fixed`: `true` cuts to the camera and back (the zone's flags 2 and 4), for a place where a glide would pass through a wall. Without it the camera travels there and back with the follow camera's own motion, as between two zones of the game |
+
+A `fixed` camera is a zone like the others: the game's zone selection picks it, the view button's self view works in it, and a cutscene or a script that takes the camera (`sh.camera.position`, `sh.camera_pos`) has it until `sh.camera.auto_return`. Scripts switch the zones of the file and add zones of their own for as long as the map runs — `sh.camera.zone_enable`, `sh.camera.zone_add`, `sh.camera.zone_remove`, `sh.camera.zones` ([scripting.md](scripting.md#the-camera-in-play)). The editor's *Camera zones* overlay draws them with a `[mod]` tag (`[script]` for a script's), orange while on, grey while off, with a cross where a fixed camera stands. A broken file is logged (`[MAPDATA] ...mod_cameras.json: line …`) and the map gets none of its zones; an entry whose `replaces` names a zone the map does not have is logged and left out.
+
+### Blood pools on the ground
+
+`maps/<map>/blood_pools.json` (merged by `id`, `"gameplay": true`) lays the game's own blood pool — the one a wounded monster leaves — on the ground of a map: a trail to follow, the place of something that happened before the player came. A pool of the file is the wound pool fully spread: the same picture and outline, the same blending, so it looks as a monster's pool looks at that place (dark in the dark, red where the flashlight or the day reaches it, under the fog as the ground is). Each of its points takes the height of the ground drawn under it, so it follows a slope or uneven grass and neither floats nor sinks. The pools are not effect slots: a map may have as many as it needs, they cost nothing in fights, and they are there on every visit and after a load because they are data.
+
+```json
+{
+  "pools": [
+    { "id": "mymod:trail_01", "x": -59.81, "z": 12.96, "radius": 0.42, "rotation": 25, "shape": 0,
+      "story": "mymod:main" },
+    { "id": "mymod:trail_02", "x": -58.27, "z": 11.86, "radius": 0.16, "forbidden_flags": ["mymod:rain_came"] }
+  ]
+}
+```
+
+| Key | What it is |
+| --- | --- |
+| `id` | the pool's name, `<mod id>:<name>` |
+| `x`, `z` | its middle, metres; the height is the ground's |
+| `radius` | half of the pool's side, 0.02 to 4 m (a monster's wound pool is about 0.28) |
+| `rotation` | degrees about the vertical (default 0): turn neighbours differently so a row does not repeat |
+| `shape` | 0 to 3, one of the pool's four outlines (default 0) |
+| `blood` | a kind of `effects/blood.json` (`Groaner`, `Harry`, ...): the pool's colour, with the player's blood colour option, as that creature's blood has it. Default: the common blood |
+| `story`, `required_flags`, `forbidden_flags` | when the pool is there, as for a [camera zone](#camera-zones-of-a-mod); checked every frame |
+
+A pool lies on ground the map has under it: where a point is past a ledge or on a step more than 0.3 m from the middle's height, that point stays level with the middle. Rendering only: a pool changes nothing in the game's state.
 
 ## Flags
 

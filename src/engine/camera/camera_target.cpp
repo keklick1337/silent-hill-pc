@@ -61,7 +61,13 @@ public:
         StageBResult result;
         choose_params(a.self_view_rate, result);
         if ((st_.flags & camera_flags::user_camera) == 0) {
-            update_target(a.move_type, result.cam_params);
+            const FixedShot& shot = current_road().fixed;
+            if (shot.enabled && !is_move(a.move_type, CameraMove::SelfView) &&
+                !is_move(a.move_type, CameraMove::ThroughDoor)) {
+                hold_fixed(shot);
+            } else {
+                update_target(a.move_type, result.cam_params);
+            }
         }
         follow_target(result.cam_params);
         return result;
@@ -89,6 +95,13 @@ private:
             result.watch_params = p;
         }
         result.cam_params = (st_.flags & camera_flags::user_camera) != 0 ? st_.user_cam_params : in_.tuning.follow_camera;
+    }
+
+    // The target rests at the shot's place; the camera travels there by follow_target.
+    void hold_fixed(const FixedShot& shot) {
+        st_.cam_target_pos = shot.position;
+        st_.cam_target_velocity = Vec3{};
+        st_.cam_target_speed = 0;
     }
 
     // --- ideal camera positions per move type ---

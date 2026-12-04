@@ -64,8 +64,12 @@ private:
     std::optional<Merged> read_merged(const std::filesystem::path& relative, bool with_base,
                                       bool with_mods = true) const;
 
-    // maps/<map>/mod_events.json into data.mod_events (logged and left empty when broken).
-    void load_mod_events(std::string_view map, sh::convert::mapdata::MapData& data) const;
+    // The lists mods add to a map (mod_events.json, mod_cameras.json, blood_pools.json) into `data`; a broken file
+    // is logged and its list left empty.
+    void load_mod_lists(std::string_view map, sh::convert::mapdata::MapData& data) const;
+    template <typename T, typename Read>
+    void load_mod_list(std::string_view map, const char* file, const char* what, Read read_list,
+                       std::vector<T>& out) const;
     void log(int level, const std::string& message) const;
     void discover_mods();
 

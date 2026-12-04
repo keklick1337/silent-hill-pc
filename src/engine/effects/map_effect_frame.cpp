@@ -270,6 +270,7 @@ void MapEffectFrame::update(MapEffectFrameHost& host) {
         const SlotDrawer drawer = slot_drawer(host.load(i).kind);
         if (drawer != SlotDrawer::None) draw_slot(host, i, drawer);
     }
+    host.draw_laid_pools();
     host.draws_end();
 
     // A blood splat whose slot went free is free again.

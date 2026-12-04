@@ -645,6 +645,35 @@ bool CombatEffects::draw_drop(CombatEffectHost& host, int slot) {
     return true;
 }
 
+namespace {
+
+// One cell of a pool's texture at `level`: in a place the fog lights, one additive fog glow over two subtractive
+// layers (the red one and the glow's cancel); in the dark, the red layer alone.
+template <typename Emit>
+void pool_cell_layers(CombatEffectHost& host, std::int32_t level, std::int32_t depth, const std::uint32_t xy[4],
+                      const std::uint32_t uv[4], Emit&& emit) {
+    const std::uint8_t code = kQuadCode | kSemi;
+    if (!host.fog_lit()) {
+        emit(textured_quad(gray_word(level, code), xy, uv));
+        return;
+    }
+    const FogColors fc = host.fog_colors(static_cast<std::uint8_t>(level), depth * 16);
+    const draw3d::Polygon base_quad = textured_quad(color_word(fc.fog, code), xy, uv);
+    draw3d::Polygon layers[3] = {base_quad, base_quad, base_quad};
+    const std::int32_t keep = host.fog_keep(depth);
+    layers[0].page = draw3d::TexturePage::from_word(43);
+    layers[0].palette = draw3d::Palette::from_word(147);
+    layers[2].palette = draw3d::Palette::from_word(147);
+    color_of(layers[1]) = fc.tint;
+    fog_fade(color_of(layers[1]), keep);
+    fog_fade(color_of(layers[2]), keep);
+    cap_additive(color_of(layers[0]));
+    fog_fade(color_of(layers[0]), keep);
+    for (const draw3d::Polygon& q : layers) emit(q);
+}
+
+}  // namespace
+
 bool CombatEffects::draw_pool(CombatEffectHost& host, int slot) {
     EffectSlot s = host.load(slot);
     const std::int32_t dt = host.delta_time();
@@ -734,7 +763,6 @@ bool CombatEffects::draw_pool(CombatEffectHost& host, int slot) {
         level = l >= 32 ? static_cast<std::int32_t>(l) : 32;
     }
     const std::uint32_t base = (static_cast<std::uint32_t>(s.flags) << 13) + 224;
-    const std::uint8_t code = kQuadCode | kSemi;
 
     for (int i = 0; i < 4; i++) {
         for (int j = 0; j < 4; j++) {
@@ -751,27 +779,61 @@ bool CombatEffects::draw_pool(CombatEffectHost& host, int slot) {
                                          texel + 0x4B0007, texel + 0x700, texel + 0x707};
             const std::int32_t bucket = std::clamp((depth + bias) >> 3, 0, kTableSize - 1);
 
-            if (host.fog_lit()) {
-                // One additive fog glow over two subtractive layers: the red one and the glow's cancel.
-                const FogColors fc = host.fog_colors(static_cast<std::uint8_t>(level), depth * 16);
-                const draw3d::Polygon base_quad = textured_quad(color_word(fc.fog, code), xy, uv);
-                draw3d::Polygon layers[3] = {base_quad, base_quad, base_quad};
-                const std::int32_t keep = host.fog_keep(depth);
-                layers[0].page = draw3d::TexturePage::from_word(43);
-                layers[0].palette = draw3d::Palette::from_word(147);
-                layers[2].palette = draw3d::Palette::from_word(147);
-                color_of(layers[1]) = fc.tint;
-                fog_fade(color_of(layers[1]), keep);
-                fog_fade(color_of(layers[2]), keep);
-                cap_additive(color_of(layers[0]));
-                fog_fade(color_of(layers[0]), keep);
-                for (const draw3d::Polygon& q : layers) host.emit_quad(q, bucket, false);
-            } else {
-                host.emit_quad(textured_quad(gray_word(level, code), xy, uv), bucket, false);
-            }
+            pool_cell_layers(host, level, depth, xy, uv,
+                             [&](const draw3d::Polygon& q) { host.emit_quad(q, bucket, false); });
         }
     }
     return true;
+}
+
+bool CombatEffects::draw_laid_pool(CombatEffectHost& host, const LaidPool& pool) {
+    const Vec3 eye = host.camera_position();
+    const Vec3& centre = pool.points[12];
+    if (abs32(eye.x - centre.x) + abs32(eye.z - centre.z) > kFarAway) return false;
+
+    const SlotView& view = host.view();
+    Vec3s at[25];
+    ScreenPoint grid[25];
+    for (int k = 0; k < 25; k++) {
+        const Vec3& p = pool.points[k];
+        at[k] = Vec3s{static_cast<std::int16_t>((p.x >> 4) - view.origin.x),
+                      static_cast<std::int16_t>((p.y >> 4) - view.origin.y),
+                      static_cast<std::int16_t>((p.z >> 4) - view.origin.z)};
+        grid[k] = host.project(at[k]);
+    }
+
+    // The wound pool at rest: its level, its outline's row of the texture, a quad of two layers at most.
+    const std::int32_t level = 160;
+    const std::uint32_t base = (static_cast<std::uint32_t>(pool.shape & 3) << 13) + 224;
+    bool drawn = false;
+    for (int i = 0; i < 4; i++) {
+        for (int j = 0; j < 4; j++) {
+            const int corner[4] = {i * 5 + j, i * 5 + j + 1, i * 5 + j + 5, i * 5 + j + 6};
+            bool on_screen = false;
+            bool ahead = true;
+            for (const int k : corner) {
+                on_screen = on_screen || (abs32(grid[k].x) <= screen_box_half_width() && abs32(grid[k].y) <= 160);
+                ahead = ahead && grid[k].depth > 0;
+            }
+            const std::int32_t depth =
+                (grid[corner[0]].depth + grid[corner[1]].depth + grid[corner[2]].depth + grid[corner[3]].depth) >> 2;
+            if (!on_screen || !ahead || (depth >> 3) >= kTableSize) continue;
+
+            const std::uint32_t xy[4] = {
+                xy_word(grid[corner[0]].x, grid[corner[0]].y), xy_word(grid[corner[1]].x, grid[corner[1]].y),
+                xy_word(grid[corner[2]].x, grid[corner[2]].y), xy_word(grid[corner[3]].x, grid[corner[3]].y)};
+            const std::uint32_t texel =
+                static_cast<std::uint32_t>(j * 8) + (static_cast<std::uint32_t>(i) << 11) + base;
+            const std::uint32_t uv[4] = {(static_cast<std::uint32_t>(palette_word(pool.color)) << 16) + texel,
+                                         texel + 0x4B0007, texel + 0x700, texel + 0x707};
+            const Vec3s corners[4] = {at[corner[0]], at[corner[1]], at[corner[2]], at[corner[3]]};
+            const std::int32_t bucket = std::clamp(depth >> 3, 0, kTableSize - 1);
+            pool_cell_layers(host, level, depth, xy, uv,
+                             [&](const draw3d::Polygon& q) { host.emit_ground_quad(q, corners, bucket); });
+            drawn = true;
+        }
+    }
+    return drawn;
 }
 
 bool CombatEffects::draw_flash(CombatEffectHost& host, const CombatEffectParams& params, int slot) {

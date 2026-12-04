@@ -104,7 +104,7 @@ MapLoad MapStore::load(std::string_view map) {
                                    " (game data) but does not declare \"gameplay\": true in mod.json");
                     }
                 }
-                load_mod_events(map, result.data);
+                load_mod_lists(map, result.data);
                 return result;
             }
         }
@@ -223,24 +223,27 @@ MapLoad MapStore::load(std::string_view map) {
             }
         }
     }
-    load_mod_events(map, result.data);
+    load_mod_lists(map, result.data);
     return result;
 }
 
-void MapStore::load_mod_events(std::string_view map, md::MapData& data) const {
-    // Base file + every mod's (entries by "id"), in load order; the events go after the map's own at load.
-    const fs::path relative = fs::path("maps") / map / "mod_events.json";
+// One of the lists a mod adds to a map (maps/<map>/<file>): the base file, if any, + every mod's (entries by "id"),
+// in load order. A broken file is logged and the map gets none of its entries.
+template <typename T, typename Read>
+void MapStore::load_mod_list(std::string_view map, const char* file, const char* what, Read read_list,
+                             std::vector<T>& out) const {
+    const fs::path relative = fs::path("maps") / map / file;
     const std::optional<Merged> chosen = read_merged(relative, true);
     if (!chosen) {
         return;
     }
     std::vector<std::string> warnings;
-    Result<std::vector<md::ModEvent>> read = md::read_mod_events(chosen->text, warnings);
+    Result<std::vector<T>> read = read_list(chosen->text, warnings);
     for (const std::string& w : warnings) {
         log(1, chosen->path + ": " + w);
     }
     if (!read) {
-        log(1, chosen->path + ": " + read.error() + "; the map gets none of its events");
+        log(1, chosen->path + ": " + read.error() + "; the map gets none of its " + what);
         return;
     }
     for (const ModDir* m : chosen->mods) {
@@ -249,8 +252,15 @@ void MapStore::load_mod_events(std::string_view map, md::MapData& data) const {
                        " (game data) but does not declare \"gameplay\": true in mod.json");
         }
     }
-    data.mod_events = std::move(read.value());
-    log(0, "mod events: " + chosen->path + ": " + std::to_string(data.mod_events.size()));
+    out = std::move(read.value());
+    log(0, std::string("mod ") + what + ": " + chosen->path + ": " + std::to_string(out.size()));
+}
+
+void MapStore::load_mod_lists(std::string_view map, md::MapData& data) const {
+    // The events go after the map's own at load.
+    load_mod_list(map, "mod_events.json", "events", md::read_mod_events, data.mod_events);
+    load_mod_list(map, "mod_cameras.json", "cameras", md::read_mod_cameras, data.mod_cameras);
+    load_mod_list(map, "blood_pools.json", "blood pools", md::read_blood_pools, data.blood_pools);
 }
 
 std::optional<MapStore::Merged> MapStore::read_merged(const fs::path& relative, bool with_base, bool with_mods) const {

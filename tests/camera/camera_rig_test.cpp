@@ -526,3 +526,66 @@ SH_TEST(camera_warp_target_resets_exclusion_radius) {
     SH_CHECK((rig.state().flags & cam::camera_flags::warp_camera_target) != 0);
     SH_CHECK(rig.state().old_cam_exclusion_radius == -1);
 }
+
+// ---- a fixed camera of a mod's zone ----
+
+SH_TEST(camera_fixed_shot_travels_to_its_place_and_turns_to_the_character) {
+    cam::CameraRig rig;
+    rig.init_system(q12(10.0f));
+    rig.start_system(240);
+    cam::CameraRoad outside = zone();
+    outside.switch_area = cam::Area{-160, 160, -160, 160};
+    outside.road_area = outside.switch_area;
+    outside.road_max_y = 96;
+    outside.road_min_y = -96;
+    cam::CameraRoad shot = zone();  // 1 m around the origin, an event zone
+    shot.road_type = cam::RoadType::Event;
+    shot.watch_offset_y = -16;
+    shot.fixed.enabled = true;
+    shot.fixed.position = cam::Vec3{q12(3.0f), q12(-4.0f), q12(-3.0f)};
+    shot.fixed.has_look_at = true;
+    shot.fixed.look_at = cam::Vec3{q12(-1.0f), 0, q12(1.0f)};
+    shot.fixed.follow = 2048;
+    rig.set_roads({outside, shot}, false);
+
+    cam::Subject subject;
+    subject.top_y = q12(-1.7f);
+    subject.head = cam::Vec3{0, q12(-1.6f), 0};
+    subject.watch_xz_radius = q12(0.5f);
+    rig.set_subject(subject);
+    rig.set_first_camera(cam::Vec3{0, q12(-2.0f), q12(-4.0f)}, 0, false);
+
+    cam::FrameInput in = base_input();
+    in.delta_time = q12(1.0f / 30.0f);
+    // Placed inside the zone: the frame snaps to the shot.
+    rig.update(in);
+    SH_CHECK(rig.state().current_road.road == 1);
+    SH_CHECK(rig.state().cam_pos.x == q12(3.0f) && rig.state().cam_pos.y == q12(-4.0f) &&
+             rig.state().cam_pos.z == q12(-3.0f));
+    // Half of the way from the point to the character, one metre above the feet.
+    SH_CHECK(rig.state().watch_target_pos.x == q12(-0.5f) && rig.state().watch_target_pos.y == q12(-0.5f) &&
+             rig.state().watch_target_pos.z == q12(0.5f));
+    SH_CHECK((rig.state().flags & (cam::camera_flags::user_camera | cam::camera_flags::user_watch)) == 0);
+
+    // She walks out: the follow camera takes over and leaves the place by its own motion, no jump.
+    subject.position = cam::Vec3{q12(5.0f), 0, 0};
+    subject.head = cam::Vec3{q12(5.0f), q12(-1.6f), 0};
+    rig.set_subject(subject);
+    rig.update(in);
+    SH_CHECK(rig.state().current_road.road == 0);
+    const std::int32_t moved = rig.state().cam_pos.x - q12(3.0f);
+    SH_CHECK(moved > -q12(0.5f) && moved < q12(0.5f));
+
+    // Back in, after the camera went elsewhere: it travels to the shot, nearer every frame, and stays.
+    for (int i = 0; i < 60; ++i) rig.update(in);
+    subject.position = cam::Vec3{};
+    subject.head = cam::Vec3{0, q12(-1.6f), 0};
+    rig.set_subject(subject);
+    rig.update(in);
+    SH_CHECK(rig.state().current_road.road == 1);
+    SH_CHECK(rig.state().cam_pos.y != q12(-4.0f) || rig.state().cam_pos.x != q12(3.0f));
+    for (int i = 0; i < 400; ++i) rig.update(in);
+    const cam::Vec3 rest = rig.state().cam_pos;
+    SH_CHECK(rest.x > q12(2.8f) && rest.x < q12(3.2f) && rest.y > q12(-4.2f) && rest.y < q12(-3.8f) &&
+             rest.z > q12(-3.2f) && rest.z < q12(-2.8f));
+}

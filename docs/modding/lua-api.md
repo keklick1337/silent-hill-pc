@@ -6,7 +6,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 
 **Units.** Positions and lengths are Q12 integers (4096 = 1 m, Y grows downwards), angles Q12 (4096 = a full turn), times Q12 seconds, health Q12 (409600 = 100), unless a line says otherwise. A character is its slot number: 0 the player, 1 and up the others. Items, flags, characters, sounds and messages are given by name.
 
-**Coverage.** 1087 functions are listed, 1087 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
+**Coverage.** 1091 functions are listed, 1091 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
 
 ## Contents
 
@@ -15,7 +15,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 - [`sh`](#sh) — 196 of 196 described
 - [`sh.assets`](#shassets) — 2 of 2 described
 - [`sh.audio`](#shaudio) — 3 of 3 described
-- [`sh.camera`](#shcamera) — 23 of 23 described
+- [`sh.camera`](#shcamera) — 27 of 27 described
 - [`sh.chara`](#shchara) — 10 of 10 described
 - [`sh.collision`](#shcollision) — 2 of 2 described
 - [`sh.combat`](#shcombat) — 1 of 1 described
@@ -352,6 +352,10 @@ The event camera and the camera's own state.
 | `sh.camera.user_watch(pos_ref[, params_ref[, warp]])` | The script's camera looks at the point in pos_ref; params_ref nil uses the default turn speeds; warp true turns there at once. |
 | `sh.camera.view_button_active()` | The look-view request of this frame ("view control: reverse" flips the held button). |
 | `sh.camera.view_button_was_active()` | The look-view request of the frame before. |
+| `sh.camera.zone_add(id, {kind, switch_area, position, look_at, ...}) -> true \| nil, err` | Gives the running map a camera zone of the script's own until the map changes or sh.camera.zone_remove: the camera is overridden inside the box until released. The table has the keys of an entry of maps/<map>/mod_cameras.json, in metres: kind "fixed" (the camera stands at position {x, y, z} and turns to the character, or to the point follow of the way from look_at {x, y, z} to the character; projection, cut), "zone" (a record as the map's own: road_area, camera_move, road_max_y, ...) or "off" (with replaces = n: the map's zone n does not engage); switch_area {min_x, max_x, min_z, max_z} is where the character stands; replaces, story, required_flags, forbidden_flags and enabled as in the file. A short id is the calling mod's ("hold" is "mymod:hold"); the same id again replaces the script's zone. The camera's own zone selection runs it, so it holds between ticks, through teleports and events, and gives way to a cutscene. Not saved: add it on every map load. |
+| `sh.camera.zone_enable(id[, on]) -> found` | Switches a camera zone of maps/<map>/mod_cameras.json or of sh.camera.zone_add on (the default) or off by its id; a zone that is switched on still needs its story and flags to hold. False when the running map has no such zone. The switch lasts while the map is loaded and is not saved. |
+| `sh.camera.zone_remove(id) -> removed` | Takes back a zone added with sh.camera.zone_add: the camera returns to the map's zones. A zone of the data is switched off instead, as sh.camera.zone_enable(id, false) does. |
+| `sh.camera.zones() -> zones` | The camera zones mods and scripts gave the running map, in order: {id, kind ("zone", "fixed", "off"), replaces (the map's zone it stands in for, or nil), enabled (its switch), on (its switch, story and flags hold now), current (the camera runs on it), script (added by sh.camera.zone_add)}. |
 
 ## sh.chara
 

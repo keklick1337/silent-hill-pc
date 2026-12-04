@@ -79,6 +79,18 @@ enum class CameraMove : std::int8_t {
     ThroughDoor = 4,
 };
 
+// A camera that stands in one place while its zone is the current one (a zone a mod adds, maps/<map>/mod_cameras.json
+// "kind": "fixed"; no zone of the game has one). It turns to the character, or to a point between `look_at` and the
+// character, and travels to its place and back with the follow camera's motion, as between two zones of the game.
+struct FixedShot {
+    bool enabled = false;
+    Vec3 position{};  // Q12
+    bool has_look_at = false;
+    Vec3 look_at{};               // Q12
+    std::int32_t follow = 4096;   // Q12 share of the way from look_at to the character
+    std::int16_t projection = 0;  // the projection distance in the zone, 0: unchanged
+};
+
 // One camera zone of a map, decoded. Field names follow the keys of
 // gamedata/maps/<map>/cameras.json.
 struct CameraRoad {
@@ -95,6 +107,7 @@ struct CameraRoad {
     CameraMove camera_move = CameraMove::Chase;
     std::int8_t fix_angle_x = 0;           // Q.8 angle (256 = full turn)
     std::int8_t fix_angle_y = 0;
+    FixedShot fixed{};  // off in every zone of the game's own data
 };
 
 // Reference to a zone of the rig's list. kDefaultRoad names the engine's fallback zone (below),

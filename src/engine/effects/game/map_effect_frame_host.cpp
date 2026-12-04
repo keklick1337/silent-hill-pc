@@ -6,6 +6,11 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
+#include <map>
+#include <string>
+#include <string_view>
+#include <vector>
 
 #include "engine/maps/map_globals.h"
 #include "engine/camera/camera_host.h"
@@ -14,6 +19,14 @@
 #include "engine/effects/effect_view.h"
 #include "engine/effects/map_effect_frame.h"
 #include "engine/effects/map_effect_view.h"
+#include "engine/effects/named_effects_host.h"
+#include "engine/log/sh_log.h"
+#include "engine/mods/data_merge.h"
+#include "engine/mods/data_reload.h"
+#include "engine/world/blood_color.h"
+#include "engine/world/game/character_world.h"
+#include "formats/common/json.h"
+#include "render/scene/surface_query.h"
 #include "engine/scripting/render_binds.h"
 #include "render/gpu/render_queries.h"
 
@@ -74,6 +87,33 @@ public:
     }
 
     void publish_motion(const fx::AnchorMotion& m) override { motion_ = m; }
+
+    void draw_laid_pools() override {
+        const sh::maps::MapRuntime& map = sh::maps::map_runtime();
+        if (map.blood_pools().empty()) return;
+        LaidPools& laid = laid_pools();
+        if (laid.map != map.name() || laid.pools.size() != map.blood_pools().size() ||
+            sh::mods::data_stale(laid.epoch)) {
+            laid.map = map.name();
+            laid.pools.assign(map.blood_pools().size(), {});
+            laid.kinds = blood_kinds();
+        }
+        const fx::Vec3 eye = camera_position();
+        for (std::size_t i = 0; i < laid.pools.size(); ++i) {
+            const sh::convert::mapdata::GroundPool& data = map.blood_pools()[i];
+            LaidPools::Entry& e = laid.pools[i];
+            // The same reach as the pool's drawer: its ground is looked up when it first comes near.
+            if (std::abs(eye.x - data.x) + std::abs(eye.z - data.z) > kPoolReach) continue;
+            if (!sh::maps::MapRuntime::condition_holds(data.when)) continue;
+            if (!e.on_ground && !lay(data, laid.kinds, e)) continue;
+            const int option = blood_option();
+            if (e.option != option) {
+                e.option = option;
+                e.pool.color = static_cast<std::uint8_t>(sh::world::blood_color_slot(e.kind, option));
+            }
+            fx::CombatEffects::draw_laid_pool(*this, e.pool);
+        }
+    }
 
     std::uint32_t effect_flags() override { return static_cast<std::uint8_t>(g_MapEffectFlags); }
     void set_effect_flags(std::uint32_t flags) override { g_MapEffectFlags = static_cast<std::int8_t>(flags); }
@@ -172,6 +212,88 @@ public:
 
 private:
     static constexpr std::int32_t kQuarterTurn = 1024;
+    static constexpr std::int32_t kPoolReach = 81920;  // 20 m, past which the pool drawer draws nothing
+
+    struct LaidPools {
+        struct Entry {
+            fx::LaidPool pool;
+            int kind = 16;
+            int option = -1;
+            int tries = 0;
+            bool on_ground = false;
+        };
+        std::string map;
+        std::uint32_t epoch = sh::mods::kNeverRead;
+        std::vector<Entry> pools;
+        std::map<std::string, int, std::less<>> kinds;  // effects/blood.json
+    };
+    static LaidPools& laid_pools() {
+        static LaidPools laid;
+        return laid;
+    }
+
+    // The colour kinds of effects/blood.json by name.
+    static std::map<std::string, int, std::less<>> blood_kinds() {
+        std::map<std::string, int, std::less<>> kinds;
+        const sh::Result<std::string> text =
+            sh::mods::read_data_text(fx::named::gamedata_dir(), fx::named::mods_dir(), "effects/blood.json");
+        if (!text) return kinds;
+        const auto doc = sh::json::parse(text.value());
+        const sh::json::Value* list = doc ? doc.value().find("kinds") : nullptr;
+        if (list == nullptr || !list->is_object()) return kinds;
+        for (const sh::json::Value::Member& m : list->members()) {
+            const sh::json::Value* kind = m.second.find("kind");
+            if (kind != nullptr && kind->is_integer()) kinds[m.first] = static_cast<int>(kind->integer());
+        }
+        return kinds;
+    }
+
+    // The pool's 5x5 points, each on the ground drawn under it (the collision's ground where nothing is drawn there
+    // yet). False while its place has no ground at all: the cell is not there yet.
+    bool lay(const sh::convert::mapdata::GroundPool& data, const std::map<std::string, int, std::less<>>& kinds,
+             LaidPools::Entry& e) {
+        const sh::world::game::SurfaceRecord centre = sh::world::game::surface_at(data.x, data.z);
+        restore_view();
+        if (centre.height >= kNoGround) return false;
+        const double turn = static_cast<double>(data.rotation) * 6.283185307179586 / 4096.0;
+        const double c = std::cos(turn), s = std::sin(turn);
+        bool drawn_everywhere = true;
+        for (int i = 0; i < 5; ++i) {
+            for (int j = 0; j < 5; ++j) {
+                const double dx = (j - 2) * 0.5 * data.radius, dz = (i - 2) * 0.5 * data.radius;
+                fx::Vec3& p = e.pool.points[i * 5 + j];
+                p.x = data.x + static_cast<std::int32_t>(dx * c + dz * s);
+                p.z = data.z + static_cast<std::int32_t>(dz * c - dx * s);
+                const sh::world::game::SurfaceRecord under = sh::world::game::surface_at(p.x, p.z);
+                // A step or an edge under a corner: the corner stays level with the middle, it does not hang down.
+                p.y = under.height < kNoGround && std::abs(under.height - centre.height) <= kPoolStep ? under.height
+                                                                                                      : centre.height;
+                // Geometry units, 256 a metre: the drawn ground within a quarter of a metre of the collision's.
+                const double x = p.x / 16.0, y = p.y / 16.0, z = p.z / 16.0;
+                if (const auto hit = sh::scene::solid_surface_on_segment({x, y - 64.0, z}, {x, y + 64.0, z}, 0.0)) {
+                    p.y = static_cast<std::int32_t>(hit->point[1] * 16.0);
+                } else {
+                    drawn_everywhere = false;
+                }
+            }
+        }
+        restore_view();
+        const auto kind = kinds.find(data.blood.empty() ? std::string_view("Default") : std::string_view(data.blood));
+        if (kind == kinds.end()) {
+            SH_ERR("[FX] blood pool %s: no blood kind \"%s\" in effects/blood.json; the default is used",
+                   data.id.c_str(), data.blood.c_str());
+        }
+        e.kind = kind != kinds.end() && kind->second >= 0 ? kind->second : 16;
+        e.option = -1;
+        e.pool.shape = static_cast<std::uint8_t>(data.shape & 3);
+        // Until the drawn world has every point, the pool is drawn on what is known and looked up again; a point
+        // over nothing drawn (past an edge of the mesh) keeps the collision's ground after a second of tries.
+        e.on_ground = drawn_everywhere || ++e.tries > 60;
+        return true;
+    }
+
+    static constexpr std::int32_t kNoGround = 8 * 4096;  // the ground query's answer where there is none
+    static constexpr std::int32_t kPoolStep = 1229;      // 0.3 m
 
     unsigned char* cursor_ = nullptr;
 };

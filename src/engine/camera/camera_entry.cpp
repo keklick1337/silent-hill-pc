@@ -4,6 +4,7 @@
 // positional sound. The game state comes from the session and the camera host (camera_host.h).
 // Arguments use the engine's layout-identical types; flags passed as C booleans are 4-byte words.
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -56,12 +57,36 @@ cam::CameraRig& rig() {
     return cam::game_camera().rig;
 }
 
-// The zones of the list in force.
+// The zones of the list in force: the map's, with the mods' zones whose conditions hold this frame.
 void read_roads(std::vector<cam::CameraRoad>& out) {
     out.clear();
     if (s_roads_set) {
-        out = sh::maps::map_runtime().camera_zones();
+        sh::maps::map_runtime().camera_zones_in_force(out);
     }
+}
+
+// The projection distance a mod's fixed camera asks for is reached and left in steps, so the picture does not jump;
+// a script that takes the camera owns the projection from then on.
+bool s_zone_projection = false;
+
+void step_zone_projection(cam::CameraRig& rig, std::int16_t wanted, bool warp, std::int32_t delta_time) {
+    cam::CameraState& st = rig.state();
+    const std::int16_t games = static_cast<std::int16_t>(session().game.screen_height);
+    if ((st.flags & (cam::camera_flags::user_camera | cam::camera_flags::user_watch)) != 0) {
+        s_zone_projection = false;
+        return;
+    }
+    if (wanted == 0 && !s_zone_projection) {
+        return;
+    }
+    const std::int16_t goal = wanted != 0 ? wanted : games;
+    // 180 units a second: the zoom of the cutscene bars takes about as long.
+    const std::int32_t step = std::max<std::int32_t>(1, (delta_time * 180) >> 12);
+    std::int32_t now = st.geom_screen_dist;
+    now = warp ? goal
+               : (now < goal ? std::min<std::int32_t>(goal, now + step) : std::max<std::int32_t>(goal, now - step));
+    rig.set_projection(static_cast<std::int16_t>(now));
+    s_zone_projection = wanted != 0 || now != games;
 }
 
 // A zone the state still names from an earlier frame is that entry of the list as it is now; an
@@ -87,11 +112,10 @@ void refresh_road_refs(cam::CameraState& st, std::size_t count, bool roads_defau
 // The zone the camera is in now (the engine's fallback zone when none of the map's).
 cam::CameraRoad current_road() {
     const cam::RoadRef ref = camera_state().current_road.road;
-    const std::vector<cam::CameraRoad>& zones = sh::maps::map_runtime().camera_zones();
-    if (ref == cam::kDefaultRoad || !s_roads_set || static_cast<std::size_t>(ref) >= zones.size()) {
+    if (ref == cam::kDefaultRoad || !s_roads_set || static_cast<std::size_t>(ref) >= rig().road_count()) {
         return cam::default_camera_road();
     }
-    return zones[static_cast<std::size_t>(ref)];
+    return rig().road(ref);
 }
 
 // Harry's animations the self-view gaze tells apart, by their names in his character.json.
@@ -184,7 +208,11 @@ std::int32_t vcExecCamera(void) {
     refresh_road_refs(camera.state(), roads.size(), roads_default);
     capture_input(input, camera, roads);
     camera.rig.set_roads(roads, roads_default);
+    // The camera was just placed (a map start, a teleport): the frame snaps, and so does a zone's projection.
+    const bool placed = (camera.state().flags & cam::camera_flags::warp_camera) != 0;
     const cam::FrameResult result = camera.rig.update(input);
+    step_zone_projection(camera.rig, camera.rig.road(camera.state().current_road.road).fixed.projection,
+                         placed || result.zone.warp, input.delta_time);
 
     cam::CameraHost& host = cam::camera_host();
     for (std::size_t i = 0; i < input.npcs.size() && i < result.zone.npc_dead_time.size(); ++i) {
@@ -221,6 +249,7 @@ std::int32_t vcExecCamera(void) {
 void vcInitVCSystem(void) {
     const cam::CameraConfig& config = cam::camera_api_config();
     s_roads_set = true;
+    s_zone_projection = false;
     rig().init_system(config.watch_max_y);
 }
 

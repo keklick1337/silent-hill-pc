@@ -304,7 +304,13 @@ void MapRuntime::load_data(const sh::convert::mapdata::MapData& data, const Kind
     }
     if (kinds.cameras) {
         camera_zones_ = camera_zones_of(data.cameras.data(), data.cameras.size());
+        for (const sh::convert::mapdata::ModCamera& c : data.mod_cameras) {
+            if (const Result<void> added = add_mod_camera(c, false); !added) {
+                SH_ERR("[MAPDATA] %s: mod camera %s: %s", name_.c_str(), c.id.c_str(), added.error().c_str());
+            }
+        }
     }
+    blood_pools_ = data.blood_pools;
     if (kinds.collision) {
         for (std::size_t i = 0; i < data.collision.size() && i < collision_.size(); ++i) {
             collision_[i] = collision_trigger_of(data.collision[i]);
@@ -358,6 +364,187 @@ void MapRuntime::add_mod_events(const sh::convert::mapdata::MapData& data, int p
         --next_slot;
     }
     events_[static_cast<std::size_t>(end)] = end_mark;
+}
+
+namespace {
+
+StoryProbe& story_probe() {
+    static StoryProbe probe;
+    return probe;
+}
+
+// The zone a mod's entry gives: its record, or over the map's zone it replaces the keys it names.
+cam::CameraRoad mod_camera_road(const sh::convert::mapdata::ModCamera& c, const cam::CameraRoad* replaced) {
+    using Mod = sh::convert::mapdata::ModCamera;
+    const cam::CameraRoad own = camera_zone_of(c.record);
+    cam::CameraRoad road = replaced != nullptr ? *replaced : own;
+    const auto given = [&](std::uint32_t key) { return (c.given & key) != 0; };
+    if (given(Mod::kSwitchArea)) road.switch_area = own.switch_area;
+    if (given(Mod::kRoadArea)) road.road_area = own.road_area;
+    if (given(Mod::kFlags)) road.flags = own.flags;
+    if (given(Mod::kAreaSize)) road.area_size = own.area_size;
+    if (given(Mod::kRoadType)) road.road_type = own.road_type;
+    if (given(Mod::kMoveY)) road.move_y_type = own.move_y_type;
+    if (given(Mod::kCameraMove)) road.camera_move = own.camera_move;
+    if (given(Mod::kRoadMaxY)) road.road_max_y = own.road_max_y;
+    if (given(Mod::kRoadMinY)) road.road_min_y = own.road_min_y;
+    if (given(Mod::kWatchOffsetY)) road.watch_offset_y = own.watch_offset_y;
+    if (given(Mod::kLensFlare)) road.lens_flare = own.lens_flare;
+    if (given(Mod::kFixAngleX)) road.fix_angle_x = own.fix_angle_x;
+    if (given(Mod::kFixAngleY)) road.fix_angle_y = own.fix_angle_y;
+    if (c.kind == Mod::Kind::Fixed) {
+        // The shot does not travel: the follow camera's kinds of move have nothing to steer.
+        road.camera_move = cam::CameraMove::Chase;
+        road.road_area = road.switch_area;
+        road.fixed.enabled = true;
+        road.fixed.position = {c.position[0], c.position[1], c.position[2]};
+        road.fixed.has_look_at = c.has_look_at;
+        road.fixed.look_at = {c.look_at[0], c.look_at[1], c.look_at[2]};
+        road.fixed.follow = c.follow;
+        road.fixed.projection = static_cast<std::int16_t>(c.projection);
+    }
+    return road;
+}
+
+// A zone that engages nowhere: the selection skips one that asks for an enemy near and for none at once.
+void switch_off(cam::CameraRoad& road) {
+    road.flags |= cam::road_flags::use_without_enemy | cam::road_flags::use_with_enemy;
+}
+
+}  // namespace
+
+void MapRuntime::set_story_probe(const StoryProbe& probe) { story_probe() = probe; }
+
+bool MapRuntime::condition_holds(const sh::convert::mapdata::StoryCondition& when) {
+    const StoryProbe& probe = story_probe();
+    const auto flag = [&](const std::string& name) {
+        return probe.flag_set != nullptr && probe.flag_set(name.c_str());
+    };
+    if (!when.any_story) {
+        const char* story = probe.story != nullptr ? probe.story() : "";
+        if (when.story != (story != nullptr ? story : "")) {
+            return false;
+        }
+    }
+    for (const std::string& name : when.required_flags) {
+        if (!flag(name)) {
+            return false;
+        }
+    }
+    for (const std::string& name : when.forbidden_flags) {
+        if (flag(name)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+MapRuntime::StoryView MapRuntime::condition_view(const sh::convert::mapdata::StoryCondition& when,
+                                                 std::string_view view_story) {
+    if (!when.any_story && when.story != view_story) {
+        return StoryView::OtherStory;
+    }
+    sh::convert::mapdata::StoryCondition flags = when;
+    flags.any_story = true;
+    return condition_holds(flags) ? StoryView::On : StoryView::Off;
+}
+
+bool MapRuntime::mod_camera_on(const ModCameraInfo& camera) const {
+    return !camera.removed && camera.enabled && condition_holds(camera.when);
+}
+
+void MapRuntime::camera_zones_in_force(std::vector<cam::CameraRoad>& out) const {
+    out = camera_zones_;
+    if (mod_cameras_.empty()) {
+        return;
+    }
+    using Kind = sh::convert::mapdata::ModCamera::Kind;
+    out.resize(camera_zones_.size() + mod_cameras_.size());
+    for (const ModCameraInfo& c : mod_cameras_) {
+        const bool on = mod_camera_on(c);
+        cam::CameraRoad& own = out[static_cast<std::size_t>(c.index)];
+        if (c.replaces < 0) {
+            own = c.road;
+            if (!on) {
+                switch_off(own);
+            }
+            continue;
+        }
+        // Its own place stays empty; the map's zone is its while it is on (the last one that is on wins).
+        switch_off(own);
+        if (on) {
+            cam::CameraRoad& replaced = out[static_cast<std::size_t>(c.replaces)];
+            if (c.kind == Kind::Off) {
+                replaced = camera_zones_[static_cast<std::size_t>(c.replaces)];
+                switch_off(replaced);
+            } else {
+                replaced = c.road;
+            }
+        }
+    }
+}
+
+const ModCameraInfo* MapRuntime::mod_camera_at(int index) const {
+    const ModCameraInfo* found = nullptr;
+    for (const ModCameraInfo& c : mod_cameras_) {
+        if (c.replaces < 0 ? c.index == index : (c.replaces == index && mod_camera_on(c))) {
+            found = &c;
+        }
+    }
+    return found;
+}
+
+Result<void> MapRuntime::add_mod_camera(const sh::convert::mapdata::ModCamera& camera, bool from_script) {
+    if (camera.replaces >= static_cast<int>(camera_zones_.size())) {
+        return Result<void>::fail("\"replaces\": " + std::to_string(camera.replaces) + ", the map has " +
+                                  std::to_string(camera_zones_.size()) + " camera zones");
+    }
+    ModCameraInfo info;
+    info.id = camera.id;
+    info.kind = camera.kind;
+    info.replaces = camera.replaces;
+    info.enabled = camera.enabled;
+    info.from_script = from_script;
+    info.when = camera.when;
+    info.road = mod_camera_road(
+        camera, camera.replaces >= 0 ? &camera_zones_[static_cast<std::size_t>(camera.replaces)] : nullptr);
+    for (ModCameraInfo& old : mod_cameras_) {
+        if (old.id == camera.id) {
+            if (!old.from_script) {
+                return Result<void>::fail("a camera zone of the map's data has this id");
+            }
+            info.index = old.index;
+            old = std::move(info);
+            return Result<void>::ok();
+        }
+    }
+    info.index = static_cast<int>(camera_zones_.size() + mod_cameras_.size());
+    mod_cameras_.push_back(std::move(info));
+    return Result<void>::ok();
+}
+
+bool MapRuntime::enable_mod_camera(std::string_view id, bool on) {
+    for (ModCameraInfo& c : mod_cameras_) {
+        if (c.id == id && !c.removed) {
+            c.enabled = on;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool MapRuntime::remove_mod_camera(std::string_view id) {
+    for (ModCameraInfo& c : mod_cameras_) {
+        if (c.id == id && !c.removed) {
+            if (c.from_script) {
+                c.removed = true;
+            } else {
+                c.enabled = false;
+            }
+            return true;
+        }
+    }
+    return false;
 }
 
 const ModEventInfo* MapRuntime::mod_event_at_slot(int slot) const {

@@ -12,6 +12,7 @@
 #include "engine/script/bind_world.h"
 #include "engine/script/bind_console.h"
 #include "engine/script/bind_timers.h"
+#include "engine/script/bind_camera_zones.h"
 #include "engine/script/bind_lights.h"
 #include "engine/script/bind_world_pickups.h"
 #include "engine/script/caller_mod.h"
@@ -2672,6 +2673,7 @@ void Host::open_sandbox() {
     install_world_family(L_, this);
     install_world_pickup_family(L_, this);
     install_light_family(L_, this);
+    install_camera_zone_family(L_, this);
     install_story_family(L_, this);
     if (lua_getfield(L_, -1, "event") != LUA_TTABLE) {
         lua_pop(L_, 1);

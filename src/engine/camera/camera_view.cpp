@@ -41,10 +41,15 @@ public:
     StageCResult run(const StageAResult& a, const StageBResult& b, const Vec3& start_pos, const Angles& start_rot) {
         const CameraRoad& road = rig_.road(st_.current_road.road);
         if ((st_.flags & camera_flags::user_watch) == 0) {
-            update_look_at(a.move_type, road.area_size, a.far_look_rate, a.self_view_rate);
-            if ((road.flags & road_flags::limit_far_look_up) != 0 &&
-                (road.camera_move == CameraMove::Chase || is_move(a.move_type, CameraMove::SelfView))) {
-                limit_far_look_up();
+            if (road.fixed.enabled && !is_move(a.move_type, CameraMove::SelfView) &&
+                !is_move(a.move_type, CameraMove::ThroughDoor)) {
+                fixed_look_at(road);
+            } else {
+                update_look_at(a.move_type, road.area_size, a.far_look_rate, a.self_view_rate);
+                if ((road.flags & road_flags::limit_far_look_up) != 0 &&
+                    (road.camera_move == CameraMove::Chase || is_move(a.move_type, CameraMove::SelfView))) {
+                    limit_far_look_up();
+                }
             }
         }
         widen_shot();
@@ -111,6 +116,20 @@ private:
 
         return Vec3{st_.chara_pos.x + mul(reach, fx::sin(st_.chara_eye_angle_y)), look_y,
                     st_.chara_pos.z + mul(reach, fx::cos(st_.chara_eye_angle_y))};
+    }
+
+    // A fixed shot aims at the character (the zone's look-at height above the feet), or at the share `follow` of the
+    // way from its own point to the character.
+    void fixed_look_at(const CameraRoad& road) {
+        const FixedShot& shot = road.fixed;
+        st_.watch_target_roll = 0;
+        Vec3 aim{st_.chara_pos.x, from_q4(road.watch_offset_y) + st_.chara_bottom_y, st_.chara_pos.z};
+        if (shot.has_look_at) {
+            aim.x = shot.look_at.x + mul_wide(aim.x - shot.look_at.x, shot.follow);
+            aim.y = shot.look_at.y + mul_wide(aim.y - shot.look_at.y, shot.follow);
+            aim.z = shot.look_at.z + mul_wide(aim.z - shot.look_at.z, shot.follow);
+        }
+        st_.watch_target_pos = aim;
     }
 
     void normal_look_at(std::int32_t move_type, AreaSize area) {

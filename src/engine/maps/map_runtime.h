@@ -85,6 +85,28 @@ struct ModEventInfo {
     int slot = -1;        // the handler slot it runs (its parameter): one no handler of the map's table has
 };
 
+// A camera zone a mod or a script gave the map (maps/<map>/mod_cameras.json, sh.camera.zone_add). A zone of its own
+// has a place of its own in the list in force, after the map's zones; one that replaces takes the map's zone's place
+// while it is on.
+struct ModCameraInfo {
+    std::string id;  // "<mod id>:<name>"
+    sh::convert::mapdata::ModCamera::Kind kind = sh::convert::mapdata::ModCamera::Kind::Zone;
+    int replaces = -1;         // the map's zone it stands in for, -1: none
+    bool enabled = true;       // the switch scripts turn (sh.camera.zone_enable)
+    bool from_script = false;  // added while the map runs, gone with the map
+    bool removed = false;      // a script took it back; its place in the list stays
+    sh::convert::mapdata::StoryCondition when;
+    sh::camera::CameraRoad road;  // the zone it gives (unused by an "off" entry)
+    int index = -1;               // its place in the list in force
+};
+
+// What a condition of the data asks of the running game. Installed once by the game; without it no flag is set and
+// the story is the game's own.
+struct StoryProbe {
+    bool (*flag_set)(const char* name) = nullptr;
+    const char* (*story)() = nullptr;  // "" for the game's own
+};
+
 // A collision trigger (4 bytes): end-of-list bit, position (10-bit signed metres), size (4-bit metres), height
 // (3-bit half metres).
 struct CollisionTriggerRecord {
@@ -227,6 +249,36 @@ public:
     // The camera zones up to the end marker of the list.
     const std::vector<sh::camera::CameraRoad>& camera_zones() const { return camera_zones_; }
 
+    // The zones mods and scripts gave the map, in load order.
+    const std::vector<ModCameraInfo>& mod_cameras() const { return mod_cameras_; }
+    // Switched on and its condition holds now.
+    bool mod_camera_on(const ModCameraInfo& camera) const;
+    // The list the camera runs on this frame: the map's zones, each replaced or switched off by the last mod zone
+    // that is on for it, then the mods' own zones at their fixed places (one that is off engages nowhere). Without
+    // mod zones it is camera_zones().
+    void camera_zones_in_force(std::vector<sh::camera::CameraRoad>& out) const;
+    // The mod zone at place `index` of that list as it is now, nullptr for a zone of the map's own.
+    const ModCameraInfo* mod_camera_at(int index) const;
+    // A script's zone: a new one, or the one of that id again. Fails with the reason.
+    Result<void> add_mod_camera(const sh::convert::mapdata::ModCamera& camera, bool from_script);
+    bool enable_mod_camera(std::string_view id, bool on);
+    // Only a script's own zone goes; one of the data is switched off instead.
+    bool remove_mod_camera(std::string_view id);
+
+    // The blood pools the data lays on the map's ground (maps/<map>/blood_pools.json).
+    const std::vector<sh::convert::mapdata::GroundPool>& blood_pools() const { return blood_pools_; }
+
+    static void set_story_probe(const StoryProbe& probe);
+    static bool condition_holds(const sh::convert::mapdata::StoryCondition& when);
+    // How a thing with `when` reads for a tool that shows the map as the story `view_story` has it ("" the game's
+    // own): the story is the tool's, the flags are the running game's.
+    enum class StoryView : std::uint8_t {
+        On,          // there in that story now
+        Off,         // of that story, its flags do not hold now
+        OtherStory,  // belongs to another story
+    };
+    static StoryView condition_view(const sh::convert::mapdata::StoryCondition& when, std::string_view view_story);
+
     // The map points (kMapPoints, zero past the map's own).
     MapPointRecord* points() { return points_.data(); }
     // The event list (kMapEvents, zero past the map's own; the list ends at trigger type -1).
@@ -359,6 +411,8 @@ private:
     std::array<MapEventRecord, kMapEvents> events_{};
     std::array<bool, kEventHandlers> handlers_{};
     std::vector<ModEventInfo> mod_events_;
+    std::vector<ModCameraInfo> mod_cameras_;
+    std::vector<sh::convert::mapdata::GroundPool> blood_pools_;
     std::array<CollisionTriggerRecord, kCollisionTriggers> collision_{};
     bool has_world_objects_ = false;
     bool has_cast_ = false;

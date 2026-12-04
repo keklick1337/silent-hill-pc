@@ -510,6 +510,26 @@ public:
         *this->cursor_ = packet + packet::kTexturedQuad;
     }
 
+    void emit_ground_quad(const sh::draw3d::Polygon& polygon, const fx::Vec3s corners[4],
+                          std::int32_t bucket) override {
+        unsigned char* packet = *this->cursor_;
+        sh::draw3d::Polygon p = polygon;
+        std::int32_t corner_z[4] = {};
+        for (int k = 0; k < 4; k++) {
+            const sh::math::PreciseVertex c =
+                this->view_projection().project({corners[k].x, corners[k].y, corners[k].z});
+            sh::effects::drawer::corner_records(c, p.v[k]);
+            corner_z[k] = c.v.sz;
+        }
+        this->pending_ = false;
+        const sh::frame::OrderKey key{sh::frame::Layer::World, static_cast<std::uint32_t>(bucket)};
+        // Each corner at its own depth, also without the precise projection: a pool on a slope would otherwise be
+        // tested at its farthest corner's and sink into the ground at its near end.
+        sh::effects::drawer::bind_scene_depth(p, key, sh::effects::drawer::SceneDepth::Margin, corner_z);
+        this->projection_.place(p, key);
+        *this->cursor_ = packet + packet::kTexturedQuad;
+    }
+
 protected:
     // A colour record of the world environment (three channels and a code byte).
     struct Rgbc {

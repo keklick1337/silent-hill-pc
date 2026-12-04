@@ -59,6 +59,8 @@ public:
     // The drawers share one run of packet memory, from draws_begin to draws_end.
     virtual void draws_begin() = 0;
     virtual void draws_end() = 0;
+    // The blood pools the map's data laid on the ground (CombatEffects::draw_laid_pool), after the slots' drawers.
+    virtual void draw_laid_pools() {}
 
     // The point of a character the anchors follow (position plus its collision box offset), Q12.
     virtual Vec3 anchor_target(std::uint8_t chara) = 0;

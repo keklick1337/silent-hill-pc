@@ -192,6 +192,12 @@ public:
     // A quad of the scene's ordering table at `bucket`; `bind`: the corners take the projection records stored
     // under the packet's corner fields.
     virtual void emit_quad(const draw3d::Polygon& polygon, std::int32_t bucket, bool bind) = 0;
+    // A quad lying on the ground: `corners` are its points in the view's units, so the renderer can test each corner
+    // against the scene at its own depth and light it as the ground under it.
+    virtual void emit_ground_quad(const draw3d::Polygon& polygon, const Vec3s corners[4], std::int32_t bucket) {
+        (void)corners;
+        emit_quad(polygon, bucket, false);
+    }
 };
 
 // ---- the effects ---------------------------------------------------------------------------------------------------
@@ -215,6 +221,14 @@ struct Bleeder {
     std::uint8_t depth_bias = 32;  // the sprays' depth bias (96: the Floatstinger's sit further back)
 };
 
+// A blood pool the data laid on the ground (maps/<map>/blood_pools.json): the wound pool fully spread, each of its
+// 5x5 points at the height of the ground under it (Q12), row by row.
+struct LaidPool {
+    Vec3 points[25];
+    std::uint8_t color = 0;  // blood colour slot
+    std::uint8_t shape = 0;  // 0..3, the pool's outline
+};
+
 class CombatEffects {
 public:
     // A hit of `strength` (0..9) at `at` (Q12) on `who`, blood colour kind `color`.
@@ -235,6 +249,8 @@ public:
     static bool draw_spray(CombatEffectHost& host, int slot);
     static bool draw_drop(CombatEffectHost& host, int slot);
     static bool draw_pool(CombatEffectHost& host, int slot);
+    // Keeps no state and draws no random number: any number of them may lie on a map.
+    static bool draw_laid_pool(CombatEffectHost& host, const LaidPool& pool);
     static bool draw_flash(CombatEffectHost& host, const CombatEffectParams& params, int slot);
     static bool draw_smoke(CombatEffectHost& host, const CombatEffectParams& params, int slot);
     static bool draw_spark(CombatEffectHost& host, int slot);

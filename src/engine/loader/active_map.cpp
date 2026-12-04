@@ -17,6 +17,9 @@
 
 #include "engine/app/pc_paths.h"
 #include "engine/chara/game/harry_reaction_import.h"
+#include "engine/game_state/game_state.h"
+#include "engine/game_state/session.h"
+#include "engine/ids/game_numbers.h"
 #include "engine/loader/map_list.h"
 #include "engine/log/sh_log.h"
 #include "engine/maps/map_description.h"
@@ -275,6 +278,14 @@ const char* source_name(int source)
     }
 }
 
+/* What the conditions of a map's data ("story", "required_flags") read of the game played. */
+bool story_flag_set(const char* name) {
+    const int flag = sh::ids::flag_number(name);
+    return flag >= 0 && sh::game_state::event_flag(flag);
+}
+
+const char* story_played() { return sh::game::session().game.save.story.c_str(); }
+
 /* Header values, spawns, points, events, camera zones and collision into the running map. */
 void data_load(const std::string& map)
 {
@@ -291,6 +302,7 @@ void data_load(const std::string& map)
         ShMaps_Configure(&config);
     }
     static ShMapData data;
+    maps::MapRuntime::set_story_probe({story_flag_set, story_played});
     ShMaps_Load(map.c_str(), &data);
     int missing = 0;
     for (int kind = 0; kind < SH_MAP_KIND_COUNT; kind++)

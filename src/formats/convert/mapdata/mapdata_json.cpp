@@ -1910,7 +1910,367 @@ bool read_mod_event(Reader& r, const Value& v, const std::string& p, ModEvent& e
     return true;
 }
 
+// Every key of `v` is one of `known`; a typing mistake must not pass as a default.
+bool known_keys(Reader& r, const Value& v, const std::string& p, std::initializer_list<std::string_view> known) {
+    for (const Value::Member& m : v.members()) {
+        if (std::find(known.begin(), known.end(), m.first) == known.end()) {
+            return r.fail(m.second, p + "." + m.first, "unknown key");
+        }
+    }
+    return true;
+}
+
+// "<mod id>:<name>": a thing a mod adds is named in its namespace.
+bool read_mod_id(Reader& r, const Value& v, const std::string& p, std::string& out) {
+    const Value* id = r.member(v, p, "id");
+    if (id == nullptr) {
+        return false;
+    }
+    if (!id->is_string() || id->string().empty()) {
+        return r.fail(*id, p + ".id", "expected a name of the mod's own (\"<mod id>:<name>\")");
+    }
+    out = id->string();
+    return true;
+}
+
+bool read_flag_names(Reader& r, const Value& v, const std::string& p, std::string_view key,
+                     std::vector<std::string>& out) {
+    const Value* list = v.find(key);
+    if (list == nullptr) {
+        return true;
+    }
+    const auto name = [&](const Value& n) {
+        if (!n.is_string() || n.string().empty()) {
+            return r.fail(n, p + "." + std::string(key), "expected the name of an event flag");
+        }
+        out.push_back(n.string());
+        return true;
+    };
+    if (!list->is_array()) {
+        return name(*list);
+    }
+    return std::all_of(list->array().begin(), list->array().end(), name);
+}
+
+// story, required_flags, forbidden_flags of an entry.
+bool read_story_condition(Reader& r, const Value& v, const std::string& p, StoryCondition& out) {
+    if (const Value* story = v.find("story")) {
+        if (!story->is_string() || story->string().find(':') == std::string::npos) {
+            return r.fail(
+                *story, p + ".story",
+                "expected a story's id (\"<mod id>:<name>\", \"" + std::string(kMainStory) + "\" for the game's own)");
+        }
+        out.any_story = false;
+        out.story = story->string() == kMainStory ? std::string() : story->string();
+    }
+    return read_flag_names(r, v, p, "required_flags", out.required_flags) &&
+           read_flag_names(r, v, p, "forbidden_flags", out.forbidden_flags);
+}
+
+// `count` numbers in metres as Q12, truncated towards zero like the game's constants.
+bool read_metres(Reader& r, const Value& v, const std::string& p, std::string_view key, std::int32_t* out,
+                 std::size_t count) {
+    const Value* list = r.member(v, p, key);
+    if (list == nullptr) {
+        return false;
+    }
+    if (!list->is_array() || list->array().size() != count) {
+        return r.fail(*list, p + "." + std::string(key), "expected " + std::to_string(count) + " numbers (metres)");
+    }
+    for (std::size_t i = 0; i < count; ++i) {
+        const Value& e = list->array()[i];
+        if (!e.is_number() || std::fabs(e.number()) > 2000.0) {
+            return r.fail(e, p + "." + std::string(key), "expected metres within 2000 of the map's origin");
+        }
+        out[i] = static_cast<std::int32_t>(e.number() * 4096.0);
+    }
+    return true;
+}
+
+bool read_metre(Reader& r, const Value& v, const std::string& p, std::string_view key, double lo, double hi,
+                std::int32_t& out) {
+    const Value* n = r.member(v, p, key);
+    if (n == nullptr) {
+        return false;
+    }
+    if (!n->is_number() || n->number() < lo || n->number() > hi) {
+        return r.fail(*n, p + "." + std::string(key),
+                      "expected a number from " + json::format_number(lo) + " to " + json::format_number(hi));
+    }
+    out = static_cast<std::int32_t>(n->number() * 4096.0);
+    return true;
+}
+
+constexpr std::array<NamedValue, 3> kModCameraKinds = {{{"zone", 0}, {"fixed", 1}, {"off", 2}}};
+constexpr std::uint8_t kCameraWarpIn = 1u << 1;
+constexpr std::uint8_t kCameraWarpOut = 1u << 2;
+constexpr int kCameraRoadTypeEvent = 2;
+
+bool read_mod_camera_entry(Reader& r, const Value& v, const std::string& p, ModCamera& c) {
+    if (!r.object(v, p) || !read_mod_id(r, v, p, c.id)) {
+        return false;
+    }
+    int kind = 0;
+    if (!read_word(r, v, p, "kind", kModCameraKinds, kind)) {
+        return false;
+    }
+    c.kind = static_cast<ModCamera::Kind>(kind);
+    if (const Value* replaces = v.find("replaces")) {
+        std::int64_t index = 0;
+        if (!r.check_int(*replaces, p + ".replaces", 0, SH_MAP_CAMERA_PATHS - 1, index)) {
+            return false;
+        }
+        c.replaces = static_cast<int>(index);
+    }
+    if (const Value* enabled = v.find("enabled")) {
+        if (!enabled->is_bool()) {
+            return r.fail(*enabled, p + ".enabled", "expected true or false");
+        }
+        c.enabled = enabled->boolean();
+    }
+    if (!read_story_condition(r, v, p, c.when)) {
+        return false;
+    }
+
+    if (c.kind == ModCamera::Kind::Off) {
+        if (c.replaces < 0) {
+            return r.fail(v, p, "an \"off\" entry names the map's zone it switches off: \"replaces\"");
+        }
+        return known_keys(
+            r, v, p,
+            {"id", "kind", "replaces", "enabled", "story", "required_flags", "forbidden_flags", "description"});
+    }
+
+    ShMapCamera& rec = c.record;
+    const auto given = [&](std::string_view key, std::uint32_t bit) {
+        const bool there = v.find(key) != nullptr || v.find(std::string(key) + "_q4") != nullptr;
+        c.given |= there ? bit : 0u;
+        return there;
+    };
+    // A zone of its own engages somewhere; one that replaces takes the map's zone's box when it names none.
+    if (c.replaces < 0 && v.find("switch_area") == nullptr && v.find("switch_area_q4") == nullptr) {
+        return r.fail(v, p, "missing \"switch_area\" (min x, max x, min z, max z: where the character stands)");
+    }
+    if ((given("switch_area", ModCamera::kSwitchArea) && !read_area(r, v, p, "switch_area", rec.switchArea)) ||
+        (given("area_size", ModCamera::kAreaSize) && !set(r, v, p, "area_size", rec.areaSizeType, 0, 3)) ||
+        (given("road_type", ModCamera::kRoadType) && !set(r, v, p, "road_type", rec.roadType, 0, 7)) ||
+        (given("watch_offset_y", ModCamera::kWatchOffsetY) &&
+         !set_fixed(r, v, p, "watch_offset_y", "watch_offset_y_q4", 16.0, rec.watchOffsetY)) ||
+        (given("lens_flare", ModCamera::kLensFlare) && !set(r, v, p, "lens_flare", rec.lensFlare, 0, 15)) ||
+        (given("flags", ModCamera::kFlags) && !set(r, v, p, "flags", rec.flags, 0, 255))) {
+        return false;
+    }
+    if (rec.flags & 1) {
+        return r.fail(v, p + ".flags", "bit 0 ends the map's own list; a mod's zone does not carry it");
+    }
+
+    if (c.kind == ModCamera::Kind::Zone) {
+        if ((given("road_area", ModCamera::kRoadArea) && !read_area(r, v, p, "road_area", rec.roadArea)) ||
+            (given("move_y", ModCamera::kMoveY) && !set(r, v, p, "move_y", rec.moveYType, 0, 7)) ||
+            (given("camera_move", ModCamera::kCameraMove) && !set(r, v, p, "camera_move", rec.cameraMoveType, -8, 7)) ||
+            (given("road_max_y", ModCamera::kRoadMaxY) &&
+             !set_fixed(r, v, p, "road_max_y", "road_max_y_q4", 16.0, rec.roadMaxY)) ||
+            (given("road_min_y", ModCamera::kRoadMinY) &&
+             !set_fixed(r, v, p, "road_min_y", "road_min_y_q4", 16.0, rec.roadMinY)) ||
+            (given("fix_angle_x", ModCamera::kFixAngleX) && !set(r, v, p, "fix_angle_x", rec.fixAngleX, -128, 127)) ||
+            (given("fix_angle_y", ModCamera::kFixAngleY) && !set(r, v, p, "fix_angle_y", rec.fixAngleY, -128, 127))) {
+            return false;
+        }
+        if (c.replaces < 0) {
+            // The rest of a zone of its own: the game's usual follow camera, between 6 m above and below.
+            if (!(c.given & ModCamera::kRoadArea)) {
+                std::copy(std::begin(rec.switchArea), std::end(rec.switchArea), std::begin(rec.roadArea));
+            }
+            if (!(c.given & ModCamera::kRoadMaxY)) rec.roadMaxY = 96;
+            if (!(c.given & ModCamera::kRoadMinY)) rec.roadMinY = -96;
+            if (!(c.given & ModCamera::kWatchOffsetY)) rec.watchOffsetY = -11;
+            if (!(c.given & ModCamera::kAreaSize)) rec.areaSizeType = 2;
+            c.given = ~0u;
+        }
+        return known_keys(r, v, p,
+                          {"id",
+                           "kind",
+                           "replaces",
+                           "enabled",
+                           "story",
+                           "required_flags",
+                           "forbidden_flags",
+                           "description",
+                           "switch_area",
+                           "switch_area_q4",
+                           "road_area",
+                           "road_area_q4",
+                           "flags",
+                           "area_size",
+                           "road_type",
+                           "move_y",
+                           "camera_move",
+                           "road_max_y",
+                           "road_max_y_q4",
+                           "road_min_y",
+                           "road_min_y_q4",
+                           "watch_offset_y",
+                           "watch_offset_y_q4",
+                           "lens_flare",
+                           "fix_angle_x",
+                           "fix_angle_y"});
+    }
+
+    // Fixed: the camera's place, and optionally the point it keeps in the picture with the character.
+    if (!read_metres(r, v, p, "position", c.position, 3)) {
+        return false;
+    }
+    if (v.find("look_at") != nullptr) {
+        c.has_look_at = true;
+        c.follow = 2048;
+        if (!read_metres(r, v, p, "look_at", c.look_at, 3)) {
+            return false;
+        }
+    }
+    if (v.find("follow") != nullptr) {
+        if (!c.has_look_at) {
+            return r.fail(*v.find("follow"), p + ".follow", "\"follow\" is a share of the way from \"look_at\"");
+        }
+        if (!read_metre(r, v, p, "follow", 0.0, 1.0, c.follow)) {
+            return false;
+        }
+    }
+    if (const Value* projection = v.find("projection")) {
+        std::int64_t distance = 0;
+        if (!r.check_int(*projection, p + ".projection", 64, 4096, distance)) {
+            return false;
+        }
+        c.projection = static_cast<int>(distance);
+    }
+    if (const Value* cut = v.find("cut")) {
+        if (!cut->is_bool()) {
+            return r.fail(*cut, p + ".cut", "expected true or false");
+        }
+        if (cut->boolean()) {
+            rec.flags |= kCameraWarpIn | kCameraWarpOut;
+            c.given |= ModCamera::kFlags;
+        }
+    }
+    if (c.replaces < 0) {
+        // Inside its box a camera of its own goes before the map's zones, as the game's event cameras do.
+        if (!(c.given & ModCamera::kRoadType)) rec.roadType = kCameraRoadTypeEvent;
+        if (!(c.given & ModCamera::kWatchOffsetY)) rec.watchOffsetY = -16;
+        if (!(c.given & ModCamera::kAreaSize)) rec.areaSizeType = 1;
+        c.given |= ModCamera::kRoadType | ModCamera::kWatchOffsetY | ModCamera::kAreaSize | ModCamera::kSwitchArea |
+                   ModCamera::kFlags | ModCamera::kLensFlare;
+    }
+    return known_keys(r, v, p,
+                      {"id",
+                       "kind",
+                       "replaces",
+                       "enabled",
+                       "story",
+                       "required_flags",
+                       "forbidden_flags",
+                       "description",
+                       "switch_area",
+                       "switch_area_q4",
+                       "flags",
+                       "area_size",
+                       "road_type",
+                       "watch_offset_y",
+                       "watch_offset_y_q4",
+                       "lens_flare",
+                       "position",
+                       "look_at",
+                       "follow",
+                       "projection",
+                       "cut"});
+}
+
+bool read_blood_pool(Reader& r, const Value& v, const std::string& p, GroundPool& pool) {
+    if (!r.object(v, p) || !read_mod_id(r, v, p, pool.id)) {
+        return false;
+    }
+    if (!read_metre(r, v, p, "x", -2000.0, 2000.0, pool.x) || !read_metre(r, v, p, "z", -2000.0, 2000.0, pool.z) ||
+        !read_metre(r, v, p, "radius", 0.02, 4.0, pool.radius)) {
+        return false;
+    }
+    if (const Value* rotation = v.find("rotation")) {
+        if (!rotation->is_number()) {
+            return r.fail(*rotation, p + ".rotation", "expected degrees");
+        }
+        pool.rotation = static_cast<std::int32_t>(std::fmod(rotation->number(), 360.0) / 360.0 * 4096.0) & 0xFFF;
+    }
+    if (const Value* shape = v.find("shape")) {
+        std::int64_t n = 0;
+        if (!r.check_int(*shape, p + ".shape", 0, 3, n)) {
+            return false;
+        }
+        pool.shape = static_cast<int>(n);
+    }
+    if (const Value* blood = v.find("blood")) {
+        if (!blood->is_string() || blood->string().empty()) {
+            return r.fail(*blood, p + ".blood", "expected a blood kind of effects/blood.json");
+        }
+        pool.blood = blood->string();
+    }
+    return read_story_condition(r, v, p, pool.when) &&
+           known_keys(r, v, p,
+                      {"id", "x", "z", "radius", "rotation", "shape", "blood", "story", "required_flags",
+                       "forbidden_flags", "description"});
+}
+
+// {"<key>": [entries]} read entry by entry; a second entry of one id fails.
+template <typename T, typename ReadEntry>
+Result<std::vector<T>> read_named_list(std::string_view text, std::vector<std::string>& warnings, const char* file,
+                                       const char* key, std::size_t limit, ReadEntry read_entry) {
+    Result<Value> doc = json::parse(text);
+    if (!doc) {
+        return Result<std::vector<T>>::fail(doc.error());
+    }
+    Reader r(warnings);
+    const Value& root = doc.value();
+    if (!r.object(root, file)) {
+        return Result<std::vector<T>>::fail(r.error);
+    }
+    const Value* list = r.array(root, file, key, limit);
+    if (list == nullptr) {
+        return Result<std::vector<T>>::fail(r.error);
+    }
+    std::vector<T> out;
+    for (std::size_t i = 0; i < list->array().size(); ++i) {
+        T e;
+        const std::string p = std::string(key) + "[" + std::to_string(i) + "]";
+        if (!read_entry(r, list->array()[i], p, e)) {
+            return Result<std::vector<T>>::fail(r.error);
+        }
+        if (std::any_of(out.begin(), out.end(), [&](const T& o) { return o.id == e.id; })) {
+            r.fail(list->array()[i], p + ".id", "a second entry \"" + e.id + "\"");
+            return Result<std::vector<T>>::fail(r.error);
+        }
+        out.push_back(std::move(e));
+    }
+    return Result<std::vector<T>>::ok(std::move(out));
+}
+
 }  // namespace
+
+Result<std::vector<ModCamera>> read_mod_cameras(std::string_view text, std::vector<std::string>& warnings) {
+    return read_named_list<ModCamera>(text, warnings, "mod_cameras.json", "cameras", 256, read_mod_camera_entry);
+}
+
+Result<ModCamera> read_mod_camera(std::string_view text, std::vector<std::string>& warnings) {
+    Result<Value> doc = json::parse(text);
+    if (!doc) {
+        return Result<ModCamera>::fail(doc.error());
+    }
+    Reader r(warnings);
+    ModCamera c;
+    if (!read_mod_camera_entry(r, doc.value(), "camera", c)) {
+        return Result<ModCamera>::fail(r.error);
+    }
+    return Result<ModCamera>::ok(std::move(c));
+}
+
+Result<std::vector<GroundPool>> read_blood_pools(std::string_view text, std::vector<std::string>& warnings) {
+    return read_named_list<GroundPool>(text, warnings, "blood_pools.json", "pools", 4096, read_blood_pool);
+}
 
 Result<std::vector<ModEvent>> read_mod_events(std::string_view text, std::vector<std::string>& warnings) {
     Result<Value> doc = json::parse(text);
