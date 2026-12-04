@@ -74,7 +74,9 @@ ShadowLight buildShadowLight(const ShadowLightInput& in) {
     // kernels, no more, so its texels are not spent on the dark.
     const float fov = std::clamp(std::acos(outer) * 2.f * 1.06f, 0.2f, 2.9f);
     const float zn = std::max(in.zNear, 1.f);
-    const float zf = std::max(in.range * 1.3f, zn + 1.f);
+    // The lamp's light reaches well past the beam's own range (scene.frag keeps the console's share of it under this
+    // shadow), and a shadow that ends before the light does shows its end on the ground.
+    const float zf = std::max(in.range * 4.f, zn + 1.f);
 
     const V3 dir = normalized(in.direction);
     V3 eye = in.position;

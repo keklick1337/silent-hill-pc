@@ -485,8 +485,9 @@ void main() {
         vec3 L = lens - p;
         float d = length(L);
         // The Classic beam's own cone ends at half the range, but the console's light of the same lamp, which the
-        // scene shader keeps inside the cone and under this shadow, reaches on: the shadow must not end before it.
-        float reach = u_beam.y;
+        // scene shader keeps inside the cone and under this shadow, reaches several times as far: the shadow must
+        // not end before that light does.
+        float reach = u_beam.z > 0.5 ? u_beam.y * 4.0 : u_beam.y;
         // Only where the beam can reach: the cone with its spill, within the range.
         if (dot(-L / max(d, 1e-4), beam) > u_beamDir.w - 0.25 && d < reach) {
             int rays = max(int(u_params.x + 0.5), 1);
