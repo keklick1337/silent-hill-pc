@@ -169,6 +169,14 @@ public:
     // After the scene: draws the flare when the frame saw one.
     void end_frame(WaterHost& host);
 
+    // The flare of another lamp (a light a character carries), drawn at once by the flashlight's rules: `key` names
+    // the lamp, whose level ramps on its own from frame to frame, and `probe` is how far its beam points at the
+    // camera. The flashlight's own flare state is not touched. Call it after the frame's end_frame.
+    void lamp_flare(WaterHost& host, std::uint64_t key, std::int32_t light_strength, const Vec3s& rot, const Vec3& pos,
+                    const FacingProbe& probe);
+    // The level of the lamp `key` (0 when it has none), for the tests.
+    std::int16_t lamp_level(std::uint64_t key) const;
+
     // The flare strength the curves give for a lamp at depth x1 and angle x2.
     std::int32_t flare_target(std::int32_t light_strength, std::int32_t x1, std::int32_t x2) const;
     // 0..4096 from the probe; 0 when facing away.
@@ -213,7 +221,7 @@ public:
     }
 
 private:
-    void draw_flare(WaterHost& host, bool front, std::int32_t level) const;
+    void draw_flare(WaterHost& host, const FlareView& view, bool front, std::int32_t level) const;
     void scroll(WaterHost& host);
     static std::int32_t glint_strength(WaterHost& host, std::int32_t angle);
     void glint(WaterHost& host, const Vec3& pos, std::int32_t angle, std::int32_t surface_y);
@@ -226,6 +234,12 @@ private:
     std::int16_t target_ = 0;
     std::int16_t level_ = 0;
     FlareView view_;
+    struct LampFlare {
+        std::uint64_t key = 0;
+        std::int16_t level = 0;
+        bool seen = false;
+    };
+    std::vector<LampFlare> lamps_;
     std::int32_t scroll_time_ = 0;
     std::int32_t scroll_count_ = 0;
 };

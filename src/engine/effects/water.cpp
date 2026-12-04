@@ -50,6 +50,7 @@ void WaterEffects::reset() {
     reflection_suppressed_ = false;
     flare_seen_ = false;
     level_ = 0;
+    lamps_.clear();
 }
 
 std::int32_t WaterEffects::flare_target(std::int32_t light_strength, std::int32_t x1, std::int32_t x2) const {
@@ -225,6 +226,9 @@ void WaterEffects::sheen(WaterHost& host, const Vec3s& rot, const Vec3& pos, std
 }
 
 void WaterEffects::end_frame(WaterHost& host) {
+    // A lamp that drew no flare since the last frame's end starts from nothing when it shows again.
+    std::erase_if(lamps_, [](const LampFlare& l) { return !l.seen; });
+    for (LampFlare& l : lamps_) l.seen = false;
     if (!flare_seen_) {
         return;
     }
@@ -241,11 +245,45 @@ void WaterEffects::end_frame(WaterHost& host) {
         level_ = 0;
         front = false;
     }
-    draw_flare(host, front, level_);
+    draw_flare(host, view_, front, level_);
 }
 
-void WaterEffects::draw_flare(WaterHost& host, bool front, std::int32_t level) const {
-    const Vec3& at = view_.screen;
+void WaterEffects::lamp_flare(WaterHost& host, std::uint64_t key, std::int32_t light_strength, const Vec3s& rot,
+                              const Vec3& pos, const FacingProbe& probe) {
+    if (flare_suppressed_) {
+        return;
+    }
+    const FlareView view = host.flare_view(pos, rot);
+    // The depth window of the flashlight's flare (frame()).
+    if (view.screen.z <= (host.projection_distance() >> 1) || view.screen.z > 0xFFFF) {
+        return;
+    }
+    auto lamp = std::find_if(lamps_.begin(), lamps_.end(), [&](const LampFlare& l) { return l.key == key; });
+    if (lamp == lamps_.end()) {
+        lamp = lamps_.insert(lamps_.end(), LampFlare{key, 0, false});
+    }
+    lamp->seen = true;
+
+    const std::int32_t target = static_cast<std::int16_t>(flare_target(light_strength, view.screen.z, view.altitude));
+    const std::int32_t facing = facing_factor(probe);
+    bool front = facing != 0;
+    lamp->level = static_cast<std::int16_t>(lamp->level + ((((target * facing) >> 12) - lamp->level) >> 1));
+    if (host.camera_chasing()) {
+        lamp->level = 0;
+        front = false;
+    }
+    draw_flare(host, view, front, lamp->level);
+}
+
+std::int16_t WaterEffects::lamp_level(std::uint64_t key) const {
+    for (const LampFlare& l : lamps_) {
+        if (l.key == key) return l.level;
+    }
+    return 0;
+}
+
+void WaterEffects::draw_flare(WaterHost& host, const FlareView& view, bool front, std::int32_t level) const {
+    const Vec3& at = view.screen;
     std::int32_t width = 0;
     std::int32_t height = 0;
     host.screen_size(width, height);
@@ -255,8 +293,8 @@ void WaterEffects::draw_flare(WaterHost& host, bool front, std::int32_t level) c
         return;
     }
 
-    const std::int32_t alt = view_.altitude;
-    const std::int32_t az = view_.azimuth;
+    const std::int32_t alt = view.altitude;
+    const std::int32_t az = view.azimuth;
     // The glare's offset from the centre, along the lamp's azimuth.
     const std::int32_t off_x = mul12(host.sin(alt), host.cos(az));
     const std::int32_t off_y = mul12(host.sin(alt), host.sin(az));

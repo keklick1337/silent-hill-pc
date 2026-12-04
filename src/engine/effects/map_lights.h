@@ -134,6 +134,20 @@ struct FireSample {
 };
 FireSample take_fire_particles(std::string_view fire);
 
+// The lens flare of a light a character carries (sh.light.carry "flare"), as the flashlight's: the lamp `key` at
+// `position` (world units) shining along the unit `axis`, `tinted` by the colour the player picked for the flashlight
+// when it is one. Draws into the frame being built, after the flashlight's own flare
+// (engine/effects/game/water_host.cpp).
+void carried_light_flare(std::uint64_t key, const std::array<float, 3>& position, const std::array<float, 3>& axis,
+                         bool tinted);
+// A flashlight a character carries (sh.light.carry "flashlight") becomes the frame's per-pixel beam, the one with the
+// shadow map and the ray-traced shadows, while the player's own is not shown: true when it did
+// (engine/effects/game/billboard_host.cpp). `position` in world units, `axis` a unit vector.
+bool carried_beam_shown(const std::array<float, 3>& position, const std::array<float, 3>& axis);
+// The holder of a carried flashlight: 0 when the character posed on `bones` holds none, else the number the frame's
+// beams name their holders by (scene::FrameBeam::holder).
+int carried_flashlight_holder(const void* bones);
+
 // The current map's lights into the frame (scene::Frame lights and sun): run once per frame, before the draw.
 void describe_map_lights();
 

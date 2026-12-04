@@ -15,6 +15,8 @@
 #include "engine/config/pc_config.h"
 #include "engine/effects/game/effect_link.h"
 #include "engine/effects/game/slot_hosts.h"
+#include "engine/effects/map_lighting.h"
+#include "engine/effects/map_lights.h"
 #include "engine/game_state/session.h"
 #include "engine/log/sh_log.h"
 #include "engine/math/geometry_state.h"
@@ -264,6 +266,79 @@ extern "C" void Gfx_BillboardDraw(std::int32_t kind, std::int32_t posX, std::int
     if (view.whole_map_far) sh::render::whole_town().last_depth = view.last_depth;
 }
 
+namespace {
+
+// The frame's beam is a flashlight a script gave a character (carried_beam_shown), not the player's.
+bool s_beam_carried = false;
+
+// The flashlight's per-pixel beam of this frame, put in view space for the fragment-shader cone: the light at
+// `position` (Q12 world) shining along `direction` (Q12), its shadow map cast from `shadow_position`, tinted by the
+// room's light colour matrix where the style takes its colour from the room.
+void show_beam(const sg::Vec3i& position, const sg::Vec3i& shadow_position, const sg::Vec3s& direction,
+               const sg::Matrix3& room_colors) {
+    const cam::Matrix& ws = cam::camera_host().world_screen();
+    sw::FlashlightConeIn in;
+    in.view.rot = rot_of(ws);
+    in.view.trans = {ws.t[0], ws.t[1], ws.t[2]};
+    in.light_position = position;
+    in.shadow_position = shadow_position;
+    in.direction = direction;
+    in.color_matrix = room_colors;
+    in.tinted_by_room = sh::render::flashlight().style != 0;
+    sw::FlashlightCone cone = sw::flashlight_cone(in);
+    if (const sh::math::capture::CameraTwin* twin = sh::math::capture::camera_of(in.view.rot, in.view.trans)) {
+        // The beam in the unquantised camera's view space, which the scene and the shadow map are drawn with.
+        const auto to_view = [&](const sh::math::Vec3i& q12, bool point) {
+            const double p[3] = {static_cast<double>(point ? (q12.x >> 4) : q12.x),
+                                 static_cast<double>(point ? (q12.y >> 4) : q12.y),
+                                 static_cast<double>(point ? (q12.z >> 4) : q12.z)};
+            std::array<float, 3> out{};
+            for (int r = 0; r < 3; ++r) {
+                const double v = twin->rot[r * 3] * p[0] + twin->rot[r * 3 + 1] * p[1] + twin->rot[r * 3 + 2] * p[2];
+                out[static_cast<std::size_t>(r)] = static_cast<float>(point ? v + twin->trans[r] : v);
+            }
+            return out;
+        };
+        cone.position = to_view(in.light_position, true);
+        cone.shadow_position = to_view(in.shadow_position, true);
+        cone.direction = to_view({in.direction.x, in.direction.y, in.direction.z}, false);
+    }
+    for (int i = 0; i < 3; ++i) {
+        sh::render::flashlight().pos[i] = cone.position[i];
+        sh::render::flashlight().shadow_pos[i] = cone.shadow_position[i];
+        sh::render::flashlight().dir[i] = cone.direction[i];
+        sh::render::flashlight().color[i] = cone.color[i];
+    }
+    sh::render::flashlight().active = 1;
+}
+
+}  // namespace
+
+namespace sh::effects {
+
+bool carried_beam_shown(const std::array<float, 3>& position, const std::array<float, 3>& axis) {
+    sh::render::Flashlight& light = sh::render::flashlight();
+    if (light.active != 0 && !s_beam_carried) return false;
+    s_beam_carried = true;
+    // World units (256 a metre) and a unit axis to the Q12 of the flashlight's place and direction.
+    const sg::Vec3i at{static_cast<std::int32_t>(position[0] * 16.0f), static_cast<std::int32_t>(position[1] * 16.0f),
+                       static_cast<std::int32_t>(position[2] * 16.0f)};
+    const std::array<std::int16_t, 3> tint = flashlight_room_color();
+    sg::Matrix3 colors{};
+    for (int row = 0; row < 3; ++row) {
+        for (int col = 0; col < 3; ++col) colors.m[row][col] = tint[static_cast<std::size_t>(row)];
+    }
+    show_beam(at, at,
+              {static_cast<std::int16_t>(axis[0] * 4096.0f), static_cast<std::int16_t>(axis[1] * 4096.0f),
+               static_cast<std::int16_t>(axis[2] * 4096.0f)},
+              colors);
+    // The cone and the brightness of a light seen from outside, whatever the player's view is.
+    light.fps_mode = 0;
+    return true;
+}
+
+}  // namespace sh::effects
+
 extern "C" void Gfx_2dEffectsDraw(void) {
     static sw::StableFlag roomLit(6);
     static int prevDim = -1;
@@ -288,44 +363,14 @@ extern "C" void Gfx_2dEffectsDraw(void) {
     }
     prevDim = dimOn;
 
+    s_beam_carried = false;
     if (dimOn) {
-        const cam::Matrix& ws = cam::camera_host().world_screen();
-        sw::FlashlightConeIn in;
-        in.view.rot = rot_of(ws);
-        in.view.trans = {ws.t[0], ws.t[1], ws.t[2]};
-        in.light_position = {air.light_position.x, air.light_position.y, air.light_position.z};
         // The physical flashlight, taken before the first-person eye override: the shadow lands where third person
         // shows it.
-        in.shadow_position = {g_PcFlashlightShadowWorld.x, g_PcFlashlightShadowWorld.y, g_PcFlashlightShadowWorld.z};
-        in.direction = {air.light_direction.x, air.light_direction.y, air.light_direction.z};
-        in.color_matrix = sg::transform_of(air.light_color).rot;
-        in.tinted_by_room = sh::render::flashlight().style != 0;
-        sw::FlashlightCone cone = sw::flashlight_cone(in);
-        if (const sh::math::capture::CameraTwin* twin = sh::math::capture::camera_of(in.view.rot, in.view.trans)) {
-            // The beam in the unquantised camera's view space, which the scene and the shadow map are drawn with.
-            const auto to_view = [&](const sh::math::Vec3i& q12, bool point) {
-                const double p[3] = {static_cast<double>(point ? (q12.x >> 4) : q12.x),
-                                     static_cast<double>(point ? (q12.y >> 4) : q12.y),
-                                     static_cast<double>(point ? (q12.z >> 4) : q12.z)};
-                std::array<float, 3> out{};
-                for (int r = 0; r < 3; ++r) {
-                    const double v =
-                        twin->rot[r * 3] * p[0] + twin->rot[r * 3 + 1] * p[1] + twin->rot[r * 3 + 2] * p[2];
-                    out[static_cast<std::size_t>(r)] = static_cast<float>(point ? v + twin->trans[r] : v);
-                }
-                return out;
-            };
-            cone.position = to_view(in.light_position, true);
-            cone.shadow_position = to_view(in.shadow_position, true);
-            cone.direction = to_view({in.direction.x, in.direction.y, in.direction.z}, false);
-        }
-        for (int i = 0; i < 3; ++i) {
-            sh::render::flashlight().pos[i] = cone.position[i];
-            sh::render::flashlight().shadow_pos[i] = cone.shadow_position[i];
-            sh::render::flashlight().dir[i] = cone.direction[i];
-            sh::render::flashlight().color[i] = cone.color[i];
-        }
-        sh::render::flashlight().active = 1;
+        show_beam({air.light_position.x, air.light_position.y, air.light_position.z},
+                  {g_PcFlashlightShadowWorld.x, g_PcFlashlightShadowWorld.y, g_PcFlashlightShadowWorld.z},
+                  {air.light_direction.x, air.light_direction.y, air.light_direction.z},
+                  sg::transform_of(air.light_color).rot);
     } else {
         sh::render::flashlight().active = 0;
     }

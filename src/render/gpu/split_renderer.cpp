@@ -335,6 +335,22 @@ void describe_scene_lights(const scene::Frame& frame, float fog_far, bool traced
             }
         }
     }
+    // The other flashlights of the frame, lit only beside its own beam: the cone and colour of split_plan.cpp's
+    // flashlight block, by the settings of the view from outside.
+    if (view->fs.flMode[0] > 0.5f && !frame.beams.empty()) {
+        const render::Flashlight& fl = render::flashlight();
+        const float base_outer = fl.style != 0 ? fl.outer_cos : kModernOuterCos;
+        const std::size_t n = std::min(frame.beams.size(), scene::kSceneBeams);
+        b.beam_info = {static_cast<float>(n), std::max(0.05f, 1.0f - fl.size * (1.0f - fl.inner_cos)),
+                       std::max(0.05f, 1.0f - fl.size * (1.0f - base_outer)), fl.range};
+        b.beam_color = {fl.color[0] * fl.intensity, fl.color[1] * fl.intensity, fl.color[2] * fl.intensity, 0.0f};
+        for (std::size_t i = 0; i < n; ++i) {
+            const std::array<float, 3> at = to_view(frame.camera, frame.beams[i].position, true);
+            const std::array<float, 3> dir = to_view(frame.camera, frame.beams[i].direction, false);
+            b.beam_pos[i] = {at[0], at[1], at[2], 3.0f + static_cast<float>(i)};
+            b.beam_dir[i] = {dir[0], dir[1], dir[2], 0.0f};
+        }
+    }
     if (!atmosphere) return;
     if (s.particle_shadows != 0 && !frame.flakes.empty()) {
         const bool beam = view->fs.flMode[0] > 0.5f;

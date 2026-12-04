@@ -96,7 +96,8 @@ struct FrameBlock {
     PictureBlock picture;
 };
 static_assert(sizeof(FrameBlock) == 64 + 16 * (9 + 3 * kSceneLights + kSceneFlakes + 3 + kFlakeGrid * kFlakeGrid / 2 +
-                                              kFlakeList / 4 + kLightTiles / 4 + 3 * kSceneCeilings + 130));
+                                              kFlakeList / 4 + kLightTiles / 4 + 3 * kSceneCeilings + 2 +
+                                              2 * kSceneBeams + 5 + 130));
 
 PictureBlock picture_block() {
     PictureBlock b;
@@ -328,6 +329,7 @@ struct PrelitDraw {
     bool split_stp = false;
     bool all_stp = false;
     bool casts_shadow = true;
+    int beam_holder = 0;
     bool isolated = false;
     bool depth_reset = false;
     float h = 0, geom_ofs_x = 0, geom_ofs_y = 0;
@@ -1338,6 +1340,7 @@ Result<void> SceneRenderer::prepare(CommandList& cmd, const Frame& frame) {
         d.split_stp = m.split_stp || m.blend == Blend::Subtractive || m.blend == Blend::AddQuarter;
         d.all_stp = m.all_stp;
         d.casts_shadow = m.casts_shadow;
+        d.beam_holder = m.beam_holder;
         d.isolated = m.isolated;
         d.depth_reset = m.isolated && m.depth_reset;
         d.h = m.h;
@@ -1486,6 +1489,13 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
     const bool sun_map = !casters && view.lights.info[2] > 0.5f && view.sun_shadow;
     if (!casters) {
         frame_block.lights = view.lights;
+        if (vsb.light[0] == 1.0f && fs.flMode[0] > 0.5f) {
+            frame_block.lights.lamp = {1.0f, vsb.light[1], vsb.light[2], vsb.light[3]};
+            frame_block.lights.lamp_tint = vsb.tint;
+            frame_block.lights.lamp_far = vsb.far_color;
+            frame_block.lights.lamp_vec = vsb.light_vec;
+            frame_block.lights.lamp_pos = vsb.light_pos;
+        }
         // The tiles change only with the lights and the projection; a frame draws many items with the same ones.
         if (frame_block.lights.info[0] > 0.5f) {
             if (im.light_tiles_proj != water.proj || im.light_tiles_pos != view.lights.pos ||
@@ -1563,11 +1573,14 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
     }
     // w: texels drawn (0 all, 1 solid only, 2 STP only, 3 all as STP) plus 4 for an isolated model (item preview).
     float mirror_layer = 0.0f;  // 1 while the water's mirrored picture is added under it
+    // The posed mesh drawn is a flashlight holder's own body: u_mat2.w 2 for the frame's own beam, 3 + i for
+    // Frame::beams[i]; 0 otherwise.
+    float holder = 0.0f;
     auto material = [&](float blend, bool textured, TextureH tex, float texels = 0.0f, bool isolated = false,
                         bool is_water = false) {
         MatBlock m;
         m.mat = {blend, is_water ? 2.0f : (textured ? 1.0f : 0.0f), layer_id, texels + (isolated ? 4.0f : 0.0f)};
-        m.mat2[3] = is_water ? mirror_layer : 0.0f;
+        m.mat2[3] = is_water ? mirror_layer : holder;
         m.rt = rt;
         if (tex)
             if (auto it = im.mip_levels.find(tex.raw); it != im.mip_levels.end())
@@ -1689,6 +1702,12 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
         if (static_cast<std::size_t>(item) >= im.prelit_draws.size()) return Result<void>::ok();
         const PrelitDraw& d = im.prelit_draws[static_cast<std::size_t>(item)];
         if (d.count < 3 || (casters && (!d.casts_shadow || d.depth_reset))) return Result<void>::ok();
+        holder = 0.0f;
+        if (d.beam_holder != 0 && !d.isolated && !casters) {
+            if (d.beam_holder == frame.beam_holder) holder = 2.0f;
+            for (std::size_t i = 0; i < frame.beams.size() && i < kSceneBeams && holder == 0.0f; ++i)
+                if (frame.beams[i].holder == d.beam_holder) holder = 3.0f + static_cast<float>(i);
+        }
         // Shadow layers: the solid texels into the depth (alpha blending has none), the blended into the transmittance.
         if (layer == Layer::ShadowDepth && d.blend != Blend::Opaque && (d.all_stp || d.blend == Blend::Average))
             return Result<void>::ok();

@@ -156,10 +156,13 @@ public:
     std::int32_t projection_distance() override { return sh::math::geometry().screen_distance(); }
 
     fx::FacingProbe facing_probe() override {
-        // The lamp's beam, probed four units ahead; both lengths in the Q8 of the view matrix.
         const sh::world::AtmosphereState& env = sh::world::detail::g_atmosphere_state;
-        const sh::world::Vec3s16& dir = env.light_direction;
-        const sh::world::Vec3i32& at = env.light_position;
+        return probe_of(env.light_position, env.light_direction);
+    }
+
+    // The beam of a lamp at `at` (Q12) along `dir` (Q12), probed four units ahead; both lengths in the Q8 of the
+    // view matrix.
+    static fx::FacingProbe probe_of(const sh::world::Vec3i32& at, const sh::world::Vec3s16& dir) {
         const sh::camera::Matrix& ws = sh::camera::camera_host().world_screen();
         const sh::camera::Matrix m0 = sh::camera::world_screen_at(ws, sh::camera::Vec3{at.x, at.y, at.z});
         const sh::camera::Matrix m1 = sh::camera::world_screen_at(
@@ -360,6 +363,29 @@ void shLensFlareDraw(void) {
 }
 
 }  // extern "C"
+
+namespace sh::effects {
+
+void carried_light_flare(std::uint64_t key, const std::array<float, 3>& position, const std::array<float, 3>& axis,
+                         bool tinted) {
+    fx::WaterEffects* w = water();
+    if (w == nullptr) {
+        return;
+    }
+    // World units (256 a metre) and a unit axis to the Q12 of the flashlight's place and direction.
+    const sh::world::Vec3i32 at{static_cast<std::int32_t>(position[0] * 16.0f),
+                                static_cast<std::int32_t>(position[1] * 16.0f),
+                                static_cast<std::int32_t>(position[2] * 16.0f)};
+    const sh::world::Vec3s16 dir{static_cast<std::int16_t>(axis[0] * 4096.0f),
+                                 static_cast<std::int16_t>(axis[1] * 4096.0f),
+                                 static_cast<std::int16_t>(axis[2] * 4096.0f)};
+    WaterHostImpl host(w->params(), tinted);
+    constexpr std::int32_t kFullStrength = 4096;
+    w->lamp_flare(host, key, kFullStrength, fx::Vec3s{dir.x, dir.y, dir.z}, fx::Vec3{at.x, at.y, at.z},
+                  WaterHostImpl::probe_of(at, dir));
+}
+
+}  // namespace sh::effects
 
 // ---------------------------------------------------------------------------------------
 // The drain's water drops and ribbon (map1_s02, map1_s03; engine: water_stream.h). The maps' header

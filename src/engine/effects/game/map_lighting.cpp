@@ -234,6 +234,23 @@ void MapLighting::toggle_flashlight() {
     set_flashlight_toggle(mix_.flashlight_on == 1);
 }
 
+const LightRig& flashlight_rig() { return config().flashlight; }
+
+std::array<std::int16_t, 3> flashlight_room_color() {
+    const sg::EnvironmentPreset& p = sg::session().system.environment.transition[1].preset;
+    const sw::ColorScale light{g_PcFlashlightColorActive != 0, g_PcFlashlightColorR, g_PcFlashlightColorG,
+                               g_PcFlashlightColorB};
+    const sw::LightSetup s = sw::light_setup(p.light_mode, p.world_light_intensity, p.light_level_max,
+                                             {p.world_tint[0], p.world_tint[1], p.world_tint[2]}, 0, light, {});
+    return {s.light_color[0], s.light_color[1], s.light_color[2]};
+}
+
+bool flashlight_room_dark() {
+    const sg::EnvironmentMix& env = sg::session().system.environment;
+    return (env.transition[1].preset.flags & (1 << 1)) &&
+           ((env.transition[0].preset.flags & (1 << 0)) || (env.transition[1].preset.flags & (1 << 0)));
+}
+
 void MapLighting::use_flashlight_rig() { set_rig(config().flashlight); }
 void MapLighting::use_load_screen_rig() { set_rig(config().load_screen); }
 

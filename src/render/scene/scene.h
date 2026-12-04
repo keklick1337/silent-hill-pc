@@ -85,6 +85,15 @@ struct FrameLight {
     bool carried = false;
 };
 
+// A flashlight a script gave a character (sh.light.carry "flashlight") beside the frame's own beam, in world units:
+// the same beam by the same settings, without the shadow map, which the frame's own beam keeps.
+struct FrameBeam {
+    std::array<float, 3> position{0, 0, 0};
+    std::array<float, 3> direction{0, 0, 1};  // unit
+    int holder = 0;                           // PrelitMesh::beam_holder of the character that holds it
+};
+inline constexpr std::size_t kSceneBeams = 4;
+
 // The map's sun and sky for the modern lighting, daytime maps only (lights.json "sun" and "sky").
 struct FrameSun {
     bool on = false;
@@ -145,6 +154,7 @@ struct PrelitMesh {
     bool all_stp = false;
     float fade = 0;                           // 0..1: how much of the flashlight the mesh does not take
     bool casts_shadow = true;                 // into the flashlight shadow map
+    int beam_holder = 0;                      // a flashlight holder's own body (frame::State::beam_holder, RENDER.md 7.3)
     // An isolated model (the item previews of the inventory and the pickup screen): its own projection (the item
     // camera, not the world's), and neither the world fog nor the flashlight reach it.
     bool isolated = false;
@@ -194,6 +204,9 @@ struct Frame {
     float water_depth = 0;
     std::vector<FrameLight> lights;
     FrameSun sun;
+    // Whose body the frame's flashlight beam is held by (PrelitMesh::beam_holder), and the other flashlights.
+    int beam_holder = 1;
+    std::vector<FrameBeam> beams;
     // The falling snow and ash flakes drawn this frame: view xyz and radius (view units). Only particle_shadows
     // reads them.
     std::vector<std::array<float, 4>> flakes;
@@ -237,6 +250,19 @@ struct LightBlock {
     // Without the sun's shadow map the roofs the cells do not draw (lights.json "ceilings") still keep the sun out of
     // the rooms under them: per roof a corner and the two edges from it, as the ray tracer takes them.
     std::array<std::array<float, 4>, 3 * kSceneCeilings> ceilings{};
+    // The flashlights beside the frame's own beam (Frame::beams), all with the cone, range and colour of a flashlight
+    // seen from outside (the first-person view changes the player's own only).
+    std::array<float, 4> beam_info{};   // x: how many, y: inner cone cosine, z: outer cone cosine, w: range
+    std::array<float, 4> beam_color{};  // rgb, times the intensity
+    std::array<std::array<float, 4>, kSceneBeams> beam_pos{};  // xyz, w: the u_mat2.w of its holder's meshes
+    std::array<std::array<float, 4>, kSceneBeams> beam_dir{};  // xyz
+    // The frame's point light as scene.vert's SceneVs has it, for the same rule per pixel under the per-pixel
+    // flashlight (scene.frag LampColor); the scene renderer fills it.
+    std::array<float, 4> lamp{};       // x: 1 = per pixel, y: ambient, z: max intensity, w: falloff
+    std::array<float, 4> lamp_tint{};  // rgb 0..255, w: fog on
+    std::array<float, 4> lamp_far{};   // rgb 0..255
+    std::array<float, 4> lamp_vec{};   // view axes, direction times intensity (Q12)
+    std::array<float, 4> lamp_pos{};   // view space
 };
 
 // The PS1 frame state at the scene point: what the PS1 prims around the scene are drawn with.

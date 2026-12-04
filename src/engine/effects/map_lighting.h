@@ -9,6 +9,7 @@
 // gamedata/effects/map_lighting.json. Implemented in src/engine/effects/game/map_lighting.cpp (it drives the screen
 // tint and the light state set-up of the drawers).
 
+#include <array>
 #include <cstdint>
 
 #include "engine/game_state/session.h"
@@ -56,5 +57,14 @@ private:
 
 // The session's machine.
 inline MapLighting map_lighting() { return MapLighting(game::session().system.environment); }
+
+struct LightRig;
+// Where the flashlight sits on the player (effects/map_lighting.json "light_rigs").
+const LightRig& flashlight_rig();
+// The colour (Q12 per channel) the place gives a flashlight that is on, whether or not the player's is: what a
+// flashlight another character holds shines with.
+std::array<std::int16_t, 3> flashlight_room_color();
+// The place takes a flashlight's beam (the game's dark-room test, asked of the half the flashlight selects when on).
+bool flashlight_room_dark();
 
 }  // namespace sh::effects

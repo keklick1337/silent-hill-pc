@@ -2,10 +2,11 @@
 // Copyright 2026 Vladislav Tislenko (keklick1337)
 //
 // sh.light.carry(id, {slot=, bone=, position=, direction=, cone=, color=, intensity=, range=, radius=, shadows=,
-//                     gi=}) -> true | nil, err
+//                     gi=, flare=, flashlight=}) -> true | nil, err
 // sh.light.drop([id]) -> dropped
 // A light a character carries: it follows one bone of the character in `slot` (0 the player) until it is dropped or
 // the map changes. Metres and degrees, in the bone's own space (y down), as the lights of maps/<map>/lights.json.
+// With flashlight = true it is the player's flashlight on that character, and the slot alone is enough.
 
 #include "engine/script/bind_lights.h"
 
@@ -89,7 +90,11 @@ int l_carry(lua_State* L) {
         return fail(L, "bone is a bone index or a bone name of the player's skeleton");
     }
     lua_pop(L, 1);
+    light.own_bone = bone != LUA_TNIL;
 
+    light.own_position = lua_getfield(L, 2, "position") != LUA_TNIL;
+    light.own_direction = lua_getfield(L, 2, "direction") != LUA_TNIL;
+    lua_pop(L, 2);
     if (!triple_field(L, 2, "position", light.position)) return fail(L, "position is {x, y, z} in metres");
     if (!triple_field(L, 2, "direction", light.direction)) return fail(L, "direction is {x, y, z}");
     if (!triple_field(L, 2, "color", light.color)) return fail(L, "color is {r, g, b}");
@@ -126,8 +131,12 @@ int l_carry(lua_State* L) {
     if (light.range <= 0.0f || light.intensity < 0.0f || light.radius < 0.0f) {
         return fail(L, "range must be above 0, intensity and radius not negative");
     }
-    if (!flag_field(L, 2, "shadows", light.casts_shadows) || !flag_field(L, 2, "gi", light.gi)) {
-        return fail(L, "shadows and gi are true or false");
+    if (!flag_field(L, 2, "flashlight", light.flashlight)) return fail(L, "flashlight is true or false");
+    // A flashlight has the flashlight's flare unless the script takes it off.
+    light.flare = light.flashlight;
+    if (!flag_field(L, 2, "shadows", light.casts_shadows) || !flag_field(L, 2, "gi", light.gi) ||
+        !flag_field(L, 2, "flare", light.flare)) {
+        return fail(L, "shadows, gi and flare are true or false");
     }
     sw::carry_light(std::move(light));
     lua_pushboolean(L, 1);

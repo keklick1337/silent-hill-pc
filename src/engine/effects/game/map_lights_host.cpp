@@ -16,6 +16,7 @@
 
 #include "engine/camera/camera_types.h"
 #include "engine/camera/view_system.h"
+#include "engine/effects/map_lighting.h"
 #include "engine/effects/map_lighting_config.h"
 #include "engine/effects/map_lights.h"
 #include "engine/effects/named_effects_host.h"
@@ -26,8 +27,15 @@
 #include "engine/log/sh_log.h"
 #include "engine/mods/data_reload.h"
 #include "engine/world/carried_lights.h"
+#include "engine/world/screen_glow.h"
+#include "render/gpu/gpu_types.h"
 #include "render/gpu/render_state.h"
 #include "render/scene/scene.h"
+
+extern "C" {
+// 1 on the frames that drew the world (src/engine/app/loop/main_loop.cpp).
+extern int g_PcWorldDrawnThisFrame;
+}
 
 namespace {
 
@@ -249,29 +257,92 @@ sh::camera::FrameRecord* bones_of_slot(int slot, int* count) {
     return static_cast<sh::camera::FrameRecord*>(held.bone_coords);
 }
 
-// The lights the scripts gave characters to carry (sh.light.carry), each at its bone as the frame poses it.
+// A carried light where the frame poses it: world units, and the unit axis of its beam (`spot`).
+struct CarriedAt {
+    std::array<float, 3> position{};
+    std::array<float, 3> axis{};
+    bool spot = false;
+};
+
+// False while the character or the bone is not there. What the script left out of a flashlight's place is the
+// player's flashlight rig: its offset in its bone, its direction turned by the rig's direction bone.
+bool place_carried(const sh::world::CarriedLight& l, CarriedAt* at) {
+    int count = 0;
+    sh::camera::FrameRecord* bones = bones_of_slot(l.slot, &count);
+    if (bones == nullptr) return false;
+    const fx::LightRig& rig = fx::flashlight_rig();
+    const bool rigged = l.flashlight;
+    const int bone = rigged && !l.own_bone ? rig.bone : (l.bone >= 0 ? l.bone : fx::harry_bone_index(l.bone_name));
+    if (bone < 0 || bone >= count) return false;
+    std::array<float, 3> offset = l.position;
+    if (rigged && !l.own_position) {
+        for (std::size_t i = 0; i < 3; ++i) offset[i] = static_cast<float>(rig.position[i]) / 4096.0f;
+    }
+    at->axis = l.direction;
+    int axis_bone = bone;
+    if (rigged && !l.own_direction) {
+        const sh::world::LensFlare along = sh::world::lens_flare_get(0, 0, 1, rig.rotation);
+        for (std::size_t i = 0; i < 3; ++i) at->axis[i] = static_cast<float>(along.dir[i]) / 4096.0f;
+        if (rig.flare_bone >= 0 && rig.flare_bone < count) axis_bone = rig.flare_bone;
+    }
+    at->spot = at->axis[0] != 0.0f || at->axis[1] != 0.0f || at->axis[2] != 0.0f;
+    at->position = on_frame(bones + bone, offset, at->spot && axis_bone == bone ? &at->axis : nullptr);
+    if (at->spot && axis_bone != bone) on_frame(bones + axis_bone, {0.0f, 0.0f, 0.0f}, &at->axis);
+    if (at->spot) {
+        const float len = std::sqrt(at->axis[0] * at->axis[0] + at->axis[1] * at->axis[1] + at->axis[2] * at->axis[2]);
+        if (len <= 0.0f) return false;
+        for (float& a : at->axis) a /= len;
+    }
+    return !rigged || at->spot;
+}
+
+// The lights the scripts gave characters to carry (sh.light.carry), each at its bone as the frame poses it. A
+// flashlight among them is the frame's own beam while the player's is not shown, a beam beside it otherwise; where
+// the flashlight is not drawn per pixel (the Classic per-vertex one, a place that is not dark) it is a light like
+// the others, with the flashlight's cone and brightness.
 void describe_carried_lights(sh::scene::Frame& f) {
+    f.beams.clear();
+    f.beam_holder = 1;
+    const sh::render::Flashlight& player = sh::render::flashlight();
+    const bool world = g_PcWorldDrawnThisFrame != 0;
+    const bool beams = player.per_pixel != 0 && fx::flashlight_room_dark();
+    int holder = 1;  // the flashlights number their holders from 2, in the order of the list
     for (const sh::world::CarriedLight& l : sh::world::carried_lights()) {
-        int count = 0;
-        sh::camera::FrameRecord* bones = bones_of_slot(l.slot, &count);
-        const int bone = l.bone >= 0 ? l.bone : fx::harry_bone_index(l.bone_name);
-        if (bones == nullptr || bone < 0 || bone >= count) continue;
+        if (l.flashlight) ++holder;
+        CarriedAt at;
+        if (!place_carried(l, &at)) continue;
+        // The flare is a picture of the world: no frame without the world gets one (a menu over the game).
+        if (l.flare && at.spot && (l.flashlight || l.intensity > 0.0f) && world) {
+            fx::carried_light_flare(std::hash<std::string>{}(l.owner + '\n' + l.id), at.position, at.axis,
+                                    l.flashlight);
+        }
+        if (l.flashlight && beams) {
+            if (!world) continue;
+            if (fx::carried_beam_shown(at.position, at.axis)) {
+                f.beam_holder = holder;
+            } else {
+                f.beams.push_back({at.position, at.axis, holder});
+            }
+            continue;
+        }
         sh::scene::FrameLight out;
-        std::array<float, 3> axis = l.direction;
-        const bool spot = axis[0] != 0.0f || axis[1] != 0.0f || axis[2] != 0.0f;
-        out.position = on_frame(bones + bone, l.position, spot ? &axis : nullptr);
-        if (spot) {
-            const float len = std::sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
-            if (len <= 0.0f) continue;
-            for (float& a : axis) a /= len;
-            out.direction = axis;
-            out.shadow_axis = axis;
+        out.position = at.position;
+        if (at.spot) {
+            out.direction = at.axis;
+            out.shadow_axis = at.axis;
             out.cos_inner = std::cos(l.cone_inner * 3.14159265f / 180.0f);
             out.cos_outer = std::cos(l.cone_outer * 3.14159265f / 180.0f);
         }
         for (std::size_t i = 0; i < 3; ++i) out.color[i] = l.color[i] * l.intensity;
         out.range = l.range * kUnitsPerMetre;
         out.radius = l.radius * kUnitsPerMetre;
+        if (l.flashlight) {
+            // The Modern beam's cone, colour and reach by the player's settings (split_plan.cpp flashlight_block).
+            out.cos_inner = std::max(0.05f, 1.0f - player.size * (1.0f - player.inner_cos));
+            out.cos_outer = std::max(0.05f, 1.0f - player.size * (1.0f - sh::gpu::kModernOuterCos));
+            out.color = {1.00f * player.intensity, 0.95f * player.intensity, 0.85f * player.intensity};
+            out.range = player.range;
+        }
         out.near_clip = kHeldNearClip;
         out.casts_shadows = l.casts_shadows;
         out.gi = l.gi;
@@ -283,6 +354,17 @@ void describe_carried_lights(sh::scene::Frame& f) {
 }  // namespace
 
 namespace sh::effects {
+
+int carried_flashlight_holder(const void* bones) {
+    int holder = 1;
+    for (const sh::world::CarriedLight& l : sh::world::carried_lights()) {
+        if (!l.flashlight) continue;
+        ++holder;
+        int count = 0;
+        if (bones_of_slot(l.slot, &count) == bones) return holder;
+    }
+    return 0;
+}
 
 void describe_map_lights() {
     sh::scene::Frame& f = sh::scene::current_frame();

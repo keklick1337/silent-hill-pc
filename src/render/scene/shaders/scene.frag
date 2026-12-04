@@ -34,6 +34,7 @@ SH_VARYING(2) in vec3 v_viewpos;
 SH_VARYING(3) in float v_fog;
 SH_VARYING(4) flat in vec4 v_box;
 SH_VARYING(10) flat in vec4 v_seam;  // a seam line: xyz its face's normal (view space), w 1 (scene.vert)
+SH_VARYING(11) in vec4 v_lamp;       // the point light rule's normal (view space), w 1 where v_color came by it
 #ifdef SH_SCENE_EXACT_DEPTH
 SH_VARYING(5) in float v_depth;
 SH_VARYING(6) flat in vec2 v_setback;
@@ -78,7 +79,9 @@ SH_UBO(2) uniform SceneMaterial {
     vec4 u_rt;       // ray-traced results bound (native Vulkan): x flashlight shadow, y reflection (2: mirror rays,
                      // not only highlights), z bounce light
     vec4 u_mat2;     // x: mip levels of the texture (above 1 only for an upscaled one, texture_upscale), y and z: the
-                     // low and high 16 bits of the mask of the map lights that can reach the draw
+                     // low and high 16 bits of the mask of the map lights that can reach the draw, w: the water's
+                     // mirrored picture under it (1), or a flashlight holder's own body (2: of the frame's own
+                     // beam, 3 + i: of u_bPos[i])
 };
 
 // The frame's ray-traced results at this pixel (RENDER.md 2.2b): rgb, and in a the view z of the surface they were
@@ -138,6 +141,17 @@ SH_UBO(3) uniform SceneFrame {
     // of a tile's mask is light i, four tiles per entry.
     uvec4 u_lTiles[32];
     vec4 u_ceilings[24];  // per roof the cells do not draw: a corner and the two edges from it (lights.json "ceilings")
+    // The flashlights beside the frame's own (scene.h FrameBeam): lit only with it, by the same style.
+    vec4 u_bInfo;     // x: how many, y: inner cone cosine, z: outer cone cosine, w: range
+    vec4 u_bColor;    // rgb
+    vec4 u_bPos[4];   // xyz, w: the u_mat2.w of its holder's meshes
+    vec4 u_bDir[4];   // xyz
+    // The point light of scene.vert's rule (its SceneVs, view space), for the same rule per pixel (LampColor).
+    vec4 u_lamp;      // x: 1 = the rule is evaluated per pixel under the beam, y: ambient, z: max intensity, w: falloff
+    vec4 u_lampTint;  // rgb: tint 0..255, w: fog on
+    vec4 u_lampFar;   // rgb: far colour 0..255
+    vec4 u_lampVec;   // direction times intensity (Q12)
+    vec4 u_lampPos;
     // The water's picture (scene.h WaterPicture): 32 x 32 PS1 colour words, two a uint, that the water reads as its
     // 15-bit texels.
     uvec4 u_owWords[128];
@@ -811,6 +825,59 @@ vec3 SurfaceNormal(vec3 p) {
     return N;
 }
 
+// scene.vert's point light rule (SceneVertexColor, mode 1) at the pixel p with the rule's normal n: the colour a vertex
+// here would get. The rule is far from linear over a large face (the ground behind the lamp, a wall the beam's edge
+// crosses), so interpolated from the corners it moves by triangles as the lamp does; its terms are continuous here,
+// without the rounding to whole steps.
+vec3 LampShade(float inten) {
+    if (u_lampTint.w > 0.5) return min(u_lampTint.rgb * inten / 128.0, vec3(255.0)) / 128.0;
+    // The rule's step at 8 (black below it) over one unit of intensity.
+    return mix(u_lampFar.rgb, u_lampTint.rgb, inten * 32.0 / 4096.0) * clamp(inten - 7.0, 0.0, 1.0) / 128.0;
+}
+
+// `ambient` is the rule without the lamp (the place's own light); `full` the rule with it.
+void LampColors(vec3 p, vec3 n, out vec3 full, out vec3 ambient) {
+    if (dot(n, n) > 1e-12) n = normalize(n);
+    vec3 d = p - u_lampPos.xyz;
+    float sz = clamp(dot(d, d) / 4096.0, 0.0, 65535.0);
+    float q = sz <= 8.0 ? 131071.0 : min(16.0 * 65536.0 / sz, 131071.0);
+    float sx = clamp(dot(u_lampVec.xyz, d) / 4096.0 * q / 65536.0, 0.0, 2047.0);
+    float sy = clamp(dot(n, d) * q / 65536.0, 0.0, 2047.0);
+    float dp = clamp(u_lamp.w * q / 4096.0, 0.0, 4096.0);
+    float a1 = max((sx * sy + sy * dp / 16.0) / 32.0 - 16.0, 0.0);
+    float a2 = min(sx / 2.0 + dp / 4.0, 48.0);
+    full = LampShade(min(a1 + u_lamp.y / 32.0 + a2, u_lamp.z));
+    ambient = LampShade(min(u_lamp.y / 32.0, u_lamp.z));
+}
+
+// How much of a flashlight at `pos` shining along `dirRaw` reaches p: the cone (its inner and outer cosines), the
+// falloff over `range` and the face term of the flashlight's style (u_flMode.y). L and d are the way from p to the
+// light. Every flashlight of the frame goes through here.
+float BeamReach(vec3 p, vec3 pos, vec3 dirRaw, float innerCos, float outerCos, float range, bool held, out vec3 L,
+                out float d) {
+    bool classic = u_flMode.y > 0.5;
+    vec3 dir = (dot(dirRaw, dirRaw) > 1e-12) ? normalize(dirRaw) : vec3(0.0, 0.0, 1.0);
+    vec3 origin = classic ? (pos - dir * 39.0) : pos;
+    L = origin - p;
+    d = length(L);
+    L /= max(d, 0.0001);
+    if (classic) {
+        float cone = smoothstep(outerCos, innerCos, dot(-L, dir));
+        cone = cone * (2.0 - cone);
+        float ad = d * 2.0;
+        float inv = 1.0 / max(ad, 1.0);
+        float lit = max(0.0, 134217728.0 * inv * inv - 16.0);
+        // The holder's own body (`held`) lies within the shadow's near clip, so nothing shades what of it is turned
+        // away from the lamp inside its chest, and it took the whole beam: the face from 0.3 m. As in the console's
+        // rule (section 6.3), its faces take that part by how they face the light, and the near term whole.
+        if (held) lit *= max(dot(SurfaceNormal(p), L), 0.0);
+        float atten = clamp((lit + min(48.0, 32768.0 * inv)) / 255.0, 0.0, 1.0);
+        return cone * atten * (1.0 - smoothstep(range * 0.9, range, ad));
+    }
+    return ModernCone(dot(-L, dir), outerCos, innerCos) * ModernTurn(dot(SurfaceNormal(p), L)) *
+           ModernFalloff(d, range);
+}
+
 void main() {
 #ifdef SH_SCENE_EXACT_DEPTH
     // The surface's own depth at this point (scene.vert v_depth): the rasterised one is interpolated along the screen
@@ -890,43 +957,49 @@ void main() {
     if (u_flMode.x > 0.5 && !isolated) {
         vec3 p = v_viewpos;
         bool classic = u_flMode.y > 0.5;
+        // The console's light under the beam is the same lamp's: per pixel too, so nothing of it steps by polygons.
+        bool lampHere = u_lamp.x > 0.5 && v_lamp.w > 0.5 && !water;
+        // The lamp's share of that light: it is the beam's, so it stays inside the cone and under its shadow. Around
+        // and behind the holder it was a second, shadowless light that washed the beam's shadows out.
+        vec3 lampOwn = vec3(0.0);
         {
+            if (beamLit && lampHere) {
+                vec3 lf, la;
+                LampColors(p, v_lamp.xyz, lf, la);
+                rgb = min(albedo * la, vec3(1.0));
+                lampOwn = max(min(albedo * lf, vec3(1.0)) - rgb, vec3(0.0)) * (classic ? 0.72 : 0.15);
+            }
             if (beamLit) rgb *= classic ? 0.72 : 0.15;
 #else
     if (u_flMode.x > 0.5 && !toBlack && !isolated) {
         vec3 p = v_viewpos;
         bool classic = u_flMode.y > 0.5;
+        // The console's light under the beam is the same lamp's: per pixel too, so nothing of it steps by polygons.
+        bool lampHere = u_lamp.x > 0.5 && v_lamp.w > 0.5 && !water;
+        // The lamp's share of that light: it is the beam's, so it stays inside the cone and under its shadow. Around
+        // and behind the holder it was a second, shadowless light that washed the beam's shadows out.
+        vec3 lampOwn = vec3(0.0);
         if (p.z > 0.0) {
+            if (lampHere) {
+                vec3 lf, la;
+                LampColors(p, v_lamp.xyz, lf, la);
+                rgb = min(albedo * la, vec3(1.0));
+                lampOwn = max(min(albedo * lf, vec3(1.0)) - rgb, vec3(0.0)) * (classic ? 0.72 : 0.15);
+            }
             rgb *= classic ? 0.72 : 0.15;
 #endif
-            vec3 dirRaw = u_flDir.xyz;
-            vec3 dir = (dot(dirRaw, dirRaw) > 1e-12) ? normalize(dirRaw) : vec3(0.0, 0.0, 1.0);
-            vec3 origin = classic ? (u_flPos.xyz - dir * 39.0) : u_flPos.xyz;
-            vec3 L = origin - p;
-            float d = length(L);
-            L /= max(d, 0.0001);
-            float cone = smoothstep(u_flDir.w, u_flPos.w, dot(-L, dir));
-            float ndl = 1.0;
-            float atten;
-            if (classic) {
-                cone = cone * (2.0 - cone);
-                float ad = d * 2.0;
-                float inv = 1.0 / max(ad, 1.0);
-                atten = max(0.0, 134217728.0 * inv * inv - 16.0) + min(48.0, 32768.0 * inv);
-                atten = clamp(atten / 255.0, 0.0, 1.0);
-                atten *= 1.0 - smoothstep(u_flMode.w * 0.9, u_flMode.w, ad);
-            } else {
-                cone = ModernCone(dot(-L, dir), u_flDir.w, u_flPos.w);
-                vec3 N = SurfaceNormal(p);
-                ndl = ModernTurn(dot(N, L));
-                atten = ModernFalloff(d, u_flMode.w);
-            }
+            vec3 L;
+            float d;
+            float reach = BeamReach(p, u_flPos.xyz, u_flDir.xyz, u_flPos.w, u_flDir.w, u_flMode.w,
+                                    u_mat2.w > 1.5 && u_mat2.w < 2.5 && !water, L, d);
             vec3 shadow = vec3(1.0);
+            // The lamp's console light reaches past the beam's own range and takes the same shadow there.
+            bool lampLit = max(lampOwn.r, max(lampOwn.g, lampOwn.b)) > 0.002;
             // The ray-traced shadow where it was traced for this surface; the shadow map elsewhere.
             vec4 rts = u_rt.x > 0.5 ? RtAt(s_rtShadow) : vec4(0.0);
 #ifdef SH_SCENE_QUAD
             bool rtHere = RtHere(rts);
-            if (u_prog.w > 0.5 && QuadAny(beamLit && !rtHere && cone * atten * ndl > 0.001)) {
+            if (u_prog.w > 0.5 && QuadAny(beamLit && !rtHere && (reach > 0.001 || lampLit))) {
                 vec3 s = FlashlightShadowQuad(p, L, d);
                 if (!rtHere) shadow = s;
             }
@@ -936,17 +1009,31 @@ void main() {
                 shadow = rts.rgb;
             // Most of the frame lies outside the beam: the filter is only paid where its result can show (the
             // light left is under half an 8-bit step; the derivatives of the pixels on that border do not matter).
-            else if (u_prog.w > 0.5 && cone * atten * ndl > 0.001)
+            else if (u_prog.w > 0.5 && (reach > 0.001 || lampLit))
                 shadow = FlashlightShadow(p, L, d);
 #endif
-            if (u_lInfo.w > 0.5 && u_sunMap.w > 0.5 && cone * atten * ndl > 0.001)
+            if (u_lInfo.w > 0.5 && u_sunMap.w > 0.5 && reach > 0.001)
                 shadow *= FlakeShadow(p, L, d, kLightRadius / max(d, 1.0));
+            // The frame's other flashlights (a light a script gave a character, sh.light.carry): the same beam, each
+            // a lamp of its own, so their light adds. The shadow map is the first one's, so these have none.
+            int others = int(u_bInfo.x + 0.5);
+            float beams = 0.0;
+            for (int i = 0; i < others; ++i) {
+                vec3 bl;
+                float bd;
+                beams += BeamReach(p, u_bPos[i].xyz, u_bDir[i].xyz, u_bInfo.y, u_bInfo.z, u_bInfo.w,
+                                   abs(u_mat2.w - u_bPos[i].w) < 0.5 && !water, bl, bd);
+            }
+            vec3 beam = albedo * (u_flColor.rgb * reach * shadow + u_bColor.rgb * beams) *
+                        (1.0 - clamp(v_color.a, 0.0, 1.0));
+            vec3 flAxis = dot(u_flDir.xyz, u_flDir.xyz) > 1e-12 ? normalize(u_flDir.xyz) : vec3(0.0, 0.0, 1.0);
+            float inCone = smoothstep(u_flDir.w, u_flPos.w, dot(-L, flAxis));
+            beam += lampOwn * inCone * (2.0 - inCone) * shadow;
 #ifdef SH_SCENE_QUAD
-            if (beamLit)
-                rgb += albedo * u_flColor.rgb * (cone * atten * ndl) * shadow * (1.0 - clamp(v_color.a, 0.0, 1.0));
+            if (beamLit) rgb += beam;
             if (beamLit && u_flMode.z > 0.5) {
 #else
-            rgb += albedo * u_flColor.rgb * (cone * atten * ndl) * shadow * (1.0 - clamp(v_color.a, 0.0, 1.0));
+            rgb += beam;
             if (u_flMode.z > 0.5) {
 #endif
                 float pk = max(rgb.r, max(rgb.g, rgb.b));

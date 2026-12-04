@@ -70,6 +70,9 @@ SH_VARYING(6) flat out vec2 v_setback;
 // A seam line (u_seam.w != 0, 6.5): xyz the normal of the face its edge belongs to (view space), w 1; 0 elsewhere. A
 // line has no width to take the normal from its derivatives, as a triangle's pixel does (scene.frag SurfaceNormal).
 SH_VARYING(10) flat out vec4 v_seam;
+// The point light's rule again per pixel (scene.frag LampColor): xyz the normal the rule takes (view space), w 1 where
+// the colour came by that rule, 0 elsewhere.
+SH_VARYING(11) out vec4 v_lamp;
 #endif
 
 #ifdef SH_SCENE_PN
@@ -151,6 +154,14 @@ vec4 SceneVertexColor(vec3 v, vec3 normal, vec4 color) {
     return outColor;
 }
 
+// v_lamp of a vertex with this normal.
+vec4 SceneLampNormal(vec3 normal) {
+    if (int(u_light.x + 0.5) != 1) return vec4(0.0);
+    vec3 n = mat3(u_modelView) * normal;
+    if (u_seam.z > 0.0) n *= u_seam.z;
+    return vec4(n, 1.0);
+}
+
 float SceneVertexFog(vec3 v) {
     return (u_fogRampP.x > 0.5 && v.z > 0.0) ? clamp(FogByteAtZ(v.z) / 127.0, 0.0, 1.0) : 0.0;
 }
@@ -188,6 +199,7 @@ void main() {
     v_uv = a_uv;
     v_box = a_box;
     v_color = SceneVertexColor(v, a_normal, a_color);
+    v_lamp = SceneLampNormal(a_normal);
     v_fog = SceneVertexFog(v);
     v_setback = SceneSetback();
     vec3 seamNormal = mat3(u_modelView) * a_normal;

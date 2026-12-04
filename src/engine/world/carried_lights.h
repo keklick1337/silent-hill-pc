@@ -32,6 +32,14 @@ struct CarriedLight {
     float radius = 0.03f;  // metres: the emitter's size (shadow softness)
     bool casts_shadows = true;
     bool gi = true;
+    bool flare = false;  // a spot light shows the lens flare of the flashlight at its place
+    // A flashlight as the player's: the beam, its shadows and its flare are the flashlight's own, by the player's
+    // settings, and the cone, colour, intensity and range above are not read. What the script did not give of the
+    // bone, the position and the direction is the player's flashlight rig (effects/map_lighting.json).
+    bool flashlight = false;
+    bool own_bone = false;
+    bool own_position = false;
+    bool own_direction = false;
 };
 
 // Gives (or replaces) the light `id` of `owner`.

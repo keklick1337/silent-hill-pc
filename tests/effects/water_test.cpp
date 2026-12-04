@@ -111,6 +111,29 @@ SH_TEST(water_flare_ramps_and_draws) {
     SH_CHECK(fx.state().level == 0 && host.prims.size() == 3);
 }
 
+SH_TEST(water_lamp_flare_keeps_its_own_level) {
+    WaterEffects fx(base_params());
+    FakeHost host;
+    host.view.screen = Vec3{10, -20, 3000};
+    host.view.altitude = 1200;
+
+    // Drawn at once, half way to the target the flashlight would have, and the flashlight's state stays as it was.
+    fx.lamp_flare(host, 7, 4096, Vec3s{}, Vec3{}, FacingProbe{200, 100});
+    const std::int16_t target = static_cast<std::int16_t>(fx.flare_target(4096, 3000, 1200));
+    SH_CHECK(fx.lamp_level(7) == target / 2 && host.prims.size() == 3 + 16 + 3);
+    SH_CHECK(!fx.state().flare_seen && fx.state().level == 0);
+
+    // A lamp that skipped a frame starts again from nothing; a suppressed flare draws nothing.
+    fx.end_frame(host);
+    SH_CHECK(fx.lamp_level(7) == target / 2);
+    fx.end_frame(host);
+    SH_CHECK(fx.lamp_level(7) == 0);
+    host.prims.clear();
+    fx.set_flare_suppressed(true);
+    fx.lamp_flare(host, 7, 4096, Vec3s{}, Vec3{}, FacingProbe{200, 100});
+    SH_CHECK(host.prims.empty() && fx.lamp_level(7) == 0);
+}
+
 SH_TEST(water_surface_scrolls_in_a_zone) {
     WaterEffects fx(base_params());
     FakeHost host;

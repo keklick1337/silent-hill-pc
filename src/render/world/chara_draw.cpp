@@ -4,11 +4,13 @@
 
 #include <cstdint>
 #include <cstdlib>
+#include <iterator>
 
 #include "engine/camera/camera_config.h"
 #include "engine/camera/camera_driver.h"
 #include "engine/camera/camera_host.h"
 #include "engine/camera/view_system.h"
+#include "engine/effects/map_lights.h"
 #include "engine/game_state/session.h"
 #include "engine/math/precise_capture.h"
 #include "engine/world/world_atmosphere.h"
@@ -58,6 +60,19 @@ bool hide_player_head(int chara) {
     // Only while that camera is the view: a scene's own shot shows all of him.
     return s.game.game_state == sh::game::game_state::kInGame &&
            s.system.flow.sys_state == sh::game::sys_state::kGameplay && g_PcAltCamApplied != 0;
+}
+
+// The flashlight the character posed by `bones` holds (frame::State::beam_holder): one a script gave it, else the
+// game's light when the bones are the player's and the light hangs on one of them.
+int holds_light(const void* bones) {
+    if (const int carried = sh::effects::carried_flashlight_holder(bones)) return carried;
+    const sh::game::SystemBlock& s = sh::game::session().system;
+    const auto& own = s.characters.player_bones;
+    const auto at = reinterpret_cast<std::uintptr_t>(s.light_bone);
+    return bones == static_cast<const void*>(&own[0]) && at >= reinterpret_cast<std::uintptr_t>(&own[0]) &&
+                   at < reinterpret_cast<std::uintptr_t>(&own[0] + std::size(own))
+               ? 1
+               : 0;
 }
 
 // smooth_models: the root's unrounded position, from whichever character owns these bones.
@@ -118,10 +133,12 @@ extern "C" void WorldGfx_CharaModelDraw(std::int32_t chara, void* bones, std::in
     // otherwise relight a character the game has faded out (a Larval Stalker's vanish).
     sh::frame::state().no_shadow_cast = chara == kPlayerChara && sh::render::flashlight().shadow_player == 0;
     sh::frame::state().chara_fade = static_cast<float>(timer) / 4096.0f;
+    sh::frame::state().beam_holder = holds_light(bones);
     smooth_root(chara, bones);
     Pc_GltfChara_Draw(skeleton, bones, nullptr, shift, g_PcHideHarryFpsBody);
     g_PcHideHarryFpsBody = 0;
     sh::frame::state().no_shadow_cast = false;
+    sh::frame::state().beam_holder = 0;
     sh::frame::state().chara_fade = 0.0f;
 
     if (timer != 0) {

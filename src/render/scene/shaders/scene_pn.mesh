@@ -29,6 +29,7 @@ layout(location = 4) flat out vec4 v_box[];
 layout(location = 5) out float v_depth[];
 layout(location = 6) flat out vec2 v_setback[];
 layout(location = 10) flat out vec4 v_seam[];  // scene.vert: never a seam line
+layout(location = 11) out vec4 v_lamp[];
 
 // Grid point (i, j) of a level-n triangle: i steps towards corner 1, j towards corner 2.
 uint GridIndex(uint i, uint j, uint n) { return j * (n + 1u) - (j * (j - 1u)) / 2u + i; }
@@ -45,6 +46,7 @@ void main() {
     vec4 nrm[3];
     vec2 uv[3];
     vec4 col[3];
+    vec4 lamp[3];
     float fog[3];
     for (int k = 0; k < 3; ++k) {
         uint v = idx[k];
@@ -53,6 +55,7 @@ void main() {
         uv[k] = vec2(VertexFloat(v, 6u), VertexFloat(v, 7u));
         vec3 normal = vec3(VertexFloat(v, 3u), VertexFloat(v, 4u), VertexFloat(v, 5u));
         col[k] = SceneVertexColor(pos[k], normal, unpackUnorm4x8(vertex_word[v * kVertexWords + 8u]));
+        lamp[k] = SceneLampNormal(normal);
         fog[k] = SceneVertexFog(pos[k]);
     }
     vec4 box = vec4(VertexFloat(idx[0], 9u), VertexFloat(idx[0], 10u), VertexFloat(idx[0], 11u),
@@ -73,6 +76,7 @@ void main() {
         v_viewpos[k] = v;
         v_uv[k] = t.x * uv[0] + t.y * uv[1] + t.z * uv[2];
         v_color[k] = t.x * col[0] + t.y * col[1] + t.z * col[2];
+        v_lamp[k] = t.x * lamp[0] + t.y * lamp[1] + t.z * lamp[2];
         v_fog[k] = t.x * fog[0] + t.y * fog[1] + t.z * fog[2];
         v_box[k] = box;
         v_setback[k] = setback;
