@@ -5,6 +5,7 @@
 
 #include "engine/app/loop/frame_loop.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdlib>
@@ -117,6 +118,12 @@ bool s_free_rate = false;
 // still to run, without a present, to make up a frame that took longer.
 int s_usual_vblanks = 0;
 int s_updates_owed = 0;
+// A demo's recorded frame lasts several vertical blanks. When frames come faster than that, the ones before the
+// next recorded frame is due only present (the scene blended between the last two updates, as in play above the
+// blank rate); the updates, their steps and their recorded input stay those of the recording.
+bool s_demo_between = false;  // frames come faster than the demo's updates
+bool s_demo_waits = false;    // the coming frame only presents
+int s_demo_blanks = 0;        // vertical blanks since the update on screen was due
 // The longest stall made up, in vertical blanks.
 constexpr int kMadeUpVBlanks = 8;
 
@@ -281,21 +288,47 @@ void write_back(sh::game::PadState& c, const PadState& s) {
 
 }  // namespace
 
+FpsChoice fps_choice(bool menu) {
+    FpsChoice fps;
+    fps.locked_refresh = (g_PcConfig.vsync != 0 && g_PcConfig.refreshRate > 0) ? g_PcConfig.refreshRate : 0;
+    fps.uncapped = g_DebugUnlockFps || g_PcConfig.fpsCap == 0;
+    fps.cap = g_PcConfig.fpsCap;
+    fps.menu = menu;
+    fps.display_paced = display_paces_frames();
+    return fps;
+}
+
+// The vertical blanks a recorded frame of the demo stays on screen.
+int demo_frame_blanks() {
+    return std::max(sh::gameflow::demo_player().present_interval(), static_cast<int>(frame_interval_vblanks()));
+}
+
 void pace_demo_frame() {
     PlatformPacerHost host;
     sh::gameflow::demo_player().update_present_interval();
-    frame_vblanks() = pacer().demo_frame(host, sh::gameflow::demo_player().present_interval(), frame_interval_vblanks());
+    const FpsChoice fps = fps_choice(false);
+    const int target = pacer().target_fps(fps);
+    // Only the demo's play itself: its loading screens keep their one frame a blank. The replay clock and
+    // fast-forward run the recorded frames one after another.
+    s_demo_between = state_is(gs::GameState::InGame) &&
+                     (target <= 0 || target * demo_frame_blanks() > kVBlanksPerSecond) &&
+                     !sh::timing::virtual_time::active() && !g_skipSwapInterval && !g_PcFastForward;
+    s_free_rate = s_demo_between;
+    s_usual_vblanks = 0;
+    if (!s_demo_between) {
+        s_demo_blanks = 0;
+        frame_vblanks() =
+            pacer().demo_frame(host, sh::gameflow::demo_player().present_interval(), frame_interval_vblanks());
+        return;
+    }
+    s_demo_blanks += pacer().capped_frame(host, false, true, 0, fps);
+    frame_vblanks() = s_demo_blanks;
 }
 
 void pace_frame() {
     PlatformPacerHost host;
     const bool unlocked = screen_unlocked();
-    FpsChoice fps;
-    fps.locked_refresh = (g_PcConfig.vsync != 0 && g_PcConfig.refreshRate > 0) ? g_PcConfig.refreshRate : 0;
-    fps.uncapped = g_DebugUnlockFps || g_PcConfig.fpsCap == 0;
-    fps.cap = g_PcConfig.fpsCap;
-    fps.menu = unlocked;
-    fps.display_paced = display_paces_frames();
+    const FpsChoice fps = fps_choice(unlocked);
     const int target = pacer().target_fps(fps);
     // A map event's scene runs outside Gameplay. Above 60 it presents between its updates like gameplay; at or
     // below 60 it keeps the one-blank frame, so its updates do not change with the cap.
@@ -318,6 +351,21 @@ void pace_frame() {
 
 void clock_demo_frame() {
     const int interval = sh::gameflow::demo_player().present_interval();
+    s_demo_waits = false;
+    if (s_demo_between) {
+        const int due = demo_frame_blanks();
+        s_demo_waits = s_demo_blanks < due;
+        if (s_demo_waits) {
+            // No game time passes until the next recorded frame is due.
+            frame_uncapped_vblanks() = 0;
+            frame_vblanks() = interval;
+            s_step = FrameStep{};
+            return;
+        }
+        frame_vblanks() = s_demo_blanks;
+        // A frame longer than the recorded one is not made up: the demo runs late, as it always did.
+        s_demo_blanks = s_demo_blanks - due < due ? s_demo_blanks - due : 0;
+    }
     frame_uncapped_vblanks() = frame_vblanks();
     frame_vblanks() = interval;
     s_step = clock().demo_step(interval, frame_uncapped_vblanks());
@@ -379,8 +427,8 @@ void clock_commit() {
     t.game_frame_vblanks = split ? frame_interval_vblanks() : 1;
     gate_tick30(t);
     // The virtual clock of a replay ticks a blank per frame: it has no frame between two blanks.
-    t.render_only_next =
-        (s_free_rate && !demo && !held && step.delta == 0 && !sh::timing::virtual_time::active()) ? 1 : 0;
+    t.render_only_next = demo ? (s_demo_waits ? 1 : 0)
+                         : (s_free_rate && !held && step.delta == 0 && !sh::timing::virtual_time::active()) ? 1 : 0;
 }
 
 bool in_play() { return player_in_control(); }

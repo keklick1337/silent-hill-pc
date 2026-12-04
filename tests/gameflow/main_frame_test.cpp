@@ -656,6 +656,28 @@ SH_TEST(main_frame_render_only_frame_updates_nothing) {
     SH_CHECK(w.log.find("render_only") == std::string::npos);
 }
 
+// In a demo such a frame asks the demo's own pacer and clock, which tell when the next recorded frame is due.
+SH_TEST(main_frame_render_only_frame_in_a_demo) {
+    World w(3);
+    NewHost host(w);
+    gf::MainFrame frame(host, gf::MainFrameRules::builtin());
+    frame.startup();
+    w.game_state = kInGame;
+    w.frozen = true;
+    w.demo = true;
+    w.log.clear();
+    host.between = true;
+    SH_CHECK(frame.run());
+    const std::string between = w.log;
+    const std::size_t pace = between.find("pace_demo_frame");
+    const std::size_t clock = between.find("clock_demo_frame");
+    const std::size_t commit = between.find("clock_commit");
+    const std::size_t again = between.find("render_only_present");
+    SH_CHECK(pace != std::string::npos && pace < clock && clock < commit && commit < again);
+    for (const char* absent : {"update_game_state", "demo_update", "demo_pad", "pace_frame", "clock_line_frame"})
+        SH_CHECK(between.find(absent) == std::string::npos);
+}
+
 // A frame that took several times its usual blanks: whole updates one after another, each with
 // its hooks and its own pad read, and one pace and present after the last.
 SH_TEST(main_frame_owed_updates_run_before_one_present) {

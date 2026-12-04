@@ -183,10 +183,15 @@ void MainFrame::run_render_only() {
     host_.mark(FrameMarkPoint::UpdateStart);
     host_.mark(FrameMarkPoint::UpdateEnd);
     host_.mark(FrameMarkPoint::FilesEnd);
-    host_.pace_frame();
-    host_.clock_credit_vblanks();
-    host_.profile_sample();
-    host_.clock_line_frame();
+    if (host_.demo_active()) {
+        host_.pace_demo_frame();
+        host_.clock_demo_frame();
+    } else {
+        host_.pace_frame();
+        host_.clock_credit_vblanks();
+        host_.profile_sample();
+        host_.clock_line_frame();
+    }
     host_.clock_commit();
     host_.mark(FrameMarkPoint::SwapEnd);
     host_.render_only_present();
