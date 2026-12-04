@@ -14,7 +14,7 @@
     "map4_s01.i_saw_you_go_in": "{wait1 2.8}我看見你走進這裡，\n就跟了過來。",
     "map4_s01.i_couldnt_get_out": "{wait1 1.8}我沒辦法出去。",
     "map4_s01.all_the_roads_out_of": "{wait1 2.0}離開小鎮的路全都斷了。",
-    "map4_s01.cars_have_completely_stopped": "{wait1 2.2}車子全都完全拋錨了。",
+    "map4_s01.cars_have_completely_stopped": "{wait1 2.2}車子全都拋錨了。。",
     "map4_s01.the_phones_and_radios_are": "{wait1 2.4}電話和無線電也還是不通。{end}",
     "map4_s01.what_about_my_daughter_did": "{wait1 2.7}我女兒呢？\n妳見到她了嗎？",
     "map4_s01.i_did_see_a_girl": "{wait1 1.9}我確實有看到一個女孩。",
@@ -89,11 +89,11 @@
     "map4_s01.harry_are_you_ok": "{wait 4.2}哈利？\n你沒事吧？{end}",
     "map4_s01.harry_3": "{wait 1.0}哈利？{end}",
     "map4_s01.harry_4": "{wait 2.3}哈利？{end}",
-    "map4_s01.there_is_a_trace_on": "地上有櫃子\n被人移動過的痕跡。",
+    "map4_s01.there_is_a_trace_on": "地上有櫃子\n移動過的痕跡。",
     "map4_s01.do_you_want_to_push": "要推動櫃子嗎？{choice 4}",
     "map4_s01.was_that_another_dream": "{wait 2.0}剛才那又是一場夢嗎？{end}",
     "map4_s01.did_i_pass_out_again": "{wait 2.0}我又昏過去了？{end}",
-    "map4_s01.i_dont_want_to_think": "{wait 2.0}我不願意這麼想，",
+    "map4_s01.i_dont_want_to_think": "{wait 2.0}我不想這麼想，",
     "map4_s01.but_maybe_this_is_all": "{wait 3.0}但這一切也許\n都只是我腦袋裡的幻象。",
     "map4_s01.i_could_have_had_a": "{wait 4.0}也許我其實出了車禍，\n現在正昏迷不醒地\n躺在醫院的病床上……",
     "map4_s01.i_dont_know_whats_real": "{wait 2.0}我已經分不清\n什麼才是真實了……{end}",
@@ -105,7 +105,7 @@
     "map4_s01.there_is_an_axe_take": "這裡有一把{color 2}斧頭{/color}。\n要拿嗎？{choice 4}",
     "map4_s01.there_is_a_clock_nothing": "這裡有座鐘。\n沒什麼特別的。{end}",
     "map4_s01.no_need_to_go_back": "沒必要回去。{end}",
-    "map4_s01.none_of_this_stuff_is": "這些東西都派不上用場。{end}",
+    "map4_s01.none_of_this_stuff_is": "這些東西都沒什麼用。{end}",
     "map4_s01.looks_like_an_altar_wonder": "看起來像個祭壇。\n不知道供奉的是什麼？{end}"
   }
 }

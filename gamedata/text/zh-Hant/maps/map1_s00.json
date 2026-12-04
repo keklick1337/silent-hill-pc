@@ -27,7 +27,7 @@
     "map1_s00.nothing_special_is_written": "沒寫什麼特別的東西。{end}",
     "map1_s00.nothing_useful_in_the_desk": "抽屜裡沒什麼有用的東西。{end}",
     "map1_s00.there_is_a_school_map": "{hires}這裡有一張{color 5}學校地圖{/color}。\n要拿嗎？{choice 4}",
-    "map1_s00.moore_ranaldo_gordon_this_must": "摩爾、拉納爾多、戈登……\n這應該是教師名單。{end}",
+    "map1_s00.moore_ranaldo_gordon_this_must": "摩爾、拉納爾多、戈登……\n這一定是教師名單。{end}",
     "map1_s00.nothing_inside": "裡面什麼都沒有。{end}"
   }
 }

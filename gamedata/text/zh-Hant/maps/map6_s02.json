@@ -6,7 +6,7 @@
   "strings": {
     "map6_s02.msg15": "{wait 1.0}...!{end}",
     "map6_s02.wait": "{wait 1.0}等等！{end}",
-    "map6_s02.damn_i_was_too_late": "{wait 1.7}該死！\n我太晚來了……{end}",
+    "map6_s02.damn_i_was_too_late": "{wait 1.7}該死！\n我來晚了一步……{end}",
     "map6_s02.sorry": "{wait 1.5}抱歉……",
     "map6_s02.ah": "{wait 0.6}啊……",
     "map6_s02.msg20": "{wait 1.5} ",

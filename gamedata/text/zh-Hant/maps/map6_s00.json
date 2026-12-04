@@ -14,7 +14,7 @@
     "map6_s00.i_dont_like_this_feeling": "{wait1 6.0}我不喜歡這種感覺。\n就像有什麼壞事\n即將發生……",
     "map6_s00.no_doubt_something_terrible_is": "{wait1 4.0}毫無疑問，有什麼\n可怕的事情正在發生……{end}",
     "map6_s00.the_cover_has_been_removed": "蓋子被移開了……",
-    "map6_s00.could_cybil_have_gotten_to": "西比爾難道是從這裡到達遊樂園的嗎？{end}",
+    "map6_s00.could_cybil_have_gotten_to": "西比爾難道是從這裡去遊樂園的嗎？{end}",
     "map6_s00.lake_side_amusement_park": "{color 3}湖畔遊樂園{end}"
   }
 }

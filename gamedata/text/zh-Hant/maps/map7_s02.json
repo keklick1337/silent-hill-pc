@@ -134,7 +134,7 @@
     "map7_s02.a_childs_drawings_are": "孩子畫的畫散落在地上。{end}",
     "map7_s02.nothing_unusual": "沒什麼異常。{end}",
     "map7_s02.there_are_old_fairy_tales": "架子上擺著古老的童話書，\n還有動物和植物的\n圖畫書。{end}",
-    "map7_s02.none_of_this_stuff_is_2": "這些東西都派不上用場。{end}",
+    "map7_s02.none_of_this_stuff_is_2": "這些東西都沒有用。{end}",
     "map7_s02.help_me": "{pos 4}{color 3}救救我……{end}",
     "map7_s02.there_is_a_diary_on": "地上有本日記。{end}",
     "map7_s02.nothing_helpful": "沒什麼有用的。{end}",
@@ -144,8 +144,8 @@
     "map7_s02.a_body_is_laid_out": "床上躺著一具屍體。\n實在不想靠近看。{end}",
     "map7_s02.theres_a_bottle_filled_with": "這裡有個瓶子，\n裝著某種藥物。\n還是別碰比較好。{end}",
     "map7_s02.there_are_some_empty_bottles": "這裡有幾個空瓶子。{end}",
-    "map7_s02.nothing_special_in_the_box": "箱子裡沒什麼特別的。\n不必在意。{end}",
-    "map7_s02.nothing_inside": "裡面什麼也沒有。{end}",
+    "map7_s02.nothing_special_in_the_box": "箱子裡沒什麼特別的。\n不用管它。{end}",
+    "map7_s02.nothing_inside": "裡面什麼都沒有。{end}",
     "map7_s02.nothing_useful_in_the_boxes": "箱子裡沒什麼有用的東西。{end}",
     "map7_s02.theres_a_botanical_reference": "這裡有本植物圖鑑。\n現在沒必要讀。{end}"
   }

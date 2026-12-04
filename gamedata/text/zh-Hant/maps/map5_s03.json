@@ -4,7 +4,7 @@
   "lang": "zh-Hant",
   "map": "map5_s03",
   "strings": {
-    "map5_s03.ive_got_a_motorcycle_key": "得到了{color 2}摩托車鑰匙{/color}。{end}",
+    "map5_s03.ive_got_a_motorcycle_key": "拿到了{color 2}摩托車鑰匙{/color}。{end}",
     "map5_s03.theres_a_crack": "這裡有條裂縫。{end}",
     "map5_s03.theres_a_crack_something": "這裡有條裂縫。\n裡面有什麼東西在閃光。",
     "map5_s03.the_crack_is_too_small": "裂縫太窄，\n手伸不進去。{end}",
@@ -28,7 +28,7 @@
     "map5_s03.unless_you_want_to_die": "{wait1 3.2}不想死的話，\n就管好你自己的事。",
     "map5_s03.got_it": "{wait1 0.8}聽懂了嗎？{end}",
     "map5_s03.that_guys_gotta_be_involved": "{wait1 3.3}那傢伙肯定跟本地的\n毒品買賣脫不了關係。",
-    "map5_s03.man_was_he_pissed_and": "{wait1 3.1}天啊，他火氣真大。\n而且還那麼急匆匆的。",
+    "map5_s03.man_was_he_pissed_and": "{wait1 3.1}天啊，他火氣真大。\n而且還急匆匆的。",
     "map5_s03.that_was_probably_dope_in": "{wait1 1.8}那瓶子裡裝的八成是毒品。",
     "map5_s03.anyway_better_let_him_do": "{wait1 3.9}算了，隨他去吧。\n現在要緊的\n可不只是我這一條命。{end}",
     "map5_s03.i_guess_i_wasted_my": "{wait1 2.0}看來是白費工夫了。",

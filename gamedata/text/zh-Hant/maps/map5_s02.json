@@ -17,7 +17,7 @@
     "map5_s02.a_military_rescue_squad_should": "{wait1 3.4}軍方的救援隊\n應該隨時會趕到。",
     "map5_s02.if_they_come_through_the": "{wait1 2.8}如果他們進了小鎮，\n我們就得救了。",
     "map5_s02.i_hope_so": "{wait1 1.7}希望如此。",
-    "map5_s02.i_better_get_going": "{wait1 1.4}我最好該走了。",
+    "map5_s02.i_better_get_going": "{wait1 1.4}我該走了。",
     "map5_s02.this_isnt_the_time_to": "{wait1 3.4}現在可不是站在這裡\n閒聊的時候。{end}",
     "map5_s02.do_you_know_a_girl": "{wait 2.0}你認識一個叫阿蕾莎的女孩嗎？{end}",
     "map5_s02.no": "{wait 1.0}不認識。{end}",
@@ -38,7 +38,7 @@
     "map5_s02.used_the_safe_key": "使用了{color 2}保險箱鑰匙{/color}。{end}",
     "map5_s02.there_is_a_safe_key": "這裡有一把{color 2}保險箱鑰匙{/color}。\n要拿嗎？{choice 4}",
     "map5_s02.its_locked": "鎖著。{end}",
-    "map5_s02.ive_got_a_receipt": "得到了{color 2}收據{/color}。{end}",
-    "map5_s02.ive_got_a_kaufmann_key": "得到了{color 2}考夫曼的鑰匙{/color}。{end}"
+    "map5_s02.ive_got_a_receipt": "拿到了{color 2}收據{/color}。{end}",
+    "map5_s02.ive_got_a_kaufmann_key": "拿到了{color 2}考夫曼的鑰匙{/color}。{end}"
   }
 }

@@ -30,7 +30,7 @@
     "map6_s04.no_matter_what": "{wait1 4.5}無論發生什麼事。{end}",
     "map6_s04.msg39": "{wait 7.3}{end}",
     "map6_s04.msg40": "{wait 7.0}{end}",
-    "map6_s04.what_in_the_hell_how": "{wait 6.0}見鬼了……\n這到底是怎麼發生的？{end}",
+    "map6_s04.what_in_the_hell_how": "{wait 6.0}搞什麼鬼……\n怎麼會變成這樣？{end}",
     "map6_s04.i_figured_youd_show": "{wait1 1.7}我就猜到妳會出現。",
     "map6_s04.hold_it_right_there": "{wait1 1.6}站在那裡別動。",
     "map6_s04.i_dont_know_who_you": "{wait1 4.0}我不知道妳是誰，\n也不知道妳想做什麼，\n這些我都不在乎。",

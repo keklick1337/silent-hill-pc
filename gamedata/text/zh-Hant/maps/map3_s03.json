@@ -29,12 +29,12 @@
     "map3_s03.wont_tell": "{wait2 3.3}——不會告訴————\n———————",
     "map3_s03.please": "{wait2 2.0}——求求你……",
     "map3_s03.msg39": "{wait2 0.5} {end}",
-    "map3_s03.there_is_a_blood_pack": "這裡有一袋{color 2}血袋{/color}。\n要拿嗎？{choice 4}",
+    "map3_s03.there_is_a_blood_pack": "這裡有一個{color 2}血袋{/color}。\n要拿嗎？{choice 4}",
     "map3_s03.there_is_a_disinfecting": "這裡有一瓶{color 2}消毒酒精{/color}。\n要拿嗎？{choice 4}",
     "map3_s03.there_is_a_lighter_take": "這裡有一個{color 2}打火機{/color}。\n要拿嗎？{choice 4}",
     "map3_s03.there_is_a_basement_storeroom": "這裡有一把{color 2}地下儲藏室鑰匙{/color}。\n要拿嗎？{choice 4}",
     "map3_s03.msg44": " {end}",
-    "map3_s03.slate_nothing_more_than_that": "石板。僅此而已。{end}",
+    "map3_s03.slate_nothing_more_than_that": "只是塊石板，沒什麼特別的。{end}",
     "map3_s03.alcohol_bottle_looks_empty": "酒精瓶。\n看起來是空的。{end}",
     "map3_s03.where_do_you_want_to": "要把牌子嵌在哪裡？{end}",
     "map3_s03.cant_set_the_plate_there": "那裡不能嵌入牌子。{end}",
@@ -51,6 +51,6 @@
     "map3_s03.nothing_useful_in_the_boxes": "箱子裡沒什麼有用的東西。{end}",
     "map3_s03.theres_a_bottle_filled_with": "這裡有個瓶子，\n裝著某種藥物。\n還是別碰比較好。{end}",
     "map3_s03.there_are_some_empty_bottles": "這裡有幾個空瓶子。{end}",
-    "map3_s03.nothing_special_in_the_box": "箱子裡沒什麼特別的。\n不必在意。{end}"
+    "map3_s03.nothing_special_in_the_box": "箱子裡沒什麼特別的。\n不用管它。{end}"
   }
 }
