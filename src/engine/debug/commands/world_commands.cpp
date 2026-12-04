@@ -428,19 +428,20 @@ void register_world_commands(Registry& registry) {
             gs::open_load_screen();
             return done();
         });
-    // The quick keys of quick_save_instant for runs without a keyboard: the same checks, the same quick slot.
-    add(registry, "quicksave", "game", "save the quick slot at once, as the quick save key (quick_save_instant = 1)",
+    // The quick keys of quick_save_instant for runs without a keyboard: the same checks (save_anywhere and
+    // quick_save_instant on), the same quick slot.
+    add(registry, "quicksave", "game", "save the quick slot at once, as the quick save key (save_anywhere = 1, quick_save_instant = 1)",
         {}, [](Context& ctx, const Args&) -> Result<void> {
             if (!sh::quicksave::save_now(true)) {
-                ctx.out.error("not saved (quick_save_instant off, or saving is not allowed here)");
+                ctx.out.error("not saved (save_anywhere or quick_save_instant off, or saving is not allowed here)");
                 return Result<void>::fail("not saved");
             }
             return done();
         });
-    add(registry, "quickload", "game", "load the quick slot at once, as the quick load key (quick_save_instant = 1)",
+    add(registry, "quickload", "game", "load the quick slot at once, as the quick load key (save_anywhere = 1, quick_save_instant = 1)",
         {}, [](Context& ctx, const Args&) -> Result<void> {
             if (!sh::quicksave::load_now(true)) {
-                ctx.out.error("not loaded (quick_save_instant off, no quick save, or not in gameplay)");
+                ctx.out.error("not loaded (save_anywhere or quick_save_instant off, no quick save, or not in gameplay)");
                 return Result<void>::fail("not loaded");
             }
             return done();

@@ -3,11 +3,11 @@
 // Quick save and quick load: the keys key_quicksave / key_quickload (F6 / F8),
 // the controller buttons pad_quicksave / pad_quickload, the console's `quicksave` / `quickload` and the pause menu.
 //
-// quick_save_instant = 0: the save key opens the save screen, and only with save_anywhere = 1 (GAMEPLAY CHANGE:
-// the original saves at notebooks only); the load key opens the load screen.
-// quick_save_instant = 1 (GAMEPLAY CHANGE): the save key writes the quick slot at once, the load key loads it at
-// once through the load screen's own start, so the reset, the map load and the fade are those of a load from the
-// list.
+// save_anywhere = 0 (the original: saving at notebooks only): the save key saves nothing and names the setting, the
+// load key opens the load screen. quick_save_instant does nothing then.
+// save_anywhere = 1 (GAMEPLAY CHANGE): the save key opens the save screen; with quick_save_instant = 1 too
+// (GAMEPLAY CHANGE) it writes the quick slot at once, and the load key loads it at once through the load screen's
+// own start, so the reset, the map load and the fade are those of a load from the list.
 #pragma once
 
 namespace sh::quicksave {
@@ -18,12 +18,16 @@ namespace sh::quicksave {
 // every boss and lifts by itself when the boss dies. Loading is never refused for it.
 bool boss_alive();
 
+// The quick keys act at once: quick_save_instant with save_anywhere, which it is a way of.
+bool instant();
+constexpr bool instant(bool save_anywhere, bool quick_save_instant) { return save_anywhere && quick_save_instant; }
+
 // The original save and load screens, opened the way the notebook opens them.
 void open_save_screen();
 void open_load_screen();
 
 // Saves to / loads from the quick slot at once. `from_console`: the console runs it, so its open input line does
-// not count against free play. False when refused: quick_save_instant is off, the game is not in free play, a
+// not count against free play. False when refused: instant() is off, the game is not in free play, a
 // boss is alive, a script handler vetoed it, there is no usable quick save. The reason is logged, and shown to the
 // player where they can act on it.
 bool save_now(bool from_console);

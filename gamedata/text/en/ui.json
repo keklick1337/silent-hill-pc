@@ -161,7 +161,7 @@
     "ui.save.story_line": "Story: {story}",
     "ui.save.time": "Time",
     "ui.save.yes": "Yes",
-    "ui.save.quick_off": "Quick save is off: Options > Gameplay > Instant Quick Save.",
+    "ui.save.quick_off": "Quick save is off: Options > Gameplay > Save Anywhere.",
     "ui.gpu.no_vulkan.title": "Graphics not supported",
     "ui.gpu.no_vulkan": "This device's graphics driver does not support Vulkan in the way the game needs, so the game cannot start.",
     "ui.gpu.preparing_shaders": "Preparing shaders… {percent}%",

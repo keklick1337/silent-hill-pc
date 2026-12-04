@@ -7,6 +7,7 @@
 #include "engine/game_state/session.h"
 #include "engine/save/game_saves.h"
 #include "engine/save/save_service.h"
+#include "features/quicksave/quick_save.h"
 #include "framework/sh_test.h"
 
 #include <cstdio>
@@ -43,6 +44,14 @@ public:
 };
 
 }  // namespace
+
+// Saving at once is a way of saving anywhere: quick_save_instant acts only with save_anywhere.
+SH_TEST(quick_save_instant_needs_save_anywhere) {
+    SH_CHECK(sh::quicksave::instant(true, true));
+    SH_CHECK(!sh::quicksave::instant(false, true));
+    SH_CHECK(!sh::quicksave::instant(true, false));
+    SH_CHECK(!sh::quicksave::instant(false, false));
+}
 
 SH_TEST(quick_save_session_round_trip) {
     std::error_code ec;

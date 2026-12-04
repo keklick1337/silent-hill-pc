@@ -161,7 +161,7 @@
     "ui.save.story_line": "故事：{story}",
     "ui.save.time": "時間",
     "ui.save.yes": "是",
-    "ui.save.quick_off": "快速存檔已關閉：選項 > 遊戲性 > 即時快速存檔。",
+    "ui.save.quick_off": "快速存檔已關閉：選項 > 遊戲性 > 隨處存檔。",
     "ui.gpu.no_vulkan.title": "不支援的圖形功能",
     "ui.gpu.no_vulkan": "此裝置的圖形驅動程式無法以遊戲所需的方式支援 Vulkan，因此遊戲無法啟動。",
     "ui.gpu.preparing_shaders": "正在準備著色器…… {percent}%",

@@ -144,7 +144,7 @@
     "ui.save.story_line": "История: {story}",
     "ui.save.time": "Время",
     "ui.save.yes": "Да",
-    "ui.save.quick_off": "Быстрое сохранение выключено: Настройки > Игровой процесс > Мгновенное сохранение.",
+    "ui.save.quick_off": "Быстрое сохранение выключено: Настройки > Игровой процесс > Сохранение где угодно.",
     "ui.save.location.gordon": "Гордон",
     "ui.save.location.motel": "Мотель",
     "ui.gpu.no_vulkan.title": "Графика не поддерживается",

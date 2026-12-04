@@ -131,7 +131,7 @@ bool read_slot(bool from_console) {
     return true;
 }
 
-// The save key without quick_save_instant: the save screen, where the settings allow it.
+// The save key when it does not save at once: the save screen, where the settings allow it.
 void save_through_screen() {
     if (!g_PcConfig.saveAnywhere) {
         // Names the setting: a key that only refuses leaves the player looking for the switch.
@@ -192,17 +192,19 @@ void open_load_screen() {
     gs::open_load_screen();
 }
 
+bool instant() { return instant(g_PcConfig.saveAnywhere != 0, g_PcConfig.quickSaveInstant != 0); }
+
 bool save_now(bool from_console) {
-    if (!g_PcConfig.quickSaveInstant) {
-        SH_LOG_INFO(SAVE, "quick save: quick_save_instant is off");
+    if (!instant()) {
+        SH_LOG_INFO(SAVE, "quick save: save_anywhere or quick_save_instant is off");
         return false;
     }
     return write_slot(from_console);
 }
 
 bool load_now(bool from_console) {
-    if (!g_PcConfig.quickSaveInstant) {
-        SH_LOG_INFO(SAVE, "quick load: quick_save_instant is off");
+    if (!instant()) {
+        SH_LOG_INFO(SAVE, "quick load: save_anywhere or quick_save_instant is off");
         return false;
     }
     return read_slot(from_console);
@@ -228,7 +230,7 @@ void poll_keys() {
     if (request == Request::None) {
         return;
     }
-    if (g_PcConfig.quickSaveInstant) {
+    if (instant()) {
         request == Request::Save ? write_slot(false) : read_slot(false);
         return;
     }

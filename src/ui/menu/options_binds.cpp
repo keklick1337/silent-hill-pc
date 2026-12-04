@@ -855,7 +855,8 @@ void register_interface(sh::menu::Registry& reg)
     debug.texts = on_off_labels();
     reg.native_setting("setting.debug_options", std::move(debug));
 
-    // GAMEPLAY CHANGE, off by default: the quick keys save and load at once.
+    // GAMEPLAY CHANGE, off by default: the quick keys save and load at once. Acts, and its row shows, only with
+    // save_anywhere on.
     sh::menu::NativeSetting instant;
     instant.step = [](int) {
         g_PcConfig.quickSaveInstant = g_PcConfig.quickSaveInstant != 0 ? 0 : 1;
@@ -867,6 +868,20 @@ void register_interface(sh::menu::Registry& reg)
         return std::string(g_PcConfig.quickSaveInstant != 0 ? "" : "ui.options.quick_save_instant.help_off");
     };
     reg.native_setting("setting.quick_save_instant", std::move(instant));
+
+    // GAMEPLAY CHANGE, off by default: the pause menu's Save and the quick save key open the save screen away from
+    // the notebooks. Read at every press (quick_save.cpp, pause_menu.cpp).
+    sh::menu::NativeSetting anywhere;
+    anywhere.step = [](int) {
+        g_PcConfig.saveAnywhere = g_PcConfig.saveAnywhere != 0 ? 0 : 1;
+        save_int("save_anywhere", g_PcConfig.saveAnywhere);
+    };
+    anywhere.text = []() { return on_off(g_PcConfig.saveAnywhere != 0); };
+    anywhere.texts = on_off_labels();
+    anywhere.help = []() {
+        return std::string(g_PcConfig.quickSaveInstant != 0 ? "ui.options.save_anywhere.help_instant" : "");
+    };
+    reg.native_setting("setting.save_anywhere", std::move(anywhere));
 
     // The quick keys beside their switch: the row shows the keyboard binds and opens the Controls screen on them.
     sh::menu::NativeSetting quick_keys;
@@ -1007,6 +1022,7 @@ void register_camera(sh::menu::Registry& reg)
         if (key == "control_style") return sh::menu::Value{std::string(sh::input::camera_style_id(sh::input::camera_styles().style()))};
         if (key == "crosshair_fps_aim_only") return sh::menu::Value{static_cast<double>(g_PcConfig.crosshairFpsAimOnly)};
         if (key == kQuickWeaponKey) return sh::menu::Value{static_cast<double>(g_PcQuickWeaponsEnabled)};
+        if (key == "save_anywhere") return sh::menu::Value{static_cast<double>(g_PcConfig.saveAnywhere)};
         if (key == "debug_options") return sh::menu::Value{static_cast<double>(g_PcConfig.debugOptions)};
         // The renderer the row has chosen, so its rows come and go before the restart that brings it.
         if (key == "renderer") return sh::menu::Value{std::string(sh::gpu::backend_name(chosen_backend()))};
@@ -1072,6 +1088,8 @@ extern "C" void Pc_OptionsBinds_Register(void)
         PcConfig_SaveKeyValue(kQuickWeaponKey, "0");
         g_PcConfig.quickSaveInstant = PcConfig_Defaults()->quickSaveInstant;
         save_int("quick_save_instant", g_PcConfig.quickSaveInstant);
+        g_PcConfig.saveAnywhere = PcConfig_Defaults()->saveAnywhere;
+        save_int("save_anywhere", g_PcConfig.saveAnywhere);
         g_PcConfig.persistentRemains = PcConfig_Defaults()->persistentRemains;
         save_int("persistent_remains", g_PcConfig.persistentRemains);
         g_PcConfig.pauseMenu = PcConfig_Defaults()->pauseMenu;

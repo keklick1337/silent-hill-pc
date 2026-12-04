@@ -325,7 +325,9 @@ sh.menu.define{
         game("auto_load"),
         advanced(setting("auto_reload")),
         advanced(setting("aim_resume_after_inventory")),
-        desktop(setting("quick_save_instant")),
+        setting("save_anywhere"),
+        -- Saving at once is a way of saving anywhere: the row shows, and the key acts, only with Save Anywhere on.
+        only(desktop(setting("quick_save_instant")), { key = "save_anywhere", is = 1 }),
         desktop(setting("quick_save_keys")),
         -- The pause button's menu (a GAMEPLAY CHANGE: the clock stops) and Back's, which the original lacks.
         setting("pause_menu"),
