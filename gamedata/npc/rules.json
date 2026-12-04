@@ -31,7 +31,7 @@
     "spawn": ["silenthill:Cybil", "silenthill:AirScreamer"],
     "spawn_slots": 3
   },
-  "_kill_tally": "A kill credits the ranking's melee or ranged kill count when the killing attack is one of the first player_attacks entries of the attack table; an attack whose table state is ranged_state counts as ranged.",
+  "_kill_tally": "A kill credits the ranking's melee or ranged kill count when the killing attack is one of the first player_attacks entries of the attack table or a row a mod's weapon took past the original's table; an attack whose table state (its weapon row's hit_type) is ranged_state counts as ranged: a weapon's ray rows (hit_type 3, its shots) count as shooting, its swings as fighting.",
   "kill_tally": {
     "player_attacks": 39,
     "ranged_state": 3

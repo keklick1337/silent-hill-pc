@@ -362,10 +362,15 @@ SH_TEST(npc_rules_kill_tally) {
     const ent::NpcRules r = shipped();
     SH_CHECK(r.kill_tally.player_attacks == 39 && r.kill_tally.ranged_state == 3);
     int reads = 0;
-    auto state = [&](std::int32_t a) { ++reads; return a == 7 ? 3 : 1; };
-    SH_CHECK(ent::kill_tally_counter(r, 7, state) == 1);
-    SH_CHECK(ent::kill_tally_counter(r, 38, state) == 0);
-    SH_CHECK(ent::kill_tally_counter(r, 39, state) == -1 && reads == 2);  // a monster's attack is not read
+    auto state = [&](std::int32_t a) { ++reads; return a == 7 || a == 107 ? 3 : 1; };
+    auto mod_row = [](std::int32_t a) { return a == 107 || a == 117; };  // a mod's gun: its tap and hold rows
+    SH_CHECK(ent::kill_tally_counter(r, 7, state, mod_row) == 1);
+    SH_CHECK(ent::kill_tally_counter(r, 38, state, mod_row) == 0);
+    SH_CHECK(ent::kill_tally_counter(r, 39, state, mod_row) == -1 && reads == 2);  // a monster's attack is not read
+    // A mod's weapon counts like the original's: its shot (a ray row) as shooting, its swing as fighting.
+    SH_CHECK(ent::kill_tally_counter(r, 107, state, mod_row) == 1);
+    SH_CHECK(ent::kill_tally_counter(r, 117, state, mod_row) == 0);
+    SH_CHECK(ent::kill_tally_counter(r, 106, state, mod_row) == -1 && reads == 4);
 }
 
 // Something else sounds for the radio (a mod's radio.static handler cancelled): the host is told what the radio

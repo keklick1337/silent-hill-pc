@@ -57,8 +57,9 @@ struct NpcRules {
         std::int32_t spawn_slots = 3;
         std::vector<std::int32_t> session_numbers, spawn_numbers;  // filled by resolve
     } state_restart;
-    // A kill credits the ranking's melee or ranged kill count when the killing attack is one of the player's
-    // (`player_attacks` first entries of the attack table); an attack whose table state is `ranged_state` is ranged.
+    // A kill credits the ranking's melee or ranged kill count when the killing attack is one of the player's (the
+    // `player_attacks` first entries of the attack table, or a row a mod's weapon took past the original's table);
+    // an attack whose table state (its weapon row's hit_type) is `ranged_state` is ranged.
     struct KillTally {
         std::int32_t player_attacks = 39;
         std::int32_t ranged_state = 3;
@@ -83,10 +84,11 @@ bool damage_pending(std::int32_t damage_amount);
 // A kill of an enemy is written to the save unless the difficulty is above normal and the roll is under the
 // threshold; `roll` is only consulted (and so only drawn) when the difficulty is above normal.
 // Which ranking kill count a kill by attack `attack` credits: -1 none, 0 melee, 1 ranged. `state_of` reads the
-// attack table's state of an attack (only consulted for the player's attacks).
-template <typename StateOf>
-int kill_tally_counter(const NpcRules& r, std::int32_t attack, StateOf&& state_of) {
-    if (attack >= r.kill_tally.player_attacks) {
+// attack table's state of an attack (only consulted for the player's attacks); `mod_weapon_row` is true for a row a
+// mod's weapon took (only consulted past the original's player rows).
+template <typename StateOf, typename ModWeaponRow>
+int kill_tally_counter(const NpcRules& r, std::int32_t attack, StateOf&& state_of, ModWeaponRow&& mod_weapon_row) {
+    if (attack >= r.kill_tally.player_attacks && !mod_weapon_row(attack)) {
         return -1;
     }
     return state_of(attack) == r.kill_tally.ranged_state ? 1 : 0;

@@ -21,6 +21,7 @@
 #include "engine/game_state/session.h"
 #include "engine/gameflow/game/game_link.h"
 #include "engine/gameflow/map_event_state.h"
+#include "engine/ids/game_numbers.h"
 #include "engine/log/sh_log.h"
 #include "engine/loop/frame_view.h"
 #include "engine/loop/game_random.h"
@@ -404,8 +405,10 @@ void Chara_DamagedFlagUpdate(void* chara) {
 void Chara_KillCountUpdate(void* chara) {
     // The record keeps its flag mask in the heading word.
     if (ent::kill_credit_due(link::chara_record_health(chara), link::chara_record_heading_word(chara))) {
-        const int counter = ent::kill_tally_counter(director().rules(), link::chara_record_attack_received(chara),
-                                                    [](std::int32_t attack) { return link::attack_kill_class(attack); });
+        const int counter = ent::kill_tally_counter(
+            director().rules(), link::chara_record_attack_received(chara),
+            [](std::int32_t attack) { return link::attack_kill_class(attack); },
+            [](std::int32_t attack) { return sh::ids::mod_attack_weapon(attack) >= 0; });
         if (counter >= 0) {
             sh::screens::add_enemy_kill(counter != 0);
         }
