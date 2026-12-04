@@ -41,6 +41,7 @@ Everything the mod system decided is written to the log at start in lines beginn
 | `save <file> was made with version X.Y.Z, newer than this game (A.B.C): not loaded`, a red `!` in the save list, CONTINUE loads an older save (`continue: save N was made with version X.Y.Z ...: skipped`) | the save was made by a newer version of the game; an older one does not load it and leaves the file as it is | update the game to that version or a later one; the save is not damaged |
 | `conversion: save_NNNN.sav: converted from save format N (deprecated ...)` | a save of an older build was rewritten in the current format at start | nothing to do; the old file is in `.savegames/old_format_backup/` |
 | `conversion: ... not converted, the new file did not give the same game state` | the conversion would have changed the save | the old file is kept as it was and still loads; report it with the file |
+| `[WORLDOBJ] ... "map_model": no map <map>` or `no model <NAME> in ...` | a world object's `map_model` names a map the data does not have, or a model (or `"cell"`) the map's area file does not have | the map's folder name below `maps/`; the model's name as the map's own `world_objects.json` writes it |
 | `[SCENE] convert/models/<mod>/<name>.glb: not found; its models stay undrawn` | a world object names a mod glb (`item_model`) that is not there yet | not an error: the object is simply not drawn until the file exists |
 
 ## Checking a mod step by step

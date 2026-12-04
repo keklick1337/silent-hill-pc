@@ -273,4 +273,17 @@ bool draw_item_model(std::string_view model_file, const Pose& pose, double scale
     return draw_model(file, stem + (indexed ? "/#0" : "/OBJ0"), pose, shift, scale);
 }
 
+std::string area_model_name(std::string_view area, std::string_view cell, std::string_view model) {
+    ensure_reader();
+    const std::string file = "maps/areas/" + std::string(area) + ".glb";
+    if (cell.empty()) return sh::scene::find_model_name(file, model);
+    const std::string name = std::string(cell) + "/" + std::string(model);
+    return sh::scene::find_model(file, name, false) != nullptr ? name : std::string();
+}
+
+bool draw_area_model(std::string_view area, std::string_view area_model, const Pose& pose, double scale, int shift) {
+    ensure_reader();
+    return draw_model("maps/areas/" + std::string(area) + ".glb", std::string(area_model), pose, shift, scale);
+}
+
 }  // namespace sh::world_scene

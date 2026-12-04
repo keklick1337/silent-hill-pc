@@ -71,6 +71,25 @@ bool library_holds(const world::ObjectModel& model) {
     return model.library < 2 || has_object(model.library, model.name_view());
 }
 
+// An object of another map's models (world_objects.json "map_model"). The area file is read when the object is
+// first drawn and kept by the scene like the files of the map's own objects; the model's name in it is looked up
+// once per map load.
+void draw_area_object(std::string_view object_model, const world::ObjectItemModel& item, const Pose& pose) {
+    if (item.missing) return;
+    if (item.area_model.empty()) {
+        item.area_model = area_model_name(item.area, item.cell, item.model);
+        if (item.area_model.empty()) {
+            item.missing = true;
+            SH_WARN("[WORLDOBJ] model %.*s: \"map_model\": no model %s in %s of maps/areas/%s.glb; the object is not "
+                    "drawn",
+                    static_cast<int>(object_model.size()), object_model.data(), item.model.c_str(),
+                    item.cell.empty() ? "any library" : item.cell.c_str(), item.area.c_str());
+            return;
+        }
+    }
+    draw_area_model(item.area, item.area_model, pose, item.scale, 1);
+}
+
 void draw_one(const world::QueuedObject& o) {
     cam::FrameRecord frame{};
     frame.local.t[0] = o.x;
@@ -86,10 +105,13 @@ void draw_one(const world::QueuedObject& o) {
     const int library = model.library;
     if (library == 0) return;
     if (library == world::kItemModelLibrary) {
-        if (const world::ObjectItemModel* item = world::object_item_model(model.name_view()); item != nullptr)
+        const world::ObjectItemModel* item = world::object_item_model(model.name_view());
+        if (item == nullptr)
+            model.library = 0;
+        else if (item->area.empty())
             draw_item_model(item->file, scene_pose(world), item->scale, 1);
         else
-            model.library = 0;
+            draw_area_object(model.name_view(), *item, scene_pose(world));
         return;
     }
     // A cell slot that holds no loaded cell: looked up again next frame (this draw still tries).

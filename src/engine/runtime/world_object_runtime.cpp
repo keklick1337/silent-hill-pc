@@ -3,15 +3,18 @@
 
 #include "engine/runtime/world_object_runtime.h"
 
+#include "engine/app/map_info_tables.h"
 #include "engine/config/pc_config.h"
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/game_state_world.h"
 #include "engine/log/sh_log.h"
+#include "engine/maps/map_runtime.h"
 #include "engine/script/script_host.h"
 #include "engine/vfs/vfs_data_json.h"
 #include "engine/world/disc_poses.h"
 #include "engine/world/object_queue.h"
 #include "engine/world/solid_objects.h"
+#include "formats/common/json.h"
 #include "formats/convert/gamefiles/game_files.h"
 
 #include <algorithm>
@@ -55,6 +58,23 @@ void read_disc_source(const std::string& map, DiscSource& src) {
     if (auto bytes = sh::convert::gamefiles::read_game_file(PcPort_GetGameDataPath(), src.registry.value().bin)) {
         src.overlay = std::move(*bytes);
     }
+}
+
+// The area whose file holds the models of `map` ("map3_s00" -> "HP"), from the map's overlay.json; empty for a map
+// the data does not have.
+std::string map_area(const std::string& map) {
+    const std::string relative = "maps/" + map + "/overlay.json";
+    const std::optional<std::string> text = ShVfs_ReadDataJsonText(relative.c_str(), PcPort_GetGameDataPath());
+    const auto doc = text ? sh::json::parse(*text) : Result<sh::json::Value>::fail("not read");
+    if (!doc) {
+        return {};
+    }
+    const sh::json::Value* type = doc.value().find("map_type");
+    const sh::app::MapTypeRecord* record =
+        type != nullptr && type->is_string()
+            ? sh::app::map_type_record(sh::maps::MapRuntime::map_type_of(type->string()))
+            : nullptr;
+    return record != nullptr ? std::string(record->tag, strnlen(record->tag, sizeof(record->tag))) : std::string();
 }
 
 }  // namespace
@@ -158,6 +178,16 @@ bool WorldObjectRuntime::load(std::string_view map) {
     for (const WorldObjectDef& def : table_->objects) {
         if (!def.item_model.empty()) {
             object_item_model_set(def.model, {def.item_model, def.item_model_scale});
+        }
+        if (!def.map_model.empty()) {
+            const std::string area = map_area(def.map_model_map);
+            if (area.empty()) {
+                // Unregistered, the object's own model name is in no library: it is never drawn.
+                SH_WARN("[WORLDOBJ] %s: object %s: \"map_model\": no map %s; the object is not drawn", map_.c_str(),
+                        def.name.c_str(), def.map_model_map.c_str());
+                continue;
+            }
+            object_item_model_set(def.model, {{}, def.map_model_scale, area, def.map_model_cell, def.map_model});
         }
     }
     // The draw records start as the states say.

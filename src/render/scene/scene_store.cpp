@@ -192,6 +192,15 @@ std::shared_ptr<const LibraryModel> find_model(std::string_view file, std::strin
     return nullptr;
 }
 
+std::string find_model_name(std::string_view file, std::string_view model) {
+    find_model(file, model, false);  // reads the file on first use
+    const std::string tail = "/" + upper(model);
+    const ModelFile& models = store().models.find(file)->second;
+    for (const auto& [name, entry] : models.models)
+        if (name.size() > tail.size() && name.ends_with(tail)) return name;
+    return {};
+}
+
 void prefetch_textures(std::span<const std::pair<std::string, int>> wanted) {
     Store& s = store();
     if (!s.reader) return;

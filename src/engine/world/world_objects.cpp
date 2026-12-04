@@ -147,6 +147,23 @@ Result<void> read_object(const Value& v, WorldObjectDef& out) {
             }
             out.item_model = file->string();
             out.item_model_scale = scale != nullptr ? scale->number() : 1.0;
+        } else if (key == "map_model") {
+            const Value* map = e.is_object() ? e.find("map") : nullptr;
+            const Value* model = e.is_object() ? e.find("model") : nullptr;
+            const Value* cell = e.is_object() ? e.find("cell") : nullptr;
+            const Value* scale = e.is_object() ? e.find("scale") : nullptr;
+            const std::size_t known = 2 + (cell != nullptr ? 1 : 0) + (scale != nullptr ? 1 : 0);
+            if (map == nullptr || !map->is_string() || map->string().empty() || model == nullptr ||
+                !model->is_string() || model->string().empty() || model->string().size() > 8 ||
+                e.members().size() != known || (cell != nullptr && (!cell->is_string() || cell->string().empty())) ||
+                (scale != nullptr && (!scale->is_number() || scale->number() <= 0.0))) {
+                return fail_at(e, "\"map_model\" must be {\"map\": \"<map>\", \"model\": \"<NAME>\" (at most 8 "
+                                  "characters), \"cell\": \"<CELL>\" (optional), \"scale\": > 0 (optional)}");
+            }
+            out.map_model_map = map->string();
+            out.map_model = model->string();
+            out.map_model_cell = cell != nullptr ? cell->string() : std::string();
+            out.map_model_scale = scale != nullptr ? scale->number() : 1.0;
         } else if (key == "collision") {
             if (!e.is_array()) {
                 return fail_at(e, "\"collision\" must be an array of cylinders");
@@ -243,6 +260,9 @@ Result<void> read_object(const Value& v, WorldObjectDef& out) {
         }
     } else if (!has_position) {
         return fail_at(v, "object \"" + out.name + "\" has neither \"position\" nor \"pose\"");
+    }
+    if (!out.item_model.empty() && !out.map_model.empty()) {
+        return fail_at(v, "object \"" + out.name + "\" has both \"item_model\" and \"map_model\"");
     }
     return Result<void>::ok();
 }

@@ -340,6 +340,9 @@ std::shared_ptr<const CellMesh> find_cell(std::string_view stem);
 // or "<ROOT>/#<index>" by model index), the file read on first use; null when the file has no such model (logged
 // once unless `log_missing` is false: a lookup that only asks whether the file has it).
 std::shared_ptr<const LibraryModel> find_model(std::string_view file, std::string_view name, bool log_missing = true);
+// The name ("HP0202/TRUNK_HI") of the model called `model` in `file` whichever root has it, the first in name order;
+// empty when the file has none.
+std::string find_model_name(std::string_view file, std::string_view model);
 // A map texture by gamedata path ("convert/textures/BG/X.p09.png") with its TIM palette for the STP bit; decoded on
 // first use. Null when it cannot be read (logged once).
 std::shared_ptr<const SceneTexture> find_texture(const std::string& path, int palette);

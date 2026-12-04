@@ -67,6 +67,13 @@ struct WorldObjectDef {
     // the model `model` names in the map's libraries; `model` is then only the object's own model name.
     std::string item_model;
     double item_model_scale = 1.0;
+    // Port addition: the object is drawn from the model library of another map ("map_model"): the model
+    // `map_model` of the area of map `map_model_map`, in the cell `map_model_cell` when one is named (else the
+    // first of the area's libraries, in name order, that has it). `model` is then only the object's own model name.
+    std::string map_model_map;
+    std::string map_model;
+    std::string map_model_cell;
+    double map_model_scale = 1.0;
     // Port addition: while the object is drawn, characters are stopped by these cylinders ("collision"). The game's
     // own objects have none: what blocks the way there is the map's collision.
     std::vector<WorldObjectCollider> collision;

@@ -40,4 +40,10 @@ bool draw_held_item(std::string_view model_file, const Pose& pose, int shift, co
 // pose, `scale` times its size, lit like any other world object.
 bool draw_item_model(std::string_view model_file, const Pose& pose, double scale, int shift);
 
+// A world object drawn from another map's models (world_objects.json "map_model"). area_model_name: the name in the
+// file of area `area` ("HP") of the model `model`, of the cell `cell` or, without one, of the first library in name
+// order that has it; empty when the area has no such model. draw_area_model draws the model so named.
+std::string area_model_name(std::string_view area, std::string_view cell, std::string_view model);
+bool draw_area_model(std::string_view area, std::string_view area_model, const Pose& pose, double scale, int shift);
+
 }  // namespace sh::world_scene

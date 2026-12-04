@@ -35,6 +35,14 @@ inline constexpr std::int32_t kItemModelLibrary = -1;
 struct ObjectItemModel {
     std::string file;
     double scale = 1.0;
+    // Set: the model is `model` of the area file `area` instead ("HP", world_objects.json "map_model"), in the cell
+    // `cell` when one is named.
+    std::string area{};
+    std::string cell{};
+    std::string model{};
+    // What the drawer found: the model's name in the area file, or that the file has none (said once).
+    mutable std::string area_model{};
+    mutable bool missing = false;
 };
 
 // The item models of the map's world objects by object model name (world_objects.json "item_model"); a map load
