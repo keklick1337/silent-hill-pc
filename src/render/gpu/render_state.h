@@ -130,6 +130,7 @@ struct Flashlight {
     float shadow_fps_drop = 0.0f;
     int shadow_player = 1;  // the player and what he holds cast into the map (console shadowplayer)
     int active = 0;
+    float fade = 1.0f;  // 0..1: the switch's ramp; the beam, its shadow and the darkening under it follow it together
     int fps_mode = 0;
     int style = 0;
     float intensity = 1.20f;

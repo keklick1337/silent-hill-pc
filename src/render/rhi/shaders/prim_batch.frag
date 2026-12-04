@@ -51,7 +51,7 @@ SH_UBO(0) uniform FsFrame {
     vec4 u_flMode;   // x: flashlight on, y: style (1 Classic, 0 Modern), z: soft highlights, w: range
     vec4 u_flPos;    // xyz: light position (view space), w: inner cone cosine
     vec4 u_flDir;    // xyz: light direction, w: outer cone cosine
-    vec4 u_flColor;  // rgb: light colour
+    vec4 u_flColor;  // rgb: light colour, w: the switch's ramp (0..1, in rgb too)
     vec4 u_prog;     // x: program (0 VRAM CLUT, 1 RGBA override), y: feedback mode 0/1/2, z: feedback STP, w: shadows (1 + shadow_filter)
     vec4 u_rgbaTex;  // xy: texelSize (1 / native size), zw: texOffset (native texels)
     vec4 u_rgbaHalf; // xy: half a hi-res texel in native texels, zw: feedback origin (pixels)
@@ -375,7 +375,7 @@ void main() {
         vec3 flP = v_viewpos;
         bool classic = u_flMode.y > 0.5;
         if (flP.z > 0.0) {
-            fragColor.rgb *= classic ? 0.72 : 0.15;
+            fragColor.rgb *= mix(1.0, classic ? 0.72 : 0.15, u_flColor.w);
             vec3 flDirRaw = u_flDir.xyz;
             vec3 flDir = (dot(flDirRaw, flDirRaw) > 1e-12) ? normalize(flDirRaw) : vec3(0.0, 0.0, 1.0);
             vec3 flOrigin = classic ? (u_flPos.xyz - flDir * 39.0) : u_flPos.xyz;

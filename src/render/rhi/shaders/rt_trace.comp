@@ -19,7 +19,7 @@ layout(set = 0, binding = 1, std140) uniform RtFrame {
     vec4 u_lens;         // xyz: the flashlight's lens point, w: lens radius
     vec4 u_beamDir;      // xyz: beam direction, w: outer cone cosine
     vec4 u_beam;         // x: inner cone cosine, y: range, z: 1 classic style, w: 1 flashlight on
-    vec4 u_beamColor;
+    vec4 u_beamColor;    // rgb: light colour, w: the switch's ramp (0..1, in rgb too)
     vec4 u_fog;          // rgb: fog colour, a: fog strength
     vec4 u_ambient;      // rgb: the map light a lit surface shows without the flashlight, w: fog's opaque distance
     vec4 u_effects;      // x: shadows, y: reflections, z: GI, w: frame number
@@ -400,7 +400,7 @@ vec3 Radiance(Hit h) {
     vec3 lit = (g.flags & kPrelit) != 0u ? h.vcolor.rgb : u_ambient.rgb;
     vec3 rgb = min(albedo * lit, vec3(1.0));
     if (u_beam.w > 0.5) {
-        rgb *= u_beam.z > 0.5 ? 0.72 : 0.15;
+        rgb *= mix(1.0, u_beam.z > 0.5 ? 0.72 : 0.15, u_beamColor.w);
         vec3 beam = BeamAt(h.p, h.n);
         if (max(beam.r, max(beam.g, beam.b)) > 0.002)
             rgb += albedo * beam * (1.0 - clamp(h.vcolor.a, 0.0, 1.0)) *

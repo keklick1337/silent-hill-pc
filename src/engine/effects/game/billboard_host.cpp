@@ -275,7 +275,7 @@ bool s_beam_carried = false;
 // `position` (Q12 world) shining along `direction` (Q12), its shadow map cast from `shadow_position`, tinted by the
 // room's light colour matrix where the style takes its colour from the room.
 void show_beam(const sg::Vec3i& position, const sg::Vec3i& shadow_position, const sg::Vec3s& direction,
-               const sg::Matrix3& room_colors) {
+               const sg::Matrix3& room_colors, float fade) {
     const cam::Matrix& ws = cam::camera_host().world_screen();
     sw::FlashlightConeIn in;
     in.view.rot = rot_of(ws);
@@ -310,6 +310,7 @@ void show_beam(const sg::Vec3i& position, const sg::Vec3i& shadow_position, cons
         sh::render::flashlight().color[i] = cone.color[i];
     }
     sh::render::flashlight().active = 1;
+    sh::render::flashlight().fade = fade;
 }
 
 }  // namespace
@@ -331,7 +332,7 @@ bool carried_beam_shown(const std::array<float, 3>& position, const std::array<f
     show_beam(at, at,
               {static_cast<std::int16_t>(axis[0] * 4096.0f), static_cast<std::int16_t>(axis[1] * 4096.0f),
                static_cast<std::int16_t>(axis[2] * 4096.0f)},
-              colors);
+              colors, 1.0f);
     // The cone and the brightness of a light seen from outside, whatever the player's view is.
     light.fps_mode = 0;
     return true;
@@ -348,17 +349,18 @@ extern "C" void Gfx_2dEffectsDraw(void) {
     const sh::game::EnvironmentMix& env = sh::game::session().system.environment;
 
     // Per-pixel flashlight: once per frame the light is put in view space for the fragment-shader cone. Gated on
-    // the flashlight itself being on (the room's dynamic-light mode is on even with it stowed), on the light being
+    // the flashlight itself giving light (the room's dynamic-light mode is on even with it stowed; switched off or
+    // on, the game ramps its light, and the beam with its shadow lasts as long as that ramp), on the light being
     // the player's flashlight when a scripted shot owns the camera, and on the room being dark (the game's own test);
     // otherwise the glow-halo path below runs.
     const bool lit = roomLit.update(room_lit_raw());
-    const int dimOn = sh::render::flashlight().per_pixel && env.flashlight_on &&
+    const int dimOn = sh::render::flashlight().per_pixel && env.flashlight_intensity != 0 &&
                       (!Pc_ScriptOwnsShot() || light_on_player()) && lit;
 
     if (dimOn != prevDim && dimLogs < 40) {
         dimLogs++;
         SH_DBG("[FLICKER] dim=%d master=%d flashlight=%d scripted=%d roomlit=%d raw=%d", dimOn,
-               sh::render::flashlight().per_pixel, static_cast<int>(env.flashlight_on), Pc_ScriptOwnsShot(),
+               sh::render::flashlight().per_pixel, static_cast<int>(env.flashlight_intensity), Pc_ScriptOwnsShot(),
                static_cast<int>(lit), static_cast<int>(room_lit_raw()));
     }
     prevDim = dimOn;
@@ -370,7 +372,7 @@ extern "C" void Gfx_2dEffectsDraw(void) {
         show_beam({air.light_position.x, air.light_position.y, air.light_position.z},
                   {g_PcFlashlightShadowWorld.x, g_PcFlashlightShadowWorld.y, g_PcFlashlightShadowWorld.z},
                   {air.light_direction.x, air.light_direction.y, air.light_direction.z},
-                  sg::transform_of(air.light_color).rot);
+                  sg::transform_of(air.light_color).rot, static_cast<float>(env.flashlight_intensity) / 4096.0f);
     } else {
         sh::render::flashlight().active = 0;
     }

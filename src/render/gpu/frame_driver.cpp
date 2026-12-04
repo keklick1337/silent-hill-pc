@@ -92,6 +92,7 @@ void fill_shade(ShadeInputs& s, Renderer& r) {
 
     s.per_pixel_flashlight = light.per_pixel != 0;
     s.flashlight_active = light.active != 0;
+    s.flashlight_fade = light.fade;
     s.flashlight_fps_mode = light.fps_mode != 0;
     s.flashlight_style = light.style != 0;
     // A tonemapper of the HDR frame takes the beam's highlights over from the shader's own roll-off.

@@ -270,7 +270,7 @@ SH_TEST(gpu_shadow_matrix_and_inputs) {
     SH_CHECK(fs.shadowMatrix == light.matrix);
     SH_CHECK(fs.shadowP[0] == 0.002f && fs.shadowP[1] == 0.1f && fs.shadowP[2] == 0.7f && fs.shadowP[3] == 50.f);
     SH_CHECK(fs.shadowQ[0] == 1.f / 1024.f && fs.shadowQ[1] == 1.f / 1024.f);
-    SH_CHECK(fs.shadowQ[2] == 20.f && fs.shadowQ[3] == 4000.f * 1.3f);
+    SH_CHECK(fs.shadowQ[2] == 20.f && fs.shadowQ[3] == 4000.f * 4.f);
 
     sh::rhi::PrimFsUniforms off;
     off.prog[3] = 1.f;

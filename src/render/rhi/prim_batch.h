@@ -96,7 +96,7 @@ struct PrimFsUniforms {
     std::array<float, 4> flMode{0.f, 1.f, 0.f, 4096.f}; // on, style, soft highlights, range
     std::array<float, 4> flPos{0.f, 0.f, 0.f, 0.95f};   // position, inner cos
     std::array<float, 4> flDir{0.f, 0.f, 1.f, 0.85f};   // direction, outer cos
-    std::array<float, 4> flColor{1.f, 1.f, 1.f, 0.f};
+    std::array<float, 4> flColor{1.f, 1.f, 1.f, 1.f};  // w: the switch's ramp, 0..1 (rgb carries it too)
     std::array<float, 4> prog{0.f, 0.f, 0.f, 0.f};      // RGBA override program, feedback mode, feedback STP, shadows
     std::array<float, 4> rgbaTex{1.f, 1.f, 0.f, 0.f};   // texel size, texture offset (native texels)
     std::array<float, 4> rgbaHalf{0.f, 0.f, 0.f, 0.f};  // half a hi-res texel, feedback origin

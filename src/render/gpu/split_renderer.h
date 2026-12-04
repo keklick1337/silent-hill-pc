@@ -67,6 +67,7 @@ struct ShadeInputs {
     // Flashlight
     bool per_pixel_flashlight = false;
     bool flashlight_active = false;
+    float flashlight_fade = 1.f;       // render::flashlight().fade
     bool flashlight_fps_mode = false;
     bool flashlight_style = false;     // false classic, true modern
     bool soft_highlights = false;

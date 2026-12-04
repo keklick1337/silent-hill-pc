@@ -29,8 +29,9 @@ void flashlight_block(const ShadeInputs& in, rhi::PrimFsUniforms& fs) {
                  in.soft_highlights ? 1.f : 0.f, in.flashlight_range};
     fs.flPos = {in.flashlight_pos[0], in.flashlight_pos[1], in.flashlight_pos[2], inner};
     fs.flDir = {in.flashlight_dir[0], in.flashlight_dir[1], in.flashlight_dir[2], outer};
-    fs.flColor = {in.flashlight_color[0] * intensity, in.flashlight_color[1] * intensity,
-                  in.flashlight_color[2] * intensity, 0.f};
+    const float fade = std::clamp(in.flashlight_fade, 0.f, 1.f);
+    fs.flColor = {in.flashlight_color[0] * intensity * fade, in.flashlight_color[1] * intensity * fade,
+                  in.flashlight_color[2] * intensity * fade, fade};
 }
 
 }  // namespace

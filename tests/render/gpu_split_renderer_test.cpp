@@ -237,7 +237,12 @@ SH_TEST(gpu_split_flashlight_block) {
     SH_CHECK(d.fs.flMode[0] == 1.f && d.fs.flMode[1] == 0.f && d.fs.flMode[3] == 1000.f);
     SH_CHECK(std::fabs(d.fs.flPos[3] - 0.8f) < 1e-6f);   // 1 - 2 * (1 - 0.9)
     SH_CHECK(std::fabs(d.fs.flDir[3] - 0.64f) < 1e-6f);  // classic: 1 - 2 * (1 - 0.82)
-    SH_CHECK(d.fs.flColor[0] == 1.f && d.fs.flColor[1] == 2.f && d.fs.flColor[2] == 0.5f);
+    SH_CHECK(d.fs.flColor[0] == 1.f && d.fs.flColor[1] == 2.f && d.fs.flColor[2] == 0.5f && d.fs.flColor[3] == 1.f);
+    // Switched off or on, the light ramps: the beam stays on (its shadow with it) and its colour carries the ramp.
+    in.flashlight_fade = 0.25f;
+    const gpu::SplitDraw f = gpu::plan_split(prims(Blend::None, 0, 3), v, in, ctx);
+    SH_CHECK(f.fs.flMode[0] == 1.f && f.fs.flColor[3] == 0.25f);
+    SH_CHECK(f.fs.flColor[0] == 0.25f && f.fs.flColor[1] == 0.5f && f.fs.flColor[2] == 0.125f);
 }
 
 SH_TEST(gpu_split_order_plain_and_item_pass) {

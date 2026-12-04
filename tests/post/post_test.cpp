@@ -40,7 +40,7 @@ SH_TEST(post_shadow_light) {
     in.range = 1000.f;
     const auto l = p::buildShadowLight(in);
     SH_CHECK(l.zNear == 20.f);
-    SH_CHECK(std::fabs(l.zFar - 1300.f) < 1e-3f);
+    SH_CHECK(std::fabs(l.zFar - 4000.f) < 1e-3f);
     // A point straight ahead of the light projects to the centre of the light's clip space.
     const float z = 500.f;
     const float cx = l.matrix[0] * 0 + l.matrix[4] * 0 + l.matrix[8] * z + l.matrix[12];
