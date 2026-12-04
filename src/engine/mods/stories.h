@@ -61,4 +61,40 @@ private:
 };
 StoryStart& story_start();
 
+// The end of a story as its script declares it (sh.story.finish): the results sheet the item screen shows when it
+// opens next, and what follows the sheet.
+struct StoryFinish {
+    // The game's own offer after the sheet: to save, so that the next game starts from this one. Without it the
+    // sheet is followed by the title and nothing of the finished game is carried over.
+    bool clear_save = true;
+    std::string ending;  // the word beside "Ending" on the sheet; empty: none
+    // The streamed recording that plays (the story's ending music) goes on under the sheet; the game stops streamed
+    // audio when the item screen opens.
+    bool keep_music = false;
+};
+
+class StoryEnd {
+public:
+    void declare(StoryFinish finish) { declared_ = std::move(finish); }
+    bool pending() const { return declared_.has_value(); }
+    const StoryFinish* declared() const { return declared_ ? &*declared_ : nullptr; }
+    // The item screen opens the sheet: the declared end becomes the one shown.
+    void open() {
+        shown_ = std::move(declared_);
+        declared_.reset();
+    }
+    // The end whose sheet is on the screen; nullptr for the game's own endings.
+    const StoryFinish* shown() const { return shown_ ? &*shown_ : nullptr; }
+    void close() { shown_.reset(); }
+    void reset() {
+        declared_.reset();
+        shown_.reset();
+    }
+
+private:
+    std::optional<StoryFinish> declared_;
+    std::optional<StoryFinish> shown_;
+};
+StoryEnd& story_end();
+
 }  // namespace sh::mods

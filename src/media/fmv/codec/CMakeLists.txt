@@ -8,6 +8,7 @@ add_library(sh_fmv STATIC
     raw_video.cpp
     pcm.cpp
     movie_list.cpp
+    movie_clip.cpp
 )
 target_compile_features(sh_fmv PUBLIC cxx_std_20)
 target_include_directories(sh_fmv PUBLIC ${PROJECT_SOURCE_DIR}/src)

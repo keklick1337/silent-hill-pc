@@ -4364,6 +4364,26 @@
     "sh.story.set": {
       "signature": "sh.story.set(id or nil) -> true or false, error",
       "description": "Makes the game played a story of the calling mod (a save made before the mod declared its story, recognised by the mod's own flags); nil gives the mod's story back to the game's own."
+    },
+    "sh.story.finish": {
+      "signature": "sh.story.finish([{clear_save, ending, keep_music}])",
+      "description": "Declares the end of the game played: the item screen, when it opens next (sh.state_set(2), the status menu), shows the game's results sheet for this playthrough, with the text ending beside \"Ending\" (none by default; the game's own ending words belong to its ending flags). clear_save (default true) keeps what the game does after the sheet: the offer to save, so that a next game starts from this one, one difficulty higher. clear_save = false leaves the offer out: the sheet is followed by the title and the finished game is not carried over. keep_music = true lets the streamed recording that plays (the music the script started for its ending) go on under the sheet, where the game stops streamed audio as the item screen opens; the return to the title stops it. A declared end that is never shown is dropped by the next return to the title."
+    },
+    "sh.credits.start": {
+      "signature": "sh.credits.start(file[, {duration}]) -> true or false, error",
+      "description": "Starts a veil roll: the credits of a data file of the game or of a mod (\"menu/credits.json\"; its keys are in the modding guide, data.md, \"Credits of a mod\"), drawn over the picture with an outline font: the lines rise slowly, fade in at the bottom and out at the top through soft bands and each sways and breathes a little; the file may list silent parts of the game's movies that play behind the lines, in a shuffled order when it says so. The roll lasts the file's duration, or as long as its backgrounds run; duration (seconds) replaces that. The game goes on under it, so the script waits (sh.credits.running) and keeps the player frozen. A roll already running is replaced; a file that cannot be used leaves it alone."
+    },
+    "sh.credits.stop": {
+      "signature": "sh.credits.stop()",
+      "description": "Ends the running veil roll at once (the skip button of a script)."
+    },
+    "sh.credits.running": {
+      "signature": "sh.credits.running() -> bool",
+      "description": "True while a veil roll runs; it ends by itself when its time has passed."
+    },
+    "sh.credits.progress": {
+      "signature": "sh.credits.progress() -> 0..1",
+      "description": "How far the running veil roll is, 0 at its start; 1 when none runs."
     }
   }
 }

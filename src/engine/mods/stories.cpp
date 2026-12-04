@@ -78,4 +78,9 @@ StoryStart& story_start() {
     return start;
 }
 
+StoryEnd& story_end() {
+    static StoryEnd end;
+    return end;
+}
+
 }  // namespace sh::mods

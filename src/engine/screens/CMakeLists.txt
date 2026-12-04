@@ -16,6 +16,7 @@ add_library(sh_screens STATIC
     staff_roll_data.cpp
     staff_roll_screen.cpp
     staff_roll_clock.cpp
+    credits_veil.cpp
     menu_widgets.cpp
     brightness_panel.cpp
     save_layout.cpp

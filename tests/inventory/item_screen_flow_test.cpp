@@ -64,6 +64,9 @@ public:
     void draw_screen() override { log.push_back("draw"); }
     void draw_scroll_arrows() override { log.push_back("arrows"); }
     void draw_results() override { log.push_back("drawresults"); }
+    bool offered = true;
+    bool clear_save_offered() override { return offered; }
+    void return_to_title() override { log.push_back("title"); }
 };
 
 std::string joined(const std::vector<std::string>& log)
@@ -123,6 +126,35 @@ SH_TEST(item_screen_results_choice) {
     update_item_screen(screen);
     SH_CHECK(screen.choice == 1 && screen.current == 25);
     SH_CHECK(joined(screen.log) == "frame,sound 0,fade,sound 1,step 25,draw,drawresults");
+}
+
+SH_TEST(item_screen_results_without_clear_save_go_to_title) {
+    // The game's own endings: the sheet is followed by the question.
+    FakeScreen base;
+    base.current = 22;
+    base.enter = true;
+    update_item_screen(base);
+    SH_CHECK(joined(base.log) == "frame,step 23,draw,drawresults");
+
+    // A story's end that offers no save: the sheet fades to the title and the question is never drawn.
+    FakeScreen screen;
+    screen.current = 22;
+    screen.sub = 4;
+    screen.offered = false;
+    update_item_screen(screen);
+    SH_CHECK(joined(screen.log) == "frame,draw");
+    screen.log.clear();
+    screen.enter = true;
+    update_item_screen(screen);
+    SH_CHECK(screen.current == 26 && screen.sub == 4);
+    SH_CHECK(joined(screen.log) == "frame,fade,sound 1,step 26,draw");
+    screen.log.clear();
+    update_item_screen(screen);
+    SH_CHECK(joined(screen.log) == "frame,draw");
+    screen.log.clear();
+    screen.faded = true;
+    update_item_screen(screen);
+    SH_CHECK(joined(screen.log) == "frame,title");
 }
 
 SH_TEST(play_time_wraps_and_saturates) {

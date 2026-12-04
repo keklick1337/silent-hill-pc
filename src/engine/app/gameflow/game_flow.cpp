@@ -3,6 +3,7 @@
 // The game's boot-time services (game_flow.h): title files by disc path through the file queue, the settings on the
 // session, and the warm reset's host.
 
+#include "engine/mods/stories.h"
 #include "engine/app/gameflow/game_flow.h"
 
 #include <array>
@@ -144,6 +145,8 @@ void settings_restore_control_defaults(int layout)
 void warm_boot()
 {
     static SessionWarmBootHost host;
+    // An end a script declared and never showed does not reach the next game.
+    sh::mods::story_end().reset();
     sh::gameflow::WarmBoot(host).run();
 }
 

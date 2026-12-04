@@ -343,6 +343,30 @@ A `fixed` camera is a zone like the others: the game's zone selection picks it, 
 
 A pool lies on ground the map has under it: where a point is past a ledge or on a step more than 0.3 m from the middle's height, that point stays level with the middle. Rendering only: a pool changes nothing in the game's state.
 
+## Credits of a mod
+
+A mod's own end credits are a data file of any name (`menu/credits.json`) that a script rolls with `sh.credits.start(file)` ([scripting.md](scripting.md#a-story-mod-playing-as-another-character)). It is not the game's staff roll (`menu/staff_roll.json`, the console's font on its clock, which mods patch as before) but a veil roll: an outline font drawn at the screen's own resolution, rising without steps, fading in through a soft band at the bottom and out through one at the top, every line swaying and breathing a little on its own phase. Parts of the game's movies can play behind the lines, silent. Only `lines` is required; an unknown key is an error.
+
+| Key | Default | What it is |
+|---|---|---|
+| `lines` | | The text, top to bottom. A string is a line (UTF-8, drawn as written; `""` is a gap); an object `{"text", "size", "color"}` gives a line its own size in line heights and its own `[r, g, b]` |
+| `font` | `font/Oswald-Regular.ttf` | A TrueType or OpenType file of the game data or of a mod |
+| `duration` | | Seconds the roll takes. Left out: as long as its backgrounds run, 90 without any. `sh.credits.start(file, {duration = s})` replaces it |
+| `end_clear` | 0 | The last line has left the top this many seconds before the roll ends, so the end of the last background is seen without text |
+| `line_height` | 0.05 | Height of a size 1 line, as a part of the picture's height |
+| `spacing` | 1.6 | From one line's top to the next, in the line's own heights |
+| `tracking` | 0.06 | Extra room between letters, in line heights |
+| `edge` | 0.24 | Height of the soft band at the top and at the bottom, as a part of the picture's height |
+| `color` | `[214, 214, 208]` | The lines' colour |
+| `shadow` | 0.6 | The dark edge under the letters that keeps them readable over a picture, 0..1 |
+| `drift` | | `sway` (0.006: how far a line drifts sideways, part of the picture's width), `sway_period` (13 s), `breath` (0.18: how much of its brightness a line loses and regains), `breath_period` (8 s) |
+| `backdrop` | `true` | Black under the roll; `false` leaves the game's picture behind the lines |
+| `veil` | | The fog drifting behind the lines: `color` (`[150, 160, 170]`), `strength` (0.10; 0 is none), `period` (47 s of one drift there and back). It thins over a background |
+| `backgrounds` | `[]` | Parts of the game's movies behind the lines, see below |
+| `background` | | How the backgrounds are laid out: `shuffle` (`false`), `lead` (0 s of black before the first), `gap` (0 s of black between two), `dim` (0.6: their brightness, 0..1) |
+
+A background is `{"movie": "XA/C1_20670", "from": 49.43, "to": 54.30, "fade_in": 0.9, "fade_out": 0.9}`: a movie of `config/movie_files.json` and the part of it in seconds (the disc's movies run at 15 frames a second); without `from` and `to` it is the whole movie, up to where the game stops it. The part fades in and out through the black inside its own time (1 s each by default), so two parts never cut into each other. The backgrounds play once, one after another: first the ones without `"tail": true`, in the file's order or, with `"shuffle": true`, in a new order every time the roll starts (drawn from the machine's randomness, never from the game's random numbers, so nothing of the game depends on it); then the `tail` ones in the file's order, so the roll always ends on the same pictures. They are read from the disc's movie itself, picture by picture and without its sound (a mod's replacement movie file is not used here); the music is whatever the script plays. In a wider picture than the movie's 4:3 its sides run out into the black.
+
 ## Flags
 
 A flag is one yes-or-no fact of the story that the save keeps: an item taken, a door opened, a mark drawn on the map. A flag is its name; the engine gives it a save bit at load.

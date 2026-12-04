@@ -11,6 +11,7 @@
 #include "engine/script/bind_story.h"
 #include "engine/script/bind_world.h"
 #include "engine/script/bind_console.h"
+#include "engine/script/bind_credits.h"
 #include "engine/script/bind_timers.h"
 #include "engine/script/bind_camera_zones.h"
 #include "engine/script/bind_lights.h"
@@ -2675,6 +2676,7 @@ void Host::open_sandbox() {
     install_light_family(L_, this);
     install_camera_zone_family(L_, this);
     install_story_family(L_, this);
+    install_credits_family(L_, this);
     if (lua_getfield(L_, -1, "event") != LUA_TTABLE) {
         lua_pop(L_, 1);
         lua_newtable(L_);

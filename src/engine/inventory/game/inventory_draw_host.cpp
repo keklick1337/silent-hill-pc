@@ -23,6 +23,7 @@
 #include "engine/inventory/results_info.h"
 #include "engine/inventory/screen_data.h"
 #include "engine/log/sh_log.h"
+#include "engine/mods/stories.h"
 #include "engine/loop/game_random.h"
 #include "engine/screens/item_screen_style.h"
 #include "engine/screens/ranking.h"
@@ -53,6 +54,7 @@ using sh::text::game_text;
 constexpr std::uint32_t kSelectionItem = 0, kSelectionEquipped = 1, kSelectionItemCmd = 5, kSelectionEquippedCmd = 6;
 constexpr std::int16_t kWhiteText = 7, kDarkGreyText = 1;
 constexpr std::int32_t kResultsStepSave = 0x17;  // the results sheet shows before the save step
+constexpr std::int32_t kResultsStepToTitle = 26;  // and while it fades to the title (a story's end without a save)
 
 // Where the item screens' pictures sit in texture memory: the health portrait's palette and the examine picture's.
 constexpr std::uint16_t kPortraitPage = 159;
@@ -469,7 +471,7 @@ void Gfx_Inventory_2dBackgroundDraw(std::int32_t* selection)
 void Results_DisplayInfo(std::uint32_t* /*unused: the original ignored it*/)
 {
     // Only the results step shows the sheet; the later save/restart steps do not.
-    if (session().game.game_steps[1] >= kResultsStepSave)
+    if (session().game.game_steps[1] >= kResultsStepSave && session().game.game_steps[1] != kResultsStepToTitle)
         return;
     const inv::ResultsInfoData* data = results_data();
     if (data == nullptr)
@@ -539,6 +541,20 @@ void Results_DisplayInfo(std::uint32_t* /*unused: the original ignored it*/)
         game_text().draw(text, draw.budget);
     }
     set_hi_res_glyphs(false);
+
+    // A story's own end (sh.story.finish): its word where the game's endings stand, ending at their right edge.
+    if (const sh::mods::StoryFinish* end = sh::mods::story_end().shown(); end != nullptr && !end->ending.empty())
+    {
+        const inv::ResultsLabelText& base = data->labels[static_cast<std::size_t>(inv::ResultsText::EndingGood)];
+        std::string word = end->ending;
+        for (char& c : word)
+            if (c == ' ')
+                c = '_';  // the game font's space
+        const std::int32_t right = base.x + sh::i18n::text_width(sh::i18n::menu_text(base.text.c_str()));
+        game_text().set_position(right - sh::i18n::text_width(sh::i18n::menu_text(word.c_str())), base.y);
+        game_text().set_color(static_cast<std::int16_t>(in.color_ending));
+        game_text().draw(word.c_str(), 32);
+    }
 
     for (const inv::ResultsQuad& quad : layout.quads)
     {

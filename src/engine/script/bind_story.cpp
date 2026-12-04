@@ -153,12 +153,35 @@ int l_set(lua_State* L) {
     return 1;
 }
 
+// sh.story.finish{clear_save = bool, ending = text, keep_music = bool}: declares the end of the game played. The item screen shows
+// the results sheet when it opens next (sh.state_set of the status menu).
+int l_finish(lua_State* L) {
+    sh::mods::StoryFinish finish;
+    if (!lua_isnoneornil(L, 1)) {
+        luaL_checktype(L, 1, LUA_TTABLE);
+        if (lua_getfield(L, 1, "clear_save") != LUA_TNIL) {
+            finish.clear_save = lua_toboolean(L, -1) != 0;
+        }
+        lua_pop(L, 1);
+        if (lua_getfield(L, 1, "keep_music") != LUA_TNIL) {
+            finish.keep_music = lua_toboolean(L, -1) != 0;
+        }
+        lua_pop(L, 1);
+        if (lua_getfield(L, 1, "ending") != LUA_TNIL) {
+            finish.ending = luaL_checkstring(L, -1);
+        }
+        lua_pop(L, 1);
+    }
+    sh::mods::story_end().declare(std::move(finish));
+    return 0;
+}
+
 }  // namespace
 
 void install_story_family(lua_State* L, Host* /*host*/) {
     static const luaL_Reg kFuncs[] = {
         {"active", l_active},     {"is", l_is},   {"list", l_list},
-        {"new_game", l_new_game}, {"set", l_set}, {nullptr, nullptr},
+        {"new_game", l_new_game}, {"set", l_set}, {"finish", l_finish}, {nullptr, nullptr},
     };
     lua_newtable(L);
     luaL_setfuncs(L, kFuncs, 0);

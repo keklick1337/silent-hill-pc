@@ -6,7 +6,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 
 **Units.** Positions and lengths are Q12 integers (4096 = 1 m, Y grows downwards), angles Q12 (4096 = a full turn), times Q12 seconds, health Q12 (409600 = 100), unless a line says otherwise. A character is its slot number: 0 the player, 1 and up the others. Items, flags, characters, sounds and messages are given by name.
 
-**Coverage.** 1091 functions are listed, 1091 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
+**Coverage.** 1096 functions are listed, 1096 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
 
 ## Contents
 
@@ -21,6 +21,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 - [`sh.combat`](#shcombat) — 1 of 1 described
 - [`sh.config`](#shconfig) — 7 of 7 described
 - [`sh.console`](#shconsole) — 4 of 4 described
+- [`sh.credits`](#shcredits) — 4 of 4 described
 - [`sh.cutscene`](#shcutscene) — 14 of 14 described
 - [`sh.effects`](#sheffects) — 23 of 23 described
 - [`sh.engine`](#shengine) — 1 of 1 described
@@ -51,7 +52,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 - [`sh.screen`](#shscreen) — 18 of 18 described
 - [`sh.session`](#shsession) — 2 of 2 described
 - [`sh.sound`](#shsound) — 26 of 26 described
-- [`sh.story`](#shstory) — 5 of 5 described
+- [`sh.story`](#shstory) — 6 of 6 described
 - [`sh.timer`](#shtimer) — 5 of 5 described
 - [`sh.ui`](#shui) — 3 of 3 described
 - [`sh.vec`](#shvec) — 4 of 4 described
@@ -411,6 +412,15 @@ Console commands of a mod ([scripting.md](scripting.md#console-commands-shconsol
 | `sh.console.print(text)` | Prints a line in the console. |
 | `sh.console.register{name, aliases, group, help, details, args, run}` | Adds a console command: args are {name, type, optional, values, complete}; run(args) returns the text to print. |
 | `sh.console.unregister(name) -> bool` | Removes a console command this script registered. |
+
+## sh.credits
+
+| Function | What it does |
+| --- | --- |
+| `sh.credits.progress() -> 0..1` | How far the running veil roll is, 0 at its start; 1 when none runs. |
+| `sh.credits.running() -> bool` | True while a veil roll runs; it ends by itself when its time has passed. |
+| `sh.credits.start(file[, {duration}]) -> true or false, error` | Starts a veil roll: the credits of a data file of the game or of a mod ("menu/credits.json"; its keys are in the modding guide, data.md, "Credits of a mod"), drawn over the picture with an outline font: the lines rise slowly, fade in at the bottom and out at the top through soft bands and each sways and breathes a little; the file may list silent parts of the game's movies that play behind the lines, in a shuffled order when it says so. The roll lasts the file's duration, or as long as its backgrounds run; duration (seconds) replaces that. The game goes on under it, so the script waits (sh.credits.running) and keeps the player frozen. A roll already running is replaced; a file that cannot be used leaves it alone. |
+| `sh.credits.stop()` | Ends the running veil roll at once (the skip button of a script). |
 
 ## sh.cutscene
 
@@ -1351,6 +1361,7 @@ The stories of mods and the story of the game played ([mod-json.md](mod-json.md#
 | Function | What it does |
 | --- | --- |
 | `sh.story.active() -> id or nil` | The story of the game played: a mod's story id ("cybil_story:main", mod.json "stories"), nil for the game's own. Kept by every save and load. |
+| `sh.story.finish([{clear_save, ending, keep_music}])` | Declares the end of the game played: the item screen, when it opens next (sh.state_set(2), the status menu), shows the game's results sheet for this playthrough, with the text ending beside "Ending" (none by default; the game's own ending words belong to its ending flags). clear_save (default true) keeps what the game does after the sheet: the offer to save, so that a next game starts from this one, one difficulty higher. clear_save = false leaves the offer out: the sheet is followed by the title and the finished game is not carried over. keep_music = true lets the streamed recording that plays (the music the script started for its ending) go on under the sheet, where the game stops streamed audio as the item screen opens; the return to the title stops it. A declared end that is never shown is dropped by the next return to the title. |
 | `sh.story.is(id) -> bool` | True when the game played is that story; a short name from a mod's script is that mod's story ("main"), nil or "" the game's own. |
 | `sh.story.list() -> stories` | The stories of the enabled mods in load order: {id, mod, title (text key), start (its hook event), start_map, start_point, opening_movie}. |
 | `sh.story.new_game([{story, difficulty, map, point, opening_movie}]) -> true or false, error` | Inside a story's start (its story.start event) begins the story's new game at once, without the game's difficulty list; difficulty is "easy", "normal" (default) or "hard", the other keys default to the story's declaration. |

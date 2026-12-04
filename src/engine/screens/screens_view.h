@@ -31,6 +31,10 @@ void draw_outline_box(std::int16_t t, OutlineBox from, OutlineBox to);
 Ranking& ranking();
 void evaluate_ranking();
 void apply_ranking_carry_over();
+// The veil credits (credits_veil.h): init gives the roll its file reader; draw is one frame of a running roll on
+// the overlay, under the tools and the console.
+void veil_credits_init();
+void draw_veil_credits();
 // The save's attack and kill counters (see ranking.h count_attack, kill_count).
 void count_player_attack(int kind, bool hit, std::int32_t distance);
 void add_enemy_kill(bool ranged);

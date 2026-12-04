@@ -2,6 +2,7 @@
 // (src/engine/gameflow/status_screen.h). The sounds a map stops come from
 // gamedata/config/map_sound_stops.json.
 
+#include "engine/mods/stories.h"
 #include "engine/ids/game_numbers.h"
 #include <cstdint>
 #include <cstdio>
@@ -85,7 +86,13 @@ public:
         in.rock_drill = sys.combat.weapon_attack == kRockDrillTap;
         return in;
     }
-    bool streaming_audio() override { return link::audio_streaming(); }
+    bool streaming_audio() override {
+        // A story's end may keep its music under the results sheet (sh.story.finish, keep_music).
+        if (const sh::mods::StoryFinish* end = sh::mods::story_end().declared(); end != nullptr && end->keep_music) {
+            return false;
+        }
+        return link::audio_streaming();
+    }
     void play_streaming_stop() override { gs::sound_command(kStreamStopSound); }
     void prepare_items() override {
         const int map = link::saved_map();

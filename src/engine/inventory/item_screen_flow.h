@@ -27,6 +27,7 @@ enum class FlowStep : std::int32_t {
     ResultsChoice = 23,
     ResultsToSave = 24,
     ResultsRestart = 25,
+    ResultsToTitle = 26,
 };
 
 // The screen the inventory is entered from, when it decides the first selection.
@@ -82,6 +83,9 @@ public:
     virtual void load_save_screen() = 0;
     virtual void go_to_save_screen() = 0;
     virtual bool restart_data_loaded() = 0;
+    // The sheet is followed by the offer to save for the next game (the game's own endings); false: by the title.
+    virtual bool clear_save_offered() { return true; }
+    virtual void return_to_title() {}
 
     // Drawing at the end of the frame.
     virtual void draw_screen() = 0;

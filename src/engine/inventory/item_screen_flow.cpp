@@ -132,8 +132,17 @@ bool update_step(ScreenHost& host)
             return true;
 
         case FlowStep::ResultsWait:
-            if (host.results_continue_pressed())
-                host.set_step(step_of(FlowStep::ResultsChoice));
+            if (host.results_continue_pressed()) {
+                if (host.clear_save_offered()) {
+                    host.set_step(step_of(FlowStep::ResultsChoice));
+                } else {
+                    host.fade_out();
+                    const std::int32_t sub_step = host.sub_step();
+                    host.sound(MenuSound::Confirm, 0);
+                    host.set_step(step_of(FlowStep::ResultsToTitle));
+                    host.set_sub_step(sub_step);
+                }
+            }
             return true;
 
         case FlowStep::ResultsChoice:
@@ -169,6 +178,13 @@ bool update_step(ScreenHost& host)
             }
             return true;
 
+        case FlowStep::ResultsToTitle:
+            if (host.fade_finished()) {
+                host.return_to_title();
+                return false;
+            }
+            return true;
+
         default:
             return true;
     }
@@ -188,7 +204,7 @@ void update_item_screen(ScreenHost& host)
     host.draw_screen();
     if (host.step() < step_of(FlowStep::ResultsOpen))
         host.draw_scroll_arrows();
-    if (host.step() >= step_of(FlowStep::ResultsChoice))
+    if (host.step() >= step_of(FlowStep::ResultsChoice) && host.step() <= step_of(FlowStep::ResultsRestart))
         host.draw_results();
 }
 

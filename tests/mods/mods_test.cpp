@@ -265,6 +265,26 @@ SH_TEST(mods_manifest_stories) {
     start.end();
     const std::optional<StoryNewGame> taken = start.take();
     SH_CHECK(taken && taken->story == "cybil_story:main" && taken->difficulty == 1 && !start.take());
+
+    // A story's end waits for the item screen, is the one shown while its sheet is up, and is gone after.
+    StoryEnd end;
+    SH_CHECK(!end.pending() && end.shown() == nullptr);
+    end.open();  // one of the game's own endings: nothing declared
+    SH_CHECK(end.shown() == nullptr);
+    StoryFinish finish;
+    SH_CHECK(finish.clear_save && !finish.keep_music && end.declared() == nullptr);
+    finish.clear_save = false;
+    finish.ending = "OTHER SIDE";
+    end.declare(finish);
+    SH_CHECK(end.pending() && end.shown() == nullptr);
+    end.open();
+    SH_CHECK(!end.pending() && end.shown() != nullptr && !end.shown()->clear_save &&
+             end.shown()->ending == "OTHER SIDE");
+    end.close();
+    SH_CHECK(end.shown() == nullptr);
+    end.declare(finish);
+    end.reset();
+    SH_CHECK(!end.pending());
 }
 
 SH_TEST(mods_manifest_legacy_cfg) {

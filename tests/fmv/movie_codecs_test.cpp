@@ -5,6 +5,7 @@
 
 #include "formats/disc/disc_image.h"
 #include "media/fmv/codec/mdec_decoder.h"
+#include "media/fmv/codec/movie_clip.h"
 #include "media/fmv/codec/str_stream.h"
 #include "media/fmv/codec/movie_sound.h"
 
@@ -442,4 +443,71 @@ SH_TEST(disc_movies_decode_as_before) {
         SH_CHECK(picture_hash == g.pictures);
         SH_CHECK(sound_hash == g.sound);
     }
+}
+
+namespace {
+
+// A movie of `frames` one-sector frames of 16x16 grey (frame n is DC 8 * n), each followed by filler and one sound
+// sector up to `per_frame` sectors.
+std::vector<Sector> grey_movie(int frames, int per_frame) {
+    std::vector<Sector> sectors;
+    for (int n = 1; n <= frames; n++) {
+        BitWriter w;
+        w.header(1, 2);
+        grey_macroblock(w, 8 * n);
+        const std::vector<std::uint8_t> stream = w.bytes();
+        Sector s(kMovieSectorBytes, 0);
+        s[2] = 0x48;
+        std::uint8_t* h = s.data() + 8;
+        put16(h, 0x0160);
+        put16(h + 2, 0x8001);
+        put16(h + 4, 0);
+        put16(h + 6, 1);
+        put32(h + 8, static_cast<std::uint32_t>(n));
+        put32(h + 12, static_cast<std::uint32_t>(stream.size() / 2));
+        put16(h + 16, 16);
+        put16(h + 18, 16);
+        std::memcpy(h + 32, stream.data(), stream.size());
+        std::memcpy(h + 20, h + 32, 8);
+        sectors.push_back(s);
+        for (int i = 1; i < per_frame; i++) {
+            Sector other = filler_sector();
+            if (i == 1) other[2] = 0x64;  // a sound sector: the clip passes it by
+            sectors.push_back(other);
+        }
+    }
+    return sectors;
+}
+
+}  // namespace
+
+SH_TEST(movie_clip_reads_any_frame_silently) {
+    for (const int per_frame : {10, 4}) {  // the console's ten sectors a frame, and a movie that has fewer
+        const std::vector<Sector> sectors = grey_movie(60, per_frame);
+        int reads = 0;
+        MovieClip clip(static_cast<std::uint32_t>(sectors.size()), [&](std::uint32_t index, std::uint8_t* dst) {
+            ++reads;
+            std::memcpy(dst, sectors[index].data(), kMovieSectorBytes);
+            return true;
+        });
+        SH_CHECK(clip.rgb().empty() && clip.frame() == 0);
+        // 2.0 s is frame 31 (15 a second, counted from 1); grey DC 8 * 31 is a sample of 62 above the middle.
+        SH_CHECK(clip.seek(2.0f) && clip.frame() == 31 && clip.width() == 16 && clip.height() == 16);
+        SH_CHECK(clip.rgb().size() == 16 * 16 * 3 && clip.rgb()[0] == 128 + 62 && clip.rgb().back() == 128 + 62);
+        // The place was looked up, not read up to from the first sector.
+        SH_CHECK(reads < 31 * per_frame);
+        // The same moment again costs nothing; the next frames are read on.
+        const int before = reads;
+        SH_CHECK(clip.seek(2.03f) && clip.frame() == 31 && reads == before);
+        SH_CHECK(clip.seek(2.0f + 1.0f / 15.0f) && clip.frame() == 32 && reads <= before + 2 * per_frame);
+        // Back, and far ahead.
+        SH_CHECK(clip.seek(0.0f) && clip.frame() == 1 && clip.rgb()[0] == 128 + 2);
+        SH_CHECK(clip.seek(3.5f) && clip.frame() == 53);
+        // Past the end: the last picture stays.
+        SH_CHECK(!clip.seek(10.0f) && clip.frame() == 53 && clip.rgb()[0] == 128 + 106);
+        SH_CHECK(clip.seek(1.0f) && clip.frame() == 16);
+    }
+    MovieClip none(0, nullptr);
+    SH_CHECK(!none.seek(0.0f) && none.rgb().empty());
+    SH_CHECK(std::fabs(movie_seconds(1730) - 173.0f / 15.0f) < 1e-4f);
 }

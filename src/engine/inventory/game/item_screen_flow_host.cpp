@@ -18,6 +18,7 @@
 #include "engine/inventory/game/item_stage.h"
 #include "engine/inventory/item_screen_flow.h"
 #include "engine/inventory/item_view.h"
+#include "engine/mods/stories.h"
 #include "engine/player/player.h"
 #include "engine/screens/screens_view.h"
 #include "engine/text/game_text.h"
@@ -108,7 +109,11 @@ public:
 
     void advance_play_time() override { Game_TimerUpdate(); }
 
-    bool results_pending() override { return (static_cast<std::uint8_t>(save_record().current_ending) & kResultsBits) != 0; }
+    bool results_pending() override
+    {
+        return (static_cast<std::uint8_t>(save_record().current_ending) & kResultsBits) != 0 ||
+               sh::mods::story_end().pending();
+    }
 
     bool restart_requested() override
     {
@@ -220,6 +225,11 @@ public:
         Gfx_Items_DrawInit();
         sh::screens::evaluate_ranking();
 
+        // A story's own end (sh.story.finish) may leave out the next game: then the finished one stays as it is.
+        sh::mods::story_end().open();
+        if (!clear_save_offered())
+            return;
+
         // The next game is one difficulty higher, up to Hard.
         sh::game::SaveRecord& save = save_record();
         inv::inventory_menu().difficulty = save.difficulty();
@@ -266,6 +276,18 @@ public:
     }
 
     bool restart_data_loaded() override { return link::file_chunks_loaded(); }
+
+    bool clear_save_offered() override
+    {
+        const sh::mods::StoryFinish* end = sh::mods::story_end().shown();
+        return end == nullptr || end->clear_save;
+    }
+
+    void return_to_title() override
+    {
+        sh::gameflow::title_demo_count() = 0;
+        link::warm_boot();
+    }
 
     void draw_screen() override { Gfx_ItemScreens_DrawInit(&inv::inventory_menu().selection); }
 

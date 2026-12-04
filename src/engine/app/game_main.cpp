@@ -46,6 +46,7 @@
 #include "engine/config/pc_config.h"
 #include "engine/crash/crash_handler.h"
 #include "engine/debug/overlay/debug_overlay.h"
+#include "engine/screens/screens_view.h"
 #include "engine/desktop/desktop_entry.h"
 #include "engine/desktop/video_driver.h"
 #include "engine/desktop/window_icon.h"
@@ -864,6 +865,7 @@ int main(int argc, char* argv[]) {
     // The debug overlay (console, panels) is drawn after a frame has been captured, so it is never part of a
     // frozen picture such as the pause screen's.
     sh::platform::set_post_capture_hook(sh::debug::overlay_draw);
+    sh::screens::veil_credits_init();
     SH_LOG_INFO(GAME, "game data: %s", gamedata);
 
     prepare_work_buffers();

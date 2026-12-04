@@ -14,6 +14,7 @@
 #include "engine/devtools/tool_mode.h"
 #include "engine/game_state/game_state.h"
 #include "engine/log/sh_log.h"
+#include "engine/screens/screens_view.h"
 #include "features/dump/game_dump.h"
 #include "features/freecam/controls_panel.h"
 #include "features/hud/fps_counter.h"
@@ -294,6 +295,7 @@ void DebugOverlay::draw() {
         gs::game_state() == gs::GameState::InGame || gs::game_state() == gs::GameState::MapEvent;
 
     // Bottom to top: the game's own panels, the tools, the pointers, the console.
+    sh::screens::draw_veil_credits();
     sh::freecam::draw_controls_panel();
     sh::hud::draw_fps_counter();
     if (sh::devtools::tool_mode().draw) sh::devtools::tool_mode().draw();

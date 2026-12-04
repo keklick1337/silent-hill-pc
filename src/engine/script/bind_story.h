@@ -13,6 +13,11 @@
 //                                 game at once instead of the game's difficulty list
 //   sh.story.set(id | nil)     -> true | false, error: makes the game played a story of the calling mod (a save made
 //                                 before the mod declared it), nil gives the mod's story back to the game's own
+//   sh.story.finish{clear_save, ending, keep_music}
+//                              -> declares the end of the game played: the item screen, when it opens next, shows the
+//                                 results sheet with `ending` (a text) beside "Ending"; clear_save = false leaves out
+//                                 the offer to save for the next game and goes to the title after the sheet;
+//                                 keep_music = true lets the streamed recording that plays go on under the sheet
 #pragma once
 
 struct lua_State;
