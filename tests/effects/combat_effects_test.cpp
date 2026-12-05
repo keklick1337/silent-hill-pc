@@ -3,10 +3,14 @@
 
 #include "engine/effects/combat_effects.h"
 
+#include "formats/common/json.h"
 #include "framework/sh_test.h"
 
+#include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <fstream>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -44,6 +48,8 @@ public:
     std::vector<std::array<std::int32_t, 3>> shown;  // kind, age, life
     bool lit = true;
     std::int32_t option = 0;
+    std::optional<fx::FlashPlace> place;
+    int flash_quads = 0;
 
     FakeHost() { v.screen_distance = 512; }
 
@@ -104,6 +110,7 @@ public:
     void flash_shown(int, int flash, const fx::Vec3&, std::int32_t age, std::int32_t life) override {
         shown.push_back({flash, age, life});
     }
+    std::optional<fx::FlashPlace> flash_place(int) override { return place; }
     fx::EffectAnchor anchor(int i) override { return fx::effect_anchors()[static_cast<std::size_t>(i)]; }
     void store_anchor(int i, const fx::EffectAnchor& a) override { fx::effect_anchors()[static_cast<std::size_t>(i)] = a; }
     const fx::AnchorMotion& motion() override { return m; }
@@ -117,6 +124,10 @@ public:
     }
     void emit_quad(const sh::draw3d::Polygon& p, std::int32_t bucket, bool bind) override {
         emitted.push_back({p, bucket, bind});
+    }
+    void emit_flash_quad(const sh::draw3d::Polygon& p, std::int32_t bucket) override {
+        flash_quads++;
+        emit_quad(p, bucket, true);
     }
 };
 
@@ -231,4 +242,75 @@ SH_TEST(combat_effects_spark_lives_one_frame) {
     // Upside down: the first corners are the lower ones.
     SH_CHECK(q.v[0].xy.y > q.v[2].xy.y && q.shade.translucent);
     SH_CHECK(host.emitted[0].bucket == (300 - 0x20) >> 3);
+}
+
+// A weapon file's "muzzle" (metres, the model file's axes) in the hand bone's space: the converter's half turn about z
+// and 256 units a metre. Every base gun's barrel end lies on the end face the original's flash point marks (the
+// middle of the bore and a hair in front, where the original took a corner of the face).
+SH_TEST(combat_effects_muzzle_point_of_the_weapon_files) {
+    const fx::Vec3s handgun = fx::muzzle_point({-0.0078125f, 0.05859375f, 0.27734375f});
+    SH_CHECK(handgun.x == 2 && handgun.y == -15 && handgun.z == 71);
+    const fx::Vec3s rounded = fx::muzzle_point({0.0f, -0.0039f, -0.9f});
+    SH_CHECK(rounded.x == 0 && rounded.y == 1 && rounded.z == -230);
+
+    const fx::CombatEffectParams p = load_params();
+    const struct {
+        const char* weapon;
+        int flash;
+    } guns[] = {{"Handgun", 0}, {"Shotgun", 1}, {"HuntingRifle", 2}};
+    for (const auto& g : guns) {
+        std::ifstream in(std::string(SH_PROJECT_ROOT) + "/gamedata/weapons/" + g.weapon + ".json", std::ios::binary);
+        std::stringstream ss;
+        ss << in.rdbuf();
+        const auto doc = sh::json::parse(ss.str());
+        SH_CHECK(static_cast<bool>(doc));
+        if (!doc) continue;
+        const sh::json::Value* muzzle = doc.value().find("muzzle");
+        const sh::json::Value* at = muzzle != nullptr ? muzzle->find("position") : nullptr;
+        SH_CHECK(at != nullptr && at->is_array() && at->array().size() == 3);
+        if (at == nullptr || !at->is_array() || at->array().size() != 3) continue;
+        std::array<float, 3> m{};
+        for (std::size_t i = 0; i < 3; i++) m[i] = static_cast<float>(at->array()[i].number());
+        const fx::Vec3s point = fx::muzzle_point(m);
+        const fx::Vec3s& flash = p.flashes[static_cast<std::size_t>(g.flash)].muzzle;
+        SH_CHECK(std::abs(point.x - flash.x) <= 2 && std::abs(point.y - flash.y) <= 3 && point.z - flash.z == 2);
+    }
+}
+
+// A flash whose gun names its own muzzle is drawn and lit there, bigger and ordered in front of the gun, while its
+// slot keeps the kind's own point (the game's state); without one it is drawn as the kind says.
+SH_TEST(combat_effects_flash_at_the_weapon_muzzle) {
+    const fx::CombatEffectParams p = load_params();
+    FakeHost host;
+    host.depth = 400;
+    host.table[0].kind = fx::combat_kind::kMuzzleFlash;
+    SH_CHECK(fx::CombatEffects::draw_flash(host, p, 0));
+    SH_CHECK(host.flash_quads == 0 && host.emitted.size() == 6);
+    const std::vector<FakeHost::Emitted> own = host.emitted;
+    host.emitted.clear();
+
+    host.place = fx::FlashPlace{fx::Vec3s{10, -20, 90}, 8192};
+    host.table[1].kind = fx::combat_kind::kMuzzleFlash;
+    SH_CHECK(fx::CombatEffects::draw_flash(host, p, 1));
+    const fx::Vec3s& kind = p.flashes[0].muzzle;
+    SH_CHECK(host.table[1].x == kind.x << 4 && host.table[1].y == kind.y << 4 && host.table[1].z == kind.z << 4);
+    SH_CHECK(host.flash_quads == 6 && host.emitted.size() == 6 && !own.empty());
+    if (host.emitted.size() != 6 || own.empty()) return;
+    // The fake projects x and z: the blade moves to the weapon's muzzle and spans twice as far.
+    const auto centre = [](const sh::draw3d::Polygon& q, bool x) {
+        int sum = 0;
+        for (int i = 0; i < 4; i++) sum += x ? q.v[i].xy.x : q.v[i].xy.y;
+        return sum / 4;
+    };
+    const auto span = [](const sh::draw3d::Polygon& q) {
+        int lo = q.v[0].xy.y, hi = q.v[0].xy.y;
+        for (int i = 1; i < 4; i++) lo = std::min<int>(lo, q.v[i].xy.y), hi = std::max<int>(hi, q.v[i].xy.y);
+        return hi - lo;
+    };
+    const sh::draw3d::Polygon& a = own[0].polygon;
+    const sh::draw3d::Polygon& b = host.emitted[0].polygon;
+    SH_CHECK(std::abs(centre(b, true) - centre(a, true) - (10 - kind.x)) <= 2);
+    SH_CHECK(std::abs(span(b) - 2 * span(a)) <= 2 && span(a) > 0);
+    SH_CHECK(host.emitted[0].bucket < own[0].bucket);
+    SH_CHECK(host.shown.size() == 2);
 }

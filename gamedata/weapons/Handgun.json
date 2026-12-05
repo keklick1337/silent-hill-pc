@@ -4,12 +4,17 @@
   "item": "Handgun",
   "clip": 15,
   "ammo": "HandgunBullets",
+  "muzzle": {
+    "description": "The end of the barrel: the shot's muzzle flash and the light of muzzle_light are drawn there every frame, carried by the hand bone, the flash's blades flash_size times the original's. position: metres in the held model's own axes (its file's, as config/held_items.json puts it on the hand bone). Rendering only: the effect slot and the gun smoke keep the point of effects/combat_effects.json.",
+    "position": [-0.0117, 0.0469, 0.2852],
+    "flash_size": 1.25
+  },
   "muzzle_light": {
     "description": "The light of the muzzle flash for the modern lighting (map_lights, rt_lights): shown while the flash sprite is drawn, losing the share fade of its intensity over the flash's life. Rendering only.",
     "color": [1.0, 0.72, 0.4],
     "intensity": 4.0,
     "range": 6.0,
-    "radius": 0.03,
+    "radius": 0.06,
     "fade": 0.5,
     "casts_shadows": true,
     "gi": true

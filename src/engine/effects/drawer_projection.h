@@ -48,6 +48,9 @@ enum class SceneDepth : std::uint8_t {
     // far behind where it stands so that only what lies beyond that distance shows it (the water's sheen under the
     // surface of the water near the camera).
     Slot,
+    // Well in front of where it stands: a gun's muzzle flash wins against the gun and the hand around it, so the
+    // barrel does not cut the flash's root off from a camera behind the shooter.
+    Muzzle,
 };
 
 // Gives a polygon of the 3D scene placed at `key` its own per-corner view depth, as `mode` says, so the renderer

@@ -69,6 +69,12 @@ struct MuzzleFlash {
     MuzzleBones bones = MuzzleBones::Weapon;
 };
 
+// Where a muzzle flash is drawn when its gun's weapon file names the end of its barrel ("muzzle").
+struct FlashPlace {
+    Vec3s muzzle;               // in the bone's space
+    std::int32_t scale = 4096;  // Q12 size of the blades
+};
+
 struct GunSmoke {
     std::int32_t drift_after = 0;  // Q12 age from which a puff drifts along its heading
     std::int32_t life = 0;         // Q12 age at which the puff is gone
@@ -106,6 +112,10 @@ struct CombatEffectParams {
 };
 
 Result<CombatEffectParams> parse_combat_effect_params(std::string_view json_text);
+
+// A weapon file's "muzzle" position (metres in the held model's axes) as a point of the hand bone's space in the
+// game's model units: the converter turned the model file 180 degrees about z and wrote 256 units a metre.
+Vec3s muzzle_point(const std::array<float, 3>& metres);
 Result<CombatEffectParams> load_combat_effect_params(const std::filesystem::path& gamedata_dir,
                                                      const std::filesystem::path& mods_dir, std::string* source);
 
@@ -174,6 +184,14 @@ public:
         (void)slot, (void)flash, (void)muzzle, (void)age, (void)life;
     }
 
+    // Where flash kind `flash` is drawn when the gun that fired it names its own muzzle (a weapon file's "muzzle"):
+    // the point in its bone's space and the size of its blades; nullopt: at the kind's own point, as it is.
+    // Rendering only: the slot keeps the kind's own point.
+    virtual std::optional<FlashPlace> flash_place(int flash) {
+        (void)flash;
+        return std::nullopt;
+    }
+
     virtual EffectAnchor anchor(int index) = 0;
     virtual void store_anchor(int index, const EffectAnchor& a) = 0;
     virtual const AnchorMotion& motion() = 0;
@@ -192,6 +210,11 @@ public:
     // A quad of the scene's ordering table at `bucket`; `bind`: the corners take the projection records stored
     // under the packet's corner fields.
     virtual void emit_quad(const draw3d::Polygon& polygon, std::int32_t bucket, bool bind) = 0;
+    // A blade of a muzzle flash drawn at a weapon's own muzzle (FlashPlace): as emit_quad with bound corners, but
+    // tested against the scene well in front of where it stands, so the gun does not hide its root.
+    virtual void emit_flash_quad(const draw3d::Polygon& polygon, std::int32_t bucket) {
+        emit_quad(polygon, bucket, true);
+    }
     // A quad lying on the ground: `corners` are its points in the view's units, so the renderer can test each corner
     // against the scene at its own depth and light it as the ground under it.
     virtual void emit_ground_quad(const draw3d::Polygon& polygon, const Vec3s corners[4], std::int32_t bucket) {

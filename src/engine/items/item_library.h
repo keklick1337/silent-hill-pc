@@ -243,6 +243,16 @@ struct WeaponMuzzleLight {
     bool operator==(const WeaponMuzzleLight&) const = default;
 };
 
+// "muzzle": the end of a gun's barrel, where its shot's flash and its light are drawn. `position` is in metres in
+// the held model's own axes (the model file's, as config/held_items.json places it on the hand bone); `flash_size`
+// scales the flash's blades. Rendering only: no rule reads it.
+struct WeaponMuzzle {
+    std::array<float, 3> position{};
+    float flash_size = 1.0f;
+
+    bool operator==(const WeaponMuzzle&) const = default;
+};
+
 // One player weapon, one gamedata/weapons/<Name>.json.
 struct WeaponDef {
     std::string id;                        // "silenthill:Handgun"
@@ -263,6 +273,7 @@ struct WeaponDef {
     // the magazine empty reload it.
     bool reload_on_raise = true;
     std::optional<WeaponMuzzleLight> muzzle_light;  // nullopt: its flash lights nothing
+    std::optional<WeaponMuzzle> muzzle;             // nullopt: the flash sits where effects/combat_effects.json says
     // "like": the base weapon whose details Harry's script keeps by weapon (the tip of the blade, the shuffle
     // speed of an aimed turn, the default follow-up and aim hold keyframes) a mod's weapon borrows; empty: the
     // steel pipe for melee, the handgun for a gun.

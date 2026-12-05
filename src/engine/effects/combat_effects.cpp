@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <cmath>
 
 #include "engine/world/blood_color.h"
 #include "engine/world/chunk_fx.h"
@@ -67,6 +68,9 @@ void square(std::int32_t x, std::int32_t y, std::int32_t half, std::uint32_t xy[
     xy[2] = xy_word(x - half, y + half);
     xy[3] = xy_word(x + half, y + half);
 }
+
+// How far in front of its depth a flash at a weapon's own muzzle is ordered: after the gun and the hand around it.
+constexpr std::int32_t kMuzzleBucketLead = 80;
 
 std::int32_t clamp_bucket(std::int32_t depth) { return std::clamp(depth >> 3, 0, kTableSize - 1); }
 
@@ -322,6 +326,14 @@ void CombatEffects::spawn_wound_pool(CombatEffectHost& host, const Vec3& at, std
     set_byte(s.a, 0, 6);
     s.b = static_cast<std::uint32_t>(delay * 20480);
     host.store(slot, s);
+}
+
+Vec3s muzzle_point(const std::array<float, 3>& metres) {
+    constexpr float kUnitsPerMetre = 256.0f;
+    const auto units = [](float m) {
+        return static_cast<std::int16_t>(std::clamp<long>(std::lround(m * kUnitsPerMetre), INT16_MIN, INT16_MAX));
+    };
+    return Vec3s{units(-metres[0]), units(-metres[1]), units(metres[2])};
 }
 
 void CombatEffects::spawn_shot(CombatEffectHost& host, const Gun& gun, std::int16_t yaw, std::int16_t pitch) {
@@ -854,12 +866,20 @@ bool CombatEffects::draw_flash(CombatEffectHost& host, const CombatEffectParams&
     set_hi16(s.b, hi16(s.b) + host.delta_time());
 
     const Vec3 muzzle = host.transform(bone, f.muzzle);
+    // A weapon's own muzzle moves what is drawn and lit; the slot keeps the kind's own point.
+    const std::optional<FlashPlace> place = host.flash_place(index);
+    const Vec3 drawn = place ? host.transform(bone, place->muzzle) : muzzle;
     host.restore_view();
-    host.flash_shown(slot, index, muzzle, age, f.life);
+    host.flash_shown(slot, index, drawn, age, f.life);
     s.x = muzzle.x << 4;
     s.y = static_cast<std::int16_t>(muzzle.y << 4);
     s.z = muzzle.z << 4;
     host.store(slot, s);
+    const std::int32_t at_x = drawn.x << 4;
+    const std::int32_t at_y = static_cast<std::int16_t>(drawn.y << 4);
+    const std::int32_t at_z = drawn.z << 4;
+    const std::int16_t half_width = static_cast<std::int16_t>(place ? mul12(f.half_width, place->scale) : f.half_width);
+    const std::int16_t length = static_cast<std::int16_t>(place ? mul12(f.length, place->scale) : f.length);
 
     const SlotView& view = host.view();
     const std::uint32_t rgb = host.fog_lit() ? 0x2E103030u : 0x2E406060u;
@@ -876,10 +896,10 @@ bool CombatEffects::draw_flash(CombatEffectHost& host, const CombatEffectParams&
         const math::Matrix3 turn = math::rot_matrix_zxy_neg(math::Vec3s{angles.x, angles.y, angles.z});
         Vec3s corners[4];
         for (int c = 0; c < 4; c++) {
-            const math::Vec3s local{static_cast<std::int16_t>((c & 1) ? f.half_width : -f.half_width), 0,
-                                   static_cast<std::int16_t>(c < 2 ? f.length : 0)};
+            const math::Vec3s local{static_cast<std::int16_t>((c & 1) ? half_width : -half_width), 0,
+                                    static_cast<std::int16_t>(c < 2 ? length : 0)};
             const math::Vec3i r = math::matrix_vector(turn, local, math::Offset::Translation, {}).full;
-            corners[c] = relative(view, s.x + r.x, s.y + r.y, s.z + r.z);
+            corners[c] = relative(view, at_x + r.x, at_y + r.y, at_z + r.z);
         }
         ScreenPoint p[4];
         host.project_quad(corners, p);
@@ -888,7 +908,11 @@ bool CombatEffects::draw_flash(CombatEffectHost& host, const CombatEffectParams&
 
         std::uint32_t xy[4];
         for (int i = 0; i < 4; i++) xy[i] = xy_word(p[i].x, p[i].y);
-        host.emit_quad(textured_quad(rgb, xy, uv), clamp_bucket(depth), true);
+        if (place) {
+            host.emit_flash_quad(textured_quad(rgb, xy, uv), clamp_bucket(std::max(depth - kMuzzleBucketLead, 0)));
+        } else {
+            host.emit_quad(textured_quad(rgb, xy, uv), clamp_bucket(depth), true);
+        }
     }
     return true;
 }

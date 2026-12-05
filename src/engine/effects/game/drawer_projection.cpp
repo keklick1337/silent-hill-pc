@@ -109,6 +109,8 @@ namespace {
 // View units an effect is drawn in front of where it stands: a pool or a mark lying on the floor wins against the
 // floor it lies on, while a chair leg or a fence in front of it still hides it.
 constexpr std::int32_t kEffectDepthBias = 32;
+// View units a muzzle flash is drawn in front of where it stands: about a handgun's length from the muzzle to the hand.
+constexpr std::int32_t kMuzzleDepthBias = 80;
 
 // On the PS1 the ordering table alone put an effect between the walls; the scene renderer draws the world with a
 // depth buffer first, so an effect polygon of the 3D scene needs a depth of its own or it is drawn over everything
@@ -128,9 +130,9 @@ void drawer::bind_scene_depth(sh::draw3d::Polygon& polygon, sh::frame::OrderKey 
     d.source = sh::draw3d::DepthSource::Actor;
     const std::int32_t slot_z = static_cast<std::int32_t>(key.slot << 3);
     // Exact: pushed back as far as the map is written behind itself, so the two compare at their true places.
-    const std::int32_t bias = mode == drawer::SceneDepth::Exact
-                                  ? -static_cast<std::int32_t>(sh::scene::kWorldDepthBias)
-                                  : kEffectDepthBias;
+    const std::int32_t bias = mode == drawer::SceneDepth::Exact ? -static_cast<std::int32_t>(sh::scene::kWorldDepthBias)
+                              : mode == drawer::SceneDepth::Muzzle ? kMuzzleDepthBias
+                                                                   : kEffectDepthBias;
     for (int k = 0; k < n; ++k) {
         const std::int32_t z = at_slot   ? slot_z
                                : precise ? static_cast<std::int32_t>(polygon.v[k].precise->w)

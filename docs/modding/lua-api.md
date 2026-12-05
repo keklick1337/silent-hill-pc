@@ -727,6 +727,7 @@ Characters as the behaviour scripts of `gamedata/chara/` see them: spawning, bon
 | `sh.entity.weapon_model_set(attack, state)` | Sends an event to the powered weapon's motor and its sounds (chainsaw, rock drill) for weapon attack `attack`: -1 reset (silence, forget), 0 power on, 1 drill bit engages (rock drill only), 2 one frame of running down, 3 drill release, 4 one frame of keeping the motor going. Other values are ignored. |
 | `sh.entity.weapon_number(name) -> number` | The number of a weapon by name. |
 | `sh.entity.weapon_reload_on_raise(number) -> 0 or 1` | Whether the weapon numbered `number` is filled from the ammo carried as it comes up (the original's auto_reload 2): 1 unless its gamedata/weapons/<Name>.json says "reload_on_raise": false; 1 for an unknown number. |
+| `sh.entity.weapon_muzzle(number) -> found, x, y, z` | The end of the barrel of the weapon numbered `number` (gamedata/weapons/<Name>.json "muzzle") in the hand bone's space, in geometry units (256 = 1 m, the game's model axes): found 1 and the point, or 0 and zeros when the weapon gives none. Harry's script draws the Hyper Blaster's beam from it. |
 
 ## sh.event
 

@@ -10,6 +10,7 @@
 
 #include "engine/chara/behavior_host.h"
 #include "engine/chara/runtime/chara_data.h"
+#include "engine/effects/combat_effects.h"
 #include "engine/entities/character_record.h"
 #include "engine/game_state/save_record.h"
 #include "engine/game_state/session.h"
@@ -66,7 +67,7 @@ const char* const kNames[] = {
     "entity.tps_camera",       "entity.aim_assist_find",    "entity.harry_bone_world",
     "entity.harry_weapon_effect", "entity.weapon_beam",     "entity.hyper_blaster_beam",
     "entity.mod_attack",       "entity.weapon_data",       "entity.weapon_keyframes",
-    "entity.weapon_reload_on_raise",
+    "entity.weapon_reload_on_raise", "entity.weapon_muzzle",
 };
 
 struct Vec {
@@ -170,6 +171,18 @@ int call(std::string_view fn, const Args& a, long long* out, char* err, int errC
             library != nullptr ? library->find_weapon(static_cast<int>(a.integer(0, -1))) : nullptr;
         out[0] = w == nullptr || w->reload_on_raise ? 1 : 0;
         return 1;
+    }
+    if (fn == "weapon_muzzle") {
+        // weapon_muzzle(number) -> 1 and the end of its barrel in the hand bone's space (geometry units, 256 = 1 m;
+        // gamedata/weapons/<Name>.json "muzzle"), or 0 when the weapon gives none.
+        const sh::items::ItemLibrary* library = sh::inventory::item_catalog().library();
+        const sh::items::WeaponDef* w =
+            library != nullptr ? library->find_weapon(static_cast<int>(a.integer(0, -1))) : nullptr;
+        out[0] = out[1] = out[2] = out[3] = 0;
+        if (w == nullptr || !w->muzzle) return 4;
+        const sh::effects::Vec3s at = sh::effects::muzzle_point(w->muzzle->position);
+        out[0] = 1, out[1] = at.x, out[2] = at.y, out[3] = at.z;
+        return 4;
     }
     if (fn == "item_number") {
         // item_number(name) -> the run-time number of an item (gamedata/items/<Name>.json), -1 unknown.

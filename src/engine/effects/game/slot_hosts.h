@@ -77,6 +77,11 @@ inline std::array<std::optional<sh::items::WeaponMuzzleLight>,
                   fx::combat_kind::kGunSmoke - fx::combat_kind::kMuzzleFlash>
     s_flashLights;
 
+// Where each muzzle flash kind is drawn, from the weapon whose shot made it last (weapons/<Name>.json "muzzle");
+// nullopt: at the kind's own point of effects/combat_effects.json.
+inline std::array<std::optional<fx::FlashPlace>, fx::combat_kind::kGunSmoke - fx::combat_kind::kMuzzleFlash>
+    s_flashPlaces;
+
 // A 2D command at an order key of the lists being built, after the drawer's projections (the packet the drawer
 // reserved for it only keeps the packet area's addresses).
 inline void place_2d(sh::frame::OrderKey key, unsigned char* packet, const sh::draw2d::Command& command) {
@@ -453,6 +458,11 @@ public:
         fx::effect_light_shown(slot, l);
     }
 
+    std::optional<fx::FlashPlace> flash_place(int flash) override {
+        if (flash < 0 || static_cast<std::size_t>(flash) >= s_flashPlaces.size()) return std::nullopt;
+        return s_flashPlaces[static_cast<std::size_t>(flash)];
+    }
+
     fx::EffectAnchor anchor(int i) override { return fx::effect_anchors()[static_cast<std::size_t>(i)]; }
     void store_anchor(int i, const fx::EffectAnchor& a) override {
         fx::effect_anchors()[static_cast<std::size_t>(i)] = a;
@@ -496,18 +506,11 @@ public:
     void project_quad(const fx::Vec3s r[4], fx::ScreenPoint out[4]) override { this->project_into_packet(r, out); }
 
     void emit_quad(const sh::draw3d::Polygon& polygon, std::int32_t bucket, bool bind) override {
-        unsigned char* packet = *this->cursor_;
-        sh::draw3d::Polygon p = polygon;
-        if (bind && this->pending_) {
-            // A corner keeps the record of the projection made for this packet while its position is that one.
-            for (int k = 0; k < 3; k++) {
-                const sh::math::PreciseVertex& c = this->corners_[k];
-                if (p.v[k].xy.x == c.v.sx && p.v[k].xy.y == c.v.sy) sh::effects::drawer::corner_records(c, p.v[k]);
-            }
-        }
-        this->pending_ = false;
-        this->projection_.place(p, {sh::frame::Layer::World, static_cast<std::uint32_t>(bucket)});
-        *this->cursor_ = packet + packet::kTexturedQuad;
+        place_quad(polygon, bucket, bind, sh::effects::drawer::SceneDepth::Margin);
+    }
+
+    void emit_flash_quad(const sh::draw3d::Polygon& polygon, std::int32_t bucket) override {
+        place_quad(polygon, bucket, true, sh::effects::drawer::SceneDepth::Muzzle);
     }
 
     void emit_ground_quad(const sh::draw3d::Polygon& polygon, const fx::Vec3s corners[4],
@@ -531,6 +534,23 @@ public:
     }
 
 protected:
+    // A quad of the scene's ordering table at `bucket`, tested against the scene as `depth` says.
+    void place_quad(const sh::draw3d::Polygon& polygon, std::int32_t bucket, bool bind,
+                    sh::effects::drawer::SceneDepth depth) {
+        unsigned char* packet = *this->cursor_;
+        sh::draw3d::Polygon p = polygon;
+        if (bind && this->pending_) {
+            // A corner keeps the record of the projection made for this packet while its position is that one.
+            for (int k = 0; k < 3; k++) {
+                const sh::math::PreciseVertex& c = this->corners_[k];
+                if (p.v[k].xy.x == c.v.sx && p.v[k].xy.y == c.v.sy) sh::effects::drawer::corner_records(c, p.v[k]);
+            }
+        }
+        this->pending_ = false;
+        this->projection_.place(p, {sh::frame::Layer::World, static_cast<std::uint32_t>(bucket)}, depth);
+        *this->cursor_ = packet + packet::kTexturedQuad;
+    }
+
     // A colour record of the world environment (three channels and a code byte).
     struct Rgbc {
         std::uint8_t r, g, b, code;

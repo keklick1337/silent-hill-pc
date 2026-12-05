@@ -498,6 +498,32 @@ void merge_muzzle_light(const Value& v, WeaponMuzzleLight& light) {
     light.gi = opt_bool(v, "gi", light.gi);
 }
 
+// "muzzle" over `muzzle`, key by key.
+void merge_muzzle(const Value& v, WeaponMuzzle& muzzle) {
+    if (!v.is_object()) {
+        fail(where(v, "\"muzzle\" must be an object or null"));
+    }
+    if (const Value* p = v.find("position")) {
+        constexpr double kReach = 4.0;  // metres: no barrel ends farther from the hand
+        if (!p->is_array() || p->array().size() != 3) {
+            fail(where(*p, "\"position\" must be [x, y, z] in metres"));
+        }
+        for (std::size_t i = 0; i < 3; ++i) {
+            const Value& e = p->array()[i];
+            if (!e.is_number() || !std::isfinite(e.number()) || e.number() < -kReach || e.number() > kReach) {
+                fail(where(e, "\"position\" must be [x, y, z] in metres, each in -4 .. 4"));
+            }
+            muzzle.position[i] = static_cast<float>(e.number());
+        }
+    }
+    if (const Value* size = v.find("flash_size")) {
+        if (!size->is_number() || !std::isfinite(size->number()) || size->number() < 0.25 || size->number() > 4.0) {
+            fail(where(*size, "\"flash_size\" must be a number in 0.25 .. 4"));
+        }
+        muzzle.flash_size = static_cast<float>(size->number());
+    }
+}
+
 // A weapon file's fields over `weapon` (a patch changes only what it names). Item and ammo
 // names are full ids or short names resolved later in the file's namespace.
 void merge_weapon(const Value& entry, WeaponDef& weapon, bool& legacy) {
@@ -551,6 +577,16 @@ void merge_weapon(const Value& entry, WeaponDef& weapon, bool& legacy) {
                 weapon.muzzle_light.emplace();
             }
             merge_muzzle_light(*light, *weapon.muzzle_light);
+        }
+    }
+    if (const Value* muzzle = entry.find("muzzle")) {
+        if (muzzle->is_null()) {
+            weapon.muzzle.reset();
+        } else {
+            if (!weapon.muzzle) {
+                weapon.muzzle.emplace();
+            }
+            merge_muzzle(*muzzle, *weapon.muzzle);
         }
     }
     if (const Value* like = entry.find("like")) {

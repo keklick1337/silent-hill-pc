@@ -92,6 +92,8 @@ SH_TEST(extends_lays_a_weapon_on_its_base) {
     SH_CHECK(gun->item == "arms:Pistol" && !gun->reload_on_raise);
     SH_CHECK(gun->muzzle_light && gun->muzzle_light->intensity == 9.0f);
     SH_CHECK(gun->muzzle_light->range == base->muzzle_light->range);  // the rest of the object is the handgun's
+    // the barrel's end is the handgun's
+    SH_CHECK(base->muzzle && gun->muzzle && gun->muzzle == base->muzzle);
     // the tap row merged with the handgun's tap row, the other rows the handgun's
     const WeaponAttack* tap = gun->attack(WeaponAttack::Input::Tap);
     SH_CHECK(tap != nullptr && tap->power == 115 && tap->spread_q12() == 40);

@@ -2212,7 +2212,11 @@ function combat_update(_)
         if state == STATE_NONE and h.target_npc ~= -1 then
             h.target_npc = -1
         end
-        local mx, my, mz = sh.entity.bone_point(0, BONE_RIGHT_HAND, 0, -39, 87)
+        local found, ux, uy, uz = sh.entity.weapon_muzzle(W.HyperBlaster)
+        if found == 0 then
+            ux, uy, uz = 0, -39, 87
+        end
+        local mx, my, mz = sh.entity.bone_point(0, BONE_RIGHT_HAND, ux, uy, uz)
         if h.option_auto_aim ~= 0 then
             yaw = c.angle_to_target
         end

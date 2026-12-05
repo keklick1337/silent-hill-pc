@@ -3,6 +3,7 @@
 // gamedata/effects/combat_effects.json, and the entry points the characters, the weapons and the Lua binds call
 // (the host is slot_hosts.h). A weapon attack becomes the gun name of the numbers file here.
 
+#include <cmath>
 #include <optional>
 #include <string>
 
@@ -151,9 +152,17 @@ void Combat_WeaponEffectSpawn(std::int32_t weaponAttack, std::int16_t rotY, std:
     const auto gun = params->guns.find(name);
     if (gun == params->guns.end()) return;
     hosts::s_muzzleBones[static_cast<int>(gun->second.bones)] = bones;
+    const sh::items::WeaponDef* weapon = library ? library->find_weapon(name) : nullptr;
+    // The weapon's own barrel end: a mod's gun's (its own or what it extends), else that of the gun it is like.
+    const sh::items::WeaponDef* barrel = own != nullptr && own->muzzle ? own : weapon;
     if (gun->second.flash && *gun->second.flash >= 0 &&
         static_cast<std::size_t>(*gun->second.flash) < hosts::s_flashLights.size()) {
-        const sh::items::WeaponDef* weapon = library ? library->find_weapon(name) : nullptr;
+        std::optional<fx::FlashPlace> place;
+        if (barrel != nullptr && barrel->muzzle) {
+            place = fx::FlashPlace{fx::muzzle_point(barrel->muzzle->position),
+                                   static_cast<std::int32_t>(std::lround(barrel->muzzle->flash_size * 4096.0f))};
+        }
+        hosts::s_flashPlaces[static_cast<std::size_t>(*gun->second.flash)] = place;
         std::optional<sh::items::WeaponMuzzleLight> light = weapon ? weapon->muzzle_light : std::nullopt;
         if (own != nullptr && own->muzzle_light) {
             light = own->muzzle_light;  // a mod's gun's own light of its flash, when it gives one
