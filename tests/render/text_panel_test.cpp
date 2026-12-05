@@ -92,6 +92,36 @@ SH_TEST(text_panel_renders_rows_in_two_columns) {
     SH_CHECK(large.width > b.width && large.height == static_cast<int>(24.0f * 1.25f * 3) + 2 * 4);
 }
 
+SH_TEST(text_panel_atlas_holds_the_characters_of_the_layout) {
+    PanelFont font;
+    if (!font.load(kFont)) {
+        SH_SKIP("the panel font is not in gamedata/font");
+    }
+    const std::vector<std::string> rows{"FPS\t118   8.44 ms", "CPU\t42%"};
+    const float px = 24.0f;
+    const sh::hud::PanelLayout layout = font.layout(rows, px);
+    const PanelBitmap b = font.render(rows, px);
+    SH_CHECK(!layout.empty() && layout.width == b.width && layout.height == b.height && layout.outline == 2);
+    const sh::hud::PanelAtlas atlas = font.atlas(px);
+    SH_CHECK(!atlas.empty() && atlas.alpha.size() == static_cast<std::size_t>(atlas.width) * atlas.height);
+    SH_CHECK(atlas.text[' '].w == 0 && atlas.text['F'].w > 0);
+    for (const sh::hud::PanelLayout::Glyph& g : layout.glyphs) {
+        const sh::hud::GlyphCoverage cov = font.glyph(g.c, px);
+        const sh::hud::PanelAtlas::Cell& text = atlas.text[g.c];
+        const sh::hud::PanelAtlas::Cell& edge = atlas.edge[g.c];
+        // Both cells are the coverage with the outline around it; the outline cell covers at least the text.
+        SH_CHECK(text.w == cov.width + 4 && text.h == cov.height + 4 && edge.w == text.w && edge.h == text.h);
+        for (int y = 0; y < text.h; ++y) {
+            for (int x = 0; x < text.w; ++x) {
+                const std::uint8_t t = atlas.alpha[static_cast<std::size_t>(text.y + y) * atlas.width + text.x + x];
+                const std::uint8_t e = atlas.alpha[static_cast<std::size_t>(edge.y + y) * atlas.width + edge.x + x];
+                SH_CHECK(e >= t);
+            }
+        }
+        SH_CHECK(atlas.alpha[static_cast<std::size_t>(text.y + 2) * atlas.width + text.x + 2] == cov.cells[0]);
+    }
+}
+
 SH_TEST(text_panel_refuses_degenerate_pictures) {
     PanelFont font;
     if (!font.load(kFont)) {

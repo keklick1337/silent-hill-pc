@@ -2,6 +2,7 @@
 #include "features/hud/text_panel.h"
 
 #include <algorithm>
+#include <array>
 #include <fstream>
 #include <iterator>
 #include <string_view>
@@ -112,13 +113,44 @@ private:
 
 }  // namespace
 
-PanelBitmap PanelFont::render(std::span<const std::string> rows, float pixel_height) const {
+namespace {
+
+// The thickness of the outline and the box of a character at a text height.
+int outline_for(float pixel_height) { return pixel_height >= 22.0f ? 2 : 1; }
+
+struct GlyphBox {
+    int left = 0;
+    int top = 0;
+    int w = 0;
+    int h = 0;
+};
+
+// False for a character with nothing to draw, or one much larger than the text height: not one of the panel's.
+bool glyph_box(const stbtt_fontinfo& info, unsigned char c, float scale, float pixel_height, GlyphBox* out) {
+    int left = 0, top = 0, right = 0, bottom = 0;
+    stbtt_GetCodepointBitmapBox(&info, c, scale, scale, &left, &top, &right, &bottom);
+    const int w = right - left;
+    const int h = bottom - top;
+    const float limit = pixel_height * 3.0f;
+    if (w <= 0 || h <= 0 || static_cast<float>(w) >= limit || static_cast<float>(h) >= limit) {
+        return false;
+    }
+    *out = {left, top, w, h};
+    return true;
+}
+
+// The atlas's width; a text height whose characters need more rows than kMaxSide has no atlas.
+constexpr int kAtlasWidth = 2048;
+
+}  // namespace
+
+PanelLayout PanelFont::layout(std::span<const std::string> rows, float pixel_height) const {
     const Face& face = *face_;
     if (!face.ready || rows.empty()) {
         return {};
     }
     const float scale = stbtt_ScaleForPixelHeight(&face.info, pixel_height);
-    const int outline = pixel_height >= 22.0f ? 2 : 1;
+    const int outline = outline_for(pixel_height);
     const float column_gap = pixel_height * 0.8f;
     const float line_height = pixel_height * 1.25f;
     const int inset = outline + kMargin;
@@ -131,40 +163,24 @@ PanelBitmap PanelFont::render(std::span<const std::string> rows, float pixel_hei
         rest_width = std::max(rest_width, face.width(row.rest, scale));
     }
 
-    PanelBitmap bitmap;
-    bitmap.width = static_cast<int>(key_width + column_gap + rest_width) + 2 * inset;
-    bitmap.height = static_cast<int>(line_height * static_cast<float>(rows.size())) + 2 * inset;
-    if (bitmap.width <= 0 || bitmap.height <= 0 || bitmap.width > kMaxSide || bitmap.height > kMaxSide) {
+    PanelLayout out;
+    out.width = static_cast<int>(key_width + column_gap + rest_width) + 2 * inset;
+    out.height = static_cast<int>(line_height * static_cast<float>(rows.size())) + 2 * inset;
+    if (out.width <= 0 || out.height <= 0 || out.width > kMaxSide || out.height > kMaxSide) {
         return {};
     }
+    out.outline = outline;
 
     int ascent = 0;
     int descent = 0;
     int line_gap = 0;
     stbtt_GetFontVMetrics(&face.info, &ascent, &descent, &line_gap);
 
-    Coverage coverage(bitmap.width, bitmap.height);
-    std::vector<unsigned char> glyph;
-    // A glyph much larger than the text height is not one of the panel's characters.
-    const float glyph_limit = pixel_height * 3.0f;
-
-    const auto draw_text = [&](std::string_view text, float pen, float baseline) {
+    const auto place = [&](std::string_view text, float pen, float baseline) {
         for (const char raw : text) {
             const unsigned char c = static_cast<unsigned char>(raw);
-            int left = 0, top = 0, right = 0, bottom = 0;
-            stbtt_GetCodepointBitmapBox(&face.info, c, scale, scale, &left, &top, &right, &bottom);
-            const int w = right - left;
-            const int h = bottom - top;
-            if (w > 0 && h > 0 && static_cast<float>(w) < glyph_limit && static_cast<float>(h) < glyph_limit) {
-                glyph.assign(static_cast<std::size_t>(w) * h, 0);
-                stbtt_MakeCodepointBitmap(&face.info, glyph.data(), w, h, w, scale, scale, c);
-                const int origin_x = static_cast<int>(pen) + left;
-                const int origin_y = static_cast<int>(baseline) + top;
-                for (int y = 0; y < h; ++y) {
-                    for (int x = 0; x < w; ++x) {
-                        coverage.raise(origin_x + x, origin_y + y, glyph[static_cast<std::size_t>(y) * w + x]);
-                    }
-                }
+            if (GlyphBox box; glyph_box(face.info, c, scale, pixel_height, &box)) {
+                out.glyphs.push_back({c, static_cast<int>(pen) + box.left, static_cast<int>(baseline) + box.top});
             }
             pen += face.advance(c, scale);
         }
@@ -175,10 +191,113 @@ PanelBitmap PanelFont::render(std::span<const std::string> rows, float pixel_hei
         const float baseline =
             static_cast<float>(inset) + line_height * static_cast<float>(i) + static_cast<float>(ascent) * scale;
         if (row.heading) {
-            draw_text(row.rest, static_cast<float>(inset), baseline);
+            place(row.rest, static_cast<float>(inset), baseline);
         } else {
-            draw_text(row.key, static_cast<float>(inset) + key_width - face.width(row.key, scale), baseline);
-            draw_text(row.rest, static_cast<float>(inset) + key_width + column_gap, baseline);
+            place(row.key, static_cast<float>(inset) + key_width - face.width(row.key, scale), baseline);
+            place(row.rest, static_cast<float>(inset) + key_width + column_gap, baseline);
+        }
+    }
+    return out;
+}
+
+GlyphCoverage PanelFont::glyph(unsigned char c, float pixel_height) const {
+    const Face& face = *face_;
+    if (!face.ready) {
+        return {};
+    }
+    const float scale = stbtt_ScaleForPixelHeight(&face.info, pixel_height);
+    GlyphBox box;
+    if (!glyph_box(face.info, c, scale, pixel_height, &box)) {
+        return {};
+    }
+    GlyphCoverage out;
+    out.width = box.w;
+    out.height = box.h;
+    out.cells.assign(static_cast<std::size_t>(box.w) * box.h, 0);
+    stbtt_MakeCodepointBitmap(&face.info, out.cells.data(), box.w, box.h, box.w, scale, scale, c);
+    return out;
+}
+
+PanelAtlas PanelFont::atlas(float pixel_height) const {
+    if (!face_->ready) {
+        return {};
+    }
+    const int outline = outline_for(pixel_height);
+    std::array<GlyphCoverage, 256> glyphs;
+    PanelAtlas out;
+    out.width = kAtlasWidth;
+    out.outline = outline;
+    // Shelves of cells with a clear pixel between them, so a quad drawn between pixels samples nothing of its
+    // neighbour.
+    int x = 0, y = 0, shelf = 0;
+    const auto reserve = [&](int w, int h, PanelAtlas::Cell& cell) {
+        if (x + w > kAtlasWidth) {
+            x = 0;
+            y += shelf + 1;
+            shelf = 0;
+        }
+        cell = {x, y, w, h};
+        x += w + 1;
+        shelf = std::max(shelf, h);
+        return w <= kAtlasWidth;
+    };
+    for (int c = 0; c < 256; ++c) {
+        glyphs[c] = glyph(static_cast<unsigned char>(c), pixel_height);
+        if (glyphs[c].empty()) {
+            continue;
+        }
+        const int w = glyphs[c].width + 2 * outline;
+        const int h = glyphs[c].height + 2 * outline;
+        if (!reserve(w, h, out.text[c]) || !reserve(w, h, out.edge[c])) {
+            return {};
+        }
+    }
+    out.height = y + shelf;
+    if (out.height <= 0 || out.height > kMaxSide) {
+        return {};
+    }
+    out.alpha.assign(static_cast<std::size_t>(out.width) * out.height, 0);
+    for (int c = 0; c < 256; ++c) {
+        const GlyphCoverage& g = glyphs[c];
+        if (g.empty()) {
+            continue;
+        }
+        const PanelAtlas::Cell& text = out.text[c];
+        const PanelAtlas::Cell& edge = out.edge[c];
+        Coverage padded(text.w, text.h);
+        for (int gy = 0; gy < g.height; ++gy) {
+            for (int gx = 0; gx < g.width; ++gx) {
+                padded.raise(gx + outline, gy + outline, g.cells[static_cast<std::size_t>(gy) * g.width + gx]);
+            }
+        }
+        for (int cy = 0; cy < text.h; ++cy) {
+            for (int cx = 0; cx < text.w; ++cx) {
+                out.alpha[static_cast<std::size_t>(text.y + cy) * out.width + text.x + cx] = padded.at(cx, cy);
+                out.alpha[static_cast<std::size_t>(edge.y + cy) * out.width + edge.x + cx] =
+                    padded.strongest_near(cx, cy, outline);
+            }
+        }
+    }
+    return out;
+}
+
+PanelBitmap PanelFont::render(std::span<const std::string> rows, float pixel_height) const {
+    const PanelLayout placed = layout(rows, pixel_height);
+    if (placed.empty()) {
+        return {};
+    }
+    const int outline = placed.outline;
+    PanelBitmap bitmap;
+    bitmap.width = placed.width;
+    bitmap.height = placed.height;
+
+    Coverage coverage(bitmap.width, bitmap.height);
+    for (const PanelLayout::Glyph& g : placed.glyphs) {
+        const GlyphCoverage cov = glyph(g.c, pixel_height);
+        for (int y = 0; y < cov.height; ++y) {
+            for (int x = 0; x < cov.width; ++x) {
+                coverage.raise(g.x + x, g.y + y, cov.cells[static_cast<std::size_t>(y) * cov.width + x]);
+            }
         }
     }
 
