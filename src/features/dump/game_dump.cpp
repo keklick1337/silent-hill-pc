@@ -38,6 +38,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <sstream>
 
 extern int g_freeCameraOn;
@@ -377,7 +378,36 @@ bool on_dump_map() {
     return map != nullptr && s_load.restore.map == map;
 }
 
+// ---- shot.png ----
+
+// The console is drawn into the frame, so shot.png waits for a frame presented without it; should the overlay not be
+// drawn at all, the shot takes the last frame as it is after this many ticks.
+constexpr int kShotWaitTicks = 30;
+
+struct PendingShot {
+    std::string id;
+    fs::path file;
+    bool hidden_frame = false;  // a frame without the console was presented since the dump
+    int ticks = 0;
+};
+std::optional<PendingShot> s_shot;
+
+void take_shot() {
+    sh::debug::console_print(sh::debug::save_screenshot(s_shot->file.string(), false).c_str());
+    std::error_code ec;
+    if (!fs::exists(s_shot->file, ec)) {
+        SH_LOG_WARN(CONSOLE, "dump %s: no frame to take shot.png from", s_shot->id.c_str());
+    }
+    s_shot.reset();
+}
+
 }  // namespace
+
+bool overlay_hidden_for_shot() {
+    if (!s_shot) return false;
+    s_shot->hidden_frame = true;
+    return true;
+}
 
 Result<Written> write(std::string_view note) {
     const auto now = std::chrono::system_clock::now();
@@ -427,11 +457,7 @@ Result<Written> write(std::string_view note) {
     if (auto r = write_text(folder / "dump.json", dt::state_dump_json(d, id)); !r) {
         return Result<Written>::fail(r.error());
     }
-    const fs::path shot = folder / "shot.png";
-    sh::debug::console_print(sh::debug::save_screenshot(shot.string(), false).c_str());
-    if (!fs::exists(shot, ec)) {
-        SH_LOG_WARN(CONSOLE, "dump %s: no frame to take shot.png from", id.c_str());
-    }
+    s_shot = PendingShot{id, folder / "shot.png"};
     return Result<Written>::ok(Written{id, folder.string()});
 }
 
@@ -477,6 +503,7 @@ Result<std::string> load(std::string_view id) {
 }
 
 void tick() {
+    if (s_shot && (s_shot->hidden_frame || ++s_shot->ticks > kShotWaitTicks)) take_shot();
     switch (s_load.step) {
         case LoadStep::None:
             return;

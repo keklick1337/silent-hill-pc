@@ -19,7 +19,8 @@ struct Written {
     std::string folder;
 };
 
-// Takes the dump now. `note` is the reporter's text, kept in dump.json.
+// Takes the dump now; shot.png follows with the next frame drawn without the console. `note` is the reporter's
+// text, kept in dump.json.
 Result<Written> write(std::string_view note);
 
 // Queues the restore of dump `id`: its state.sav is loaded as soon as the game can load a save (at once in
@@ -27,7 +28,11 @@ Result<Written> write(std::string_view note);
 // Returns the dump's folder.
 Result<std::string> load(std::string_view id);
 
-// Once per frame: carries a queued load through.
+// Once per frame: carries a queued load through, and writes the shot.png of a dump taken since the last frame.
 void tick();
+
+// The overlay's draw asks it each frame: true while a dump waits for its shot.png, and the frame is then drawn
+// without the console and the other developer panels.
+bool overlay_hidden_for_shot();
 
 }  // namespace sh::dump

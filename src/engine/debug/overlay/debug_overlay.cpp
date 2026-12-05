@@ -308,6 +308,7 @@ void DebugOverlay::draw() {
 
     // Bottom to top: the game's own panels, the tools, the pointers, the console.
     sh::screens::draw_veil_credits();
+    if (sh::dump::overlay_hidden_for_shot()) return;
     sh::freecam::draw_fly_panel();
     sh::hud::draw_fps_counter();
     if (sh::devtools::tool_mode().draw) sh::devtools::tool_mode().draw();
