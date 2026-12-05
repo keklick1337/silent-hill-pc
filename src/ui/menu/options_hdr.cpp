@@ -44,12 +44,12 @@ bool output_active() {
     return r != nullptr && post::hdr().output && sh::rhi::vulkanHdrStatus(r->device()).active;
 }
 
-void save_int(const char* key, int v) { PcConfig_SaveKeyValue(key, std::to_string(v).c_str()); }
+void save_int(const char* key, int v) { sh::config::save_value(key, std::to_string(v).c_str()); }
 
 void save_float(const char* key, float v, const char* format) {
     char buf[24];
     std::snprintf(buf, sizeof(buf), format, static_cast<double>(v));
-    PcConfig_SaveKeyValue(key, buf);
+    sh::config::save_value(key, buf);
 }
 
 // A bar from lo to hi in `step`s, the live value in `live`, the saved one in `field`.
@@ -83,11 +83,11 @@ void register_hdr_options(sh::menu::Registry& reg) {
     sh::menu::NativeSetting frame;
     frame.step = [](int) {
         if (!frame_blocked().empty()) return;
-        g_PcConfig.hdrFrame = g_PcConfig.hdrFrame ? 0 : 1;
-        post::hdr().frame = g_PcConfig.hdrFrame != 0;
-        save_int("hdr_frame", g_PcConfig.hdrFrame);
+        sh::config::settings().hdrFrame = sh::config::settings().hdrFrame ? 0 : 1;
+        post::hdr().frame = sh::config::settings().hdrFrame != 0;
+        save_int("hdr_frame", sh::config::settings().hdrFrame);
     };
-    frame.text = []() { return on_off(frame_blocked().empty() && g_PcConfig.hdrFrame != 0); };
+    frame.text = []() { return on_off(frame_blocked().empty() && sh::config::settings().hdrFrame != 0); };
     frame.texts = []() { return std::vector<std::string>{on_off(true), on_off(false)}; };
     frame.help = []() { return frame_blocked(); };
     reg.native_setting("setting.hdr_frame", std::move(frame));
@@ -97,12 +97,14 @@ void register_hdr_options(sh::menu::Registry& reg) {
     sh::menu::NativeSetting tonemap;
     tonemap.step = [](int dir) {
         const int n = post::kHdrTonemapCount;
-        const int v = (std::clamp(g_PcConfig.hdrTonemap, 0, n - 1) + (dir < 0 ? n - 1 : 1)) % n;
-        g_PcConfig.hdrTonemap = v;
+        const int v = (std::clamp(sh::config::settings().hdrTonemap, 0, n - 1) + (dir < 0 ? n - 1 : 1)) % n;
+        sh::config::settings().hdrTonemap = v;
         post::hdr().tonemap = v;
         save_int("hdr_tonemap", v);
     };
-    tonemap.text = []() { return value(kTonemaps[std::clamp(g_PcConfig.hdrTonemap, 0, post::kHdrTonemapCount - 1)]); };
+    tonemap.text = []() {
+        return value(kTonemaps[std::clamp(sh::config::settings().hdrTonemap, 0, post::kHdrTonemapCount - 1)]);
+    };
     tonemap.texts = []() {
         std::vector<std::string> out;
         for (const char* n : kTonemaps) out.push_back(value(n));
@@ -111,21 +113,21 @@ void register_hdr_options(sh::menu::Registry& reg) {
     reg.native_setting("setting.hdr_tonemap", std::move(tonemap));
     reg.native_visible("setting.hdr_tonemap", frame_active);
 
-    reg.native_setting("setting.bloom",
-                       bar("bloom", &g_PcConfig.bloom, &post::HdrSettings::bloom, 0.f, 1.f, 0.05f, "%.2f", ""));
+    reg.native_setting("setting.bloom", bar("bloom", &sh::config::settings().bloom, &post::HdrSettings::bloom, 0.f, 1.f,
+                                            0.05f, "%.2f", ""));
     reg.native_visible("setting.bloom", frame_active);
 
     sh::menu::NativeSetting output;
     output.step = [](int) {
-        g_PcConfig.hdrOutput = g_PcConfig.hdrOutput ? 0 : 1;
-        post::hdr().output = g_PcConfig.hdrOutput != 0;
-        save_int("hdr_output", g_PcConfig.hdrOutput);
+        sh::config::settings().hdrOutput = sh::config::settings().hdrOutput ? 0 : 1;
+        post::hdr().output = sh::config::settings().hdrOutput != 0;
+        save_int("hdr_output", sh::config::settings().hdrOutput);
     };
-    output.text = []() { return on_off(g_PcConfig.hdrOutput != 0); };
+    output.text = []() { return on_off(sh::config::settings().hdrOutput != 0); };
     output.texts = []() { return std::vector<std::string>{on_off(true), on_off(false)}; };
     output.help = []() -> std::string {
         sh::gpu::Renderer* r = sh::gpu::renderer();
-        if (r == nullptr || !g_PcConfig.hdrOutput) return "";
+        if (r == nullptr || !sh::config::settings().hdrOutput) return "";
         switch (sh::rhi::vulkanHdrStatus(r->device()).block) {
             case sh::rhi::VulkanHdrBlock::NoSurface:
                 return "ui.options.hdr_output.offscreen";
@@ -141,11 +143,11 @@ void register_hdr_options(sh::menu::Registry& reg) {
     reg.native_visible("setting.hdr_output", frame_active);
 
     reg.native_setting("setting.hdr_paper_white",
-                       bar("hdr_paper_white", &g_PcConfig.hdrPaperWhite, &post::HdrSettings::paper_white, 80.f, 500.f,
-                           10.f, "%.0f", " nits"));
+                       bar("hdr_paper_white", &sh::config::settings().hdrPaperWhite, &post::HdrSettings::paper_white,
+                           80.f, 500.f, 10.f, "%.0f", " nits"));
     reg.native_visible("setting.hdr_paper_white", output_active);
-    reg.native_setting("setting.hdr_peak", bar("hdr_peak", &g_PcConfig.hdrPeak, &post::HdrSettings::peak, 400.f, 4000.f,
-                                               100.f, "%.0f", " nits"));
+    reg.native_setting("setting.hdr_peak", bar("hdr_peak", &sh::config::settings().hdrPeak, &post::HdrSettings::peak,
+                                               400.f, 4000.f, 100.f, "%.0f", " nits"));
     reg.native_visible("setting.hdr_peak", output_active);
 }
 

@@ -154,7 +154,7 @@ BulletDecals& decals() {
 }
 
 void BulletDecals::add(const DecalPoint& hit, const DecalPoint& direction, const DecalPoint& origin) {
-    if (!g_PcConfig.bulletDecals) {
+    if (!sh::config::settings().bulletDecals) {
         return;
     }
     // The collision stopped the bullet at `hit`; the mark belongs to what is drawn there. The drawn surface is
@@ -299,11 +299,11 @@ void BulletDecals::add(const DecalPoint& hit, const DecalPoint& direction, const
         }
     }
     d.variant = static_cast<std::uint8_t>(look.variant);
-    SH_DBG("[DECAL] hit at %.2f %.2f %.2f, normal %.2f %.2f %.2f (%.0f deg off the shot), hole %d, %d polygon(s)",
-           static_cast<double>(point.x) / 4096.0, static_cast<double>(point.y) / 4096.0,
-           static_cast<double>(point.z) / 4096.0, n[0], n[1], n[2],
-           std::acos(std::clamp(-(n[0] * dir[0] + n[1] * dir[1] + n[2] * dir[2]), -1.0, 1.0)) * 57.29578,
-           look.variant, static_cast<int>(d.polygons.size()));
+    SH_NOTE("[DECAL] hit at %.2f %.2f %.2f, normal %.2f %.2f %.2f (%.0f deg off the shot), hole %d, %d polygon(s)",
+            static_cast<double>(point.x) / 4096.0, static_cast<double>(point.y) / 4096.0,
+            static_cast<double>(point.z) / 4096.0, n[0], n[1], n[2],
+            std::acos(std::clamp(-(n[0] * dir[0] + n[1] * dir[1] + n[2] * dir[2]), -1.0, 1.0)) * 57.29578, look.variant,
+            static_cast<int>(d.polygons.size()));
     decals_[static_cast<std::size_t>(head_)] = d;
     head_ = (head_ + 1) % kMaxDecals;
     if (count_ < kMaxDecals) {
@@ -323,8 +323,8 @@ bool BulletDecals::ensure_texture() {
     if (!sh::textures::replacements().put_sheet(kSheet, sheet_, kBulletHoleSheet, kBulletHoleSheet, kNative, kNative)) {
         return false;
     }
-    SH_DBG("[DECAL] bullet hole sheet %dx%d put as sheet %d (palette word 0x%04X)", kBulletHoleSheet,
-           kBulletHoleSheet, kSheet, static_cast<unsigned>(kPalette));
+    SH_NOTE("[DECAL] bullet hole sheet %dx%d put as sheet %d (palette word 0x%04X)", kBulletHoleSheet, kBulletHoleSheet,
+            kSheet, static_cast<unsigned>(kPalette));
     registered_ = true;
     return true;
 }
@@ -341,7 +341,7 @@ std::uint8_t fog_byte(const sh::world::AtmosphereState& air, std::int32_t z) {
 }
 
 void BulletDecals::draw() {
-    if (!g_PcConfig.bulletDecals || count_ == 0 || !ensure_texture()) {
+    if (!sh::config::settings().bulletDecals || count_ == 0 || !ensure_texture()) {
         return;
     }
     const sh::world::AtmosphereState& air = sh::world::atmosphere().state();
@@ -426,10 +426,6 @@ void bullet_decal_add(const DecalPoint& hit, const DecalPoint& direction, const 
 
 }  // namespace sh::render
 
-extern "C" void Pc_DecalsDraw(void* /*ot: the world layer*/) {
-    sh::render::decals().draw();
-}
+extern "C" void ShDecals_Draw(void* /*ot: the world layer*/) { sh::render::decals().draw(); }
 
-extern "C" void Pc_DecalsReset(void) {
-    sh::render::decals().reset();
-}
+extern "C" void ShDecals_Reset(void) { sh::render::decals().reset(); }

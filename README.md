@@ -95,8 +95,8 @@ Useful options (`SilentHillPC --help` lists all):
 | `--reimport` | import again, replacing the imported data |
 | `--quit-after-import` | import if needed, then exit |
 | `--setup` | show the quick setup (language, renderer, graphics, display) before the game |
-| `-data <dir>` | use another imported-data folder |
-| `-renderer gl\|vulkan\|sdlgpu` | override the renderer of the config for this run ([Renderers](#renderers)) |
+| `--data-dir <dir>` | use another imported-data folder |
+| `--renderer gl\|vulkan\|sdlgpu` | override the renderer of the config for this run ([Renderers](#renderers)) |
 | `--version` | print the engine version |
 
 ### Linux: menu entry and icon
@@ -155,7 +155,7 @@ Most settings are in the in-game *Options* screens. All of them, with explanatio
 
 ### Renderers
 
-The renderer is chosen in *Options > Graphics* (the change applies after a restart) or with `renderer` in `config.cfg`; `-renderer` on the command line overrides it for one run. If Vulkan cannot start, the game falls back to SDL3 GPU and then to OpenGL.
+The renderer is chosen in *Options > Graphics* (the change applies after a restart) or with `renderer` in `config.cfg`; `--renderer` on the command line overrides it for one run. If Vulkan cannot start, the game falls back to SDL3 GPU and then to OpenGL.
 
 | | OpenGL | SDL3 GPU | Vulkan |
 |---|---|---|---|
@@ -209,7 +209,7 @@ Switch them on in *Options > Interface > Modding Tools (F2)* (`modding_tools = 1
 
 - **"No disc image found"** — put the `.cue` and `.bin` beside the executable or in `data/`, or start with `--image <path>`. Check that it is the NTSC USA v1.1 disc and a full-sector image (see *What you need*).
 - **The import fails or the game data looks wrong** — start once with `--reimport`.
-- **Black window or a crash at start** — try another renderer: `-renderer gl`, `-renderer vulkan` or `-renderer sdlgpu`; update the GPU driver.
+- **Black window or a crash at start** — try another renderer: `--renderer gl`, `--renderer vulkan` or `--renderer sdlgpu`; update the GPU driver.
 - **No sound on Linux** — the bundled OpenAL Soft opens PipeWire, PulseAudio or ALSA at run time; one of them must be running.
 - **A mod stopped the game from starting** — move it out of `mods/`. Why a mod was not loaded is shown in *Options > Mods* and by the console command `mods`.
 - **Low frame rate or stutter at a place** — open the console (`` ` ``) and type `perfrec start town`, play through the place, then `perfrec stop` (or set `perf_record = 1` in `config.cfg` to record from the start until you quit). Send the three files of `perfrec/` beside the game; `python3 tools/scripts/perf_report.py perfrec/town.csv` shows the hitches and the most expensive graphics passes and places.

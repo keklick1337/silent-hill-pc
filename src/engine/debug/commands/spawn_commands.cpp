@@ -36,7 +36,7 @@ void complete_characters(std::string_view, std::vector<Candidate>& out) {
     if (static_cast<int>(cache.size()) != count) {
         cache.clear();
         for (int i = 0; i < count; ++i) {
-            cache.push_back({roster.name(i), roster.spawnable(i) ? "" : "not spawnable"});
+            cache.push_back({roster.name(i), roster.spawnable(i) ? "" : "cannot be spawned"});
         }
     }
     out.insert(out.end(), cache.begin(), cache.end());
@@ -49,16 +49,20 @@ const char* run_name(const SpawnEntry& entry, int ai) {
 void list_characters(Context& ctx, int ai) {
     SpawnRoster& roster = spawn_roster();
     const std::vector<SpawnEntry>& entries = roster.entries();
-    say(ctx, "%d characters (spawn <name> [state|auto] [distance] [count] [ai=auto|full|fallback|none]):",
-        static_cast<int>(entries.size()));
     for (const SpawnEntry& entry : entries) {
-        const char* load = !entry.spawnable ? " [not spawnable]" : roster.resident(entry) ? "" : " [loads on demand]";
-        say(ctx, " %s%s [%s, AI %s]%s", entry.name.c_str(), load, Pc_Chara_AiKind(entry.chara),
-            entry.spawnable ? run_name(entry, ai) : "none", entry.id.rfind("silenthill:", 0) == 0 ? "" : " [mod]");
+        const char* load = !entry.spawnable         ? ", cannot be spawned"
+                           : roster.resident(entry) ? ""
+                                                    : ", loaded when spawned";
+        const std::string runs = entry.spawnable ? run_name(entry, ai) : "none";
+        say(ctx, "  %-20s %s, %s%s%s", entry.name.c_str(), Pc_Chara_AiKind(entry.chara),
+            runs == "none" ? "no AI" : (runs + " AI").c_str(), load,
+            entry.id.rfind("silenthill:", 0) == 0 ? "" : ", from a mod");
     }
+    say(ctx, "%d characters; spawn <name> [state|auto] [metres] [how many] [ai=auto|full|fallback|none]",
+        static_cast<int>(entries.size()));
 }
 
-// spawn list | spawn <name> [state|auto] [distance] [count], with ai=<kind> anywhere after the name.
+// spawn alone lists; spawn <name> [state|auto] [distance] [count], with ai=<kind> anywhere after the name.
 Result<void> run_spawn(Context& ctx, const Args& args) {
     std::vector<std::string> words;
     int ai = PcSpawnAi_Auto;
@@ -67,14 +71,14 @@ Result<void> run_spawn(Context& ctx, const Args& args) {
         if (word.rfind("AI=", 0) == 0) {
             ai = Pc_Spawn_AiFind(word.c_str() + 3);
             if (ai < 0) {
-                say(ctx, "unknown AI '%s' (auto, full, fallback, none)", word.c_str() + 3);
+                say(ctx, "spawn: no AI called '%s'; auto, full, fallback or none", word.c_str() + 3);
                 return done();
             }
         } else if (words.size() < 4) {
             words.push_back(word);
         }
     }
-    if (words.empty() || words[0] == "LIST") {
+    if (words.empty()) {
         list_characters(ctx, ai);
         return done();
     }
@@ -82,12 +86,12 @@ Result<void> run_spawn(Context& ctx, const Args& args) {
     SpawnRoster& roster = spawn_roster();
     const SpawnEntry* found = roster.find(words[0]);
     if (found == nullptr) {
-        say(ctx, "unknown: %s (try 'spawn list')", words[0].c_str());
+        say(ctx, "spawn: no character called %s; 'spawn' alone lists them", words[0].c_str());
         return done();
     }
     const SpawnEntry entry = *found;
     if (!entry.spawnable) {
-        say(ctx, "%s cannot be spawned (no model support for this character number)", entry.name.c_str());
+        say(ctx, "%s cannot be spawned: its character type has no model to show", entry.name.c_str());
         return done();
     }
 
@@ -97,7 +101,7 @@ Result<void> run_spawn(Context& ctx, const Args& args) {
     const int wanted = std::clamp(words.size() >= 4 ? whole(words[3]) : 1, 1, gs::kNpcSlots);
 
     if (!roster.make_resident(entry)) {
-        say(ctx, "%s: loading its model/animations failed", entry.name.c_str());
+        say(ctx, "%s: its model or animations did not load", entry.name.c_str());
         return done();
     }
     int made = 0;
@@ -107,14 +111,15 @@ Result<void> run_spawn(Context& ctx, const Args& args) {
         if (roster.spawn(entry, state, metres, turn, ai) < 0) break;
     }
     if (made == 0) {
-        say(ctx, "no free NPC slot (max %d) - killall first", gs::kNpcSlots);
+        say(ctx, "spawn: all %d character slots are taken; killall frees them", gs::kNpcSlots);
         return done();
     }
-    say(ctx, "spawned %d x %s (state %d, %d m, AI %s: %s)", made, entry.name.c_str(), state, metres,
-        Pc_Spawn_AiName(ai), run_name(entry, ai));
-    SH_DBG("[SPAWN] %s id=%d n=%d st=%d dist=%d model=%d animIdx=%d updFn=%d", entry.name.c_str(), entry.chara, made,
-           state, metres, gs::chara_model_loaded(entry.chara) ? 1 : 0, gs::chara_anim_slot(entry.chara),
-           Pc_Chara_HasAi(entry.chara));
+    say(ctx, "%d x %s, %d m ahead, state %d, %s AI (%s)", made, entry.name.c_str(), metres, state, run_name(entry, ai),
+        Pc_Spawn_AiName(ai));
+    SH_LOG_DEBUG(SPAWN, "console spawn: %s (type %d) x%d, state %d, %d m; model %s, animation slot %d, own AI %s",
+                 entry.name.c_str(), entry.chara, made, state, metres,
+                 gs::chara_model_loaded(entry.chara) ? "in" : "out", gs::chara_anim_slot(entry.chara),
+                 Pc_Chara_HasAi(entry.chara) ? "yes" : "no");
     return done();
 }
 
@@ -130,15 +135,17 @@ Result<void> run_spawnpreview(Context& ctx, const Args& args) {
     SpawnRoster& roster = spawn_roster();
     if (read < 1 || same_word(name, "off")) {
         roster.preview_cancel();
-        say(ctx, "spawn preview off");
+        say_text(ctx, "preview gone");
     } else if (same_word(name, "keep")) {
-        say(ctx, roster.preview_keep() ? "kept the previewed character" : "no preview");
+        say_text(ctx, roster.preview_keep() ? "the previewed character stays and comes alive" : "nothing is previewed");
     } else if (const SpawnEntry* entry = roster.find(name); entry == nullptr) {
-        say(ctx, "unknown: %s (try 'spawn list')", name);
+        say(ctx, "no character called %s; 'spawn' alone lists them", name);
     } else {
         const int index = static_cast<int>(entry - roster.entries().data());
-        say(ctx, roster.preview_show(index, metres, state) ? "previewing %s at %d m" : "cannot preview %s (%d m)", name,
-            metres);
+        say(ctx,
+            roster.preview_show(index, metres, state) ? "%s shown %d m ahead, without AI"
+                                                      : "%s cannot be shown %d m ahead",
+            name, metres);
     }
     return done();
 }
@@ -146,35 +153,35 @@ Result<void> run_spawnpreview(Context& ctx, const Args& args) {
 }  // namespace
 
 void register_spawn_commands(Registry& registry) {
-    add(registry, "spawn", "enemies", "spawn a character in front of Harry, or list them",
-        {arg("character", ArgType::String, false, "name (silenthill:Name, <mod>:Name) or 'list'", {"list"},
-             complete_characters),
+    add(registry, "spawn", "characters", "put a character in front of Harry; alone, list the characters",
+        {arg("character", ArgType::String, true, "a name of chara/ (a mod's as <mod>:Name)", {}, complete_characters),
          arg("state", ArgType::String, true, "initial behaviour state number, or auto", {"auto"}),
          // Words, not numbers: ai=... may stand in any place after the name.
          arg("distance", ArgType::String, true, "metres in front of Harry, 1..50 (default 4)"),
          arg("count", ArgType::String, true, "how many (default 1, fanned over an arc)"),
          arg("ai", ArgType::String, true, "ai=auto|full|fallback|none (default auto)",
              {"ai=auto", "ai=full", "ai=fallback", "ai=none"})},
-        run_spawn, {}, "Names are case-insensitive. A character the map did not load is loaded on demand.");
+        run_spawn, {}, "Names in any case. A character the map did not load is loaded for the spawn.");
 
-    add(registry, "spawnpreview", "enemies", "show a character without AI to look at it, then keep or remove it",
-        {arg("character", ArgType::String, false, "name, 'keep' (spawn it where it stands) or 'off'", {"keep", "off"},
-             complete_characters),
+    add(registry, "spawnpreview", "characters", "show a character without AI to look at it, then keep or remove it",
+        {arg("character", ArgType::String, false, "a name, keep (it comes alive where it stands) or off",
+             {"keep", "off"}, complete_characters),
          arg("distance", ArgType::Int, true, "metres in front of Harry (default 4)"),
          arg("state", ArgType::String, true, "behaviour state number, or auto", {"auto"})},
         run_spawnpreview);
 
-    add(registry, "turntable", "enemies",
-        "show a character on the spawn menu's turntable (open with: debugmenu debug.spawn)",
-        {arg("character", ArgType::String, false, "name or 'off'", {"off"}, complete_characters)},
+    add(registry, "turntable", "characters",
+        "turn a character on the debug menu's Spawn page (debugmenu debug.spawn opens it)",
+        {arg("character", ArgType::String, false, "a name, or off", {"off"}, complete_characters)},
         [](Context& ctx, const Args& args) {
             const std::string name = args.str(0);
             if (lower(name) == "off") {
                 Pc_SpawnTurntable_Hide();
-                ctx.out.info("turntable off");
+                ctx.out.info("turntable gone");
             } else {
                 Pc_SpawnTurntable_Show(name.c_str());
-                ctx.out.info("turntable: " + name + (Pc_DebugMenu_IsOpen() ? "" : " (shown while a debug menu is open)"));
+                ctx.out.info("turntable: " + name +
+                             (Pc_DebugMenu_IsOpen() ? "" : " (it shows while the debug menu is open)"));
             }
             return done();
         });

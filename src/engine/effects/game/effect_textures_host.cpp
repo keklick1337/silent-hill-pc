@@ -20,9 +20,9 @@
 #include "engine/mods/data_reload.h"
 
 extern "C" {
-const char* PcPort_GetGameDataPath(void);
+const char* ShGameData_Path(void);
 // The blood colour the options wrote last (a stray write on some maps clobbers the settings copy).
-extern unsigned char g_PcTrustedBloodColor;
+extern unsigned char g_chosenBloodColor;
 }
 
 namespace {
@@ -38,7 +38,7 @@ const fx::EffectTextureConfig* config() {
         char mods[1024];
         PcPaths_ExeFile(mods, sizeof(mods), "mods");
         std::string source;
-        sh::Result<fx::EffectTextureConfig> loaded = fx::load_effect_textures(PcPort_GetGameDataPath(), mods, &source);
+        sh::Result<fx::EffectTextureConfig> loaded = fx::load_effect_textures(ShGameData_Path(), mods, &source);
         if (loaded) {
             cfg.emplace(loaded.value());
             SH_LOG("[FX] effect textures from %s", source.c_str());
@@ -86,8 +86,8 @@ extern "C" void Map_EffectTexturesLoad(std::int32_t mapIdx) {
     // The blood colour selects the blood palette rows; a per-map buffer overrun corrupts the settings copy on some
     // maps (#41), so the value the options wrote is put back on every map load.
     std::uint8_t& blood = sh::game::session().game.settings.blood_color;
-    if (blood != g_PcTrustedBloodColor) {
-        blood = g_PcTrustedBloodColor;
+    if (blood != g_chosenBloodColor) {
+        blood = g_chosenBloodColor;
     }
 
     if (mapIdx == -1 || cfg == nullptr) {

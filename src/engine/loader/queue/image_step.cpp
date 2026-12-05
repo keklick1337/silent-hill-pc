@@ -170,7 +170,7 @@ bool ImageStep::vram(ImageStepHost& host, const ImageRequest& r, int resume, con
             if (host.pack_budget_exceeded()) {
                 if (!budget_noted_) {
                     budget_noted_ = true;
-                    host.note("[TEXPACK] GL byte budget reached — further VRAM rows keep native art");
+                    host.note("replacement pictures: the texture memory budget is spent; the rest keep the disc's art");
                 }
                 break;
             }

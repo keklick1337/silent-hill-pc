@@ -50,7 +50,7 @@ public:
     // which is before the frame is rendered.
     void flush();
 
-    // What the font consists of, for the `langcheck` console command.
+    // What the font consists of, for the `textcheck` console command.
     void describe(void (*out)(const char*, ...));
 
 private:

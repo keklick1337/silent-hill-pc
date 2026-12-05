@@ -111,9 +111,11 @@ std::uint16_t mouseWord()
 }
 
 // The move stick is read axis by axis by the game's own thresholds, so its round gate is stretched to the square.
-StickZones moveZones() { return {g_PcConfig.padDeadzone, g_PcConfig.padOuterDeadzone, true}; }
+StickZones moveZones() { return {sh::config::settings().padDeadzone, sh::config::settings().padOuterDeadzone, true}; }
 
-StickZones lookZones() { return {g_PcConfig.padLookDeadzone, g_PcConfig.padOuterDeadzone, false}; }
+StickZones lookZones() {
+    return {sh::config::settings().padLookDeadzone, sh::config::settings().padOuterDeadzone, false};
+}
 
 std::uint8_t axisByte(int value) { return static_cast<std::uint8_t>(value / 256 + 128); }
 
@@ -571,8 +573,8 @@ void PadSystem::phoneRumble(int target)
         padMotors = SDL_GetBooleanProperty(SDL_GetGamepadProperties(slots_[target].gamepad),
                                            SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false);
     // The buffer is empty while the game's Vibration option is off or the vibration is paused.
-    const float amplitude = padMotors ? 0.0f
-                                      : phone_amplitude(rumbleTable_[0], rumbleLength_[0], g_PcConfig.phoneVibration);
+    const float amplitude =
+        padMotors ? 0.0f : phone_amplitude(rumbleTable_[0], rumbleLength_[0], sh::config::settings().phoneVibration);
     if (!phoneVibrator_)
     {
         if (amplitude <= 0.0f || phoneVibratorLooked_)

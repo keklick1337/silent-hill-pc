@@ -305,7 +305,7 @@ void sh::platform::debug_mouse_motion(int x, int y)
 void sh::platform::debug_key(int key, bool down)
 {
     // No function key does a diagnostic by default: fast-forward, the screenshot and the
-    // VRAM dump are the console's `ff`, `shot` and `vramdump` and the quick options' rows.
+    // VRAM dump are the console's `turbo`, `shot` and `vramdump` and the debug menu's rows.
     if (g_dbg_gameDebugKeys)
         g_dbg_gameDebugKeys(key, down ? 1 : 0);
 }

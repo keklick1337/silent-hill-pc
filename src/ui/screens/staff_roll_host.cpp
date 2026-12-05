@@ -26,7 +26,7 @@
 #include "engine/loader/queue/disc_files.h"
 
 extern "C" {
-const char* PcPort_GetGameDataPath(void);
+const char* ShGameData_Path(void);
 // The sound driver (src/audio/game/game_sound_driver.cpp).
 void SD_Call(std::uint32_t cmd);
 std::uint8_t Sd_AudioStreamingCheck(void);
@@ -58,7 +58,7 @@ std::uint16_t* kept_pixels(const KeptArea& a) { return sh::memory::work_buffers(
 
 class RollHost final : public sc::StaffRollScreenHost {
 public:
-    std::filesystem::path gamedata_dir() override { return PcPort_GetGameDataPath(); }
+    std::filesystem::path gamedata_dir() override { return ShGameData_Path(); }
     std::filesystem::path mods_dir() override {
         char mods[1024];
         PcPaths_ExeFile(mods, sizeof(mods), "mods");

@@ -1,104 +1,144 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright 2026 Vladislav Tislenko (keklick1337)
 //
-// Console commands of the cheats and developer views: god, noclip, notarget, infammo, freecam, fastforward,
-// keyframe, collvis, collinfo, collscope.
+// Console commands of the cheats and the developer views: god, noclip, notarget, endless-ammo, freecam, turbo, anim
+// and collision. A switch without a word flips; on/off, 1/0, yes/no set it.
 
 #include "engine/debug/collision_view.h"
 #include "engine/debug/commands/command_groups.h"
 #include "engine/debug/commands/command_kit.h"
 #include "engine/debug/commands/game_switches.h"
+#include "engine/devtools/free_camera_api.h"
 
+#include <algorithm>
 #include <string>
+#include <vector>
 
 namespace sh::debug::commands {
 
+namespace {
+
+const char* on_off(bool on) { return on ? "on" : "off"; }
+
+// A cheat flag of the running game: "<name> [on|off]".
+RunFn cheat_switch(Setting<int> flag, const char* told_on, const char* told_off) {
+    return [flag, told_on, told_off](Context& ctx, const Args& args) {
+        flag() = switched(args, 0, flag() != 0) ? 1 : 0;
+        say_text(ctx, flag() != 0 ? told_on : told_off);
+        return done();
+    };
+}
+
+Result<void> run_freecam(Context& ctx, const Args& args) {
+    const std::vector<std::string> words = spaced_words(args);
+    const std::string first = words.empty() ? std::string() : lower(words[0]);
+    if (first == "fog") {
+        const bool shown = words.size() >= 2 ? Args({words[1]}).boolean(0, !sh::devtools::free_camera_fog())
+                                             : !sh::devtools::free_camera_fog();
+        sh::devtools::set_free_camera_fog(shown);
+        say(ctx, "free camera fog: %s", shown ? "shown" : "hidden (the camera sees past the fog wall)");
+        return done();
+    }
+    if (first == "speed") {
+        if (words.size() < 2) {
+            say(ctx, "free camera speed: step %d of %d, %.1f m/s", sh::devtools::free_camera().speed_level() + 1,
+                sh::devtools::FlyCamera::kSpeedLevels, static_cast<double>(sh::devtools::free_camera().level_speed()));
+            return done();
+        }
+        sh::devtools::set_free_camera_speed(whole(words[1]) - 1);
+        say(ctx, "free camera speed: step %d, %.1f m/s", sh::devtools::free_camera().speed_level() + 1,
+            static_cast<double>(sh::devtools::free_camera().level_speed()));
+        return done();
+    }
+    const bool on = first.empty() ? !sh::devtools::free_camera_on() : Args({first}).boolean(0, true);
+    sh::devtools::set_free_camera(on);
+    if (on) {
+        say_text(ctx, "free camera on: it flies with the developer keys (devbind lists them), F1 folds its card");
+    } else {
+        say_text(ctx, "free camera off");
+    }
+    return done();
+}
+
+Result<void> run_anim(Context& ctx, const Args& args) {
+    const int last = g_animInspectKeyframeCount > 0 ? g_animInspectKeyframeCount - 1 : 0;
+    const std::string word = lower(args.str(0));
+    if (word.empty() || word == "on" || word == "off") {
+        g_animInspectOn = word.empty() ? !g_animInspectOn : word == "on";
+    } else {
+        // A keyframe number shows that keyframe at once.
+        g_animInspectKeyframe = std::max(0, whole(word));
+        g_animInspectOn = 1;
+    }
+    if (g_animInspectOn) {
+        say(ctx, "animation inspector on at keyframe %d (last %d); its keys are anim_* of devbind",
+            g_animInspectKeyframe, last);
+    } else {
+        say_text(ctx, "animation inspector off");
+    }
+    return done();
+}
+
+Result<void> run_collision(Context& ctx, const Args& args) {
+    CollisionView& view = collision_view();
+    if (lower(args.str(0)) == "info") {
+        for (const std::string& line : view.describe()) say_text(ctx, line);
+        return done();
+    }
+    view.set_enabled(switched(args, 0, view.enabled()));
+    say(ctx, "collision view %s", on_off(view.enabled()));
+    return done();
+}
+
+}  // namespace
+
 void register_cheat_commands(Registry& registry) {
-    const std::string on_off_help = "on/off; omitted toggles";
+    const std::string flip = "on or off; without it the switch flips";
 
-    add(registry, "god", "player", "damage immunity for Harry", {arg("state", ArgType::Bool, true, on_off_help)},
-        switch_setting([]() -> int& { return g_PcGodMode; },
-                       "god mode %s (no damage + health held full; same as debug key 7)"),
-        {}, "Also keeps his health full.");
+    add(registry, "god", "cheats", "Harry takes no damage and his health stays full",
+        {arg("state", ArgType::Bool, true, flip)},
+        cheat_switch([]() -> int& { return g_cheatGodMode; }, "god mode on: no damage, health kept full",
+                     "god mode off"));
 
-    add(registry, "noclip", "player", "walk through walls (the floor stays)",
-        {arg("state", ArgType::Bool, true, on_off_help)}, [](Context& ctx, const Args& args) {
-            const bool on = g_DebugNoWallCollision != 0;
-            if (args.has(0) && args.boolean(0) == on) {
-                ctx.out.info(std::string("noclip already ") + (on ? "ON" : "OFF"));
+    add(registry, "noclip", "cheats", "Harry passes through walls; the floor still carries him",
+        {arg("state", ArgType::Bool, true, flip)}, [](Context& ctx, const Args& args) {
+            const bool on = switched(args, 0, g_cheatNoclip != 0);
+            if (args.has(0) && on == (g_cheatNoclip != 0)) {
+                say(ctx, "noclip is %s already", on_off(on));
                 return done();
             }
-            g_DebugNoWallCollision = on ? 0 : 1;
-            say(ctx, "noclip %s", g_DebugNoWallCollision ? "ON" : "OFF");
+            g_cheatNoclip = on ? 1 : 0;
+            say(ctx, "noclip %s", on_off(on));
             return done();
         });
 
-    add(registry, "notarget", "player", "enemies ignore Harry", {arg("state", ArgType::Bool, true, on_off_help)},
-        switch_setting([]() -> int& { return g_DebugNoTarget; }, "enemies ignore Harry %s"));
+    add(registry, "notarget", "cheats", "enemies do not see Harry", {arg("state", ArgType::Bool, true, flip)},
+        cheat_switch([]() -> int& { return g_cheatUnseen; }, "notarget on: enemies leave Harry alone", "notarget off"));
 
-    add(registry, "infammo", "player", "fire without spending ammo", {arg("state", ArgType::Bool, true, on_off_help)},
-        [](Context& ctx, const Args& args) {
-            g_PcInfiniteAmmo = switched(args, 0, g_PcInfiniteAmmo != 0) ? 1 : 0;
-            say(ctx, "infinite ammo %s%s", g_PcInfiniteAmmo ? "ON" : "OFF",
-                g_PcInfiniteAmmo ? " (guns you own fire without spending rounds)" : "");
-            return done();
-        },
-        {"infiniteammo"});
+    add(registry, "endless-ammo", "cheats", "firing spends no rounds", {arg("state", ArgType::Bool, true, flip)},
+        cheat_switch([]() -> int& { return g_cheatEndlessAmmo; }, "endless ammo on: a gun Harry holds never runs dry",
+                     "endless ammo off"));
 
-    add(registry, "freecam", "camera", "Free camera (mouse look, WASD, Space/C, Shift fast)",
-        {opt_switch("on|off; no argument toggles")}, [](Context& ctx, const Args& args) {
-            Pc_FreeCam_Set(switched(args, 0, g_DebugCamEnabled != 0) ? 1 : 0);
-            say(ctx, "free camera %s%s", g_DebugCamEnabled ? "ON" : "OFF",
-                g_DebugCamEnabled ? " - mouse look, WASD, Space/C, Shift fast" : "");
-            return done();
-        });
+    add(registry, "freecam", "camera", "fly the camera away from Harry",
+        {arg("what", ArgType::String, true, "on, off, fog [on|off] or speed [step]", {"on", "off", "fog", "speed"}),
+         arg("value", ArgType::String, true, "fog: on or off; speed: a step of 1..9")},
+        run_freecam, {},
+        "freecam              flip it\n"
+        "freecam fog [on|off] draw the fog while flying (hidden at first)\n"
+        "freecam speed [n]    the speed step, 1 slowest .. 9 fastest");
 
-    // The same sticky switch as the quick options' row.
-    add(registry, "fastforward", "debug", "Fast forward (sticky)", {opt_switch("on|off; no argument toggles")},
-        switch_setting([]() -> int& { return g_PcFastForward; }, "fast forward %s"), {"ff"});
+    add(registry, "turbo", "debug", "run the game faster until it is switched off",
+        {arg("state", ArgType::Bool, true, flip)},
+        cheat_switch([]() -> int& { return g_turboOn; }, "turbo on: frames are not waited for", "turbo off"));
 
-    add(registry, "keyframe", "debug", "Animation keyframe viewer",
-        {opt_integer("frame", "show this keyframe; no argument toggles the viewer")},
-        [](Context& ctx, const Args& args) {
-            const int last = g_DebugAnimKfMax > 0 ? g_DebugAnimKfMax - 1 : 0;
-            if (args.has(0)) {
-                const int frame = whole(args.str(0));
-                g_DebugAnimKf = frame < 0 ? 0 : frame;
-                g_DebugAnimKfView = 1;  // naming a frame means looking at it
-                say(ctx, "keyframe %d (max %d) - kf toggles, , . step", g_DebugAnimKf, last);
-            } else {
-                g_DebugAnimKfView = !g_DebugAnimKfView;
-                say(ctx, "keyframe viewer %s (keyframe %d / %d)", g_DebugAnimKfView ? "ON" : "OFF", g_DebugAnimKf,
-                    last);
-            }
-            return done();
-        },
-        {"kf"}, "Use , and . to step.");
+    add(registry, "anim", "debug", "the animation inspector: hold a keyframe of Harry or a character",
+        {arg("what", ArgType::String, true, "on, off, or a keyframe number to show", {"on", "off"})}, run_anim, {},
+        "Its keys are the anim_* developer actions: step back and forth, the next clip, the next character and a "
+        "loop of the clip shown.");
 
-    add(registry, "collvis", "debug", "Collision view in the 3D world", {opt_switch("on|off; no argument toggles")},
-        [](Context& ctx, const Args& args) {
-            CollisionView& view = collision_view();
-            view.set_enabled(switched(args, 0, view.enabled()));
-            say(ctx, "collision view %s", view.enabled() ? "ON" : "OFF");
-            return done();
-        },
-        {"collision_view"},
-        "Walls, floors, pillars and characters as the movement pass walks them, and what it touched.");
-    add(registry, "collinfo", "debug", "Print the player's last movement pass (needs collvis)", {},
-        [](Context& ctx, const Args&) {
-            for (const std::string& line : collision_view().describe()) say(ctx, "%s", line.c_str());
-            return done();
-        });
-
-    add(registry, "collscope", "debug", "Preload collision scope", {opt_switch("on|off; no argument toggles")},
-        [](Context& ctx, const Args& args) {
-            // Without a word the command only reports.
-            if (args.has(0)) g_PcChunkCollisionLocalScope = args.boolean(0) ? 1 : 0;
-            say(ctx, "preload collision local-cell scope: %s",
-                g_PcChunkCollisionLocalScope ? "ON (vanilla window)" : "OFF (all chunks)");
-            return done();
-        },
-        {}, "on = local-cell (vanilla window), off = all chunks.");
+    add(registry, "collision", "debug", "draw the walls, floors and characters the movement pass meets",
+        {arg("what", ArgType::String, true, "on, off, or info for the last movement pass", {"on", "off", "info"})},
+        run_collision);
 }
 
 }  // namespace sh::debug::commands

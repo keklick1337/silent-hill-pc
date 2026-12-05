@@ -104,7 +104,7 @@ struct StartState {
     bool asked = false;  // --setup
     bool config_exists = false;
     int quick_setup_key = 0;  // config.cfg's quick_setup
-    bool scripted = false;    // -consolecmd or --quit-after-import
+    bool scripted = false;    // --console-script or --quit-after-import
 };
 bool should_show(const StartState& state);
 

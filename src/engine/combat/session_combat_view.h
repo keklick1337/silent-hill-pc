@@ -30,7 +30,7 @@ public:
     // The slot of a record of the storage, -1 for anything else.
     int slot_of(const void* record) const;
 
-    // The console's NOCOLLIDE of a character (left to the subclass: the console's picks).
+    // The console's `ghost` of a character (left to the subclass: the console's picks).
     virtual bool no_collide(int slot) const = 0;
     // The combat traits of a character type (left to the subclass: the character data).
     virtual CombatTraits traits(int chara_id) const = 0;

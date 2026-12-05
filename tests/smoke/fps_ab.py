@@ -2,7 +2,7 @@
 """The same fight at several frame rates: results must not depend on fps_cap.
 
 Each run starts New Game in the school (--map), takes the steel pipe, spawns an enemy with a fixed random seed and
-health and swings at it on a fixed schedule of game time (`@+N` lines of -consolecmd, the `pad` console command). The
+health and swings at it on a fixed schedule of game time (`@+N` lines of --console-script, the `pad` console command). The
 table shows the blows that landed, the enemy's health after each, Harry's health and a hash of both characters'
 positions and states and of the game's random seed at every checkpoint. Rows of 60 fps and above must be equal; 30 fps
 runs the original 30 Hz step and differs. With --stall a share of the updates sleeps 40-100 ms: the traces must equal
@@ -82,7 +82,7 @@ def start(args, cap):
     env = dict(os.environ, SDL_VIDEODRIVER='offscreen', ALSOFT_DRIVERS='null', SDL_AUDIODRIVER='dummy',
                SH_DIALOGS_TO_CONSOLE='1')
     log = open(os.path.join(run, 'out.log'), 'w')
-    return subprocess.Popen(['timeout', '-k', '5', '120', './SilentHillPC', '-consolecmd',
+    return subprocess.Popen(['timeout', '-k', '5', '120', './SilentHillPC', '--console-script',
                              os.path.join(run, 'console.txt')], cwd=run, env=env, stdout=log, stderr=log)
 
 

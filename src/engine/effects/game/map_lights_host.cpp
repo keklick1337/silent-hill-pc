@@ -34,7 +34,7 @@
 
 extern "C" {
 // 1 on the frames that drew the world (src/engine/app/loop/main_loop.cpp).
-extern int g_PcWorldDrawnThisFrame;
+extern int g_worldDrawnThisFrame;
 }
 
 namespace {
@@ -304,7 +304,7 @@ void describe_carried_lights(sh::scene::Frame& f) {
     f.beams.clear();
     f.beam_holder = 1;
     const sh::render::Flashlight& player = sh::render::flashlight();
-    const bool world = g_PcWorldDrawnThisFrame != 0;
+    const bool world = g_worldDrawnThisFrame != 0;
     const bool beams = player.per_pixel != 0 && fx::flashlight_room_dark();
     int holder = 1;  // the flashlights number their holders from 2, in the order of the list
     for (const sh::world::CarriedLight& l : sh::world::carried_lights()) {

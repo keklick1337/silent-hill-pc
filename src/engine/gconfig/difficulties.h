@@ -20,7 +20,7 @@ namespace sh::gconfig {
 struct DifficultyEntry {
     std::string label;        // shown in the picker; goes through sh::i18n::menu_text like the built-in strings did
     int base_difficulty = 0;  // e_GameDifficulty (-1 easy .. +1 hard) the game logic uses
-    bool is_default = false;  // preselected on the picker (and used by -skiptogame)
+    bool is_default = false;  // preselected on the picker (and used by --skip-title)
     std::string start_map;    // optional map name to boot instead of the manifest's new_game_map
 };
 

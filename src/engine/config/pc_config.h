@@ -1,59 +1,62 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-// The settings of config.cfg as the running game reads them (g_PcConfig), and the functions that load the file and
-// write single lines back into it. The keys, their defaults and ranges are the table in engine/config/config_keys.h.
+// The settings of config.cfg as the running game reads them (sh::config::settings()), and the functions that load the
+// file and write single lines back into it. The keys, their defaults and ranges are the table in
+// engine/config/config_keys.h.
 #pragma once
 
 #include "render/gpu/render_state.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
+namespace sh::config {
 
 // The version stamped into config.cfg as config_version. A file below it gets the migration steps of
-// PcConfig_Load: a default that changed is moved to its new value only where the file still holds the old one.
+// sh::config::load: a default that changed is moved to its new value only where the file still holds the old one.
 //   1: world_vscale 1.0 -> 1.08          2: crt_aspect_trim 0.98 -> 1.06    3: menu_fps_unlock 1 -> 0
 //   4, 5: no step                        6: pad_reload / pad_quick_turn filled where unbound
 //   7: Space / Escape / Tab / M binds    8: keyboard binds become action_* lines
 //   9: fps_cap 30 -> 60                  10: texture_upscale 8 and 16 -> 4
 //   11: msg_voice_tail_ms 1000 -> 500    12: pad_quick_turn leftshoulder -> leftshoulder+rightshoulder (classic)
 //   13: control_style ots -> tps; crosshair, crosshair_fps_aim_only, crosshair_hide_melee 0 -> 1
-#define PC_CONFIG_VERSION 13
+inline constexpr int kConfigVersion = 13;
 
 // Bytes of one bind slot: a name, or two joined by '+' ("leftshoulder+rightshoulder").
-#define PC_BIND_SLOT_LEN 32
-typedef char PcBindSlot[PC_BIND_SLOT_LEN];
+inline constexpr int kBindSlotLength = 32;
+using BindSlot = char[kBindSlotLength];
+
+}  // namespace sh::config
 
 // One control scheme. A keyboard slot holds an SDL scancode name or "MouseN", a controller slot an SDL gamepad
 // button name, or two of them joined by '+' for a combination (input/bind/pad_chord.h); "NONE" or "" is unbound. The
 // *2 slots are the second binding of the same button.
-typedef struct {
-    PcBindSlot keyUp, keyDown, keyLeft, keyRight;
-    PcBindSlot keyCross, keyCircle, keyTriangle, keySquare;
-    PcBindSlot keyL1, keyR1, keyL2, keyR2, keyL3, keyR3;
-    PcBindSlot keyStart, keySelect;
-    PcBindSlot keyUp2, keyDown2, keyLeft2, keyRight2;
-    PcBindSlot keyCross2, keyCircle2, keyTriangle2, keySquare2;
-    PcBindSlot keyL12, keyR12, keyL22, keyR22, keyL32, keyR32;
-    PcBindSlot keyStart2, keySelect2;
-    PcBindSlot padCross, padCircle, padTriangle, padSquare;
-    PcBindSlot padL1, padR1, padL2, padR2, padL3, padR3;
-    PcBindSlot padStart, padSelect;
-    PcBindSlot padCross2, padCircle2, padTriangle2, padSquare2;
-    PcBindSlot padL12, padR12, padL22, padR22, padL32, padR32;
-    PcBindSlot padStart2, padSelect2;
-    PcBindSlot keyChangeCam, padChangeCam;
-    PcBindSlot keyReload, padReload;
-    PcBindSlot keyCycleWeapons, padCycleWeapons;
-    PcBindSlot keyQuickHeal, padQuickHeal;
-    PcBindSlot keyReload2;
-    PcBindSlot keyQuickTurn, padQuickTurn;
-    PcBindSlot keyRearLook, padRearLook;
-    PcBindSlot keyFlashlight, padFlashlight;
-} ControlScheme;
+struct ControlScheme {
+    sh::config::BindSlot keyUp, keyDown, keyLeft, keyRight;
+    sh::config::BindSlot keyCross, keyCircle, keyTriangle, keySquare;
+    sh::config::BindSlot keyL1, keyR1, keyL2, keyR2, keyL3, keyR3;
+    sh::config::BindSlot keyStart, keySelect;
+    sh::config::BindSlot keyUp2, keyDown2, keyLeft2, keyRight2;
+    sh::config::BindSlot keyCross2, keyCircle2, keyTriangle2, keySquare2;
+    sh::config::BindSlot keyL12, keyR12, keyL22, keyR22, keyL32, keyR32;
+    sh::config::BindSlot keyStart2, keySelect2;
+    sh::config::BindSlot padCross, padCircle, padTriangle, padSquare;
+    sh::config::BindSlot padL1, padR1, padL2, padR2, padL3, padR3;
+    sh::config::BindSlot padStart, padSelect;
+    sh::config::BindSlot padCross2, padCircle2, padTriangle2, padSquare2;
+    sh::config::BindSlot padL12, padR12, padL22, padR22, padL32, padR32;
+    sh::config::BindSlot padStart2, padSelect2;
+    sh::config::BindSlot keyChangeCam, padChangeCam;
+    sh::config::BindSlot keyReload, padReload;
+    sh::config::BindSlot keyCycleWeapons, padCycleWeapons;
+    sh::config::BindSlot keyQuickHeal, padQuickHeal;
+    sh::config::BindSlot keyReload2;
+    sh::config::BindSlot keyQuickTurn, padQuickTurn;
+    sh::config::BindSlot keyRearLook, padRearLook;
+    sh::config::BindSlot keyFlashlight, padFlashlight;
+};
 
 // Each field is described by its key in config_keys.h. The order of the fields is the layout other code and the
 // render presets (render_preset.h) rely on.
-typedef struct {
+namespace sh::config {
+
+struct Settings {
     int windowWidth;
     int windowHeight;
     int fullscreen;
@@ -108,8 +111,8 @@ typedef struct {
     int softHighlights;
     int shadows;
     int flashlightMode;
-    int perPixelFlashlight;  // follows flashlightMode (Pc_FlashlightModeApply)
-    int flashlightShadows;   // follows flashlightMode (Pc_FlashlightModeApply)
+    int perPixelFlashlight;  // follows flashlightMode (ShFlashlight_ApplyMode)
+    int flashlightShadows;   // follows flashlightMode (ShFlashlight_ApplyMode)
     float fogStrength;
     int softFog;
     int ambientOcclusion;
@@ -222,14 +225,14 @@ typedef struct {
     // classic is the original camera; altcam is every alternate camera, its keys end in "_altcam".
     ControlScheme classic;
     ControlScheme altcam;
-    PcBindSlot keyQuickSave, keyQuickLoad;
-    PcBindSlot padQuickSave, padQuickLoad;
-    PcBindSlot keyDebugMenu;
-    PcBindSlot padDebugMenu;
-    PcBindSlot keySwapShoulder;
-    PcBindSlot padSwapShoulder;
-    PcBindSlot keyConsole;
-    PcBindSlot keyExitGame;
+    sh::config::BindSlot keyQuickSave, keyQuickLoad;
+    sh::config::BindSlot padQuickSave, padQuickLoad;
+    sh::config::BindSlot keyDebugMenu;
+    sh::config::BindSlot padDebugMenu;
+    sh::config::BindSlot keySwapShoulder;
+    sh::config::BindSlot padSwapShoulder;
+    sh::config::BindSlot keyConsole;
+    sh::config::BindSlot keyExitGame;
     char languageCode[16];
     int menuStyle;
     char savegameDir[512];
@@ -275,67 +278,75 @@ typedef struct {
     int padOuterDeadzone;
     float touchLookSensitivity;  // degrees the alternate cameras turn for a drag across the screen's width
     char touchLayout[240];  // input/touch/touch_layout.h; empty = the default places; a 256-byte config line
-} s_PcConfig;
+};
 
-extern s_PcConfig g_PcConfig;
+// The values in force; constinit from the built-in defaults, then config.cfg (load).
+extern constinit Settings g_settings;
+inline Settings& settings() { return g_settings; }
+
+}  // namespace sh::config
 
 // Bumped on every change of a bind at runtime, so a cached resolution of a bind knows to resolve again.
-extern int g_PcBindsGen;
+extern int g_bindsGeneration;
 
 // new_game_difficulty: -1 easy, 0 normal, 1 hard; 99 leaves it to the menu.
-extern int g_PcNewGameDifficulty;
+extern int g_newGameDifficulty;
 
-// Non-zero when -renderer overrode the renderer key for this run: Options then shows the row locked.
-extern int g_PcRendererFromCommandLine;
+// Non-zero when --renderer overrode the renderer key for this run: Options then shows the row locked.
+extern int g_rendererFromCommandLine;
+
+extern "C" {
 
 // Defined by the cell stream (engine/runtime/cell_stream_runtime.cpp).
-int Pc_WholeMapDrawActive(void);
-int Pc_LongViewActive(void);
-int Pc_WorldPointInView(int x, int z);
+int ShWholeMap_DrawOn(void);
+int ShView_LongViewOn(void);
+int ShView_WorldPointSeen(int x, int z);
 
 // Sets flashlight_mode 0..3 and the renderer's flashlight. An intensity or size still at the other per-pixel
 // style's default moves to this style's; persist writes the keys to config.cfg.
-void Pc_FlashlightModeApply(int mode, int persist);
-const char* Pc_FlashlightModeLabel(int mode);
+void ShFlashlight_ApplyMode(int mode, int persist);
+const char* ShFlashlight_ModeLabel(int mode);
+
+}  // extern "C"
+
+namespace sh::config {
 
 // Reads config.cfg; a missing file leaves the defaults. Migrates and stamps an older config_version.
-void PcConfig_Load(const char* path);
+void load(const char* path);
 // Writes the setting lines of the file into the log, so a posted log says what the run used.
-void PcConfig_LogEffective(const char* path);
+void log_effective(const char* path);
 // The built-in defaults with the graphics preset of the file applied.
-const s_PcConfig* PcConfig_Defaults(void);
+const Settings* defaults();
 /* 1 when config.cfg names graphics_preset or a render-quality key differs from the default preset. */
-int PcConfig_GraphicsChosen(void);
+int graphics_chosen();
 
-// The writers change the file PcConfig_Load read and keep every other line as it is. A key with no line gets one
+// The writers change the file `load` read and keep every other line as it is. A key with no line gets one
 // at the end; every copy of a key given twice is rewritten, since the last one is the one read.
-void PcConfig_SaveKeyValue(const char* key, const char* value);
-void PcConfig_SaveKeyValues(const char* const* keys, const char* const* values, int count);
-void PcConfig_SaveMapName(const char* mapName);
+void save_value(const char* key, const char* value);
+void save_values(const char* const* keys, const char* const* values, int count);
+void save_map_name(const char* mapName);
 // 1 and the value of the key's last line in the file (as the reader takes it), 0 when the file has no such line.
-int PcConfig_ReadKeyValue(const char* key, char* value, int size);
+int read_value(const char* key, char* value, int size);
 // Turns the lines of the keys into comments, so the keys fall back to their defaults on the next start.
-void PcConfig_RemoveKeys(const char* const* keys, int count);
+void remove_keys(const char* const* keys, int count);
 // Replaces the custom bind section (`bind ...` lines) with these lines, written as typed.
-void PcConfig_SaveBindLines(const char* const* lines, int count);
+void save_bind_lines(const char* const* lines, int count);
 // Clamps to 0..1, sets the voice volume and writes xa_volume.
-void PcConfig_ApplyXaVolume(float norm);
+void apply_xa_volume(float norm);
 
 // The live 24-byte slot behind a bind key (key_cross, pad_reload, key_quicksave, action_*) for scheme 0 classic or
 // 1 altcam, or NULL. *outPerScheme is 1 when the altcam copy is saved under key + "_altcam".
-char* PcConfig_BindField(const char* key, int scheme, int* outPerScheme);
+char* bind_field(const char* key, int scheme, int* outPerScheme);
 // The built-in value of the same slot, "" when there is none.
-const char* PcConfig_BindDefault(const char* key, int scheme);
+const char* bind_default(const char* key, int scheme);
 
 // The size the frame is rendered at; the configured window size until the window exists. Widescreen extents are
 // taken from these, since the window may have been resized away from the configured size.
-static inline int PcConfig_RenderWidth(void) {
-    return sh::render::published().scene_width > 0 ? sh::render::published().scene_width : g_PcConfig.windowWidth;
+inline int render_width() {
+    return sh::render::published().scene_width > 0 ? sh::render::published().scene_width : g_settings.windowWidth;
 }
-static inline int PcConfig_RenderHeight(void) {
-    return sh::render::published().scene_height > 0 ? sh::render::published().scene_height : g_PcConfig.windowHeight;
+inline int render_height() {
+    return sh::render::published().scene_height > 0 ? sh::render::published().scene_height : g_settings.windowHeight;
 }
 
-#ifdef __cplusplus
-}
-#endif
+}  // namespace sh::config

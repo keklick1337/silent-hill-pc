@@ -113,23 +113,23 @@ const sh::maps::MapRules& save_map_rules() {
 }  // namespace
 
 // The PC's developer flags (src/engine/app/loop/main_loop.cpp, src/input).
-extern int g_DebugThirdPersonCam;
-extern int g_PcInfiniteAmmo;
+extern int g_thirdPersonCameraOn;
+extern int g_cheatEndlessAmmo;
 extern int g_SH_PostFireTrace;
-extern int g_PcGodMode;
-extern int g_PcRearLookActive;
-extern int g_PcQuickTurnRequest;
-extern int g_DebugNoWallCollision;
-extern int g_DebugNoFloorCollision;
-extern int g_DebugAnimKfView;
-extern int g_DebugAnimKf;
-extern int g_DebugAnimKfMax;
-extern int g_DebugAnimPlaying;
-extern int g_DebugAnimKfStart;
-extern int g_DebugAnimKfEnd;
-extern std::int32_t g_DebugAnimRate;
-extern int g_DebugViewNpcSlot;
-extern int g_DebugAnimPlayGen;
+extern int g_cheatGodMode;
+extern int g_rearLookOn;
+extern int g_quickTurnRequested;
+extern int g_cheatNoclip;
+extern int g_cheatNoFloorCollision;
+extern int g_animInspectOn;
+extern int g_animInspectKeyframe;
+extern int g_animInspectKeyframeCount;
+extern int g_animInspectLooping;
+extern int g_animInspectLoopStart;
+extern int g_animInspectLoopEnd;
+extern std::int32_t g_animInspectLoopRate;
+extern int g_animInspectSlot;
+extern int g_animInspectLoopGeneration;
 extern "C" const unsigned char* g_sdlKeyboardState;
 
 namespace {
@@ -223,7 +223,8 @@ std::int64_t var_get(V v) {
         case V::OptionWalkRun: return settings().walk_run_reverse;
         case V::OptionWeaponControl: return settings().weapon_control_press;
         case V::OptionRetreatTurn: return settings().retreat_turn_reverse;
-        case V::AltCamera: return g_DebugThirdPersonCam;
+        case V::AltCamera:
+            return g_thirdPersonCameraOn;
         case V::Ammo: return k.ammo_loaded;
         case V::AmmoReserve: return k.ammo_total;
         case V::WeaponSlot: return k.weapon_slot;
@@ -235,18 +236,24 @@ std::int64_t var_get(V v) {
         case V::Timer2C: return s().system.flow.sys_step_data[1];
         case V::OptionAutoAim: return settings().auto_aim_off;
         case V::FpsCamera: return sh::input::camera_styles().first_person();
-        case V::Control2d: return g_PcConfig.control2d;
+        case V::Control2d:
+            return sh::config::settings().control2d;
         case V::Demo: return s().sys_flag(sh::game::sys_flag::kDemo) ? 1 : 0;
-        case V::InfiniteAmmo: return g_PcInfiniteAmmo;
-        case V::AutoReload: return Pc_AutoReloadEnabled() != 0 ? 1 : 0;
-        case V::OptionAutoReload: return g_PcConfig.autoReload;
-        case V::AimAssist: return g_PcConfig.aimAssist;
+        case V::InfiniteAmmo:
+            return g_cheatEndlessAmmo;
+        case V::AutoReload:
+            return ShWeapons_AutoReloadOn() != 0 ? 1 : 0;
+        case V::OptionAutoReload:
+            return sh::config::settings().autoReload;
+        case V::AimAssist:
+            return sh::config::settings().aimAssist;
         case V::EquippedGun: return sh::inventory::item_catalog().held_as_gun(g.equipped_weapon) ? 1 : 0;
         case V::EquippedWeapon:
             // Nothing in hand reads as the original's item 0 - 128.
             return g.equipped_weapon == kUnequipped ? kNothingHeld
                                                     : sh::inventory::item_catalog().held_number(g.equipped_weapon);
-        case V::GodMode: return g_PcGodMode;
+        case V::GodMode:
+            return g_cheatGodMode;
         case V::Saturation: return g.health_saturation;
         case V::Difficulty: return g.difficulty();
         case V::MapIndex: return g.map;
@@ -256,7 +263,8 @@ std::int64_t var_get(V v) {
         case V::GrabberBack: return s().system.group_npcs[1];
         case V::GrabberUnused2: return s().system.group_npcs[2];
         case V::GrabberUnused3: return s().system.group_npcs[3];
-        case V::RearLook: return g_PcRearLookActive;
+        case V::RearLook:
+            return g_rearLookOn;
         case V::MatchAnim: return s().system.player_match_anim;
         case V::PositionX: return c.position.x;
         case V::PositionY: return c.position.y;
@@ -301,20 +309,27 @@ std::int64_t var_get(V v) {
         case V::DeltaTime: return sh::loop::frame_delta();
         case V::StickX: return pad().sticks.left_x;
         case V::StickY: return pad().sticks.left_y;
-        case V::DebugNoWalls: return g_DebugNoWallCollision;
-        case V::DebugNoFloor: return g_DebugNoFloorCollision;
+        case V::DebugNoWalls:
+            return g_cheatNoclip;
+        case V::DebugNoFloor:
+            return g_cheatNoFloorCollision;
         case V::PadHeld: return static_cast<std::int32_t>(pad().held);
         case V::AnalogLeftX: return pad().raw.left_x;
         case V::AnalogLeftY: return pad().raw.left_y;
         case V::BindRun: return settings().binds.run;
         case V::BindAim: return settings().binds.aim;
         case V::BindAction: return settings().binds.action;
-        case V::MovementOriginal: return g_PcConfig.movementOriginal;
-        case V::Control2dSnap: return g_PcConfig.control2dSnap;
-        case V::AltButtonSprint: return g_PcConfig.altButtonSprint;
-        case V::ForceHoldAim: return g_PcConfig.forceHoldAim;
+        case V::MovementOriginal:
+            return sh::config::settings().movementOriginal;
+        case V::Control2dSnap:
+            return sh::config::settings().control2dSnap;
+        case V::AltButtonSprint:
+            return sh::config::settings().altButtonSprint;
+        case V::ForceHoldAim:
+            return sh::config::settings().forceHoldAim;
         case V::OrbitYaw: return g_TpsCamYaw;
-        case V::QuickTurnRequest: return g_PcQuickTurnRequest;
+        case V::QuickTurnRequest:
+            return g_quickTurnRequested;
         default: break;
     }
     return 0;
@@ -423,7 +438,9 @@ void var_set(V v, std::int64_t value) {
         case V::MapAnimIndex: store(s().game.map_anim_index, value); break;
         case V::OptionWeaponControl: store(settings().weapon_control_press, value); break;
         case V::OrbitYaw: store(g_TpsCamYaw, value); break;
-        case V::QuickTurnRequest: store(g_PcQuickTurnRequest, value); break;
+        case V::QuickTurnRequest:
+            store(g_quickTurnRequested, value);
+            break;
         default: break;
     }
 }
@@ -444,37 +461,39 @@ sh::game::BoneMatrix to_bone(const ent::BoneMatrix& m) {
     return b;
 }
 
-// Keyframe viewer (debug, driven by the debug camera's keys): a private animation record loops the selected range
+// Animation inspector (debug, driven by the anim_* developer keys): a private animation record loops the selected range
 // at the chosen rate without touching anyone's own animation state.
 ent::ModelRecord s_viewer_model{};
 
 void viewer_loop_advance(const void* file, ent::BoneCoord* coords) {
     static int seeded = -1;
-    if (seeded != g_DebugAnimPlayGen) {
+    if (seeded != g_animInspectLoopGeneration) {
         s_viewer_model.anim.flags = kViewerFlags;
-        s_viewer_model.anim.time = g_DebugAnimKfStart * 4096;
-        s_viewer_model.anim.keyframe = static_cast<std::int16_t>(g_DebugAnimKfStart);
+        s_viewer_model.anim.time = g_animInspectLoopStart * 4096;
+        s_viewer_model.anim.keyframe = static_cast<std::int16_t>(g_animInspectLoopStart);
         s_viewer_model.anim.alpha = 0;
-        seeded = g_DebugAnimPlayGen;
+        seeded = g_animInspectLoopGeneration;
     }
     ent::ClipEntry loop;
     loop.kind = ent::ClipKind::Loop;
     loop.next_status = 0;
-    loop.start_keyframe = static_cast<std::int16_t>(g_DebugAnimKfStart);
-    loop.end_keyframe = static_cast<std::int16_t>(g_DebugAnimKfEnd);
-    ent::anim_bank().play(s_viewer_model, file, coords, loop,
-                          [] { return ent::anim_timestep(g_DebugAnimRate, sh::loop::frame_delta(), ent::kAnimAdvances); });
-    g_DebugAnimKf = s_viewer_model.anim.keyframe;
+    loop.start_keyframe = static_cast<std::int16_t>(g_animInspectLoopStart);
+    loop.end_keyframe = static_cast<std::int16_t>(g_animInspectLoopEnd);
+    ent::anim_bank().play(s_viewer_model, file, coords, loop, [] {
+        return ent::anim_timestep(g_animInspectLoopRate, sh::loop::frame_delta(), ent::kAnimAdvances);
+    });
+    g_animInspectKeyframe = s_viewer_model.anim.keyframe;
 }
 
 void viewer_pose(const void* file, ent::BoneCoord* coords, int keyframe_count) {
-    if (g_DebugAnimPlaying) {
+    if (g_animInspectLooping) {
         viewer_loop_advance(file, coords);
         return;
     }
     const int max_kf = keyframe_count > 0 ? keyframe_count - 1 : 0;
-    g_DebugAnimKf = g_DebugAnimKf > max_kf ? max_kf : (g_DebugAnimKf < 0 ? 0 : g_DebugAnimKf);
-    ent::anim_bank().sample(file, coords, g_DebugAnimKf, g_DebugAnimKf, 0);
+    g_animInspectKeyframe =
+        g_animInspectKeyframe > max_kf ? max_kf : (g_animInspectKeyframe < 0 ? 0 : g_animInspectKeyframe);
+    ent::anim_bank().sample(file, coords, g_animInspectKeyframe, g_animInspectKeyframe, 0);
 }
 
 class HarryRecord final : public sh::game::PlayerRecord {
@@ -682,7 +701,7 @@ public:
         return r;
     }
     bool reaction_row_imported(int row) const override { return Pc_HarryReactions_RowImported(row) != 0; }
-    bool stick_radius() const override { return g_PcConfig.stickRadius != 0; }
+    bool stick_radius() const override { return sh::config::settings().stickRadius != 0; }
 
     void rotate_bone(int bone, int rot_z, int rot_x, int rot_y, bool refresh) override {
         Bone_CoordRotationSet(&bones()[bone], static_cast<std::int16_t>(rot_z), static_cast<std::int16_t>(rot_x),
@@ -740,8 +759,8 @@ void HarryRecord::keyframe_inspector() {
             max_kf = end;
         }
     }
-    g_DebugAnimKfMax = max_kf + 1;
-    if (!g_DebugAnimKfView || g_DebugViewNpcSlot >= 0) {
+    g_animInspectKeyframeCount = max_kf + 1;
+    if (!g_animInspectOn || g_animInspectSlot >= 0) {
         return;
     }
     upper().disabled_bones = 0;
@@ -840,8 +859,8 @@ void bind_script(ShScriptGameApi* api) { sh::game::bind_player_script(*api, s_sc
 
 extern "C" {
 
-// Keyframe viewer on an NPC (the NPC update): the selected keyframe, or the selected range looping.
-void Pc_KeyframeViewerPoseNpc(const void* anim_file, ent::BoneCoord* coords) {
+// Animation inspector on an NPC (the NPC update): the selected keyframe, or the selected range looping.
+void ShAnimInspect_PoseCharacter(const void* anim_file, ent::BoneCoord* coords) {
     if (anim_file == nullptr) {
         return;
     }

@@ -11,8 +11,9 @@
 namespace sh::debug {
 
 // Saves the composed frame as a PNG, or with `whole_window` the picture the window shows (the frame where the
-// present step places it, black around it). An empty path names the file screenshot-<ticks>.png in the working
+// present step places it, black around it), and with `with_overlay` also the overlay of the last frame painted over
+// it (console, panels). An empty path names the file screenshot-<ticks>.png in the working
 // directory. Returns the line that tells the outcome ("shot: <path> (<w>x<h>, <n> bytes)" or the reason).
-std::string save_screenshot(const std::string& path, bool whole_window);
+std::string save_screenshot(const std::string& path, bool whole_window, bool with_overlay = false);
 
 }  // namespace sh::debug

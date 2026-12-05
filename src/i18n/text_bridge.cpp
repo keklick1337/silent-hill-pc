@@ -17,7 +17,7 @@
 #include <unordered_map>
 #include <vector>
 
-extern "C" const char* PcPort_GetGameDataPath(void);
+extern "C" const char* ShGameData_Path(void);
 
 namespace {
 
@@ -70,7 +70,7 @@ std::vector<sh::mods::ModInfo> discover_mods(std::vector<std::string>& warnings)
 
 void load_lang(State& s, int base_layer, int mods_layer, const std::string& code) {
     std::vector<std::string> warnings;
-    const char* gamedata = PcPort_GetGameDataPath();
+    const char* gamedata = ShGameData_Path();
     if (gamedata != nullptr && *gamedata) {
         s.layers.add_dir(fs::path(gamedata) / "text" / code, base_layer, warnings);
     }
@@ -88,7 +88,7 @@ std::string item_key(int slot, bool desc);
 
 State& ready() {
     State& s = state();
-    const char* gamedata = PcPort_GetGameDataPath();
+    const char* gamedata = ShGameData_Path();
     // Not latched before the game data path is known: a call that early loads nothing.
     if (!s.loaded && gamedata != nullptr && *gamedata) {
         s.loaded = true;
@@ -393,7 +393,7 @@ extern "C" const char* Pc_TextItemIn(int itemIdx, int desc, int layers) {
 
 extern "C" int Pc_TextEachDir(void (*fn)(const char*, void*), void* user) {
     int count = 0;
-    const char* gamedata = PcPort_GetGameDataPath();
+    const char* gamedata = ShGameData_Path();
     if (gamedata != nullptr && *gamedata) {
         fn((fs::path(gamedata) / "text").string().c_str(), user);
         ++count;

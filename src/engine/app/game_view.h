@@ -58,7 +58,7 @@ bool player_control_disabled();
 void hold_no_target();
 // Message `index` of the loaded map's message table.
 const char* map_message(std::int32_t index);
-// "HARRY POSITION LOGGED": the player's place, ground and the camera in one journal line.
+// One line in the log and the console: where Harry stands, the ground under him and the camera.
 void log_player_position(bool free_camera);
 
 // --- free camera ---

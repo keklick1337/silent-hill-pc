@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The keys of config.cfg: what each one sets, its built-in default and the values it takes. PcConfig_Load
-// (pc_config.cpp) reads the file with these tables, g_PcConfig starts as built_in_defaults(), and the reference test
-// (tests/gconfig/config_reference_test.cpp) checks assets/config.cfg against them.
+// The keys of config.cfg: what each one sets, its built-in default and the values it takes. sh::config::load
+// (pc_config.cpp) reads the file with these tables, sh::config::settings() starts as built_in_defaults(), and the
+// reference test (tests/gconfig/config_reference_test.cpp) checks assets/config.cfg against them.
 #pragma once
 
 #include <climits>
@@ -43,7 +43,7 @@ enum class Hook : std::uint8_t {
     GlyphSet,           // the icon set of a number
     AimZoomSwitch,      // tps_aim_zoom: the on/off form of tps_aim_zoom_amount, 100 or 0
     RecenterDelay,      // 0..30 seconds, a value that is not a number is 0
-    NewGameDifficulty,  // easy|normal|hard into g_PcNewGameDifficulty
+    NewGameDifficulty,  // easy|normal|hard into g_newGameDifficulty
     QuickWeapons,       // quick_weapon_switch into the quick actions
     DitherKey,          // dithering or texture_filter given: psx_dither does not override them
     FlashlightMode,     // flashlight_mode given: the legacy pair does not derive it
@@ -61,9 +61,9 @@ struct Word {
 struct Setting {
     std::string_view key;
     Kind kind;
-    int s_PcConfig::* whole = nullptr;
-    float s_PcConfig::* real = nullptr;
-    std::span<char> (*text)(s_PcConfig&) = nullptr;
+    int sh::config::Settings::* whole = nullptr;
+    float sh::config::Settings::* real = nullptr;
+    std::span<char> (*text)(sh::config::Settings&) = nullptr;
     double initial = 0;
     std::string_view initial_text = {};
     double lo = 0;
@@ -79,13 +79,13 @@ struct Setting {
         s.hook = h;
         return s;
     }
-    constexpr Setting owning(int s_PcConfig::* field, double value) const {
+    constexpr Setting owning(int sh::config::Settings::* field, double value) const {
         Setting s = *this;
         s.whole = field;
         s.initial = value;
         return s;
     }
-    constexpr Setting owning(float s_PcConfig::* field, double value) const {
+    constexpr Setting owning(float sh::config::Settings::* field, double value) const {
         Setting s = *this;
         s.real = field;
         s.initial = value;
@@ -94,16 +94,16 @@ struct Setting {
 };
 
 template <auto Field>
-constexpr std::span<char> text_field(s_PcConfig& c) {
+constexpr std::span<char> text_field(sh::config::Settings& c) {
     return std::span<char>(c.*Field);
 }
 
 namespace keys {
 
-constexpr Setting flag(std::string_view key, int s_PcConfig::* field, int initial, std::string_view about) {
+constexpr Setting flag(std::string_view key, int sh::config::Settings::* field, int initial, std::string_view about) {
     return {.key = key, .kind = Kind::Flag, .whole = field, .initial = double(initial), .about = about};
 }
-constexpr Setting whole(std::string_view key, int s_PcConfig::* field, int initial, int lo, int hi,
+constexpr Setting whole(std::string_view key, int sh::config::Settings::* field, int initial, int lo, int hi,
                         std::string_view about) {
     return {.key = key,
             .kind = Kind::Whole,
@@ -113,10 +113,12 @@ constexpr Setting whole(std::string_view key, int s_PcConfig::* field, int initi
             .hi = double(hi),
             .about = about};
 }
-constexpr Setting any_whole(std::string_view key, int s_PcConfig::* field, int initial, std::string_view about) {
+constexpr Setting any_whole(std::string_view key, int sh::config::Settings::* field, int initial,
+                            std::string_view about) {
     return whole(key, field, initial, INT_MIN, INT_MAX, about);
 }
-constexpr Setting at_least(std::string_view key, int s_PcConfig::* field, int initial, int lo, std::string_view about) {
+constexpr Setting at_least(std::string_view key, int sh::config::Settings::* field, int initial, int lo,
+                           std::string_view about) {
     return {.key = key,
             .kind = Kind::WholeAtLeast,
             .whole = field,
@@ -124,8 +126,8 @@ constexpr Setting at_least(std::string_view key, int s_PcConfig::* field, int in
             .lo = double(lo),
             .about = about};
 }
-constexpr Setting whole_or(std::string_view key, int s_PcConfig::* field, int initial, int lo, int hi, int otherwise,
-                           std::string_view about) {
+constexpr Setting whole_or(std::string_view key, int sh::config::Settings::* field, int initial, int lo, int hi,
+                           int otherwise, std::string_view about) {
     return {.key = key,
             .kind = Kind::WholeOr,
             .whole = field,
@@ -135,17 +137,17 @@ constexpr Setting whole_or(std::string_view key, int s_PcConfig::* field, int in
             .otherwise = otherwise,
             .about = about};
 }
-constexpr Setting real(std::string_view key, float s_PcConfig::* field, double initial, double lo, double hi,
+constexpr Setting real(std::string_view key, float sh::config::Settings::* field, double initial, double lo, double hi,
                        std::string_view about) {
     return {.key = key, .kind = Kind::Real, .real = field, .initial = initial, .lo = lo, .hi = hi, .about = about};
 }
-constexpr Setting positive(std::string_view key, float s_PcConfig::* field, double initial, double lo, double hi,
-                           std::string_view about) {
+constexpr Setting positive(std::string_view key, float sh::config::Settings::* field, double initial, double lo,
+                           double hi, std::string_view about) {
     return {
         .key = key, .kind = Kind::RealPositive, .real = field, .initial = initial, .lo = lo, .hi = hi, .about = about};
 }
-constexpr Setting word(std::string_view key, int s_PcConfig::* field, int initial, std::span<const Word> words,
-                       int otherwise, std::string_view about) {
+constexpr Setting word(std::string_view key, int sh::config::Settings::* field, int initial,
+                       std::span<const Word> words, int otherwise, std::string_view about) {
     return {.key = key,
             .kind = Kind::Word,
             .whole = field,
@@ -154,8 +156,8 @@ constexpr Setting word(std::string_view key, int s_PcConfig::* field, int initia
             .otherwise = otherwise,
             .about = about};
 }
-constexpr Setting word_or_keep(std::string_view key, int s_PcConfig::* field, int initial, std::span<const Word> words,
-                               std::string_view about) {
+constexpr Setting word_or_keep(std::string_view key, int sh::config::Settings::* field, int initial,
+                               std::span<const Word> words, std::string_view about) {
     return {.key = key,
             .kind = Kind::Word,
             .whole = field,
@@ -164,12 +166,12 @@ constexpr Setting word_or_keep(std::string_view key, int s_PcConfig::* field, in
             .keep_unknown = true,
             .about = about};
 }
-constexpr Setting text(std::string_view key, std::span<char> (*field)(s_PcConfig&), std::string_view initial,
+constexpr Setting text(std::string_view key, std::span<char> (*field)(sh::config::Settings&), std::string_view initial,
                        std::string_view about) {
     return {.key = key, .kind = Kind::Text, .text = field, .initial_text = initial, .about = about};
 }
-constexpr Setting text_fit(std::string_view key, std::span<char> (*field)(s_PcConfig&), std::string_view initial,
-                           std::string_view about) {
+constexpr Setting text_fit(std::string_view key, std::span<char> (*field)(sh::config::Settings&),
+                           std::string_view initial, std::string_view about) {
     return {.key = key, .kind = Kind::TextFit, .text = field, .initial_text = initial, .about = about};
 }
 constexpr Setting custom(std::string_view key, Hook hook, std::string_view about) {
@@ -180,22 +182,23 @@ constexpr Setting elsewhere(std::string_view key, std::string_view about) {
 }
 
 inline constexpr Word kTrail[] = {{"off", 0}, {"original", 1}, {"smooth", 2}};
-inline constexpr Word kStickOrPad[] = {{"analog", 0}, {"dpad", 1}};
-inline constexpr Word kTitleStyles[] = {{"us", ui::kTitleStyleUs},
+inline constexpr Word kStickOrPad[] = {{"analog", 0}, {"dpad", 1}, {"both", 2}};
+inline constexpr Word kTitleStyles[] = {{"auto", ui::kTitleStyleAuto},
+                                        {"us", ui::kTitleStyleUs},
                                         {"western", ui::kTitleStyleUs},
                                         {"japanese", ui::kTitleStyleJapanese},
                                         {"jp", ui::kTitleStyleJapanese}};
 // "ots" was a third person held over one shoulder; third person rests there now.
-inline constexpr Word kCameraStyles[] = {{"tps", 1}, {"fps", 2}, {"ots", 1}};
-inline constexpr Word kSpeakers[] = {{"stereo", 1}, {"quad", 2}, {"51", 3}, {"71", 4}, {"hrtf", 5}};
-inline constexpr Word kAspects[] = {{"raw", 1}, {"accurate", 1}};
+inline constexpr Word kCameraStyles[] = {{"classic", 0}, {"tps", 1}, {"fps", 2}, {"ots", 1}};
+inline constexpr Word kSpeakers[] = {{"auto", 0}, {"stereo", 1}, {"quad", 2}, {"51", 3}, {"71", 4}, {"hrtf", 5}};
+inline constexpr Word kAspects[] = {{"crt", 0}, {"raw", 1}, {"accurate", 1}};
 inline constexpr Word kSoftwareGl[] = {{"auto", 0}, {"force", 1}, {"off", 2}};
 inline constexpr Word kTouchControls[] = {{"auto", 0}, {"0", 0}, {"on", 1}, {"1", 1}, {"off", 2}, {"2", 2}};
 inline constexpr Word kTouchMovement[] = {{"stick", 0}, {"0", 0}, {"dpad", 1}, {"1", 1}};
 inline constexpr Word kUpscaling[] = {{"off", 0},          {"0", 0}, {"tessellation", 1}, {"1", 1},
                                       {"mesh_shaders", 2}, {"2", 2}};
 
-using C = s_PcConfig;
+using C = sh::config::Settings;
 
 }  // namespace keys
 
@@ -469,8 +472,6 @@ inline constexpr KeyPrefix kKeyPrefixes[] = {
     {"launcher_", false, Hook::None},  // belongs to no part of the game
 };
 
-using BindSlot = char[PC_BIND_SLOT_LEN];
-
 // A bind of one control scheme: the key sets the classic scheme, the key + "_altcam" the alternate one.
 struct SchemeBind {
     std::string_view key;
@@ -580,30 +581,30 @@ constexpr bool bind_migrates(const BindMigration& m, int from, std::string_view 
 // A bind outside the schemes.
 struct GlobalBind {
     std::string_view key;
-    BindSlot s_PcConfig::* slot;
+    BindSlot sh::config::Settings::* slot;
     std::string_view initial;
 };
 
 inline constexpr GlobalBind kGlobalBinds[] = {
-    {"key_quicksave", &s_PcConfig::keyQuickSave, "F6"},
-    {"key_quickload", &s_PcConfig::keyQuickLoad, "F8"},
-    {"pad_quicksave", &s_PcConfig::padQuickSave, "NONE"},
-    {"pad_quickload", &s_PcConfig::padQuickLoad, "NONE"},
-    {"key_debug_menu", &s_PcConfig::keyDebugMenu, "F10"},
-    {"pad_debug_menu", &s_PcConfig::padDebugMenu, ""},
-    {"key_swap_shoulder", &s_PcConfig::keySwapShoulder, "Mouse3"},
-    {"pad_swap_shoulder", &s_PcConfig::padSwapShoulder, ""},
-    {"key_console", &s_PcConfig::keyConsole, "`"},
+    {"key_quicksave", &sh::config::Settings::keyQuickSave, "F6"},
+    {"key_quickload", &sh::config::Settings::keyQuickLoad, "F8"},
+    {"pad_quicksave", &sh::config::Settings::padQuickSave, "NONE"},
+    {"pad_quickload", &sh::config::Settings::padQuickLoad, "NONE"},
+    {"key_debug_menu", &sh::config::Settings::keyDebugMenu, "F10"},
+    {"pad_debug_menu", &sh::config::Settings::padDebugMenu, ""},
+    {"key_swap_shoulder", &sh::config::Settings::keySwapShoulder, "Mouse3"},
+    {"pad_swap_shoulder", &sh::config::Settings::padSwapShoulder, ""},
+    {"key_console", &sh::config::Settings::keyConsole, "`"},
     // Unbound: the pause menu has Exit behind a confirmation, and one key back to the title was too easy to hit.
-    {"key_exit_game", &s_PcConfig::keyExitGame, "NONE"},
+    {"key_exit_game", &sh::config::Settings::keyExitGame, "NONE"},
 };
 
 constexpr void put_text(std::span<char> field, std::string_view text) {
     for (std::size_t i = 0; i < field.size(); ++i) field[i] = i < text.size() && i + 1 < field.size() ? text[i] : '\0';
 }
 
-constexpr s_PcConfig built_in_defaults() {
-    s_PcConfig c{};
+constexpr sh::config::Settings built_in_defaults() {
+    sh::config::Settings c{};
     for (const Setting& s : kSettings) {
         if (s.whole) c.*s.whole = static_cast<int>(s.initial);
         if (s.real) c.*s.real = static_cast<float>(s.initial);

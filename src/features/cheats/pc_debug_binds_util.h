@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The pure parts of the DEBUG OPTIONS natives (pc_debug_binds.cpp): the lists the dropdowns show.
+// The pure parts of the debug menu's natives (pc_debug_binds.cpp): the lists the dropdowns show.
 // Kept free of game state so a unit test can check them (tests/menu/debug_binds_test.cpp).
 #pragma once
 

@@ -18,30 +18,30 @@ namespace sh::input {
 namespace {
 
 // Bind names live in fixed fields of the configuration.
-constexpr std::size_t kFieldSize = PC_BIND_SLOT_LEN;
+constexpr std::size_t kFieldSize = sh::config::kBindSlotLength;
 
 int scheme_index(BindScheme s) { return s == BindScheme::AltCamera ? 1 : 0; }
 
 class ConfigBindStore final : public BindStore {
 public:
     std::optional<std::string> value(std::string_view key, BindScheme scheme) const override {
-        const char* field = PcConfig_BindField(std::string(key).c_str(), scheme_index(scheme), nullptr);
+        const char* field = sh::config::bind_field(std::string(key).c_str(), scheme_index(scheme), nullptr);
         return field != nullptr ? std::optional<std::string>(field) : std::nullopt;
     }
 
     std::string built_in(std::string_view key, BindScheme scheme) const override {
-        const char* def = PcConfig_BindDefault(std::string(key).c_str(), scheme_index(scheme));
+        const char* def = sh::config::bind_default(std::string(key).c_str(), scheme_index(scheme));
         return def != nullptr ? def : "";
     }
 
     bool per_scheme(std::string_view key) const override {
         int own_copy = 0;
-        PcConfig_BindField(std::string(key).c_str(), 0, &own_copy);
+        sh::config::bind_field(std::string(key).c_str(), 0, &own_copy);
         return own_copy != 0;
     }
 
     bool assign(std::string_view key, BindScheme scheme, std::string_view value) override {
-        char* field = PcConfig_BindField(std::string(key).c_str(), scheme_index(scheme), nullptr);
+        char* field = sh::config::bind_field(std::string(key).c_str(), scheme_index(scheme), nullptr);
         if (field == nullptr) {
             return false;
         }
@@ -63,7 +63,7 @@ public:
         return PcActions_Save(std::string(key).c_str(), scheme_index(scheme)) != 0;
     }
 
-    void save_line(const BindLine& line) override { PcConfig_SaveKeyValue(line.key.c_str(), line.value.c_str()); }
+    void save_line(const BindLine& line) override { sh::config::save_value(line.key.c_str(), line.value.c_str()); }
 
     void save_lines(std::span<const BindLine> lines) override {
         std::vector<const char*> keys;
@@ -72,13 +72,13 @@ public:
             keys.push_back(l.key.c_str());
             values.push_back(l.value.c_str());
         }
-        PcConfig_SaveKeyValues(keys.data(), values.data(), static_cast<int>(lines.size()));
+        sh::config::save_values(keys.data(), values.data(), static_cast<int>(lines.size()));
     }
 
     void actions_assigned() override { PcActions_Project(); }
 
     void changed() override {
-        ++g_PcBindsGen;
+        ++g_bindsGeneration;
         camera_styles().reapply_binds();
     }
 };

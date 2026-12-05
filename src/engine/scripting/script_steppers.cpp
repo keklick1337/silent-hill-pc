@@ -32,7 +32,7 @@
 #include <vector>
 #include <cstring>
 
-extern int g_PcMapScreenActive;  // src/engine/app/loop/main_loop.cpp
+extern int g_mapScreenOpen;  // src/engine/app/loop/main_loop.cpp
 
 extern "C" {
 // The player overlay and the map's world objects.
@@ -136,7 +136,7 @@ std::int32_t screen_fade_timestep() {
 void display_init(int width, bool interlaced) { sh::app::view::screen_init_mode(width, interlaced); }
 void display_swap() { gg::swap_display_buffers(); }
 void set_vblank_interval(int vblanks) { gg::set_interval_vblanks(vblanks); }
-void set_picture_screen(bool on) { g_PcMapScreenActive = on ? 1 : 0; }
+void set_picture_screen(bool on) { g_mapScreenOpen = on ? 1 : 0; }
 
 bool draw_background_picture(int picture) {
     switch (picture) {

@@ -15,7 +15,7 @@
 #include "engine/world/chara_vram.h"
 #include "engine/chara/runtime/chara_data.h"
 
-extern "C" const char* PcPort_GetGameDataPath(void);
+extern "C" const char* ShGameData_Path(void);
 
 namespace {
 
@@ -40,7 +40,7 @@ const sw::CharaVramLayout& layout() {
         std::vector<std::string> warnings;
         std::string source;
         const sh::Result<std::string> text =
-            sh::gameflow::read_config_file(PcPort_GetGameDataPath(), mods, "chara_vram.json", &source, warnings);
+            sh::gameflow::read_config_file(ShGameData_Path(), mods, "chara_vram.json", &source, warnings);
         for (const std::string& w : warnings) {
             SH_WARN("[CHARAVRAM] %s", w.c_str());
         }

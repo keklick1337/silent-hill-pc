@@ -189,7 +189,8 @@ std::string where() {
         ph = r->targets().present_height();
     }
     std::snprintf(line, sizeof line, "preset %s, scene %dx%d (render scale %.2f), window %dx%d",
-                  RenderPreset_Name(g_PcConfig.graphicsPreset), rw, rh, g_PcConfig.renderScale, pw, ph);
+                  RenderPreset_Name(sh::config::settings().graphicsPreset), rw, rh, sh::config::settings().renderScale,
+                  pw, ph);
     return line;
 }
 
@@ -256,7 +257,7 @@ void perf_log_frame(const sh::rhi::ProfileStats& stats, double frame_ms) {
     const Uint64 now = SDL_GetTicks();
     poll_flag(now);
     const bool mobile = Sh_IsMobile() != 0;
-    const bool profiler = g_PcConfig.fpsProfiler != 0;
+    const bool profiler = sh::config::settings().fpsProfiler != 0;
     // On a tile-based GPU a timestamp between passes keeps the next pass from overlapping the one before: a phone
     // times its passes only while someone looks at the times. The recorder sets its own.
     if (mobile && perf_record_brief().empty()) set_pass_timing(profiler || st.capturing);

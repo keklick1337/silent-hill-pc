@@ -112,7 +112,8 @@ void* overlay_variable(OverlayVariable v) {
     switch (v) {
         case OverlayVariable::DahliaEffectSpawned: return sh::loader::active_map_symbol("dahlia_effect_spawned");
         case OverlayVariable::WallResult: return sh::loader::active_map_symbol("wall_collision_result");
-        case OverlayVariable::AirScreamerFlyby: return sh::loader::active_map_symbol("g_PcAsFlybyActive");
+        case OverlayVariable::AirScreamerFlyby:
+            return sh::loader::active_map_symbol("g_flybyActive");
         case OverlayVariable::StalkerSamples: return symbol("stalker_samples", &s_stalker.samples);
         case OverlayVariable::StalkerPrevX: return symbol("stalker_prev_x", &s_stalker.prev_x);
         case OverlayVariable::StalkerPrevZ: return symbol("stalker_prev_z", &s_stalker.prev_z);

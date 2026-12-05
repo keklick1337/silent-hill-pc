@@ -12,7 +12,7 @@
 #include "engine/manifest/map_manifest.h"
 
 // The debug NPC spawner's slot marks (features/cheats).
-extern "C" void Pc_NpcDebugSpawnClearAll(void);
+extern "C" void ShSpawn_ClearConsoleSpawns(void);
 
 namespace sh::loader {
 
@@ -64,7 +64,7 @@ void load_map(int index) {
     SH_LOG_INFO(MAP, "map %s (%s) loaded: number %d, type %d", map_name(index), map_description(index), index,
                 gs::map_overlay_map_type());
     // The characters of the previous map are gone, and the spawner's marks of them with them.
-    Pc_NpcDebugSpawnClearAll();
+    ShSpawn_ClearConsoleSpawns();
 }
 
 void load_start_map() {
@@ -74,10 +74,10 @@ void load_start_map() {
     } else {
         SH_LOG_ERROR(CONFIG, "gamedata/game.json lists no maps");
     }
-    int index = find_map(g_PcConfig.mapName);
+    int index = find_map(sh::config::settings().mapName);
     if (index < 0) {
-        if (g_PcConfig.mapName[0] != '\0') {
-            SH_LOG_WARN(CONFIG, "map '%s' is not a known map; starting at %s", g_PcConfig.mapName,
+        if (sh::config::settings().mapName[0] != '\0') {
+            SH_LOG_WARN(CONFIG, "map '%s' is not a known map; starting at %s", sh::config::settings().mapName,
                         map_name(gs::kMapIndexFirst));
         }
         index = gs::kMapIndexFirst;

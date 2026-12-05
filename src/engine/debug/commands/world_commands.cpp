@@ -48,8 +48,8 @@ void complete_maps(std::string_view, std::vector<Candidate>& out) {
 
 void say_where(Context& ctx) {
     const char* overlay = gs::map_overlay_name();
-    say(ctx, "map %s - %s", gs::map_name(gs::current_map()), gs::map_description(gs::current_map()));
-    say(ctx, " overlay %s, room %d, game state %s, system state %s", overlay != nullptr ? overlay : "built-in/none",
+    say(ctx, "in %s (%s)", gs::map_name(gs::current_map()), gs::map_description(gs::current_map()));
+    say(ctx, "  code %s, room %d, game state %s, system state %s", overlay != nullptr ? overlay : "of the engine",
         gs::save_room(), DbgTrace_GameStateName(gs::game_state_raw()), DbgTrace_SysStateName(gs::sys_state_raw()));
 }
 
@@ -67,7 +67,7 @@ Result<void> run_map(Context& ctx, const Args& args) {
 
     const int map = gs::map_find(name.c_str());
     if (map < 0) {
-        say(ctx, "Unknown map: %s", name.c_str());
+        say(ctx, "map: no map called %s; 'map' alone lists them", name.c_str());
         return done();
     }
     const char* about = gs::map_description(map);
@@ -76,17 +76,18 @@ Result<void> run_map(Context& ctx, const Args& args) {
     // In play the warp is a New Game on the map, at once; on the title the map waits for the next New Game.
     if (gs::game_state() == gs::GameState::InGame) {
         if (Pc_MapWarp_Request(map)) {
-            say(ctx, "going to %s%s%s", name.c_str(), described ? " - " : "", about != nullptr ? about : "");
+            say(ctx, "entering %s%s%s%s", name.c_str(), described ? " (" : "", described ? about : "",
+                described ? ")" : "");
         } else {
-            say(ctx, "map: cannot warp now");
+            say_text(ctx, "map: no map can be entered just now");
         }
         return done();
     }
-    std::snprintf(g_PcConfig.mapName, sizeof(g_PcConfig.mapName), "%s", name.c_str());
+    std::snprintf(sh::config::settings().mapName, sizeof(sh::config::settings().mapName), "%s", name.c_str());
     if (described) {
-        say(ctx, "map config set to %s - %s (loads on New Game)", name.c_str(), about);
+        say(ctx, "New Game will begin on %s (%s)", name.c_str(), about);
     } else {
-        say(ctx, "map config set to %s (loads on New Game)", name.c_str());
+        say(ctx, "New Game will begin on %s", name.c_str());
     }
     return done();
 }
@@ -97,9 +98,9 @@ int degrees_of(int angle_q12) { return ((angle_q12 & 0xFFF) * 360) >> 12; }
 
 void say_position(Context& ctx) {
     const sh::entities::Vec3 at = gs::chara_position(0);
-    say(ctx, "Harry %.2f %.2f %.2f  yaw %d deg  map %s room %d", at.x / 4096.0f, at.y / 4096.0f, at.z / 4096.0f,
+    say(ctx, "Harry at %.2f %.2f %.2f m, facing %d deg, in %s room %d", at.x / 4096.0f, at.y / 4096.0f, at.z / 4096.0f,
         degrees_of(gs::chara_rotation(0).y), gs::map_name(gs::current_map()), gs::save_room());
-    say(ctx, "raw   %d %d %d (Q12)", static_cast<int>(at.x), static_cast<int>(at.y), static_cast<int>(at.z));
+    say(ctx, "  in whole units: %d %d %d", static_cast<int>(at.x), static_cast<int>(at.y), static_cast<int>(at.z));
 }
 
 Result<void> run_tp(Context& ctx, const Args& args) {
@@ -112,7 +113,7 @@ Result<void> run_tp(Context& ctx, const Args& args) {
         numbers = 3;
     }
     if (numbers != 2 && numbers != 3) {
-        say(ctx, "tp <x> <z> | tp <x> <y> <z> [yaw]  (world units, as 'pos' prints them; yaw in degrees)");
+        say_text(ctx, "tp <x> <z> or tp <x> <y> <z> [facing]: metres as pos prints them, facing in degrees");
         return done();
     }
     const bool with_height = numbers == 3;
@@ -122,7 +123,7 @@ Result<void> run_tp(Context& ctx, const Args& args) {
     gs::place_player(x, z, with_height ? &y : nullptr);
 
     const sh::entities::Vec3 now = gs::chara_position(0);
-    SH_LOG_INFO(CONSOLE, "tp Harry to %.2f %.2f %.2f", now.x / 4096.0f, now.y / 4096.0f, now.z / 4096.0f);
+    SH_LOG_INFO(CONSOLE, "console moved Harry to %.2f %.2f %.2f", now.x / 4096.0f, now.y / 4096.0f, now.z / 4096.0f);
     say_position(ctx);
     return done();
 }
@@ -274,8 +275,6 @@ void complete_movies(std::string_view, std::vector<Candidate>& out) {
     const std::vector<sh::fmv::Movie>& movies = sh::fmv::movie_list().movies();
     if (!movies.empty() && cache.empty()) {
         for (std::size_t i = 0; i < movies.size(); ++i) cache.push_back({movies[i].name, std::to_string(i + 1)});
-        for (int i = 1; i <= 2; ++i) cache.push_back({"intro" + std::to_string(i), "alias"});
-        for (int i = 1; i <= 5; ++i) cache.push_back({"end" + std::to_string(i), "alias"});
     }
     out.insert(out.end(), cache.begin(), cache.end());
 }
@@ -287,16 +286,6 @@ bool all_digits(const std::string& text) {
     return true;
 }
 
-// The n-th movie (1-based, disc order) whose file name starts with `lead`; -1 when there are fewer.
-int nth_movie_starting(char lead, int n) {
-    const std::vector<sh::fmv::Movie>& movies = sh::fmv::movie_list().movies();
-    int seen = 0;
-    for (std::size_t i = 0; i < movies.size(); ++i) {
-        if (movies[i].name[0] == lead && ++seen == n) return static_cast<int>(i);
-    }
-    return -1;
-}
-
 Result<void> run_fmv(Context& ctx, const Args& args) {
     const std::string movie = upper(args.joined(0));
     const std::vector<sh::fmv::Movie>& movies = sh::fmv::movie_list().movies();
@@ -305,36 +294,28 @@ Result<void> run_fmv(Context& ctx, const Args& args) {
     if (movie.empty()) {
         char status[96];
         DbgTrace_FmvStatus(status, sizeof(status));
-        say(ctx, "fmv: %s", status);
-        LineWrapper list(ctx, 60, 1, " ");
+        say(ctx, "movie player: %s", status);
+        LineWrapper list(ctx, 60, 1, "  ");
         for (int i = 0; i < count; ++i) {
-            list.add((std::to_string(i + 1) + "=" + movies[static_cast<std::size_t>(i)].name).substr(0, 23));
+            list.add((std::to_string(i + 1) + " " + movies[static_cast<std::size_t>(i)].name).substr(0, 23));
         }
         list.flush();
-        say(ctx, "also: fmv <number>, intro1-2, end1-5");
+        say_text(ctx, "fmv <number or name> plays one");
         return done();
     }
 
-    // A number is the 1-based place in that list; introN / endN are the intros (C...) and endings (Z...).
+    // A number is the place in that list, counted from 1.
     int pick = all_digits(movie) ? whole(movie) - 1 : -1;
-    if (pick < 0 && (movie.rfind("INTRO", 0) == 0 || movie.rfind("END", 0) == 0)) {
-        const bool intro = movie[0] == 'I';
-        pick = nth_movie_starting(intro ? 'C' : 'Z', whole(movie.substr(intro ? 5 : 3)));
-        if (pick < 0) {
-            say(ctx, "No such %s", intro ? "intro" : "ending");
-            return done();
-        }
-    }
     for (int i = 0; pick < 0 && i < count; ++i) {
         if (movie == movies[static_cast<std::size_t>(i)].name) pick = i;
     }
     if (pick < 0 || pick >= count) {
-        say(ctx, "Unknown FMV: %s (try 'fmv' to list)", movie.c_str());
+        say(ctx, "fmv: no movie called %s; 'fmv' alone lists them", movie.c_str());
         return done();
     }
 
     const sh::fmv::Movie& picked = movies[static_cast<std::size_t>(pick)];
-    say(ctx, "Playing %s...", picked.name.c_str());
+    say(ctx, "playing %s once the screen is dark", picked.name.c_str());
     s_queued_movie_file = sh::loader::disc_files().find(picked.file);
     gs::screen_fade_start(true, false, false);
     return done();
@@ -347,11 +328,14 @@ Result<void> run_fmv(Context& ctx, const Args& args) {
 Result<void> run_difficulty(Context& ctx, const Args& args) {
     const std::string& level = args.str(0);
     if (level.empty()) {
-        say(ctx, "usage: difficulty easy|normal|hard (now %d)", gs::save_difficulty());
+        say(ctx, "difficulty: %s now; easy, normal or hard change it",
+            gs::save_difficulty() < 0   ? "easy"
+            : gs::save_difficulty() > 0 ? "hard"
+                                        : "normal");
         return done();
     }
     gs::set_save_difficulty(level == "easy" ? -1 : level == "hard" ? 1 : 0);
-    say(ctx, "difficulty %s; reload the map (map <name>) to apply its data", upper(level).c_str());
+    say(ctx, "difficulty %s; enter the map again (map <name>) for its data to follow", level.c_str());
     return done();
 }
 
@@ -367,29 +351,30 @@ void play_queued_movie() {
     const int file = s_queued_movie_file;
     s_queued_movie_file = -1;
     sh::fmv::play_movie(file, 0);
-    g_PcFmvClockDiscard = 1;
+    g_movieClockDiscard = 1;
     gs::screen_fade_start(true, true, false);
 }
 
 namespace commands {
 
 void register_world_commands(Registry& registry) {
-    add(registry, "map", "game", "warp to a map, or show the current map and the list",
+    add(registry, "map", "world", "enter a map, or show where Harry is and every map",
         {arg("name", ArgType::String, true, "map name", {}, complete_maps)}, run_map, {},
-        "In play the game warps at once (a new game on that map); on the title it sets the map the next New Game "
-        "starts on.");
+        "In play a new game starts on that map at once; on the title it becomes the map New Game begins on.");
 
-    add(registry, "pos", "debug", "Harry's position, heading, map and room", {}, [](Context& ctx, const Args&) {
-        say_position(ctx);
-        return done();
-    });
-    add(registry, "tp", "player", "teleport Harry (world units, as 'pos' prints them)",
-        {arg("x", ArgType::Float, false, "X"), arg("y", ArgType::Float, false, "Y, or Z when only two numbers are given"),
+    add(registry, "pos", "world", "where Harry stands, where he faces, the map and the room", {},
+        [](Context& ctx, const Args&) {
+            say_position(ctx);
+            return done();
+        });
+    add(registry, "tp", "world", "put Harry somewhere else in the map (metres, as pos prints them)",
+        {arg("x", ArgType::Float, false, "X"),
+         arg("y", ArgType::Float, false, "Y, or Z when only two numbers are given"),
          arg("z", ArgType::Float, true, "Z; with it the second number is the height"),
          arg("yaw", ArgType::Float, true, "facing in degrees (after x y z)")},
-        run_tp, {}, "tp <x> <z>      keeps the current height\ntp <x> <y> <z> [yaw]");
+        run_tp, {}, "tp <x> <z>               the ground decides the height\ntp <x> <y> <z> [facing]");
 
-    add(registry, "event", "debug", "list or start the current map's events",
+    add(registry, "event", "story", "list the map's events or start one",
         {arg("what", ArgType::String, true, "event index, or 'slot'", {"slot"}),
          arg("n", ArgType::String, true, "slot number (after 'slot'), or 'at'", {"at"}),
          arg("at", ArgType::String, true, "'at' also moves Harry onto the event's map point", {"at"})},
@@ -398,15 +383,15 @@ void register_world_commands(Registry& registry) {
         "event <idx> [at]       start one (its trigger area and flags are not checked)\n"
         "event slot <n> [at]    start the first event of handler slot n");
 
-    add(registry, "fmv", "system", "list or play a movie",
-        {arg("movie", ArgType::String, true, "name, list number, introN or endN", {}, complete_movies)}, run_fmv);
+    add(registry, "fmv", "world", "list the movies or play one",
+        {arg("movie", ArgType::String, true, "a name or its number in the list", {}, complete_movies)}, run_fmv);
 
-    add(registry, "difficulty", "game", "set the difficulty (reload the map to apply it)",
+    add(registry, "difficulty", "story", "the game's difficulty (the map's data follows on its next load)",
         {arg("level", ArgType::Enum, true, "difficulty", {"easy", "normal", "hard"})}, run_difficulty);
 
     // Automation needs the save and load screens without a notebook or the quick keys (offscreen runs have no
     // keyboard); like the other cheats they ignore save_anywhere.
-    add(registry, "savescreen", "game", "open the save screen here (debug)", {},
+    add(registry, "savescreen", "saves", "open the save screen where Harry stands", {},
         [](Context& ctx, const Args&) -> Result<void> {
             if (gs::game_state() != gs::GameState::InGame || gs::sys_state() != gs::SysState::Gameplay) {
                 ctx.out.error("only in gameplay");
@@ -418,28 +403,29 @@ void register_world_commands(Registry& registry) {
             gs::open_save_screen();
             return done();
         });
-    add(registry, "loadscreen", "game", "open the load screen (debug)", {},
-        [](Context& ctx, const Args&) -> Result<void> {
-            if (gs::game_state() != gs::GameState::InGame) {
-                ctx.out.error("only in game");
-                return Result<void>::fail("not in game");
-            }
-            SH_LOG_INFO(SAVE, "loadscreen: opening the load screen");
-            gs::open_load_screen();
-            return done();
-        });
+    add(registry, "loadscreen", "saves", "open the load screen", {}, [](Context& ctx, const Args&) -> Result<void> {
+        if (gs::game_state() != gs::GameState::InGame) {
+            ctx.out.error("only in game");
+            return Result<void>::fail("not in game");
+        }
+        SH_LOG_INFO(SAVE, "loadscreen: opening the load screen");
+        gs::open_load_screen();
+        return done();
+    });
     // The quick keys of quick_save_instant for runs without a keyboard: the same checks (save_anywhere and
     // quick_save_instant on), the same quick slot.
-    add(registry, "quicksave", "game", "save the quick slot at once, as the quick save key (save_anywhere = 1, quick_save_instant = 1)",
-        {}, [](Context& ctx, const Args&) -> Result<void> {
+    add(registry, "quicksave", "saves",
+        "save the quick slot at once, as the quick save key does (save_anywhere = 1, quick_save_instant = 1)", {},
+        [](Context& ctx, const Args&) -> Result<void> {
             if (!sh::quicksave::save_now(true)) {
                 ctx.out.error("not saved (save_anywhere or quick_save_instant off, or saving is not allowed here)");
                 return Result<void>::fail("not saved");
             }
             return done();
         });
-    add(registry, "quickload", "game", "load the quick slot at once, as the quick load key (save_anywhere = 1, quick_save_instant = 1)",
-        {}, [](Context& ctx, const Args&) -> Result<void> {
+    add(registry, "quickload", "saves",
+        "load the quick slot at once, as the quick load key does (save_anywhere = 1, quick_save_instant = 1)", {},
+        [](Context& ctx, const Args&) -> Result<void> {
             if (!sh::quicksave::load_now(true)) {
                 ctx.out.error("not loaded (save_anywhere or quick_save_instant off, no quick save, or not in gameplay)");
                 return Result<void>::fail("not loaded");

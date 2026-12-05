@@ -120,7 +120,7 @@ double frame_seconds() {
 
 void update_inventory_pointer() {
     static InventoryPointer pointer;
-    if (!g_PcConfig.mouseCursor) {
+    if (!sh::config::settings().mouseCursor) {
         return;
     }
     const MousePointer& mouse = mouse_pointer();

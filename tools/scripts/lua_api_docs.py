@@ -6,7 +6,7 @@
 The list of what exists comes from the running game, not from this script: the console command
 `luaedit names <file>` writes the names of the live Lua states ("engine function sh.npc.spawn" per line). The
 names are collected by the Lua editor panel, so it has to be open: with modding_tools = 1 in config.cfg, in a
-game, `editor on`, `editorpanel tools.lua_editor on`, then `luaedit names <file>` (a -consolecmd file does it
+game, `editor on`, `editorpanel tools.lua_editor on`, then `luaedit names <file>` (a --console-script file does it
 unattended).
 
   lua_api_docs.py check <names file>   every described name must exist; prints the coverage per group

@@ -22,7 +22,7 @@
 #include "render/gpu/renderer.h"
 #include "render/textures/replacements.h"
 
-extern "C" const char* PcPort_GetGameDataPath(void);
+extern "C" const char* ShGameData_Path(void);
 
 SDL_Window* g_window = nullptr;
 
@@ -244,7 +244,7 @@ void start(const char* title, int width, int height, WindowMode mode)
     params.backend = static_cast<sh::gpu::BackendKind>(sh::render::graphics().backend);
     params.vulkan_validation = sh::render::graphics().vulkan_validation != 0;
     params.software_gl = sh::render::graphics().software_gl;
-    params.pipeline_cache_dir = (std::filesystem::path(PcPort_GetGameDataPath()) / "cache" / "pipelines").string();
+    params.pipeline_cache_dir = (std::filesystem::path(ShGameData_Path()) / "cache" / "pipelines").string();
     params.game_version = sh::version::full();
     params.shader_prewarm = sh::render::graphics().shader_prewarm != 0;
     params.lookup_override = [](int tpage, int clut, int* w, int* h, int* off_x, int* off_y, int* hires_w,

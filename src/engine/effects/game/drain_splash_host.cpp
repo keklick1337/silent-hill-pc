@@ -21,7 +21,7 @@
 #include "render/frame/frame.h"
 #include "engine/mods/data_reload.h"
 
-extern "C" const char* PcPort_GetGameDataPath(void);
+extern "C" const char* ShGameData_Path(void);
 
 namespace {
 
@@ -37,8 +37,7 @@ fx::DrainSplash* splash() {
         char mods[1024];
         PcPaths_ExeFile(mods, sizeof(mods), "mods");
         std::string source;
-        sh::Result<fx::DrainSplashParams> loaded =
-            fx::load_drain_splash_params(PcPort_GetGameDataPath(), mods, &source);
+        sh::Result<fx::DrainSplashParams> loaded = fx::load_drain_splash_params(ShGameData_Path(), mods, &source);
         if (loaded) {
             s_splash.emplace(loaded.value());
             SH_LOG("[FX] drain splash from %s", source.c_str());

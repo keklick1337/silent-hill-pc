@@ -46,7 +46,7 @@ std::optional<VoiceClip> mod_line(std::uint16_t line) {
     if (!ShModAsset_Find(name, path, sizeof path)) return std::nullopt;
     Result<VoiceClip> clip = load_voice_wav(path);
     if (!clip) {
-        if (!clip.error().empty()) SH_DBG("[XA] %s is not played: %s", path, clip.error().c_str());
+        if (!clip.error().empty()) SH_NOTE("[XA] %s is not played: %s", path, clip.error().c_str());
         return std::nullopt;
     }
     return std::move(clip.value());
@@ -79,7 +79,7 @@ void VoiceLinePlayer::play_line(std::uint16_t line) {
 
     if (const std::optional<VoiceClip> clip = mod_line(line)) {
         start_clip(*clip, false);
-        SH_DBG("[XA] line %u from a mod's file, %u Hz", static_cast<unsigned>(line), clip->rate);
+        SH_NOTE("[XA] line %u from a mod's file, %u Hz", static_cast<unsigned>(line), clip->rate);
     } else {
         char track[256];
         if (!ShSoundBridge_TrackAt(static_cast<int>(game_state::audio::voice_file_sector(entry.xa_file)), track,
@@ -95,8 +95,8 @@ void VoiceLinePlayer::play_line(std::uint16_t line) {
         sounding_ = false;
         is_file_ = false;
         start_vblank_ = vblank_now();
-        SH_DBG("[XA] play %u: %s sector %u, %u vblanks", static_cast<unsigned>(line), track,
-               static_cast<unsigned>(sector), static_cast<unsigned>(length));
+        SH_NOTE("[XA] play %u: %s sector %u, %u vblanks", static_cast<unsigned>(line), track,
+                static_cast<unsigned>(sector), static_cast<unsigned>(length));
     }
     line_ = line;
     end_vblank_ = start_vblank_ + static_cast<int>(length) + kWatchdogVblanks;
@@ -119,7 +119,7 @@ void VoiceLinePlayer::update() {
     if (delay_end_vblank_ != 0) {
         if (now < delay_end_vblank_) return;
         // The line was timed when it was asked for; its clock moves to where the sound really starts.
-        if (is_file_) SH_DBG("[XA] file sounds after a lead of %d vblanks", now - start_vblank_);
+        if (is_file_) SH_NOTE("[XA] file sounds after a lead of %d vblanks", now - start_vblank_);
         end_vblank_ += now - start_vblank_;
         start_vblank_ = now;
         delay_end_vblank_ = 0;
@@ -131,9 +131,9 @@ void VoiceLinePlayer::update() {
     if (!ShSound_LineDrained(0) || now <= end_vblank_) return;
 
     if (is_file_) {
-        SH_DBG("[XA] finished a file after %d vblanks", now - start_vblank_);
+        SH_NOTE("[XA] finished a file after %d vblanks", now - start_vblank_);
     } else {
-        SH_DBG("[XA] finished %u after %d vblanks", static_cast<unsigned>(line_), now - start_vblank_);
+        SH_NOTE("[XA] finished %u after %d vblanks", static_cast<unsigned>(line_), now - start_vblank_);
     }
     // The CD mix was switched on for the file only; the game's own lines switch it themselves.
     if (is_file_) ShSound_SetLineMix(0);
@@ -184,7 +184,7 @@ bool VoiceLinePlayer::play_file(const char* path, int lead_ms) {
     // A file that is not there must change nothing: not even cut the silence that pads the line before.
     const Result<VoiceClip> loaded = load_voice_wav(path);
     if (!loaded) {
-        if (!loaded.error().empty()) SH_DBG("[XA] %s is not played: %s", path, loaded.error().c_str());
+        if (!loaded.error().empty()) SH_NOTE("[XA] %s is not played: %s", path, loaded.error().c_str());
         return false;
     }
     const VoiceClip& clip = loaded.value();
@@ -204,7 +204,7 @@ bool VoiceLinePlayer::play_file(const char* path, int lead_ms) {
     delay_end_vblank_ = lead_ms > 0 ? start_vblank_ + lead_ms * voice_blank_rate() / 1000 : 0;
     // The game's sound task switches the CD mix on for its own lines only.
     ShSound_SetLineMix(1);
-    SH_DBG("[XA] file %s %u Hz, %d vblanks", path, clip.rate, length);
+    SH_NOTE("[XA] file %s %u Hz, %d vblanks", path, clip.rate, length);
     return true;
 }
 
@@ -231,10 +231,10 @@ void VoiceLinePlayer::play_task_ran(std::uint16_t line, int volume) {
     }
     DiscDrive& drive = game_disc_drive();
     const LineStartDelay::Estimate estimate = start_delay_.line_requested(
-        moment(), {drive.head_lba(), drive.head_epoch()}, target, volume, g_PcConfig.cutsceneLineGapMs);
-    SH_DBG("[XASEEK] xa=%u head=%d target=%d seek=%dvb stopLeft=%dvb frames=%d+%d delay=%dvb",
-           static_cast<unsigned>(line), estimate.head_lba, target, estimate.seek_vblanks, estimate.stop_vblanks_left,
-           LineStartDelay::kPlayFrames, estimate.seek_wait_frames, estimate.delay_vblanks);
+        moment(), {drive.head_lba(), drive.head_epoch()}, target, volume, sh::config::settings().cutsceneLineGapMs);
+    SH_NOTE("[XASEEK] xa=%u head=%d target=%d seek=%dvb stopLeft=%dvb frames=%d+%d delay=%dvb",
+            static_cast<unsigned>(line), estimate.head_lba, target, estimate.seek_vblanks, estimate.stop_vblanks_left,
+            LineStartDelay::kPlayFrames, estimate.seek_wait_frames, estimate.delay_vblanks);
 }
 
 VoiceLinePlayer& voice_lines() {

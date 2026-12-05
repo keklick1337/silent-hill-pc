@@ -182,6 +182,15 @@ Result<void> Registry::add(CommandSpec spec) {
     return Result<void>::ok();
 }
 
+void Registry::add_topic(std::string name, std::string help, std::function<void(Context&)> show) {
+    topics_[lower(name)] = Topic{std::move(help), std::move(show)};
+}
+
+const Registry::Topic* Registry::topic(std::string_view name) const {
+    const auto it = topics_.find(lower(name));
+    return it == topics_.end() ? nullptr : &it->second;
+}
+
 Result<void> Registry::add_alias(std::string name, std::string expansion) {
     name = lower(name);
     if (!valid_name(name)) return Result<void>::fail("invalid alias name '" + name + "'");
@@ -377,11 +386,18 @@ void register_builtin_commands(Registry& registry) {
     help.args = {{"command", ArgType::String, true, "command to describe", {},
                   [&registry](std::string_view, std::vector<Candidate>& out) {
                       for (const CommandSpec* c : registry.commands()) out.push_back({c->name, c->help});
+                      for (const auto& [name, topic] : registry.topics()) out.push_back({name, topic.help});
                   }}};
     help.run = [](Context& ctx, const Args& args) -> Result<void> {
         if (args.has(0)) {
             const CommandSpec* spec = ctx.registry.find(args.str(0));
-            if (!spec) return Result<void>::fail("unknown command '" + args.str(0) + "'");
+            if (!spec) {
+                if (const Registry::Topic* topic = ctx.registry.topic(args.str(0))) {
+                    topic->show(ctx);
+                    return Result<void>::ok();
+                }
+                return Result<void>::fail("no command or help page called '" + args.str(0) + "'");
+            }
             ctx.out.print(Level::Help, "usage: " + usage_of(*spec));
             if (!spec->help.empty()) ctx.out.print(Level::Plain, spec->help);
             std::string_view details = spec->details;
@@ -411,6 +427,12 @@ void register_builtin_commands(Registry& registry) {
         }
         auto other = groups.find("other");
         if (other != groups.end()) print_group(other->first, other->second);
+        if (!ctx.registry.topics().empty()) {
+            ctx.out.print(Level::Help, "more help:");
+            for (const auto& [name, topic] : ctx.registry.topics()) {
+                ctx.out.print(Level::Plain, "  help " + name + " - " + topic.help);
+            }
+        }
         return Result<void>::ok();
     };
     registry.add(std::move(help));

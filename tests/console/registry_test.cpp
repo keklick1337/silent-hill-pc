@@ -254,6 +254,24 @@ SH_TEST(reg_builtin_help_command) {
     SH_CHECK(out.lines[4].second == "aliases: sp, mk");
     Collect o2;
     SH_CHECK(!r.execute("help nothing", o2));
+    SH_CHECK(o2.has("no command or help page called 'nothing'"));
+}
+
+// A help page that is no command: `help <page>` shows it and `help` lists it after the commands.
+SH_TEST(reg_builtin_help_topics) {
+    Registry r;
+    register_builtin_commands(r);
+    r.add_topic("Keys", "the keys", [](Context& ctx) { ctx.out.print(Level::Plain, "F10 debug menu"); });
+    Collect page;
+    SH_CHECK(r.execute("help keys", page));
+    SH_CHECK(page.lines.size() == 1 && page.lines[0].second == "F10 debug menu");
+    Collect list;
+    SH_CHECK(r.execute("help", list));
+    SH_CHECK(list.has("more help:") && list.has("  help keys - the keys"));
+    // A command of the same name wins over the page.
+    r.add(cmd("keys", {}, noop()));
+    Collect both;
+    SH_CHECK(r.execute("help keys", both) && both.lines[0].second == "usage: keys");
 }
 
 SH_TEST(reg_builtin_echo_and_alias_list) {

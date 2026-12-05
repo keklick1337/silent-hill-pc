@@ -44,7 +44,7 @@ constexpr std::size_t kLiteralBytes = 255;
 // The pause menu's rule: its 12x16 glyphs break up when shrunk below 480 lines. The lines are the frame's as
 // rendered (a resized window, borderless), not the configured size. Native PSX resolution does not count: menu
 // text is drawn at window resolution there too, so the Original preset keeps the sizes of every other one.
-int row_scale() { return PcConfig_RenderHeight() < 480 ? kScaleFull : 3072; }
+int row_scale() { return sh::config::render_height() < 480 ? kScaleFull : 3072; }
 
 int help_scale() { return row_scale() == kScaleFull ? kScaleFull : 2560; }
 
@@ -52,7 +52,7 @@ int help_scale() { return row_scale() == kScaleFull ? kScaleFull : 2560; }
 // low render scale (a phone's) must not blow the notes up to the rows' size.
 int note_scale() {
     const int window = sh::render::published().window_height;
-    return (window > 0 ? window : PcConfig_RenderHeight()) >= 480 ? 2560 : kScaleFull;
+    return (window > 0 ? window : sh::config::render_height()) >= 480 ? 2560 : kScaleFull;
 }
 
 int scaled(int v, int scale) { return (v * scale) >> 12; }

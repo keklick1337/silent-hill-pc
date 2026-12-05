@@ -276,9 +276,9 @@ void draw_fps_counter() {
 
     const std::uint64_t now = SDL_GetPerformanceCounter();
     const std::uint64_t frequency = SDL_GetPerformanceFrequency();
-    const bool profiling = g_PcConfig.fpsProfiler != 0;
+    const bool profiling = sh::config::settings().fpsProfiler != 0;
     // The profiler alone still needs a corner.
-    const int corner = profiling && g_PcConfig.fpsDisplay == 0 ? 1 : g_PcConfig.fpsDisplay;
+    const int corner = profiling && sh::config::settings().fpsDisplay == 0 ? 1 : sh::config::settings().fpsDisplay;
 
     sh::dump::perf_frame();
     profiler.set_active(profiling);
@@ -328,7 +328,8 @@ void draw_fps_counter() {
         const float graph_x = on_right(corner) ? picture_width - margin - graph_w : margin;
         const float graph_y =
             at_bottom(corner) ? panel_y - padding - graph_h : panel_y + panel.box_height(padding) + padding;
-        graph.draw(graph_x, graph_y, graph_w, graph_h, g_PcConfig.fpsCap > 0 ? 1000.0f / g_PcConfig.fpsCap : 0.0f);
+        graph.draw(graph_x, graph_y, graph_w, graph_h,
+                   sh::config::settings().fpsCap > 0 ? 1000.0f / sh::config::settings().fpsCap : 0.0f);
     }
 }
 

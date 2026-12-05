@@ -12,12 +12,11 @@
 
 #include <stdio.h>
 
+#include "engine/config/pc_config.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-/* pc_config.h has no C++ guard of its own. */
-#include "engine/config/pc_config.h"
 
 enum
 {
@@ -58,18 +57,18 @@ const char* RenderPreset_Name(int preset);
 int  RenderPreset_Scan(FILE* f, int* named);
 
 /* 1 when every render-quality key of cfg has the preset's value. */
-int  RenderPreset_Matches(int preset, const s_PcConfig* cfg);
+int RenderPreset_Matches(int preset, const sh::config::Settings* cfg);
 
 /* Writes the preset's values into cfg. Custom (or an invalid id) leaves cfg
  * as it is. */
-void RenderPreset_Apply(int preset, s_PcConfig* cfg);
+void RenderPreset_Apply(int preset, sh::config::Settings* cfg);
 
 /* What the platform cannot run, switched off in cfg whatever the preset or the file says: on Android the AI
  * upscalings, ray tracing and the anisotropic texture filters. Nothing elsewhere. RenderPreset_Apply and
  * RenderSettings_Push call it. */
-void RenderPreset_PlatformLimits(s_PcConfig* cfg);
+void RenderPreset_PlatformLimits(sh::config::Settings* cfg);
 
-/* Pushes the render-quality fields of g_PcConfig that have no other push site
+/* Pushes the render-quality fields of sh::config::settings() that have no other push site
  * (render_scale, deband, soft_highlights, shadows, shadow_filter) into the renderer and logs
  * the effective preset. Call before sh::platform::start: render_scale sizes the
  * scene target when the window is created. */

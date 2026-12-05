@@ -19,7 +19,7 @@
 
 #include <SDL3/SDL.h>
 
-extern int g_DebugUnlockFps;
+extern int g_frameRateUnlocked;
 
 namespace sh::dump {
 
@@ -121,7 +121,7 @@ void perf_frame() {
     if (s.last_frame != 0) {
         const double ms = static_cast<double>(now - s.last_frame) * 1000.0 / static_cast<double>(freq);
         // The console and the quick options hold the game: their frames would push the frames before them out.
-        const bool held = g_PcConsoleInputActive != 0 || g_PcDebugMenuActive != 0;
+        const bool held = g_consoleTyping != 0 || g_PcDebugMenuActive != 0;
         monitor.end_frame(ms, held);
         perf_record_frame(ms, held);
         perf_bench_frame(ms, held);
@@ -155,10 +155,10 @@ dt::DumpPerformance perf_snapshot() {
         p.vram_used_mb = static_cast<double>(used) / 1024.0;
         p.vram_total_mb = static_cast<double>(total) / 1024.0;
     }
-    p.vsync = g_PcConfig.vsync;
-    p.fps_cap = g_PcConfig.fpsCap;
-    p.refresh_rate = g_PcConfig.refreshRate;
-    p.fps_unlocked = g_DebugUnlockFps != 0;
+    p.vsync = sh::config::settings().vsync;
+    p.fps_cap = sh::config::settings().fpsCap;
+    p.refresh_rate = sh::config::settings().refreshRate;
+    p.fps_unlocked = g_frameRateUnlocked != 0;
     if (sh::gpu::Renderer* renderer = sh::gpu::renderer(); renderer != nullptr) {
         p.textures_loaded = static_cast<int>(renderer->textures().live_count());
         p.texture_uploads_pending = static_cast<int>(renderer->textures().pending_uploads());

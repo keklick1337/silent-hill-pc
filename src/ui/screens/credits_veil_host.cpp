@@ -29,7 +29,7 @@
 #include "render/overlay/overlay.h"
 
 extern "C" {
-const char* PcPort_GetGameDataPath(void);
+const char* ShGameData_Path(void);
 void PcPaths_ExeFile(char* out, std::size_t size, const char* name);
 }
 
@@ -132,7 +132,7 @@ private:
 
 bool Drawer::load_font(const std::string& relative) {
     font_.reset();
-    std::filesystem::path file = std::filesystem::path(PcPort_GetGameDataPath()) / relative;
+    std::filesystem::path file = std::filesystem::path(ShGameData_Path()) / relative;
     if (const auto modded = sh::mods::registry().find(relative)) {
         file = *modded;
     }
@@ -411,7 +411,7 @@ Drawer& drawer() {
 void veil_credits_init() {
     veil_credits().set_loader([](const std::string& file) {
         std::string source;
-        Result<VeilCreditsData> data = load_veil_credits(PcPort_GetGameDataPath(), mods_dir(), file, &source);
+        Result<VeilCreditsData> data = load_veil_credits(ShGameData_Path(), mods_dir(), file, &source);
         if (data) {
             for (VeilClip& clip : data.value().backgrounds) {
                 const sh::fmv::Movie* movie = sh::fmv::movie_list().find(clip.movie);

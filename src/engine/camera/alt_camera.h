@@ -134,7 +134,7 @@ struct AltCameraInput {
     bool melee_attack = false;         // a melee or unarmed attack is under way
     bool rear_look = false;
     int shoulder_side = 1;             // +1 right, -1 left
-    bool frozen = false;               // console or quick options open: the view holds still
+    bool frozen = false;               // console or debug menu open: the view holds still
     double mouse_dx = 0.0, mouse_dy = 0.0;  // mouse counts, fractions kept
     double touch_yaw = 0.0, touch_pitch = 0.0;  // a touch screen's look drag, angle units (positive: right, up)
     int right_x = 128, right_y = 128, left_x = 128, left_y = 128;  // raw sticks

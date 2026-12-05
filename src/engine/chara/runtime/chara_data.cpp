@@ -46,7 +46,7 @@ public:
             if (loaded) {
                 library_.emplace(std::move(loaded.value()));
             } else {
-                SH_DBG("[CHARA] character data: %s (keeping the original values)", loaded.error().c_str());
+                SH_NOTE("[CHARA] character data: %s (keeping the original values)", loaded.error().c_str());
             }
         }
         return library_ ? &*library_ : nullptr;
@@ -225,8 +225,8 @@ int Pc_SoundFilePlay(int sfxId, int left, int right, int pitchCents) {
         announced.push_back(sfxId);
         SH_LOG("[SFX] file %s (%s, id %d) plays instead of a bank tone", path.c_str(), info->name.c_str(), sfxId);
     }
-    SH_DBG("[SFX] file %s (%s, id %d) vol %d/%d pitch %.2f", path.c_str(), info->name.c_str(), sfxId, left, right,
-           semitones);
+    SH_NOTE("[SFX] file %s (%s, id %d) vol %d/%d pitch %.2f", path.c_str(), info->name.c_str(), sfxId, left, right,
+            semitones);
     return 1;
 }
 

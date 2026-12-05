@@ -11,7 +11,7 @@
 #include "engine/world/world_atmosphere.h"
 #include "engine/mods/data_reload.h"
 
-extern "C" const char* PcPort_GetGameDataPath(void);
+extern "C" const char* ShGameData_Path(void);
 
 namespace sh::world {
 
@@ -28,7 +28,7 @@ const WorldEnvParams& world_env_params() {
             std::vector<std::string> warnings;
             std::string source;
             const Result<std::string> text =
-                gameflow::read_config_file(PcPort_GetGameDataPath(), mods, "world_env.json", &source, warnings);
+                gameflow::read_config_file(ShGameData_Path(), mods, "world_env.json", &source, warnings);
             for (const std::string& w : warnings) SH_WARN("[WORLDENV] %s", w.c_str());
             if (!text) {
                 SH_ERR("[WORLDENV] config/world_env.json: %s", text.error().c_str());

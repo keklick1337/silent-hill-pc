@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright 2026 Vladislav Tislenko (keklick1337)
 //
-// The event flags the console set by hand (`setflag`, `setending`). A map warp starts a new game and clears
+// The event flags the console set by hand (`flag set`, `ending`). A map warp starts a new game and clears
 // every flag of the save, so the console keeps what was set and the warp sets it again before play starts:
 // "set the ending's flags on the title, then warp to the ending" works. A short fixed list; no game types.
 

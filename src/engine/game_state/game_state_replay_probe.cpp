@@ -162,7 +162,7 @@ public:
     }
     bool virtual_time() override { return sh::timing::virtual_time::active(); }
     bool virtual_time_paced() override { return sh::timing::virtual_time::paced(); }
-    void console(const std::string& line) override { Pc_ConsoleExec(line.c_str()); }
+    void console(const std::string& line) override { ShConsole_Run(line.c_str()); }
 };
 
 EngineReplayProbe s_probe;

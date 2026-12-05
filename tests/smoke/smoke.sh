@@ -13,7 +13,7 @@
 #       real GPU with no window; xvfb = a private Xvfb (Mesa llvmpipe) on the first free
 #       display in :290-:299 or $SH_XVFB_DISPLAYS; auto (default, or $SH_VIDEO) = offscreen,
 #       and again on Xvfb when SDL cannot start.
-#   -a  extra argument for the game (repeatable), e.g. -a -skiptogame
+#   -a  extra argument for the game (repeatable), e.g. -a --skip-title
 #
 # Exit codes: 0 ok; 1 screenshot differs from the reference by more than threshold;
 # 2 error; 3 the game exited before the time limit; 77 skipped (offscreen failed, no Xvfb).
@@ -145,7 +145,7 @@ launch() {
     fi
     rm -f -- "$out"
     (cd -- "$workdir" && exec env "${venv[@]}" SDL_AUDIODRIVER=dummy ALSOFT_DRIVERS=null \
-        SH_DIALOGS_TO_CONSOLE=1 timeout -k 5 "$secs" "$exe" -consolecmd "$cmd_file" "${game_args[@]}") \
+        SH_DIALOGS_TO_CONSOLE=1 timeout -k 5 "$secs" "$exe" --console-script "$cmd_file" "${game_args[@]}") \
         >"$game_log" 2>&1 &
     game_pid=$!
     wait "$game_pid"

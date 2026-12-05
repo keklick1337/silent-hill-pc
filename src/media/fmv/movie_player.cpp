@@ -14,7 +14,7 @@
 #include <cstdio>
 
 // The folder of the game data in use (engine/app/game_data_dir.h).
-extern "C" const char* PcPort_GetGameDataPath(void);
+extern "C" const char* ShGameData_Path(void);
 
 namespace sh::fmv {
 
@@ -58,7 +58,7 @@ const MovieList& movie_list() {
         char mods[1024];
         PcPaths_ExeFile(mods, sizeof(mods), "mods");
         std::string error;
-        MovieList loaded = gameflow::load_config<MovieList>(PcPort_GetGameDataPath(), mods, "movie_files.json", &error);
+        MovieList loaded = gameflow::load_config<MovieList>(ShGameData_Path(), mods, "movie_files.json", &error);
         if (!error.empty()) SH_ERR("[FMV] config/%s", error.c_str());
         if (loaded.movies().empty()) SH_ERR("[FMV] config/movie_files.json lists no movie: none will play");
         return loaded;

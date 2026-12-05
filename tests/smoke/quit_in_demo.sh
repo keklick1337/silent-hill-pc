@@ -45,7 +45,7 @@ exe="$run/$(basename -- "$game")"
 printf '@%s quit\n' "$seconds" >"$run/commands.txt"
 
 export ALSOFT_DRIVERS=null SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=offscreen
-(cd "$run" && timeout $((seconds + 120)) "$exe" --dialogs-to-console -consolecmd "$run/commands.txt" \
+(cd "$run" && timeout $((seconds + 120)) "$exe" --dialogs-to-console --console-script "$run/commands.txt" \
     >"$run/stdout.txt" 2>&1)
 code=$?
 log=$(ls -t "$run"/logs/*.log 2>/dev/null | head -n 1)

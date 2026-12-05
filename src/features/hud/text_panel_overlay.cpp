@@ -6,7 +6,7 @@
 #include "engine/log/sh_log.h"
 #include "render/overlay/overlay.h"
 
-extern "C" const char* PcPort_GetGameDataPath(void);
+extern "C" const char* ShGameData_Path(void);
 
 namespace sh::hud {
 
@@ -22,7 +22,7 @@ void load_shared_font() {
     }
     tried = true;
     const std::filesystem::path file =
-        std::filesystem::path(PcPort_GetGameDataPath()) / "font" / "BarlowSemiCondensed-Regular.ttf";
+        std::filesystem::path(ShGameData_Path()) / "font" / "BarlowSemiCondensed-Regular.ttf";
     if (!shared_font().load(file)) {
         SH_LOG_WARN(RENDER, "text panels: %s is not a usable font, the panels are not drawn", file.string().c_str());
     }

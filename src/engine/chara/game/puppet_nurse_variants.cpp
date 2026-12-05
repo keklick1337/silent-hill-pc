@@ -17,7 +17,7 @@
 #include "engine/log/sh_log.h"
 #include "formats/common/json.h"
 
-extern "C" const char* PcPort_GetGameDataPath(void);
+extern "C" const char* ShGameData_Path(void);
 
 namespace sh::chara::game {
 namespace {
@@ -45,7 +45,7 @@ std::int32_t field(const sh::json::Value& v, const char* name) {
 
 // A broken or missing file leaves the entries zero and is reported, as the clip tables report theirs.
 void puppet_nurse_variants_load() {
-    const std::string path = std::string(PcPort_GetGameDataPath()) + "/chara/PuppetNurse/variants.json";
+    const std::string path = std::string(ShGameData_Path()) + "/chara/PuppetNurse/variants.json";
     std::ifstream in(path, std::ios::binary);
     if (!in) {
         SH_ERR("[PNURSE] %s cannot be read: the shipped gamedata/ is incomplete", path.c_str());

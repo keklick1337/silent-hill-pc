@@ -39,9 +39,9 @@
 #include "input/object_pick.h"
 #include "render/decals/pc_decals.h"
 
-extern int g_DebugNoTarget;
-extern int g_DebugThirdPersonCam;
-extern std::int32_t g_PcBulletHitActive;
+extern int g_cheatUnseen;
+extern int g_thirdPersonCameraOn;
+extern std::int32_t g_bulletHitActive;
 
 extern "C" {
 void Vibration_Play(std::int32_t effect);
@@ -140,10 +140,10 @@ public:
 
     // CombatView
     bool room_fading_in() const override { return cg::link::room_fading_in(); }
-    bool no_target_cheat() const override { return g_DebugNoTarget != 0; }
-    bool alternate_camera() const override { return g_DebugThirdPersonCam != 0; }
-    bool bullet_fat_hitbox() const override { return g_PcConfig.bulletFatHitbox != 0; }
-    bool melee_once_per_swing() const override { return g_PcConfig.meleeOncePerSwing != 0; }
+    bool no_target_cheat() const override { return g_cheatUnseen != 0; }
+    bool alternate_camera() const override { return g_thirdPersonCameraOn != 0; }
+    bool bullet_fat_hitbox() const override { return sh::config::settings().bulletFatHitbox != 0; }
+    bool melee_once_per_swing() const override { return sh::config::settings().meleeOncePerSwing != 0; }
     std::int32_t aim_time() const override { return sh::game::player().attack_time(); }
     int hyper_blaster_color() const override {
         return sh::items::hyper_blaster_beam_color(static_cast<std::uint8_t>(cg::link::special_items_picked_up()));
@@ -183,11 +183,11 @@ public:
         static cg::RayRecord trace;
         const ent::Vec3 start = vec(from);
         ent::Vec3 ray = vec(offset);
-        g_PcBulletHitActive = fat ? 1 : 0;
+        g_bulletHitActive = fat ? 1 : 0;
         const bool hit = wg::trace(cg::world_record(trace),
                                    cg::world_vec(start), cg::world_vec(ray), wg::TraceKind::Chara,
                                    chara(exclude_slot));
-        g_PcBulletHitActive = 0;
+        g_bulletHitActive = 0;
         cb::ShotTrace out;
         out.hit = hit;
         out.point = vec(trace.target);

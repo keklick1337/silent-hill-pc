@@ -129,15 +129,15 @@ json::Value header(const PerfRecordRequest& request, const std::string& started)
         h.set("gpu", json::Value::from_string(caps.adapter));
         h.set("driver", json::Value::from_string(caps.driver));
     }
-    h.set("window", json::Value::from_string(std::to_string(g_PcConfig.windowWidth) + "x" +
-                                             std::to_string(g_PcConfig.windowHeight)));
-    h.set("render_size", json::Value::from_string(std::to_string(PcConfig_RenderWidth()) + "x" +
-                                                  std::to_string(PcConfig_RenderHeight())));
-    h.set("render_scale", json::Value::from_real(static_cast<double>(g_PcConfig.renderScale)));
-    const int preset = g_PcConfig.graphicsPreset;
+    h.set("window", json::Value::from_string(std::to_string(sh::config::settings().windowWidth) + "x" +
+                                             std::to_string(sh::config::settings().windowHeight)));
+    h.set("render_size", json::Value::from_string(std::to_string(sh::config::render_width()) + "x" +
+                                                  std::to_string(sh::config::render_height())));
+    h.set("render_scale", json::Value::from_real(static_cast<double>(sh::config::settings().renderScale)));
+    const int preset = sh::config::settings().graphicsPreset;
     const char* preset_name = RenderPreset_Name(preset);
     h.set("preset", json::Value::from_string(preset_name != nullptr ? preset_name : ""));
-    h.set("preset_matches", json::Value::from_bool(RenderPreset_Matches(preset, &g_PcConfig) != 0));
+    h.set("preset_matches", json::Value::from_bool(RenderPreset_Matches(preset, &sh::config::settings()) != 0));
     h.set("graphics", graphics_keys());
     return h;
 }
@@ -474,7 +474,7 @@ void perf_record_frame(double frame_ms, bool held) {
     static bool asked = false;
     if (!asked) {
         asked = true;
-        if (g_PcConfig.perfRecord != 0 && !recorder().active()) {
+        if (sh::config::settings().perfRecord != 0 && !recorder().active()) {
             if (auto r = perf_record_start({}); !r)
                 SH_LOG_WARN(RENDER, "[PERFREC] perf_record = 1: %s", r.error().c_str());
         }
@@ -493,7 +493,7 @@ PassTiming pass_timing_from_name(std::string_view name, bool* known) {
 std::vector<sh::devtools::DumpSetting> graphics_settings() {
     std::vector<sh::devtools::DumpSetting> out;
     bool inside = false;
-    const s_PcConfig& c = g_PcConfig;
+    const sh::config::Settings& c = sh::config::settings();
     for (const sh::config::Setting& s : sh::config::kSettings) {
         if (s.key == "culling") inside = true;
         if (s.key == "xa_volume") break;
@@ -506,7 +506,7 @@ std::vector<sh::devtools::DumpSetting> graphics_settings() {
             k.kind = sh::devtools::DumpSetting::Kind::Real;
             k.real = static_cast<double>(c.*s.real);
         } else if (s.text != nullptr) {
-            s_PcConfig copy = c;
+            sh::config::Settings copy = c;
             const std::span<char> field = s.text(copy);
             k.kind = sh::devtools::DumpSetting::Kind::Text;
             k.text = std::string(field.data(), strnlen(field.data(), field.size()));

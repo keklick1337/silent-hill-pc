@@ -390,38 +390,41 @@ int map_value(Call& c, long long* out, bool set) {
 
 const Entry kBinds[] = {
     // Event state machine and the per-tick event steppers.
-    BIND("event.step_set", return invoke<I32, I32>(c, out, [](std::int32_t level, std::int32_t step) {
-        game::session().set_sys_step(level, step);
-        return step;
-    });),
+    BIND("event.step_set", return invoke<I32, I32>(c, out,
+                                                   [](std::int32_t level, std::int32_t step) {
+                                                       game::session().set_sys_step(level, step);
+                                                       return step;
+                                                   });),
     BIND("event.step_increment",
          return invoke<I32>(c, out, [](std::int32_t level) { game::session().advance_sys_step(level); });),
     BIND("event.step_reset", return invoke<>(c, out, [] { game::session().set_sys_step(0, -1); });),
     BIND("event.state_set_next",
          return invoke<I32>(c, out, [](std::int32_t state) { game::session().set_sys_state_next(state); });),
     BIND("event.step_increment_after_fade",
-         return invoke<I32, I32, I32, I32, I32>(c, out, [](std::int32_t cmd, std::int32_t fade_out, std::int32_t type,
-                                                          std::int32_t step, std::int32_t sub) {
-             Event_ScreenFadeCmd(cmd, fade_out != 0, type, step, sub != 0);
-         });),
-    BIND("event.fade",
-         return invoke<I32, I32, I32, I32, I32>(c, out, [](std::int32_t cmd, std::int32_t fade_out, std::int32_t type,
-                                                          std::int32_t step, std::int32_t sub) {
-             Event_ScreenFadeCmd(cmd, fade_out != 0, type, step, sub != 0);
-         });),
+         return invoke<I32, I32, I32, I32, I32>(
+             c, out,
+             [](std::int32_t cmd, std::int32_t fade_out, std::int32_t type, std::int32_t step, std::int32_t sub) {
+                 Event_ScreenFadeCmd(cmd, fade_out != 0, type, step, sub != 0);
+             });),
+    BIND("event.fade", return invoke<I32, I32, I32, I32, I32>(
+                           c, out,
+                           [](std::int32_t cmd, std::int32_t fade_out, std::int32_t type, std::int32_t step,
+                              std::int32_t sub) { Event_ScreenFadeCmd(cmd, fade_out != 0, type, step, sub != 0); });),
     BIND("event.step_increment_delayed", return invoke<I32, B>(c, out, Event_WaitTimer);),
     BIND("event.wait_timer", return invoke<I32, B>(c, out, Event_WaitTimer);),
     BIND("event.wait_player_stop", return invoke<>(c, out, Event_WaitPlayerStop);),
     BIND("event.branch_on_flag", return invoke<I32, I32, I32, B>(c, out, Event_SysStateBranchOnFlag);),
-    BIND("event.bg_texture", return invoke<I32, I32, I32>(c, out, [](std::int32_t cmd, std::int32_t file, std::int32_t sub) {
-        Event_BgTextureCmd(cmd, file, sub != 0);
-    });),
+    BIND("event.bg_texture", return invoke<I32, I32, I32>(c, out,
+                                                          [](std::int32_t cmd, std::int32_t file, std::int32_t sub) {
+                                                              Event_BgTextureCmd(cmd, file, sub != 0);
+                                                          });),
     BIND("event.bg_texture_fade_out", return invoke<I32, I32>(c, out, Event_BgTextureFadeOut);),
     BIND("event.bg_texture_load_fade_in", return invoke<I32, I32>(c, out, Event_BgTextureLoadFadeIn);),
     BIND("event.inv_item",
-         return invoke<I32, Item, I32, I32>(c, out, [](std::int32_t step, int item, std::int32_t count, std::int32_t sub) {
-             Event_InvItemCmd(step, item, count, sub != 0);
-         });),
+         return invoke<I32, Item, I32, I32>(c, out,
+                                            [](std::int32_t step, int item, std::int32_t count, std::int32_t sub) {
+                                                Event_InvItemCmd(step, item, count, sub != 0);
+                                            });),
     BIND("event.tween_linear", return invoke<I32, I32, I32>(c, out, Event_TweenLinear);),
     BIND("event.tween_reset", return invoke<I32>(c, out, Event_TweenReset);),
     BIND("event.ramp_reset", return invoke<I32>(c, out, Event_RampReset);),
@@ -429,30 +432,39 @@ const Entry kBinds[] = {
     BIND("event.path_point_set", return invoke<B, I32, I32, I16, I32, I32>(c, out, Event_PathWaypointSet);),
     BIND("event.path_walk_player", return invoke<I32, I32, B>(c, out, Event_PathWaypointExecutePlayer);),
     // Event flags (names are resolved by the host; sh.flag.* is the full family).
-    BIND("event.flag", return invoke<I32>(c, out, [](std::int32_t flag) { return game_state::event_flag(flag) ? 1 : 0; });),
-    BIND("event.flag_set", return invoke<I32>(c, out, [](std::int32_t flag) { game_state::set_event_flag(flag, true); });),
+    BIND("event.flag",
+         return invoke<I32>(c, out, [](std::int32_t flag) { return game_state::event_flag(flag) ? 1 : 0; });),
+    BIND("event.flag_set",
+         return invoke<I32>(c, out, [](std::int32_t flag) { game_state::set_event_flag(flag, true); });),
     BIND("event.flag_clear",
          return invoke<I32>(c, out, [](std::int32_t flag) { game_state::set_event_flag(flag, false); });),
     // event.point_position() -> x, z: the active event's point of interest (Q12).
-    BIND("event.point_position", (void)c; std::int32_t x = 0, z = 0; if (!st::event_point(&x, &z)) {
-        c.fail("%s", "no active event point");
-        return -1;
-    } out[0] = x;
-         out[1] = z; return 2;),
+    BIND(
+        "event.point_position", (void)c; std::int32_t x = 0, z = 0; if (!st::event_point(&x, &z)) {
+            c.fail("%s", "no active event point");
+            return -1;
+        } out[0] = x;
+        out[1] = z; return 2;),
     BIND("event.item_used", (void)c; out[0] = st::event_item_used() ? 1 : 0; return 1;),
-    BIND("event.used_item_is", const int item = item_arg(c, 0); if (c.bad) { return -1; } out[0] =
-                                   st::event_used_item() == item ? 1 : 0;
-         return 1;),
+    BIND(
+        "event.used_item_is", const int item = item_arg(c, 0);
+        if (c.bad) { return -1; } out[0] = st::event_used_item() == item ? 1 : 0; return 1;),
 
     // Map messages.
     BIND("msg.show", return invoke<B, I32, I32, I32, I32, B>(c, out, Event_DisplayMapMsg);),
     BIND("msg.selection", return invoke<B, I32, I32, I32, I32, B>(c, out, Event_DisplayMapMsg);),
-    BIND("msg.show_with_audio", return invoke<I32, Ref, Ref>(c, out, [](std::int32_t msg, void* index, void* cmds) {
-        Event_DisplayMapMsgWithAudio(msg, static_cast<std::uint8_t*>(index), static_cast<const std::uint16_t*>(cmds));
-    });),
-    BIND("msg.play_with_audio", return invoke<I32, Ref, Ref>(c, out, [](std::int32_t msg, void* index, void* cmds) {
-        Map_MessageWithAudio(msg, static_cast<std::uint8_t*>(index), static_cast<const std::uint16_t*>(cmds));
-    });),
+    BIND("msg.show_with_audio", return invoke<I32, Ref, Ref>(c, out,
+                                                             [](std::int32_t msg, void* index, void* cmds) {
+                                                                 Event_DisplayMapMsgWithAudio(
+                                                                     msg, static_cast<std::uint8_t*>(index),
+                                                                     static_cast<const std::uint16_t*>(cmds));
+                                                             });),
+    BIND("msg.play_with_audio", return invoke<I32, Ref, Ref>(c, out,
+                                                             [](std::int32_t msg, void* index, void* cmds) {
+                                                                 Map_MessageWithAudio(
+                                                                     msg, static_cast<std::uint8_t*>(index),
+                                                                     static_cast<const std::uint16_t*>(cmds));
+                                                             });),
     BIND("msg.show_dimmed", return invoke<I32, I32, I32, I32, I32>(c, out, Event_DisplayMapMsgWithDimmedBg);),
     BIND("msg.show_with_sfx", return invoke<I32, I32, Ref>(c, out, Event_DisplayMapMsgWithSfx);),
     BIND("msg.draw", return invoke<I32>(c, out, Gfx_MapMsg_Draw);),
@@ -462,7 +474,8 @@ const Entry kBinds[] = {
     BIND("camera.position_now",
          return invoke<Ref, I32, I32, I32, I32, I32, I32, I32, B>(c, out, Event_CameraPositionSet);),
     BIND("camera.look_at", return invoke<Ref, I32, I32, I32, I32, I32, I32, I32, B>(c, out, Event_CameraLookAtSet);),
-    BIND("camera.look_at_now", return invoke<Ref, I32, I32, I32, I32, I32, I32, I32, B>(c, out, Event_CameraLookAtSet);),
+    BIND("camera.look_at_now",
+         return invoke<Ref, I32, I32, I32, I32, I32, I32, I32, B>(c, out, Event_CameraLookAtSet);),
     BIND("camera.auto_return", return invoke<B>(c, out, vcReturnPreAutoCamWork);),
     BIND("camera.user_target", return invoke<Ref, Ref, B>(c, out, vcUserCamTarget);),
     BIND("camera.user_watch", return invoke<Ref, Ref, B>(c, out, vcUserWatchTarget);),
@@ -474,62 +487,71 @@ const Entry kBinds[] = {
     BIND("cutscene.border_show", return invoke<>(c, out, [] { sys().flow.cutscene_border = 20; });),
     BIND("cutscene.border_reset", return invoke<>(c, out, [] { sys().flow.cutscene_border = 0; });),
     // cutscene.chara(slot, track, timeQ12, buf): the character of the slot follows the track.
-    BIND("cutscene.chara", void* chara = st::character_record(static_cast<int>(c.integer(0)));
-         const char* track = c.text(1); const auto t = static_cast<std::int32_t>(c.integer(2));
-         void* header = buffer_arg(c, 3, "bad FS buffer index");
-         if (!c.bad && chara == nullptr) { c.fail("%s", "bad chara slot"); } if (c.bad) { return -1; } (void)out;
-         PcCutscene_CharacterApply(chara, track, t, header); return 0;),
+    BIND(
+        "cutscene.chara", void* chara = st::character_record(static_cast<int>(c.integer(0)));
+        const char* track = c.text(1); const auto t = static_cast<std::int32_t>(c.integer(2));
+        void* header = buffer_arg(c, 3, "bad FS buffer index");
+        if (!c.bad && chara == nullptr) { c.fail("%s", "bad chara slot"); } if (c.bad) { return -1; }(void)out;
+        PcCutscene_CharacterApply(chara, track, t, header); return 0;),
     // cutscene.transform(track, timeQ12, buf) -> x, y, z, rx, ry, rz.
-    BIND("cutscene.transform", const char* track = c.text(0); const auto t = static_cast<std::int32_t>(c.integer(1));
-         void* header = buffer_arg(c, 2, "bad FS buffer index"); if (c.bad) { return -1; }
-         std::int32_t position[3] = {}; std::int16_t rotation[4] = {};
-         sh::scripting::cutscene_track_pose(position, rotation, track, t, header);
-         out[0] = position[0], out[1] = position[1], out[2] = position[2];
-         out[3] = rotation[0], out[4] = rotation[1], out[5] = rotation[2]; return 6;),
+    BIND(
+        "cutscene.transform", const char* track = c.text(0); const auto t = static_cast<std::int32_t>(c.integer(1));
+        void* header = buffer_arg(c, 2, "bad FS buffer index"); if (c.bad) { return -1; } std::int32_t position[3] = {};
+        std::int16_t rotation[4] = {}; sh::scripting::cutscene_track_pose(position, rotation, track, t, header);
+        out[0] = position[0], out[1] = position[1], out[2] = position[2];
+        out[3] = rotation[0], out[4] = rotation[1], out[5] = rotation[2]; return 6;),
     // cutscene.camera(timeQ12, buf, posRef, lookRef): the cutscene camera at the track's position and look-at.
-    BIND("cutscene.camera", const auto t = static_cast<std::int32_t>(c.integer(0));
-         void* header = buffer_arg(c, 1, "bad FS buffer index"); void* position = ref_arg(c, 2);
-         void* look = ref_arg(c, 3); if (!c.bad && (position == nullptr || look == nullptr)) {
-             c.fail("%s", "camera position/look-at handles are required");
-         } if (c.bad) { return -1; } (void)out;
-         vcChangeProjectionValue(static_cast<std::int16_t>(sh::scripting::cutscene_camera_pose(position, look, nullptr, t, header)));
-         vcUserCamTarget(position, nullptr, 1); vcUserWatchTarget(look, nullptr, 1); return 0;),
+    BIND(
+        "cutscene.camera", const auto t = static_cast<std::int32_t>(c.integer(0));
+        void* header = buffer_arg(c, 1, "bad FS buffer index"); void* position = ref_arg(c, 2);
+        void* look = ref_arg(c, 3); if (!c.bad && (position == nullptr || look == nullptr)) {
+            c.fail("%s", "camera position/look-at handles are required");
+        } if (c.bad) { return -1; }(void)out;
+        vcChangeProjectionValue(
+            static_cast<std::int16_t>(sh::scripting::cutscene_camera_pose(position, look, nullptr, t, header)));
+        vcUserCamTarget(position, nullptr, 1); vcUserWatchTarget(look, nullptr, 1); return 0;),
     // cutscene.light(timeQ12, buf[, light_track = "LIGHT", target_track = "L_INT"]).
     BIND("cutscene.light", (void)out; return cutscene_light(c);),
     // cutscene.prepare(buf): the DMS read into the buffer made ready.
-    BIND("cutscene.prepare", (void)out; void* header = buffer_arg(c, 0, "bad FS buffer number"); if (c.bad) {
-        return -1;
-    } sh::scripting::cutscene_start(header);
-         return 0;),
+    BIND(
+        "cutscene.prepare", (void)out; void* header = buffer_arg(c, 0, "bad FS buffer number");
+        if (c.bad) { return -1; } sh::scripting::cutscene_start(header); return 0;),
     // cutscene.transform_to(posRef, rotRef, track, timeQ12, buf).
-    BIND("cutscene.transform_to", (void)out; void* position = ref_arg(c, 0); void* rotation = ref_arg(c, 1);
-         const char* track = c.text(2); const auto t = static_cast<std::int32_t>(c.integer(3));
-         void* header = buffer_arg(c, 4, "bad FS buffer number"); if (c.bad) { return -1; }
-         sh::scripting::cutscene_track_pose(position, rotation, track, t, header); return 0;),
+    BIND(
+        "cutscene.transform_to", (void)out; void* position = ref_arg(c, 0); void* rotation = ref_arg(c, 1);
+        const char* track = c.text(2); const auto t = static_cast<std::int32_t>(c.integer(3));
+        void* header = buffer_arg(c, 4, "bad FS buffer number");
+        if (c.bad) { return -1; } sh::scripting::cutscene_track_pose(position, rotation, track, t, header); return 0;),
     // cutscene.camera_target(posRef, lookRef, angleRef|nil, timeQ12, buf) -> projection value.
-    BIND("cutscene.camera_target", void* position = ref_arg(c, 0); void* look = ref_arg(c, 1);
-         auto* angle = static_cast<std::uint16_t*>(ref_arg(c, 2)); const auto t = static_cast<std::int32_t>(c.integer(3));
-         void* header = buffer_arg(c, 4, "bad FS buffer number"); if (c.bad) { return -1; }
-         out[0] = sh::scripting::cutscene_camera_pose(position, look, angle, t, header); return 1;),
+    BIND(
+        "cutscene.camera_target", void* position = ref_arg(c, 0); void* look = ref_arg(c, 1);
+        auto* angle = static_cast<std::uint16_t*>(ref_arg(c, 2));
+        const auto t = static_cast<std::int32_t>(c.integer(3)); void* header = buffer_arg(c, 4, "bad FS buffer number");
+        if (c.bad) { return -1; } out[0] = sh::scripting::cutscene_camera_pose(position, look, angle, t, header);
+        return 1;),
     // cutscene.load(path, buf) -> 1|0: a cutscene of convert/cutscenes/ (a mod's own, "ANIM/MYSCENE") into the slot.
-    BIND("cutscene.load", const char* path = c.text(0); void* slot = buffer_arg(c, 1, "bad FS buffer number");
-         if (c.bad) { return -1; } out[0] = PcCutscene_Load(path, slot); return 1;),
+    BIND(
+        "cutscene.load", const char* path = c.text(0); void* slot = buffer_arg(c, 1, "bad FS buffer number");
+        if (c.bad) { return -1; } out[0] = PcCutscene_Load(path, slot); return 1;),
     // cutscene.frames(buf) -> length in frames of the slot's cutscene, -1 without one.
-    BIND("cutscene.frames", void* slot = buffer_arg(c, 0, "bad FS buffer number"); if (c.bad) { return -1; }
-         out[0] = PcCutscene_FrameCount(slot); return 1;),
+    BIND(
+        "cutscene.frames", void* slot = buffer_arg(c, 0, "bad FS buffer number");
+        if (c.bad) { return -1; } out[0] = PcCutscene_FrameCount(slot); return 1;),
     // cutscene.timer_advance(timerRef, rate, start, end, hold_at_end, advance_step): the clock runs inside the window;
     // past its end the event steps on when advance_step is set.
-    BIND("cutscene.timer_advance",
-         return invoke<Ref, I32, I32, I32, I32, I32>(c, out, [](void* timer, std::int32_t rate, std::int32_t start,
-                                                               std::int32_t end, std::int32_t hold, std::int32_t step) {
-             auto* clock = static_cast<std::int32_t*>(timer);
-             const maps::CutsceneClockStep next = maps::cutscene_clock_step(
-                 *clock, static_cast<std::int32_t>(game_value(st::GameField::DeltaTime)), rate, start, end, hold != 0);
-             *clock = next.value;
-             if (next.reached_end && step != 0) {
-                 game::session().advance_sys_step(0);
-             }
-         });),
+    BIND("cutscene.timer_advance", return invoke<Ref, I32, I32, I32, I32, I32>(
+                                       c, out,
+                                       [](void* timer, std::int32_t rate, std::int32_t start, std::int32_t end,
+                                          std::int32_t hold, std::int32_t step) {
+                                           auto* clock = static_cast<std::int32_t*>(timer);
+                                           const maps::CutsceneClockStep next = maps::cutscene_clock_step(
+                                               *clock, static_cast<std::int32_t>(game_value(st::GameField::DeltaTime)),
+                                               rate, start, end, hold != 0);
+                                           *clock = next.value;
+                                           if (next.reached_end && step != 0) {
+                                               game::session().advance_sys_step(0);
+                                           }
+                                       });),
 
     // Characters (slot numbers: 0 = player, 1+ = NPC slots).
     BIND("npc.spawn", return invoke<I32, I32, I32, I32, I16, U32>(c, out, Chara_Spawn);),
@@ -541,39 +563,57 @@ const Entry kBinds[] = {
     BIND("npc.anim_cmd", return invoke<I32, Chara, I32, B>(c, out, Event_CharaAnimCmdExecute);),
     BIND("npc.anim_play_to_end", return invoke<Chara, I32>(c, out, Event_CharaAnimPlayToEnd);),
     BIND("npc.anim_unlock_play_to_end", return invoke<Chara>(c, out, Event_CharaAnimUnlockPlayToEnd);),
-    BIND("npc.anim_flags_set", return invoke<Chara, I32>(c, out, [](void* chara, std::int32_t flags) {
-        long long v = 0;
-        st::chara_field(chara, st::CharaField::AnimFlags, false, v);
-        v |= flags;
-        st::chara_field(chara, st::CharaField::AnimFlags, true, v);
-    });),
-    BIND("npc.anim_flags_clear", return invoke<Chara, I32>(c, out, [](void* chara, std::int32_t flags) {
-        long long v = 0;
-        st::chara_field(chara, st::CharaField::AnimFlags, false, v);
-        v &= ~static_cast<long long>(flags);
-        st::chara_field(chara, st::CharaField::AnimFlags, true, v);
-    });),
-    BIND("npc.transparent_set", return invoke<I32, B>(c, out, [](std::int32_t chara, sh::script::named_calls::CBool on) { sh::chara::chara_models().set_translucent(chara, on != 0); });),
-    BIND("npc.material_set", return invoke<I32, I32>(c, out, [](std::int32_t chara, std::int32_t blend) { sh::chara::chara_models().apply_material(chara, blend); });),
+    BIND("npc.anim_flags_set", return invoke<Chara, I32>(c, out,
+                                                         [](void* chara, std::int32_t flags) {
+                                                             long long v = 0;
+                                                             st::chara_field(chara, st::CharaField::AnimFlags, false,
+                                                                             v);
+                                                             v |= flags;
+                                                             st::chara_field(chara, st::CharaField::AnimFlags, true, v);
+                                                         });),
+    BIND("npc.anim_flags_clear",
+         return invoke<Chara, I32>(c, out,
+                                   [](void* chara, std::int32_t flags) {
+                                       long long v = 0;
+                                       st::chara_field(chara, st::CharaField::AnimFlags, false, v);
+                                       v &= ~static_cast<long long>(flags);
+                                       st::chara_field(chara, st::CharaField::AnimFlags, true, v);
+                                   });),
+    BIND("npc.transparent_set", return invoke<I32, B>(c, out,
+                                                      [](std::int32_t chara, sh::script::named_calls::CBool on) {
+                                                          sh::chara::chara_models().set_translucent(chara, on != 0);
+                                                      });),
+    BIND("npc.material_set", return invoke<I32, I32>(c, out,
+                                                     [](std::int32_t chara, std::int32_t blend) {
+                                                         sh::chara::chara_models().apply_material(chara, blend);
+                                                     });),
     // npc.clear_all(): every NPC slot, the NPC flags and the character group flags cleared.
     BIND("npc.clear_all", (void)c; (void)out; sh::app::view::npcs_clear(); return 0;),
     // npc.set_anim_buffer_size(group, bytes): a character group's animation buffer (the boss scenes widen group 0).
-    BIND("npc.set_anim_buffer_size", (void)out; const long long group = c.integer(0); const long long size = c.integer(1);
-         if (!c.bad && !st::set_anim_buffer_size(static_cast<int>(group), static_cast<std::int32_t>(size))) {
-             c.fail("%s", "bad character group");
-         } return c.bad ? -1 : 0;),
+    BIND(
+        "npc.set_anim_buffer_size", (void)out; const long long group = c.integer(0);
+        const long long size = c.integer(1);
+        if (!c.bad && !st::set_anim_buffer_size(static_cast<int>(group), static_cast<std::int32_t>(size))) {
+            c.fail("%s", "bad character group");
+        } return c.bad
+            ? -1
+            : 0;),
 
     // The player.
     BIND("player.anim_something", return invoke<>(c, out, [] { return game::player().body_clip_start(); });),
-    BIND("player.weapon_attack_set", return invoke<I32>(c, out, [](std::int32_t attack) {
-        game::player().play_ready_sound(attack);
-    });),
-    BIND("player.item_remove", return invoke<Item, I32>(c, out, [](int item, std::int32_t count) {
-        return Player_ItemRemove(static_cast<int>(item), static_cast<int>(count)) != 0 ? 1 : 0;
-    });),
+    BIND("player.weapon_attack_set",
+         return invoke<I32>(c, out, [](std::int32_t attack) { game::player().play_ready_sound(attack); });),
+    BIND("player.item_remove", return invoke<Item, I32>(c, out,
+                                                        [](int item, std::int32_t count) {
+                                                            return Player_ItemRemove(static_cast<int>(item),
+                                                                                     static_cast<int>(count)) != 0
+                                                                       ? 1
+                                                                       : 0;
+                                                        });),
     BIND("player.held_item_show", return invoke<>(c, out, WorldGfx_HeldItemShow);),
     BIND("player.held_item_hide", return invoke<>(c, out, WorldGfx_HeldItemHide);),
-    BIND("player.held_item_set", return invoke<Item>(c, out, [](int item) { return WorldGfx_PlayerHeldItemSet(item); });),
+    BIND("player.held_item_set",
+         return invoke<Item>(c, out, [](int item) { return WorldGfx_PlayerHeldItemSet(item); });),
     BIND("player.held_item_prev", (void)c; out[0] = WorldGfx_PlayerPrevHeldItem(&sys().combat); return 1;),
     BIND("player.map_anim_load", return invoke<I32>(c, out, GameFs_PlayerMapAnimLoad);),
     // player.map_anims_append(): the map's extra animations into Harry's base table.
@@ -583,13 +623,17 @@ const Entry kBinds[] = {
     BIND("player.weapon_restore", return invoke<>(c, out, st::player_weapon_restore);),
 
     // Files: load.file(file, buf) / load.tim(file, buf, imageRef) into file buffer buf.
-    BIND("load.file", const auto file = static_cast<std::int32_t>(c.integer(0));
-         void* buffer = buffer_arg(c, 1, "bad FS buffer number"); if (c.bad) { return -1; }
-         out[0] = sh::loader::queue_read(file, buffer); return 1;),
-    BIND("load.tim", const auto file = static_cast<std::int32_t>(c.integer(0));
-         void* buffer = buffer_arg(c, 1, "bad FS buffer number"); if (c.bad) { return -1; }
-         const void* image = ref_arg(c, 2); if (c.bad) { return -1; }
-         out[0] = sh::loader::queue_read_image(file, buffer, static_cast<const sh::loader::ImagePlace*>(image)); return 1;),
+    BIND(
+        "load.file", const auto file = static_cast<std::int32_t>(c.integer(0));
+        void* buffer = buffer_arg(c, 1, "bad FS buffer number");
+        if (c.bad) { return -1; } out[0] = sh::loader::queue_read(file, buffer); return 1;),
+    BIND(
+        "load.tim", const auto file = static_cast<std::int32_t>(c.integer(0));
+        void* buffer = buffer_arg(c, 1, "bad FS buffer number");
+        if (c.bad) { return -1; } const void* image = ref_arg(c, 2); if (c.bad) {
+            return -1;
+        } out[0] = sh::loader::queue_read_image(file, buffer, static_cast<const sh::loader::ImagePlace*>(image));
+        return 1;),
     BIND("load.wait", return invoke<>(c, out, sh::loader::queue_wait_empty);),
     BIND("load.chunks", return invoke<>(c, out, sh::loader::queue_load_chunks);),
     BIND("load.seek", return invoke<I32>(c, out, sh::loader::queue_seek);),
@@ -608,42 +652,48 @@ const Entry kBinds[] = {
     // Screen.
     BIND("screen.bg_draw", return invoke<Ref>(c, out, Screen_BackgroundImgDraw);),
     BIND("screen.bg_draw_alt", return invoke<Ref>(c, out, Screen_BackgroundImgDrawAlt);),
-    BIND("screen.fade_start", return invoke<I32, I32, I32>(c, out, [](std::int32_t reset, std::int32_t in, std::int32_t white) {
-        long long state = screen_fade_start_state(reset != 0, in != 0, white != 0);
-        st::game_field(st::GameField::ScreenFadeStatus, true, state);
-    });),
-    BIND("screen.fade_reset_timestep", return invoke<>(c, out, [] {
-        long long state = 4;  // back to the default fade speed, the colour bit dropped
-        st::game_field(st::GameField::ScreenFadeStatus, true, state);
-    });),
+    BIND("screen.fade_start",
+         return invoke<I32, I32, I32>(c, out,
+                                      [](std::int32_t reset, std::int32_t in, std::int32_t white) {
+                                          long long state = screen_fade_start_state(reset != 0, in != 0, white != 0);
+                                          st::game_field(st::GameField::ScreenFadeStatus, true, state);
+                                      });),
+    BIND("screen.fade_reset_timestep",
+         return invoke<>(c, out,
+                         [] {
+                             long long state = 4;  // back to the default fade speed, the colour bit dropped
+                             st::game_field(st::GameField::ScreenFadeStatus, true, state);
+                         });),
     BIND("screen.cursor_draw",
          return invoke<I32, I16, I32, I16, I16, I16, I16, I32, I32, U32, I16, I32>(
-             c, out, [](std::int32_t x0, std::int16_t y0, std::int32_t x1, std::int16_t y1, std::int16_t u, std::int16_t v,
-                        std::int16_t w, std::int32_t h, std::int32_t shade, std::uint32_t clut_x, std::int16_t clut_y,
-                        std::int32_t page) {
+             c, out,
+             [](std::int32_t x0, std::int16_t y0, std::int32_t x1, std::int16_t y1, std::int16_t u, std::int16_t v,
+                std::int16_t w, std::int32_t h, std::int32_t shade, std::uint32_t clut_x, std::int16_t clut_y,
+                std::int32_t page) {
                  screens::draw_puzzle_cursor({x0, y0, x1, y1, u, v, w, h, shade, clut_x, clut_y, page});
              });),
-    BIND("screen.puzzle_cursor", return invoke<Ref, Ref>(c, out, [](void* x, void* y) {
-        sh::input::mouse_pointer().puzzle_override(static_cast<int*>(x), static_cast<int*>(y));
-    });),
-    BIND("screen.pickup_animate", return invoke<Item>(c, out, [](int item) {
-        return Gfx_PickupItemAnimate(item) != 0 ? 1 : 0;
-    });),
+    BIND("screen.puzzle_cursor", return invoke<Ref, Ref>(c, out,
+                                                         [](void* x, void* y) {
+                                                             sh::input::mouse_pointer().puzzle_override(
+                                                                 static_cast<int*>(x), static_cast<int*>(y));
+                                                         });),
+    BIND("screen.pickup_animate",
+         return invoke<Item>(c, out, [](int item) { return Gfx_PickupItemAnimate(item) != 0 ? 1 : 0; });),
     BIND("screen.credits_start", return invoke<>(c, out, st::credits_start);),
     BIND("screen.credits_update", return invoke<>(c, out, [] { return st::credits_update() ? 1 : 0; });),
 
     // World.
     BIND("world.object_add", return invoke<Ref, Ref, Ref>(c, out, WorldGfx_ObjectAdd);),
-    BIND("world.object_model_name_set", return invoke<Ref, Text>(c, out, [](void* model, const char* name) {
-        WorldObject_ModelNameSet(model, const_cast<char*>(name));
-    });),
+    BIND("world.object_model_name_set",
+         return invoke<Ref, Text>(
+             c, out, [](void* model, const char* name) { WorldObject_ModelNameSet(model, const_cast<char*>(name)); });),
     BIND("world.effects_update", return invoke<I32, I32>(c, out, Gfx_MapInitMapEffectsUpdate);),
     BIND("world.effects_reset", return invoke<>(c, out, Map_EffectStatesReset);),
     BIND("world.water_enable", return invoke<>(c, out, Water_EffectEnable);),
     BIND("world.water_disable", return invoke<>(c, out, Water_EffectDisable);),
     BIND("world.surface_get", return invoke<Ref, I32, I32>(c, out, Collision_SurfaceGet);),
     // The live fog raised to at least the stock level this frame (scenes framed for it).
-    BIND("world.fog_floor_request", return invoke<>(c, out, Pc_FogFloorRequest);),
+    BIND("world.fog_floor_request", return invoke<>(c, out, ShFogFloor_Request);),
 
     // Game.
     BIND("game.timer_update", return invoke<>(c, out, Game_TimerUpdate);),
@@ -651,22 +701,23 @@ const Entry kBinds[] = {
     // Controller effects (config/pad_vibration.json by position): at the default level / at an explicit one.
     BIND("pad.effect", return invoke<I32>(c, out, Vibration_Play);),
     BIND("pad.effect_level", return invoke<I32, U8>(c, out, Vibration_PlayAtLevel);),
-    BIND("collision.flag_bits_set", return invoke<I32>(c, out, [](std::int32_t bits) {
-        Collision_FlagBitsSet(static_cast<std::uint16_t>(bits));
-    });),
+    BIND("collision.flag_bits_set",
+         return invoke<I32>(c, out,
+                            [](std::int32_t bits) { Collision_FlagBitsSet(static_cast<std::uint16_t>(bits)); });),
     BIND("collision.flag_bits_clear", return invoke<I32>(c, out, Collision_FlagBitsClear);),
     BIND("view.aabb_visible",
-         return invoke<I32, I32, I32, I32, I32, I32>(c, out, [](std::int32_t x0, std::int32_t x1, std::int32_t y0,
-                                                               std::int32_t y1, std::int32_t z0, std::int32_t z1) {
-             return Vw_AabbVisibleInScreenCheck(x0, x1, y0, y1, z0, z1) != 0 ? 1 : 0;
-         });),
-    BIND("savegame.enemy_state_get", return invoke<>(c, out, [] {
-        return static_cast<std::int32_t>(game_value(st::GameField::SaveEnemyState));
-    });),
-    BIND("savegame.enemy_state_set", return invoke<I32>(c, out, [](std::int32_t v) {
-        long long value = v;
-        st::game_field(st::GameField::SaveEnemyState, true, value);
-    });),
+         return invoke<I32, I32, I32, I32, I32, I32>(
+             c, out,
+             [](std::int32_t x0, std::int32_t x1, std::int32_t y0, std::int32_t y1, std::int32_t z0, std::int32_t z1) {
+                 return Vw_AabbVisibleInScreenCheck(x0, x1, y0, y1, z0, z1) != 0 ? 1 : 0;
+             });),
+    BIND("savegame.enemy_state_get",
+         return invoke<>(c, out, [] { return static_cast<std::int32_t>(game_value(st::GameField::SaveEnemyState)); });),
+    BIND("savegame.enemy_state_set", return invoke<I32>(c, out,
+                                                        [](std::int32_t v) {
+                                                            long long value = v;
+                                                            st::game_field(st::GameField::SaveEnemyState, true, value);
+                                                        });),
 
     // The game's math and random numbers (bit-exact).
     BIND("math.sin", return invoke<I32>(c, out, world::fixed_sin);),
@@ -675,15 +726,18 @@ const Entry kBinds[] = {
     BIND("math.point_from_angle", return invoke<Ref, I16, I32, I32>(c, out, Math_PointFromAngleCalc);),
     BIND("math.vec2_len_q6", return invoke<I32, I32>(c, out, planar_length_q6);),
     BIND("rng.rand16", return invoke<>(c, out, [] { return loop::game_random().next15(); });),
-    BIND("rng.int", return invoke<I32, I32>(c, out, [](std::int32_t low, std::int32_t high) {
-        return random_in_range(loop::game_random().next15(), low, high);
-    });),
-    BIND("rng.uint", return invoke<I32, I32>(c, out, [](std::int32_t low, std::int32_t high) {
-        return random_in_range_unsigned(loop::game_random().next15(), low, high);
-    });),
-    BIND("rng.set_seed", return invoke<I32>(c, out, [](std::int32_t seed) {
-        loop::game_random().set_seed(static_cast<std::uint32_t>(seed));
-    });),
+    BIND("rng.int", return invoke<I32, I32>(c, out,
+                                            [](std::int32_t low, std::int32_t high) {
+                                                return random_in_range(loop::game_random().next15(), low, high);
+                                            });),
+    BIND("rng.uint", return invoke<I32, I32>(c, out,
+                                             [](std::int32_t low, std::int32_t high) {
+                                                 return random_in_range_unsigned(loop::game_random().next15(), low,
+                                                                                 high);
+                                             });),
+    BIND("rng.set_seed",
+         return invoke<I32>(
+             c, out, [](std::int32_t seed) { loop::game_random().set_seed(static_cast<std::uint32_t>(seed)); });),
 
     // Map effects every cutscene map may start.
     BIND("map.ufo_glow_spawn", return invoke<Ref, U16, U16, U32>(c, out, SlotFx_LightGlowSpawn);),
@@ -776,12 +830,13 @@ const Field kStateFields[] = {
     FIELD("game.brightness", true, game::session().game.settings.brightness),
     FIELD("game.extra_options_enabled", true, game::session().game.settings.extra_options),
     FIELD("game.frame_end", false, sh::loop::frame_timing().game_frame),
-    FIELD("game.fix_nurse_grab_drain", false, g_PcConfig.fixNurseGrabDrain),
+    FIELD("game.fix_nurse_grab_drain", false, sh::config::settings().fixNurseGrabDrain),
     // The option is retired (the fix is always on); mods written for 1.1 may still ask.
-    {"game.fix_second_newspaper", false, [](bool set, long long& v) {
+    {"game.fix_second_newspaper", false,
+     [](bool set, long long& v) {
          if (!set) v = 1;
      }},
-    FIELD("game.stick_radius", false, g_PcConfig.stickRadius),
+    FIELD("game.stick_radius", false, sh::config::settings().stickRadius),
     FIELD("game.tick30", false, sh::loop::frame_timing().tick30),
     GAME_FIELD("save.map_idx", true, st::GameField::SaveMapIdx),
     GAME_FIELD("save.location_id", true, st::GameField::SaveLocationId),
@@ -958,9 +1013,7 @@ extern "C" const char* const* PcScriptNamed_List(void) {
     return sh::script::named::api_names();
 }
 
-extern "C" int PcScriptNamed_RawApiEnabled(void) {
-    return g_PcConfig.scriptRawApi;
-}
+extern "C" int PcScriptNamed_RawApiEnabled(void) { return sh::config::settings().scriptRawApi; }
 
 extern "C" int PcScriptNamed_PositionRef(const char* ref, int out[3], char* err, int err_cap) {
     if (ref == nullptr) {

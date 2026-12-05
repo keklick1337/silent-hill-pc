@@ -83,7 +83,7 @@ struct Combatant {
     std::int16_t radius = 0;         // character-to-character radius
     std::int16_t box_offset_x = 0;   // the box's offset from the position, already turned by the heading
     std::int16_t box_offset_z = 0;
-    bool no_collide = false;         // console NOCOLLIDE: attacks pass through
+    bool no_collide = false;         // console `ghost`: attacks pass through
     CombatTraits traits;             // of its type
 };
 

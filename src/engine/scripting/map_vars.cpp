@@ -17,7 +17,7 @@
 #include "engine/mods/data_reload.h"
 
 extern "C" {
-const char* PcPort_GetGameDataPath(void);
+const char* ShGameData_Path(void);
 }
 
 namespace sh::scripting {
@@ -135,7 +135,7 @@ void expand(const std::string& name, const VarDef& base, VarSet& out) {
 
 void read_file(const std::string& path, VarSet& out) {
     // Base and every active mod's patch, in load order.
-    const std::optional<std::string> text = ShVfs_ReadDataJsonText(path.c_str(), PcPort_GetGameDataPath());
+    const std::optional<std::string> text = ShVfs_ReadDataJsonText(path.c_str(), ShGameData_Path());
     if (!text) {
         return;
     }

@@ -30,7 +30,7 @@
 #include <string_view>
 #include <vector>
 
-extern "C" const char* PcPort_GetGameDataPath(void);
+extern "C" const char* ShGameData_Path(void);
 
 namespace {
 
@@ -49,7 +49,7 @@ const sh::screens::SaveScreenLayout& L() {
             PcPaths_ExeFile(mods, sizeof(mods), "mods");
             std::string source;
             sh::Result<sh::screens::SaveScreenLayout> r =
-                sh::screens::load_save_layout(PcPort_GetGameDataPath(), mods, &source);
+                sh::screens::load_save_layout(ShGameData_Path(), mods, &source);
             if (!r) {
                 SH_LOG_INFO(SAVE, "save screen layout: %s - built-in layout used", r.error().c_str());
                 return sh::screens::SaveScreenLayout{};
@@ -451,7 +451,7 @@ void update_quick_load() {
         return;
     }
     SH_LOG_WARN(SAVE, "quick load %d failed, back to the game", s.quick_slot + 1);
-    SH_DBG_ECHO("%s", loaded == -2 ? sh::i18n::ui_text(T().newer_refused.c_str()) : text(T().load_failed.c_str()));
+    SH_ECHO("%s", loaded == -2 ? sh::i18n::ui_text(T().newer_refused.c_str()) : text(T().load_failed.c_str()));
     leave(false);
 }
 

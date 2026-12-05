@@ -31,7 +31,7 @@
 extern "C" {
 // A fixed-angle shot is on screen (the renderer's projection-centre correction, render/gpu/render_state.h).
 // The frame clock of the game loop (Q12 seconds) and the frame's vblank count.
-const char* PcPort_GetGameDataPath(void);
+const char* ShGameData_Path(void);
 // The running map type (map_events_host.cpp).
 std::int32_t Map_TypeGet(void);
 }
@@ -61,8 +61,8 @@ public:
 
     cam::ScreenGeometry screen_geometry() override {
         cam::ScreenGeometry g;
-        g.render_width = PcConfig_RenderWidth();
-        g.render_height = PcConfig_RenderHeight();
+        g.render_width = sh::config::render_width();
+        g.render_height = sh::config::render_height();
         sh::gpu::Renderer* r = sh::gpu::renderer();
         g.pixel_aspect = r != nullptr ? r->targets().live_pixel_aspect() : 1.0f;
         g.h_scale = sh::render::picture().world_h_scale;
@@ -84,7 +84,7 @@ public:
 
     std::int32_t delta_time() override { return sh::loop::frame_delta(); }
     std::int32_t vblanks() override { return sh::loop::frame_vblanks(); }
-    std::string data_path() override { return PcPort_GetGameDataPath(); }
+    std::string data_path() override { return ShGameData_Path(); }
 
     std::string mods_path() override {
         char mods[1024];

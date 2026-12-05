@@ -31,7 +31,7 @@ TitleArt& title_art() {
     return art;
 }
 
-int TitleArt::style() { return shown_title_style(g_PcConfig.menuStyle); }
+int TitleArt::style() { return shown_title_style(sh::config::settings().menuStyle); }
 
 void TitleArt::place() { gs::set_image_home(gs::ImageSlot::Title, picture_home()); }
 
@@ -48,7 +48,7 @@ bool TitleArt::reload() {
         return false;
     }
     load();
-    SH_LOG("[TITLE] style = %s", title_style_name(style()));
+    SH_LOG_INFO(GAME, "title picture: %s", title_style_name(style()));
     return true;
 }
 

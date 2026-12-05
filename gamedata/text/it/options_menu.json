@@ -286,7 +286,7 @@
     "ui.options.renderer": "Renderer",
     "ui.options.renderer.help": "L'API grafica con cui il gioco disegna. Si applica dopo il riavvio.",
     "ui.options.renderer.restart": "Il nuovo renderer verrà usato dopo il riavvio.",
-    "ui.options.renderer.locked": "Impostato per questa sessione dall'argomento -renderer della riga di comando.",
+    "ui.options.renderer.locked": "Impostato per questa sessione dall'argomento --renderer della riga di comando.",
     "ui.options.renderer.fallback": "Vulkan non si è avviato qui, quindi il gioco usa OpenGL.",
     "ui.options.value.opengl": "OpenGL",
     "ui.options.value.vulkan": "Vulkan",

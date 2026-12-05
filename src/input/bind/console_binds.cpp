@@ -88,31 +88,29 @@ bool split_key(std::string_view text, std::string_view* key, std::string_view* r
 }  // namespace
 
 void ConsoleBinds::usage() {
-    host_.print("bind <key> <command>[;<command>...]  bind console commands to a key");
-    host_.print("  bind k kill");
-    host_.print("  bind f give shotgun;give shotgunammo;spawn groaner");
-    host_.print("bind list        show every bind");
-    host_.print("unbind <key>     clear one");
-    host_.print("unbindall        clear them all");
-    host_.print("Separate from the control binds: a key already used by the");
-    host_.print("game can carry one, and editing controls never touches these.");
+    host_.print("bind <key> <command>[; <command>...]  a key that runs console commands");
+    host_.print("  example: bind f give Shotgun; spawn Groaner");
+    host_.print("bind list      the keys bound so far");
+    host_.print("unbind <key>   frees a key; unbindall frees every one");
+    host_.print("These keys work beside the game's controls, need allow_debug_controls = 1");
+    host_.print("and are kept at the end of config.cfg.");
 }
 
 // Only the keys that would take the console or the keyboard itself away from the player are refused; a key the
 // game uses is fine.
 const char* ConsoleBinds::refusal(int scancode) const {
     if (scancode == 0) {
-        return "unknown key";
+        return "no key is called that";
     }
     const int console_key = host_.console_scancode();
     if ((console_key != 0 && scancode == console_key) || scancode == usage::kGrave) {
-        return "that is the console key";
+        return "the console opens with it";
     }
     if (scancode == usage::kReturn || scancode == usage::kKeypadEnter || scancode == usage::kBackspace) {
-        return "that key is part of the console";
+        return "the console needs it for typing";
     }
     if (scancode >= usage::kFirstModifier && scancode <= usage::kLastModifier) {
-        return "modifier keys cannot be bound";
+        return "Shift, Ctrl, Alt and the system keys only go with other keys";
     }
     return nullptr;
 }
@@ -156,7 +154,7 @@ bool ConsoleBinds::set(std::string_view key_in, std::string_view commands_in, bo
     const int scancode = host_.scancode_of(key);
     if (const char* why = refusal(scancode)) {
         if (!quiet) {
-            host_.print(line(std::string("bind: ") + why + " (" + std::string(key) + ")"));
+            host_.print(line("cannot bind " + std::string(key) + ": " + why));
         }
         return false;
     }
@@ -168,7 +166,7 @@ bool ConsoleBinds::set(std::string_view key_in, std::string_view commands_in, bo
     });
     if (edits_binds) {
         if (!quiet) {
-            host_.print("bind: a bind cannot contain bind/unbind");
+            host_.print("cannot bind a key to bind or unbind");
         }
         return false;
     }
@@ -177,7 +175,7 @@ bool ConsoleBinds::set(std::string_view key_in, std::string_view commands_in, bo
     if (at < 0) {
         if (binds_.size() >= kMaxBinds) {
             if (!quiet) {
-                host_.print("bind: full (" + std::to_string(kMaxBinds) + " binds)");
+                host_.print("cannot bind more than " + std::to_string(kMaxBinds) + " keys");
             }
             return false;
         }
@@ -200,14 +198,14 @@ void ConsoleBinds::command_bind(std::string_view arg) {
     }
     if (arg.size() == 4 && starts_with_word(arg, "LIST")) {
         if (binds_.empty()) {
-            host_.print("no binds set (type 'bind' for usage)");
+            host_.print("no key is bound; 'bind' alone explains how");
             return;
         }
         for (const Entry& b : binds_) {
             host_.print(line("bind " + b.key + " " + b.commands));
         }
         if (!host_.commands_allowed()) {
-            host_.print("(binds are idle: allow_debug_controls is off)");
+            host_.print("(these keys do nothing while allow_debug_controls is 0)");
         }
         return;
     }
@@ -215,7 +213,7 @@ void ConsoleBinds::command_bind(std::string_view arg) {
     std::string_view key;
     std::string_view commands;
     if (!split_key(arg, &key, &commands)) {
-        host_.print(line("bind: no commands given for " + std::string(arg)));
+        host_.print(line("bind " + std::string(arg) + ": what should the key run?"));
         usage();
         return;
     }
@@ -223,22 +221,22 @@ void ConsoleBinds::command_bind(std::string_view arg) {
         return;
     }
     save();
-    host_.print(line("bound " + std::string(key) + " to " + std::string(commands)));
+    host_.print(line(std::string(key) + " runs: " + std::string(commands)));
 }
 
 void ConsoleBinds::command_unbind(std::string_view arg) {
     if (arg.empty()) {
-        host_.print("unbind <key>   (unbindall clears every bind)");
+        host_.print("unbind <key> frees a key; unbindall frees every one");
         return;
     }
     const int scancode = host_.scancode_of(arg);
     const int at = scancode != 0 ? find(scancode) : -1;
     if (at < 0) {
-        host_.print(line("unbind: nothing bound to " + std::string(arg)));
+        host_.print(line(std::string(arg) + " runs nothing"));
         return;
     }
     const Entry& gone = binds_[static_cast<std::size_t>(at)];
-    host_.print(line("unbound " + gone.key + " (was " + gone.commands + ")"));
+    host_.print(line(gone.key + " is free again (it ran: " + gone.commands + ")"));
     binds_.erase(binds_.begin() + at);
     save();
 }
@@ -247,7 +245,7 @@ void ConsoleBinds::command_unbind_all() {
     const std::size_t count = binds_.size();
     binds_.clear();
     save();
-    host_.print("cleared " + std::to_string(count) + (count == 1 ? " bind" : " binds"));
+    host_.print(std::to_string(count) + (count == 1 ? " key freed" : " keys freed"));
 }
 
 void ConsoleBinds::load_config_line(std::string_view rest) {

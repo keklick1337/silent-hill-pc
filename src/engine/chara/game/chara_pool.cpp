@@ -38,7 +38,7 @@
 #include "render/geometry/oversized_models.h"
 
 extern "C" {
-unsigned char g_PcNpcDebugSpawned[sh::entities::kNpcSlotCount];
+unsigned char g_spawnedFromConsole[sh::entities::kNpcSlotCount];
 unsigned char g_PcNpcSpawnAi[sh::entities::kNpcSlotCount];
 }
 
@@ -240,8 +240,8 @@ public:
         }
 
         if (!link::chara_model_loaded(model) || link::anim_slot(pool_slot).header == nullptr) {
-            SH_DBG("[POOL] chara %d load FAILED (model=%d anm=%p)", id, link::chara_model_loaded(model) ? 1 : 0,
-                   link::anim_slot(pool_slot).header);
+            SH_LOG_DEBUG(SPAWN, "character type %d did not load (model %d, animations %p)", id,
+                         link::chara_model_loaded(model) ? 1 : 0, link::anim_slot(pool_slot).header);
             // Undo a half registration so the spawn gates report not ready instead of offering an invisible spawn;
             // the next map load retries.
             if (link::anim_index(id) == pool_slot) {
@@ -320,12 +320,12 @@ private:
 
 extern "C" {
 
-void Pc_NpcDebugSpawnClearAll(void) {
-    std::memset(g_PcNpcDebugSpawned, 0, sizeof(g_PcNpcDebugSpawned));
+void ShSpawn_ClearConsoleSpawns(void) {
+    std::memset(g_spawnedFromConsole, 0, sizeof(g_spawnedFromConsole));
     std::memset(g_PcNpcSpawnAi, 0, sizeof(g_PcNpcSpawnAi));
 }
 
-int Pc_CharaPool_IsPoolModel(int charaId) {
+int ShCharaPool_IsPoolModel(int charaId) {
     if (charaId < 0 || charaId >= ids::kMaxTypes) {
         return 0;
     }

@@ -17,16 +17,16 @@
 
 extern "C" {
 // Console overrides (`fl`, `wl`), defined with the map light machine.
-extern int g_PcFlashlightColorActive, g_PcWorldLightColorActive;
-extern unsigned char g_PcFlashlightColorR, g_PcFlashlightColorG, g_PcFlashlightColorB;
-extern unsigned char g_PcWorldLightColorR, g_PcWorldLightColorG, g_PcWorldLightColorB;
+extern int g_flashlightTintOn, g_worldLightTintOn;
+extern unsigned char g_flashlightTintR, g_flashlightTintG, g_flashlightTintB;
+extern unsigned char g_worldLightTintR, g_worldLightTintG, g_worldLightTintB;
 // The first-person view: the flashlight follows the eye; the shadow map keeps the real light.
 extern int g_PcAltCamApplied;
-extern sh::world::Vec3i32 g_PcFpsViewFwd;
-extern sh::world::Vec3i32 g_PcFpsEyePos;
-extern sh::world::Vec3i32 g_PcFlashlightShadowWorld;
+extern sh::world::Vec3i32 g_firstPersonViewForward;
+extern sh::world::Vec3i32 g_firstPersonEye;
+extern sh::world::Vec3i32 g_flashlightShadowsWorld;
 // A script owns the scene (cutscene camera): the game's own light stays.
-int Pc_ScriptOwnsScene(void);
+int ShScript_OwnsScene(void);
 // The water effect starts over (the effect's own bridge).
 void shLensFlareInit(void);
 }
@@ -50,10 +50,8 @@ void world_env_init() {
 
 void frame_light_set(std::uint8_t mode, std::int32_t ambient, std::uint8_t cap, std::int32_t tint_r,
                      std::int32_t tint_g, std::int32_t tint_b, std::int32_t brightness) {
-    const ColorScale light{g_PcFlashlightColorActive != 0, g_PcFlashlightColorR, g_PcFlashlightColorG,
-                           g_PcFlashlightColorB};
-    const ColorScale world{g_PcWorldLightColorActive != 0, g_PcWorldLightColorR, g_PcWorldLightColorG,
-                           g_PcWorldLightColorB};
+    const ColorScale light{g_flashlightTintOn != 0, g_flashlightTintR, g_flashlightTintG, g_flashlightTintB};
+    const ColorScale world{g_worldLightTintOn != 0, g_worldLightTintR, g_worldLightTintG, g_worldLightTintB};
     atmosphere().set_lighting(mode, ambient, cap, {tint_r, tint_g, tint_b}, brightness, light, world);
 }
 
@@ -86,12 +84,12 @@ void point_light_set(std::int32_t intensity, std::int16_t lens_flare, void* dire
     // owning the scene keeps the game's own light; the dark Cybil scenes went black otherwise).
     const int fps_view = sh::input::camera_styles().first_person() && g_PcAltCamApplied;
     sh::render::flashlight().fps_mode = fps_view;
-    g_PcFlashlightShadowWorld = position;
+    g_flashlightShadowsWorld = position;
     if (fps_view && sh::game::session().system.environment.flashlight_on) {
-        direction.x = static_cast<std::int16_t>(g_PcFpsViewFwd.x);
-        direction.y = static_cast<std::int16_t>(g_PcFpsViewFwd.y);
-        direction.z = static_cast<std::int16_t>(g_PcFpsViewFwd.z);
-        position = g_PcFpsEyePos;
+        direction.x = static_cast<std::int16_t>(g_firstPersonViewForward.x);
+        direction.y = static_cast<std::int16_t>(g_firstPersonViewForward.y);
+        direction.z = static_cast<std::int16_t>(g_firstPersonViewForward.z);
+        position = g_firstPersonEye;
     }
 
     Vec3s16 angles = state.light_angles;
@@ -127,10 +125,10 @@ void load_model_light_registers(const sw::ModelFrame& frame) {
 extern "C" {
 
 std::int32_t Pc_FogFarDist(void) {
-    return sw::atmosphere().fog_cull_distance(g_PcConfig.culling != 0, g_PcConfig.fogStrength);
+    return sw::atmosphere().fog_cull_distance(sh::config::settings().culling != 0, sh::config::settings().fogStrength);
 }
 
-int Pc_BloodFogKeep(std::int32_t z) { return sw::atmosphere().fog_keep(z); }
+int ShFog_KeepBloodTint(std::int32_t z) { return sw::atmosphere().fog_keep(z); }
 
 std::int32_t WorldEnv_LightIntensityGet(sw::Vec3s16* angles) {
     const sw::AtmosphereState& s = sw::atmosphere().state();

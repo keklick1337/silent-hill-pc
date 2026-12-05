@@ -24,10 +24,10 @@
 
 // Set every frame the pickup model is on screen: the main loop brackets the scene with the item depth and releases the
 // frozen frame when the pickup ends.
-int g_PcPickupItemActive = 0;
+int g_pickupShowing = 0;
 // Set every frame a full-screen puzzle draws its models on the stage in the world (the map5_s01 lock): the main loop
 // gives the scene the item depth like the pickup's.
-int g_PcPuzzleItemDepth = 0;
+int g_puzzleItemDepth = 0;
 
 // The screen's 2D parts and the results text.
 extern "C" {
@@ -205,7 +205,7 @@ std::int32_t Gfx_PickupItemAnimate(int item) {
     // loop clears them).
     sh::game::session().system.process.music_status |= sh::game::music_status::kPause;
     sh::render::feedback_control().present_last_frame = 1;
-    g_PcPickupItemActive = 1;
+    g_pickupShowing = 1;
 
     inv::StagePlace& p = stage.place(inv::kPickupModel);
     p.frame.local.t[0] = 0;

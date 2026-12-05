@@ -289,7 +289,7 @@ All fonts are data: `gamedata/font/` and a mod's `font/`.
 
 - **Glyphs of the game font.** A sheet `font/glyphs/<name>.glyphs` draws a character in a 12×16 cell in the game's style (the format is in [Glyph sheets](#glyph-sheets) below; the game's own sheets in `gamedata/font/glyphs/` are examples). Use it to add a few signs or redraw letters. A mod's sheets go over the game's in load order.
 - **A font for a whole script.** A TrueType or OpenType file in `font/` (`.ttf`, `.otf`, `.ttc`), or a bitmap `.shbf`, draws the characters the game font lacks. It is asked before the font families of the language, before the fonts of `gamedata/font/` and before system fonts. Characters the game font has stay the game's.
-- Without a fitting font a character is drawn as a fallback box and the log says `[FONT] no font has U+XXXX ...`. The console command `langcheck` prints the languages found and which font draws their letters.
+- Without a fitting font a character is drawn as a fallback box and the log says `[FONT] no font has U+XXXX ...`. The console command `textcheck` prints the languages found and which font draws their letters.
 - The font's license is the mod author's business: ship only a font you may distribute.
 
 ### Glyph sheets

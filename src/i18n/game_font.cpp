@@ -25,7 +25,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
-extern "C" const char* PcPort_GetGameDataPath(void);
+extern "C" const char* ShGameData_Path(void);
 
 namespace sh::i18n {
 namespace {
@@ -210,7 +210,7 @@ struct GameFont::Impl {
             // The import holds the disc's letters; the rest of the font is data of the game.
             cells = fnt::disc_part(base);
             disc_backed = cells.disc_cells > 0;
-            const fs::path dir = fs::path(PcPort_GetGameDataPath()) / "font";
+            const fs::path dir = fs::path(ShGameData_Path()) / "font";
             auto sheets = fnt::read_sheets(dir);
             if (!sheets) {
                 SH_ERR("[FONT] %s", sheets.error().c_str());
@@ -339,7 +339,7 @@ struct GameFont::Impl {
             mod_faces += catalog.add_directory(dir, FontTier::Mod);
             add_bitmaps(dir, true);
         }
-        const fs::path game = fs::path(PcPort_GetGameDataPath()) / "font";
+        const fs::path game = fs::path(ShGameData_Path()) / "font";
         const std::size_t game_faces = catalog.add_directory(game, FontTier::GameData);
         add_bitmaps(game, false);
         std::size_t system_faces = 0;
@@ -691,7 +691,7 @@ GameFont& GameFont::get() {
 
 bool GameFont::active() {
     Impl& s = *impl_;
-    const char* gamedata = PcPort_GetGameDataPath();
+    const char* gamedata = ShGameData_Path();
     if (!s.tried && gamedata != nullptr && *gamedata != '\0') {
         s.tried = true;
         s.loaded = s.load_cells();

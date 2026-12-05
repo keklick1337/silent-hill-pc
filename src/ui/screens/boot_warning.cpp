@@ -15,7 +15,7 @@
 #include "engine/screens/warning_layout.h"
 #include "input/pad.h"
 
-extern "C" const char* PcPort_GetGameDataPath(void);
+extern "C" const char* ShGameData_Path(void);
 // The keys as the input system last read them; null before it started.
 extern "C" const unsigned char* g_sdlKeyboardState;
 
@@ -31,7 +31,7 @@ const sc::WarningLayout& layout() {
         char mods_dir[1024];
         std::string source;
         PcPaths_ExeFile(mods_dir, sizeof(mods_dir), "mods");
-        sh::Result<sc::WarningLayout> read = sc::load_warning_layout(PcPort_GetGameDataPath(), mods_dir, &source);
+        sh::Result<sc::WarningLayout> read = sc::load_warning_layout(ShGameData_Path(), mods_dir, &source);
         if (!read) {
             SH_LOG_INFO(GAME, "warning screen layout: %s - built-in layout used", read.error().c_str());
             return sc::WarningLayout{};
@@ -94,7 +94,7 @@ void draw_picture() {
 }  // namespace
 
 void play_boot_warning() {
-    if (g_PcConfig.skipIntros != 0) {
+    if (sh::config::settings().skipIntros != 0) {
         return;
     }
 

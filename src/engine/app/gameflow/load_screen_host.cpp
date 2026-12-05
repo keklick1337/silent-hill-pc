@@ -41,7 +41,7 @@ using ClipInfo = sh::entities::ClipRecord;
 }  // namespace
 
 extern "C" {
-const char* PcPort_GetGameDataPath(void);
+const char* ShGameData_Path(void);
 
 void Gfx_MapEffectsAssign(void);
 void Map_WeatherEnvironmentSet(std::int8_t environment, std::uint32_t lightRequest);
@@ -80,7 +80,7 @@ const sh::gameflow::LoadScreenParams& params() {
             std::vector<std::string> warnings;
             std::string source;
             const sh::Result<std::string> text =
-                sh::gameflow::read_config_file(PcPort_GetGameDataPath(), mods, "load_screen.json", &source, warnings);
+                sh::gameflow::read_config_file(ShGameData_Path(), mods, "load_screen.json", &source, warnings);
             if (text) {
                 const sh::Result<sh::gameflow::LoadScreenParams> parsed =
                     sh::gameflow::LoadScreenParams::parse(text.value());

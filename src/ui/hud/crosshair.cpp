@@ -28,7 +28,7 @@ void draw_crosshair() {
     const bool first_person = style == sh::input::CameraStyle::FirstPerson;
 
     CrosshairView view;
-    view.enabled = g_PcConfig.crosshair != 0;
+    view.enabled = sh::config::settings().crosshair != 0;
     view.aimed_camera = third_person || first_person;
     if (!view.enabled || !view.aimed_camera) {
         return;
@@ -38,8 +38,8 @@ void draw_crosshair() {
         return;
     }
     view.aiming = gs::player_aiming();
-    view.only_while_aiming = g_PcConfig.crosshairFpsAimOnly != 0;
-    view.hide_without_gun = g_PcConfig.crosshairHideMelee != 0;
+    view.only_while_aiming = sh::config::settings().crosshairFpsAimOnly != 0;
+    view.hide_without_gun = sh::config::settings().crosshairHideMelee != 0;
     // The attacks of the guns come after those of the melee weapons and the bare hands.
     view.gun_in_hand = gs::player_weapon_attack() >= gs::kFirstGunAttack;
     if (!crosshair_visible(view)) {
@@ -48,8 +48,9 @@ void draw_crosshair() {
 
     // First person aims down the view itself: no drop.
     // On a touch screen the mark grows with the on-screen controls (touch_scale).
-    const float size = g_PcConfig.crosshairSize * (Pc_Touch_Active() != 0 ? g_PcConfig.touchScale : 1.0f);
-    const CrosshairShape shape(g_PcConfig.crosshairStyle, size, third_person ? kThirdPersonDrop : 0);
+    const float size =
+        sh::config::settings().crosshairSize * (ShTouch_Active() != 0 ? sh::config::settings().touchScale : 1.0f);
+    const CrosshairShape shape(sh::config::settings().crosshairStyle, size, third_person ? kThirdPersonDrop : 0);
     gs::OverlayQuad quads[CrosshairShape::kMaxQuads];
     for (int i = 0; i < shape.count(); i++) {
         for (int corner = 0; corner < 4; corner++) {

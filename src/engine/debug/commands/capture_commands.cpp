@@ -16,9 +16,12 @@
 #include "render/gpu/renderer.h"
 #include "render/gpu/split_renderer.h"
 #include "render/gpu/targets.h"
+#include "render/overlay/overlay.h"
 
 #include <SDL3/SDL_timer.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <utility>
@@ -98,16 +101,82 @@ ShotSequence& shot_sequence() {
     return sequence;
 }
 
-RunFn shot_command(bool whole_window) {
-    return [whole_window](Context& ctx, const Args& args) {
-        say_text(ctx, save_screenshot(args.joined(0), whole_window));
+// The overlay of the last presented frame painted over a window-sized picture on the CPU, as the present step blends
+// it: the console, the debug menu, the free camera's card. Its quads are axis-aligned, so every triangle is filled
+// with its texture sampled at the nearest texel.
+void paint_overlay(FrameImage& image) {
+    sh::overlay::Overlay& overlay = sh::overlay::overlay();
+    const sh::overlay::DrawList& list = overlay.list();
+    const std::vector<sh::overlay::Vertex>& v = list.vertices();
+    for (const sh::overlay::Batch& batch : list.batches()) {
+        const sh::overlay::TextureStore::Texture* tex =
+            batch.texture != 0 ? overlay.textures().find(batch.texture) : nullptr;
+        for (std::uint32_t t = batch.first; t + 2 < batch.first + batch.count; t += 3) {
+            const sh::overlay::Vertex& a = v[t];
+            const sh::overlay::Vertex& b = v[t + 1];
+            const sh::overlay::Vertex& c = v[t + 2];
+            const float area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+            if (area == 0.0f) continue;
+            int x0 = static_cast<int>(std::floor(std::min({a.x, b.x, c.x})));
+            int x1 = static_cast<int>(std::ceil(std::max({a.x, b.x, c.x})));
+            int y0 = static_cast<int>(std::floor(std::min({a.y, b.y, c.y})));
+            int y1 = static_cast<int>(std::ceil(std::max({a.y, b.y, c.y})));
+            if (batch.scissored) {
+                x0 = std::max(x0, batch.scissor.x);
+                y0 = std::max(y0, batch.scissor.y);
+                x1 = std::min(x1, batch.scissor.x + batch.scissor.w);
+                y1 = std::min(y1, batch.scissor.y + batch.scissor.h);
+            }
+            x0 = std::max(x0, 0);
+            y0 = std::max(y0, 0);
+            x1 = std::min(x1, image.width);
+            y1 = std::min(y1, image.height);
+            for (int y = y0; y < y1; ++y) {
+                for (int x = x0; x < x1; ++x) {
+                    const float px = static_cast<float>(x) + 0.5f, py = static_cast<float>(y) + 0.5f;
+                    const float wa = ((b.x - px) * (c.y - py) - (b.y - py) * (c.x - px)) / area;
+                    const float wb = ((c.x - px) * (a.y - py) - (c.y - py) * (a.x - px)) / area;
+                    const float wc = 1.0f - wa - wb;
+                    if (wa < 0.0f || wb < 0.0f || wc < 0.0f) continue;
+                    float r = (a.rgba[0] * wa + b.rgba[0] * wb + c.rgba[0] * wc) / 255.0f;
+                    float g = (a.rgba[1] * wa + b.rgba[1] * wb + c.rgba[1] * wc) / 255.0f;
+                    float bl = (a.rgba[2] * wa + b.rgba[2] * wb + c.rgba[2] * wc) / 255.0f;
+                    float al = (a.rgba[3] * wa + b.rgba[3] * wb + c.rgba[3] * wc) / 255.0f;
+                    if (tex != nullptr && tex->w > 0 && tex->h > 0 && !tex->pixels.empty()) {
+                        const float u = a.u * wa + b.u * wb + c.u * wc;
+                        const float tv = a.v * wa + b.v * wb + c.v * wc;
+                        const int tx = std::clamp(static_cast<int>(u * tex->w), 0, tex->w - 1);
+                        const int ty = std::clamp(static_cast<int>(tv * tex->h), 0, tex->h - 1);
+                        const std::size_t at = static_cast<std::size_t>(ty) * tex->w + tx;
+                        if (tex->format == sh::overlay::Format::Alpha8) {
+                            al *= tex->pixels[at] / 255.0f;
+                        } else {
+                            r *= tex->pixels[at * 4] / 255.0f;
+                            g *= tex->pixels[at * 4 + 1] / 255.0f;
+                            bl *= tex->pixels[at * 4 + 2] / 255.0f;
+                            al *= tex->pixels[at * 4 + 3] / 255.0f;
+                        }
+                    }
+                    std::uint8_t* dst = &image.rgba[(static_cast<std::size_t>(y) * image.width + x) * 4];
+                    dst[0] = static_cast<std::uint8_t>(dst[0] + (r * 255.0f - dst[0]) * al);
+                    dst[1] = static_cast<std::uint8_t>(dst[1] + (g * 255.0f - dst[1]) * al);
+                    dst[2] = static_cast<std::uint8_t>(dst[2] + (bl * 255.0f - dst[2]) * al);
+                }
+            }
+        }
+    }
+}
+
+RunFn shot_command(bool whole_window, bool with_overlay = false) {
+    return [whole_window, with_overlay](Context& ctx, const Args& args) {
+        say_text(ctx, save_screenshot(args.joined(0), whole_window, with_overlay));
         return done();
     };
 }
 
 }  // namespace
 
-std::string save_screenshot(const std::string& path, bool whole_window) {
+std::string save_screenshot(const std::string& path, bool whole_window, bool with_overlay) {
     FrameImage image;
     switch (grab_frame(image)) {
         case GrabFailure::NoFrame: return "shot: no frame to capture";
@@ -123,6 +192,7 @@ std::string save_screenshot(const std::string& path, bool whole_window) {
         renderer->targets().present_rect(&left, &top, &width, &height);
         image = place_in_window(image, window_w, window_h, left, top, width, height);
         if (image.empty()) return "shotwin: no window to capture";
+        if (with_overlay) paint_overlay(image);
     }
 
     const std::string file =
@@ -144,6 +214,9 @@ void register_capture_commands(Registry& registry) {
     add(registry, "shotwin", "system",
         "save a screenshot of the whole window (PNG): the frame where the present places it",
         {arg("file", ArgType::String, true, "output path")}, shot_command(true));
+    add(registry, "shotui", "system",
+        "save the whole window as the player sees it (PNG): the console, the debug menu and the cards included",
+        {arg("file", ArgType::String, true, "output path")}, shot_command(true, true));
 
     add(registry, "shotseq", "debug", "save every presented frame as <prefix>_NNN.png with a <prefix>.txt index",
         {arg("prefix", ArgType::String, false, "output path prefix"), arg("frames", ArgType::Int, false, "1..400")},

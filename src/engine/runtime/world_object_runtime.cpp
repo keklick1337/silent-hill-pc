@@ -24,7 +24,7 @@
 #include <fstream>
 #include <iterator>
 
-extern "C" const char* PcPort_GetGameDataPath(void);
+extern "C" const char* ShGameData_Path(void);
 
 namespace sh::world {
 
@@ -34,7 +34,7 @@ namespace {
 
 constexpr long long kSummaryEvery = 600;  // frames between the periodic world_objects_shadow summaries
 
-bool shadow_enabled() { return g_PcConfig.worldObjectsShadow != 0; }
+bool shadow_enabled() { return sh::config::settings().worldObjectsShadow != 0; }
 
 // The map's table registry and its overlay file, read once per map load when an object needs a disc pose.
 struct DiscSource {
@@ -46,7 +46,7 @@ struct DiscSource {
 void read_disc_source(const std::string& map, DiscSource& src) {
     src.read = true;
     const std::string relative = "maps/" + map + "/tables.json";
-    const std::optional<std::string> text = ShVfs_ReadDataJsonText(relative.c_str(), PcPort_GetGameDataPath());
+    const std::optional<std::string> text = ShVfs_ReadDataJsonText(relative.c_str(), ShGameData_Path());
     if (!text) {
         src.registry = Result<OverlayTableRegistry>::fail("no map tables registry");
         return;
@@ -55,7 +55,7 @@ void read_disc_source(const std::string& map, DiscSource& src) {
     if (!src.registry) {
         return;
     }
-    if (auto bytes = sh::convert::gamefiles::read_game_file(PcPort_GetGameDataPath(), src.registry.value().bin)) {
+    if (auto bytes = sh::convert::gamefiles::read_game_file(ShGameData_Path(), src.registry.value().bin)) {
         src.overlay = std::move(*bytes);
     }
 }
@@ -64,7 +64,7 @@ void read_disc_source(const std::string& map, DiscSource& src) {
 // the data does not have.
 std::string map_area(const std::string& map) {
     const std::string relative = "maps/" + map + "/overlay.json";
-    const std::optional<std::string> text = ShVfs_ReadDataJsonText(relative.c_str(), PcPort_GetGameDataPath());
+    const std::optional<std::string> text = ShVfs_ReadDataJsonText(relative.c_str(), ShGameData_Path());
     const auto doc = text ? sh::json::parse(*text) : Result<sh::json::Value>::fail("not read");
     if (!doc) {
         return {};
@@ -143,7 +143,7 @@ bool WorldObjectRuntime::load(std::string_view map) {
 
     const std::string relative = "maps/" + map_ + "/world_objects.json";
     // Base + every active mod's patch (objects by "name"), in load order.
-    const std::optional<std::string> text = ShVfs_ReadDataJsonText(relative.c_str(), PcPort_GetGameDataPath());
+    const std::optional<std::string> text = ShVfs_ReadDataJsonText(relative.c_str(), ShGameData_Path());
     Result<WorldObjectTable> loaded =
         text ? parse_world_objects(*text) : Result<WorldObjectTable>::fail("cannot open " + relative);
     if (!loaded) {
@@ -257,7 +257,7 @@ std::vector<std::size_t> WorldObjectRuntime::update_and_select() {
     }
     // near_pickup_draw (not in the original, off by default): pickups also drawn from the next cell.
     WorldObjectNear near;
-    if (g_PcConfig.nearPickupDraw != 0) {
+    if (sh::config::settings().nearPickupDraw != 0) {
         near = [](const WorldObjectDef&, const std::array<std::int32_t, 3>& position) {
             return gs::common_pickup_in_range(position);
         };

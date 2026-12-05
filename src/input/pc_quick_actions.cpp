@@ -17,14 +17,14 @@
 
 extern "C" {
 extern const unsigned char* g_sdlKeyboardState;
-extern int g_DebugThirdPersonCam;
+extern int g_thirdPersonCameraOn;
 extern int g_PcDebugMenuActive;
-int Pc_ConsoleIsOpen(void);
+int ShConsole_IsOpen(void);
 }
 
-int g_PcQuickTurnRequest = 0;
-int g_PcRearLookActive = 0;
-int g_PcQuickWeaponsEnabled = 0;
+int g_quickTurnRequested = 0;
+int g_rearLookOn = 0;
+int g_quickWeaponsOn = 0;
 
 namespace {
 
@@ -73,9 +73,9 @@ struct Binds {
 Binds& binds(int scheme) {
     static Binds s_binds[2];
     static int s_gen = -1;
-    if (s_gen != g_PcBindsGen) {
-        s_gen = g_PcBindsGen;
-        const ControlScheme* sc[2] = {&g_PcConfig.classic, &g_PcConfig.altcam};
+    if (s_gen != g_bindsGeneration) {
+        s_gen = g_bindsGeneration;
+        const ControlScheme* sc[2] = {&sh::config::settings().classic, &sh::config::settings().altcam};
         const auto lookup = [](const std::string& name) {
             return sh::input::lookup_controller_bind(name.c_str(), SDL_GAMEPAD_BUTTON_INVALID);
         };
@@ -171,21 +171,21 @@ int Pc_ReloadRequestGet(void) { return sh::items::quick_actions().reload_request
 void Pc_ReloadRequestSet(int onOff) { sh::items::quick_actions().set_reload_requested(onOff != 0); }
 
 // Off, the reload button is the only way to reload; a touchscreen has none, so it keeps the dry-fire reload.
-int Pc_AutoReloadEnabled(void) {
-    if (Pc_Touch_Active()) {
+int ShWeapons_AutoReloadOn(void) {
+    if (ShTouch_Active()) {
         return 1;
     }
-    return g_PcConfig.autoReload != 0;
+    return sh::config::settings().autoReload != 0;
 }
 
 int Pc_EquipOwnedWeapon(int invItemId) {
     return sh::items::quick_actions().equip_owned(invItemId, sh::items::game_quick_actions_host()) ? 1 : 0;
 }
 
-void Pc_ExtraActionsUpdate(void) {
+void ShActions_UpdateExtra(void) {
     static bool s_watch = false;
     ++s_inputFrame;
-    const int scheme = g_DebugThirdPersonCam ? 1 : 0;
+    const int scheme = g_thirdPersonCameraOn ? 1 : 0;
     step_pad_binds(scheme);
     const Binds& b = binds(scheme);
 
@@ -211,15 +211,15 @@ void Pc_ExtraActionsUpdate(void) {
     sh::items::quick_actions().frame(p, sh::items::game_quick_actions_host());
 }
 
-void Pc_RearLookUpdate(void) {
-    const int scheme = g_DebugThirdPersonCam ? 1 : 0;
+void ShRearLook_Update(void) {
+    const int scheme = g_thirdPersonCameraOn ? 1 : 0;
     const Binds& b = binds(scheme);
     const bool* keys = SDL_GetKeyboardState(nullptr);
     const bool held =
         (keys != nullptr && b.rear_look != SDL_SCANCODE_UNKNOWN && keys[b.rear_look]) || b.pad.held(kPadRearLook);
     // TPS only (not first person, not classic), gameplay only; cleared otherwise so it never latches.
-    g_PcRearLookActive = (held && g_DebugThirdPersonCam && !sh::input::camera_styles().first_person() && in_gameplay() && !Pc_ConsoleIsOpen() &&
-                          !g_PcDebugMenuActive)
-                             ? 1
-                             : 0;
+    g_rearLookOn = (held && g_thirdPersonCameraOn && !sh::input::camera_styles().first_person() && in_gameplay() &&
+                    !ShConsole_IsOpen() && !g_PcDebugMenuActive)
+                       ? 1
+                       : 0;
 }

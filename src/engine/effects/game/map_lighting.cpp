@@ -38,10 +38,10 @@ void WorldGfx_HandEffectDraw(void);
 
 // Console colour overrides (`fl`/`flashlight`, `wl`/`worldlight`): each channel scales the map's light colour and
 // the world tint.
-int g_PcFlashlightColorActive = 0;
-unsigned char g_PcFlashlightColorR = 255, g_PcFlashlightColorG = 255, g_PcFlashlightColorB = 255;
-int g_PcWorldLightColorActive = 0;
-unsigned char g_PcWorldLightColorR = 255, g_PcWorldLightColorG = 255, g_PcWorldLightColorB = 255;
+int g_flashlightTintOn = 0;
+unsigned char g_flashlightTintR = 255, g_flashlightTintG = 255, g_flashlightTintB = 255;
+int g_worldLightTintOn = 0;
+unsigned char g_worldLightTintR = 255, g_worldLightTintG = 255, g_worldLightTintB = 255;
 }
 
 namespace sh::effects {
@@ -205,13 +205,10 @@ void MapLighting::update() {
 
 void MapLighting::apply_to_atmosphere(const sg::EnvironmentState& state) {
     const sg::EnvironmentPreset& p = state.preset;
-    const std::int32_t brightness =
-        sw::world_brightness(state.brightness_intensity, sg::session().game.settings.brightness,
-                             g_PcConfig.brightnessLevelBias);
-    const sw::ColorScale light{g_PcFlashlightColorActive != 0, g_PcFlashlightColorR, g_PcFlashlightColorG,
-                               g_PcFlashlightColorB};
-    const sw::ColorScale world{g_PcWorldLightColorActive != 0, g_PcWorldLightColorR, g_PcWorldLightColorG,
-                               g_PcWorldLightColorB};
+    const std::int32_t brightness = sw::world_brightness(
+        state.brightness_intensity, sg::session().game.settings.brightness, sh::config::settings().brightnessLevelBias);
+    const sw::ColorScale light{g_flashlightTintOn != 0, g_flashlightTintR, g_flashlightTintG, g_flashlightTintB};
+    const sw::ColorScale world{g_worldLightTintOn != 0, g_worldLightTintR, g_worldLightTintG, g_worldLightTintB};
     sw::WorldAtmosphere& atm = sw::atmosphere();
     atm.set_lighting(p.light_mode, p.world_light_intensity, p.light_level_max,
                      {p.world_tint[0], p.world_tint[1], p.world_tint[2]}, brightness, light, world);
@@ -238,8 +235,7 @@ const LightRig& flashlight_rig() { return config().flashlight; }
 
 std::array<std::int16_t, 3> flashlight_room_color() {
     const sg::EnvironmentPreset& p = sg::session().system.environment.transition[1].preset;
-    const sw::ColorScale light{g_PcFlashlightColorActive != 0, g_PcFlashlightColorR, g_PcFlashlightColorG,
-                               g_PcFlashlightColorB};
+    const sw::ColorScale light{g_flashlightTintOn != 0, g_flashlightTintR, g_flashlightTintG, g_flashlightTintB};
     const sw::LightSetup s = sw::light_setup(p.light_mode, p.world_light_intensity, p.light_level_max,
                                              {p.world_tint[0], p.world_tint[1], p.world_tint[2]}, 0, light, {});
     return {s.light_color[0], s.light_color[1], s.light_color[2]};

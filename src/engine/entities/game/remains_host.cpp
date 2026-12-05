@@ -272,7 +272,7 @@ void remove_all_statues(State& s) {
 
 RemainsStore& store() { return state().store; }
 
-bool enabled() { return g_PcConfig.persistentRemains != 0; }
+bool enabled() { return sh::config::settings().persistentRemains != 0; }
 
 bool is_statue(int slot) {
     return slot >= 0 && slot < kSlotCount && state().statues[static_cast<std::size_t>(slot)].has_value();
@@ -359,9 +359,9 @@ void room_entered() {
     for (const BloodStain* stain : order) {
         place_stain(s, *stain);
     }
-    SH_DBG("[REMAINS] room %d of %s: %d body(ies) and %d pool(s) stored for the map, %d pool(s) laid here",
-           gs::save_room(), s.map.c_str(), static_cast<int>(here->corpses.size()),
-           static_cast<int>(here->stains.size()), static_cast<int>(s.placed.size()));
+    SH_NOTE("[REMAINS] room %d of %s: %d body(ies) and %d pool(s) stored for the map, %d pool(s) laid here",
+            gs::save_room(), s.map.c_str(), static_cast<int>(here->corpses.size()),
+            static_cast<int>(here->stains.size()), static_cast<int>(s.placed.size()));
 }
 
 void session_reset() {

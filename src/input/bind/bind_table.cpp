@@ -160,11 +160,11 @@ void BindTable::set(int row_index, BindColumn column, std::string_view new_value
     }
     const std::string stored = store_.value(key, scheme_).value_or(std::string());
     if (store_.save_action(key, scheme_)) {
-        SH_DBG("[BINDS] %s (%s) = %s", key.c_str(), scheme_name(scheme_), stored.c_str());
+        SH_NOTE("[BINDS] %s (%s) = %s", key.c_str(), scheme_name(scheme_), stored.c_str());
     } else {
         const BindLine line{config_key(key), stored};
         store_.save_line(line);
-        SH_DBG("[BINDS] %s = %s", line.key.c_str(), line.value.c_str());
+        SH_NOTE("[BINDS] %s = %s", line.key.c_str(), line.value.c_str());
     }
     store_.changed();
 }
@@ -203,7 +203,8 @@ void BindTable::reset_scheme() {
     }
     store_.save_lines(lines);
     store_.actions_assigned();
-    SH_DBG("[BINDS] %s scheme reset to defaults (%d binds)", scheme_name(scheme_), static_cast<int>(lines.size()));
+    SH_LOG_DEBUG(INPUT, "%s keys back to their own (%d binds written)", scheme_name(scheme_),
+                 static_cast<int>(lines.size()));
     store_.changed();
 }
 

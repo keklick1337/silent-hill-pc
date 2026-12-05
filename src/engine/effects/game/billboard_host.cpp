@@ -35,9 +35,9 @@ extern "C" {
 float GR_LivePixelAspect(void);
 // Per-pixel flashlight switches and the cone the fragment shader reads.
 // The physical flashlight before a first-person eye takes over.
-extern sh::world::Vec3i32 g_PcFlashlightShadowWorld;
-int Pc_ScriptOwnsShot(void);
-int Pc_WholeMapDrawActive(void);
+extern sh::world::Vec3i32 g_flashlightShadowsWorld;
+int ShScript_OwnsShot(void);
+int ShWholeMap_DrawOn(void);
 std::int32_t Pc_FogFarDist(void);
 // The light set-ups the sprites are lit with (mesh_light.cpp, atmosphere_host.cpp) and the effects drawn here.
 void WorldEnv_RelLightPosCalc(sh::world::ModelFrame* frame, std::int32_t intensity, const void* rot, const void* pos);
@@ -112,11 +112,11 @@ std::int16_t overlay_half_height() {
 
 std::int16_t overlay_half_width() {
     const float hs = (sh::render::picture().world_h_scale > 0.01f) ? sh::render::picture().world_h_scale : 1.0f;
-    float halfW = (PcConfig_RenderHeight() > 0)
-                      ? (static_cast<float>(sh::game::session().game.screen_height) *
-                         static_cast<float>(PcConfig_RenderWidth()) / (2.0f * static_cast<float>(PcConfig_RenderHeight()))) *
-                            GR_LivePixelAspect() / hs
-                      : 160.0f;
+    float halfW = (sh::config::render_height() > 0) ? (static_cast<float>(sh::game::session().game.screen_height) *
+                                                       static_cast<float>(sh::config::render_width()) /
+                                                       (2.0f * static_cast<float>(sh::config::render_height()))) *
+                                                          GR_LivePixelAspect() / hs
+                                                    : 160.0f;
     if (halfW < 160.0f) halfW = 160.0f;
     return static_cast<std::int16_t>(halfW + 10.0f);
 }
@@ -150,9 +150,11 @@ extern "C" void Gfx_BillboardDraw(std::int32_t kind, std::int32_t posX, std::int
     const sw::AtmosphereState& air = sw::atmosphere().state();
 
     const std::int32_t scaledBase =
-        static_cast<std::int32_t>(0x79C * ((g_PcConfig.drawDistancePct <= 0) ? 100 : g_PcConfig.drawDistancePct) / 100)
+        static_cast<std::int32_t>(
+            0x79C * ((sh::config::settings().drawDistancePct <= 0) ? 100 : sh::config::settings().drawDistancePct) /
+            100)
         << (shift + 2);
-    const bool wholeMapDraw = Pc_WholeMapDrawActive() != 0;
+    const bool wholeMapDraw = ShWholeMap_DrawOn() != 0;
     const std::int32_t depthLimit =
         sw::billboard_depth_limit(scaledBase, air.fog_enabled != 0, Pc_FogFarDist(), wholeMapDraw);
     cam::Matrix toScreen = cam::world_screen_at(cam::camera_host().world_screen(), cam::Vec3{posX, posY, posZ});
@@ -355,13 +357,14 @@ extern "C" void Gfx_2dEffectsDraw(void) {
     // otherwise the glow-halo path below runs.
     const bool lit = roomLit.update(room_lit_raw());
     const int dimOn = sh::render::flashlight().per_pixel && env.flashlight_intensity != 0 &&
-                      (!Pc_ScriptOwnsShot() || light_on_player()) && lit;
+                      (!ShScript_OwnsShot() || light_on_player()) && lit;
 
     if (dimOn != prevDim && dimLogs < 40) {
         dimLogs++;
-        SH_DBG("[FLICKER] dim=%d master=%d flashlight=%d scripted=%d roomlit=%d raw=%d", dimOn,
-               sh::render::flashlight().per_pixel, static_cast<int>(env.flashlight_intensity), Pc_ScriptOwnsShot(),
-               static_cast<int>(lit), static_cast<int>(room_lit_raw()));
+        SH_LOG_DEBUG(RENDER,
+                     "sprite dimming %d: per-pixel light %d, flashlight %d, script shot %d, room lit %d (raw %d)",
+                     dimOn, sh::render::flashlight().per_pixel, static_cast<int>(env.flashlight_intensity),
+                     ShScript_OwnsShot(), static_cast<int>(lit), static_cast<int>(room_lit_raw()));
     }
     prevDim = dimOn;
 
@@ -370,7 +373,7 @@ extern "C" void Gfx_2dEffectsDraw(void) {
         // The physical flashlight, taken before the first-person eye override: the shadow lands where third person
         // shows it.
         show_beam({air.light_position.x, air.light_position.y, air.light_position.z},
-                  {g_PcFlashlightShadowWorld.x, g_PcFlashlightShadowWorld.y, g_PcFlashlightShadowWorld.z},
+                  {g_flashlightShadowsWorld.x, g_flashlightShadowsWorld.y, g_flashlightShadowsWorld.z},
                   {air.light_direction.x, air.light_direction.y, air.light_direction.z},
                   sg::transform_of(air.light_color).rot, static_cast<float>(env.flashlight_intensity) / 4096.0f);
     } else {

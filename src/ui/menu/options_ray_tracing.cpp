@@ -20,17 +20,17 @@ namespace {
 
 struct RayRow {
     const char* key;
-    int s_PcConfig::* config;
+    int sh::config::Settings::* config;
     int sh::render::GraphicsSettings::* live;
     bool needs_master;  // only with ray_tracing on
 };
 
 constexpr RayRow kRows[] = {
-    {"ray_tracing", &s_PcConfig::rayTracing, &sh::render::GraphicsSettings::ray_tracing, false},
-    {"rt_shadows", &s_PcConfig::rtShadows, &sh::render::GraphicsSettings::rt_shadows, true},
-    {"rt_reflections", &s_PcConfig::rtReflections, &sh::render::GraphicsSettings::rt_reflections, true},
-    {"rt_gi", &s_PcConfig::rtGi, &sh::render::GraphicsSettings::rt_gi, true},
-    {"rt_lights", &s_PcConfig::rtLights, &sh::render::GraphicsSettings::rt_lights, true},
+    {"ray_tracing", &sh::config::Settings::rayTracing, &sh::render::GraphicsSettings::ray_tracing, false},
+    {"rt_shadows", &sh::config::Settings::rtShadows, &sh::render::GraphicsSettings::rt_shadows, true},
+    {"rt_reflections", &sh::config::Settings::rtReflections, &sh::render::GraphicsSettings::rt_reflections, true},
+    {"rt_gi", &sh::config::Settings::rtGi, &sh::render::GraphicsSettings::rt_gi, true},
+    {"rt_lights", &sh::config::Settings::rtLights, &sh::render::GraphicsSettings::rt_lights, true},
 };
 
 sh::rhi::RayTracingSupport support() {
@@ -41,7 +41,7 @@ sh::rhi::RayTracingSupport support() {
 
 bool row_enabled(const RayRow& row) {
     if (support() != sh::rhi::RayTracingSupport::Available) return false;
-    return !row.needs_master || g_PcConfig.rayTracing != 0;
+    return !row.needs_master || sh::config::settings().rayTracing != 0;
 }
 
 }  // namespace
@@ -53,15 +53,15 @@ void Pc_OptionsRayTracing_Register(sh::menu::Registry& reg) {
         sh::menu::NativeSetting s;
         s.step = [row](int) {
             if (!row_enabled(row)) return;
-            const int v = (g_PcConfig.*row.config) ? 0 : 1;
-            g_PcConfig.*row.config = v;
+            const int v = (sh::config::settings().*row.config) ? 0 : 1;
+            sh::config::settings().*row.config = v;
             sh::render::graphics().*row.live = v;
             char text[4];
             std::snprintf(text, sizeof text, "%d", v);
-            PcConfig_SaveKeyValue(row.key, text);
+            sh::config::save_value(row.key, text);
         };
         s.text = [row]() -> std::string {
-            return (g_PcConfig.*row.config) && row_enabled(row) ? "ui.menu.on" : "ui.menu.off";
+            return (sh::config::settings().*row.config) && row_enabled(row) ? "ui.menu.on" : "ui.menu.off";
         };
         s.texts = []() { return std::vector<std::string>{"ui.menu.on", "ui.menu.off"}; };
         s.help = [row]() -> std::string {
@@ -73,7 +73,7 @@ void Pc_OptionsRayTracing_Register(sh::menu::Registry& reg) {
                 case sh::rhi::RayTracingSupport::Available:
                     break;
             }
-            if (row.needs_master && !g_PcConfig.rayTracing) return "ui.options.ray_tracing.needs_master";
+            if (row.needs_master && !sh::config::settings().rayTracing) return "ui.options.ray_tracing.needs_master";
             return "";
         };
         const std::string native = std::string("setting.") + row.key;

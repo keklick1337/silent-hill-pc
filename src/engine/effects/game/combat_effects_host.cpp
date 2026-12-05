@@ -17,7 +17,7 @@
 #include "engine/mods/data_reload.h"
 
 extern "C" {
-const char* PcPort_GetGameDataPath(void);
+const char* ShGameData_Path(void);
 }
 
 namespace fx = sh::effects;
@@ -31,8 +31,7 @@ const fx::CombatEffectParams* hosts::combat_params() {
         char mods[1024];
         PcPaths_ExeFile(mods, sizeof(mods), "mods");
         std::string source;
-        sh::Result<fx::CombatEffectParams> loaded =
-            fx::load_combat_effect_params(PcPort_GetGameDataPath(), mods, &source);
+        sh::Result<fx::CombatEffectParams> loaded = fx::load_combat_effect_params(ShGameData_Path(), mods, &source);
         if (loaded) {
             params.emplace(std::move(loaded.value()));
             SH_LOG("[FX] combat effects from %s", source.c_str());

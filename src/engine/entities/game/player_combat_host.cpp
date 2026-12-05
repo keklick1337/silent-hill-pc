@@ -26,7 +26,7 @@ int HarryAttack_Info(int attack, int* reach, int* hit_start, int* hit_length);
 void Player_WeaponModelStateSet(std::int32_t state, std::int8_t weapon_attack);
 bool Ray_CharaTraceQuery(sh::game::RayHit* trace, const std::int32_t* from, std::int32_t* offset, void* excluded);
 bool Ray_TraceQuery(sh::game::RayHit* trace, const std::int32_t* from, const std::int32_t* to);
-std::int32_t Pc_AimAssistFind(const std::int32_t* position, const std::int32_t* forward, std::int32_t range,
+std::int32_t ShAim_FindTarget(const std::int32_t* position, const std::int32_t* forward, std::int32_t range,
                               std::int32_t* aim_point);
 void Combat_WeaponEffectSpawn(std::int32_t weapon_attack, std::int16_t rot_y, std::int16_t rot_x,
                               sh::entities::BoneCoord* coord);
@@ -242,7 +242,7 @@ int call(std::string_view fn, const Args& a, long long* out, char* err, int errC
         const Vec pos = vec(a, 0);
         const Vec fwd = vec(a, 3);
         Vec aim{};
-        out[0] = Pc_AimAssistFind(pos.v, fwd.v, static_cast<std::int32_t>(a.integer(6)), aim.v);
+        out[0] = ShAim_FindTarget(pos.v, fwd.v, static_cast<std::int32_t>(a.integer(6)), aim.v);
         out[1] = aim.v[0], out[2] = aim.v[1], out[3] = aim.v[2];
         return 4;
     }

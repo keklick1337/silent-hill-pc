@@ -19,7 +19,7 @@
 #include <filesystem>
 #include <string>
 
-extern "C" const char* PcPort_GetGameDataPath(void);
+extern "C" const char* ShGameData_Path(void);
 
 namespace sh::app {
 
@@ -116,7 +116,7 @@ void prepare_shaders() {
     if (!w.fresh || w.done >= w.total) return;
     SH_LOG_INFO(RENDER, "preparing shaders: %u pipelines to build (the pipeline cache was rebuilt)", w.total);
     const Uint64 start = SDL_GetTicks();
-    kit::TextRaster raster(std::filesystem::path(PcPort_GetGameDataPath()) / "font");
+    kit::TextRaster raster(std::filesystem::path(ShGameData_Path()) / "font");
     const sh::i18n::Language& language = sh::i18n::language();
     const kit::TextFace face = kit::face_for(language.fonts, language.direction == sh::i18n::Direction::Rtl);
     Line line;

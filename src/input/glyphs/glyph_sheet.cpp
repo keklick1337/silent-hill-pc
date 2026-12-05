@@ -49,17 +49,17 @@ const char* register_sheet() {
     const std::optional<sh::formats::texture::RgbaImage> picture =
         sh::textures::read_picture("icons/input_glyphs.png", {file.data(), file.size()});
     if (!picture) {
-        return "atlas does not decode";
+        return "the button picture sheet is no readable PNG";
     }
     if (picture->width != kPictureWidth || picture->height != kPictureHeight) {
-        return "atlas is not 256x512";
+        return "the button picture sheet is not 256 by 512";
     }
     // Pixel art: point sampling, and pinned so that uploads to this part of video memory leave it alone.
     sh::textures::ReplacementStore& store = sh::textures::replacements();
     const sh::textures::PictureKey place{kGlyphSheetPageX, kPageY,          kPageWords, kPageRows,
                                          kGlyphSheetKeyX,  kGlyphSheetKeyY, kPageBits};
     if (!store.put(place, picture->pixels, kPictureWidth, kPictureHeight, true) || !store.pin(place, true)) {
-        return "atlas registration failed";
+        return "the button picture sheet could not be uploaded";
     }
     return nullptr;
 }
@@ -89,13 +89,13 @@ void GlyphSheet::load() {
     const char* why = register_sheet();
     ready_ = why == nullptr;
     if (ready_) {
-        SH_DBG("[GLYPHS] atlas registered");
+        SH_LOG_DEBUG(TEXTURE, "button pictures ready");
     } else {
-        SH_DBG("[GLYPHS] %s, drawing text", why);
+        SH_LOG_DEBUG(TEXTURE, "%s: buttons are named in text", why);
     }
 }
 
-GlyphSet GlyphSheet::chosen_set() const { return glyph_set_from(g_PcConfig.gamepadIcons); }
+GlyphSet GlyphSheet::chosen_set() const { return glyph_set_from(sh::config::settings().gamepadIcons); }
 
 GlyphSet GlyphSheet::active_set() {
     const GlyphSet chosen = chosen_set();
@@ -105,15 +105,16 @@ GlyphSet GlyphSheet::active_set() {
     const GlyphSet set = glyph_set_for(first_controller());
     if (static_cast<int>(set) != logged_auto_) {
         logged_auto_ = static_cast<int>(set);
-        SH_DBG("[GLYPHS] auto: %s", glyph_set_label(set));
+        SH_NOTE("[GLYPHS] auto: %s", glyph_set_label(set));
     }
     return set;
 }
 
 void GlyphSheet::step_chosen_set(int direction) {
     const int step = direction < 0 ? kGlyphSets - 1 : 1;
-    g_PcConfig.gamepadIcons = ((g_PcConfig.gamepadIcons % kGlyphSets + kGlyphSets) + step) % kGlyphSets;
-    PcConfig_SaveKeyValue("gamepad_icons", std::to_string(g_PcConfig.gamepadIcons).c_str());
+    sh::config::settings().gamepadIcons =
+        ((sh::config::settings().gamepadIcons % kGlyphSets + kGlyphSets) + step) % kGlyphSets;
+    sh::config::save_value("gamepad_icons", std::to_string(sh::config::settings().gamepadIcons).c_str());
 }
 
 GlyphSheet& glyph_sheet() {

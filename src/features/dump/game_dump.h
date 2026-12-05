@@ -23,7 +23,7 @@ struct Written {
 Result<Written> write(std::string_view note);
 
 // Queues the restore of dump `id`: its state.sav is loaded as soon as the game can load a save (at once in
-// gameplay; a line of -consolecmd at start waits for the map), then the player is put where dump.json says.
+// gameplay; a line of --console-script at start waits for the map), then the player is put where dump.json says.
 // Returns the dump's folder.
 Result<std::string> load(std::string_view id);
 

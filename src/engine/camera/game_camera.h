@@ -7,6 +7,9 @@
 
 #include "engine/camera/camera_rig.h"
 
+#include <string>
+#include <vector>
+
 namespace sh::camera {
 
 struct GameCamera {
@@ -25,5 +28,8 @@ struct GameCamera {
 // The motion defaults start as the built-in numbers of CameraConfig; the game sets those of the
 // loaded camera.json on the first use of the camera API.
 GameCamera& game_camera();
+
+// The shot of this frame as lines of text (also written to the log): the console's `camera`, the debug menu.
+std::vector<std::string> describe_shot();
 
 }  // namespace sh::camera

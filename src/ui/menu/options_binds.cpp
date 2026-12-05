@@ -48,10 +48,10 @@ const char* PcOpt_SettingText(const char* key);
 int PcOpt_SettingStep(const char* key, int dir);
 double PcOpt_SettingFraction(const char* key);
 void Pc_OptionsGame_Register(void);
-void Pc_Options_ResetToDefaults(void);
+void ShOptions_ResetToDefaults(void);
 // Provided by the controls quick-reference screen (src/ui/screens/pc_controls_ref.cpp).
 void Pc_ControlsRef_Open(void) __attribute__((weak));
-extern int g_PcQuickWeaponsEnabled;
+extern int g_quickWeaponsOn;
 }
 
 std::vector<std::string> PcOpt_SettingTexts(const char* key);
@@ -128,8 +128,7 @@ std::string style_label(int style)
 }
 
 // Where a grouped key lives in a config block (ints read as whole floats).
-int* int_field(s_PcConfig& c, std::string_view key)
-{
+int* int_field(sh::config::Settings& c, std::string_view key) {
     if (key == "native_resolution") return &c.nativeResolution;
     if (key == "scaling") return &c.scaling;
     if (key == "dithering") return &c.dithering;
@@ -169,8 +168,7 @@ int* int_field(s_PcConfig& c, std::string_view key)
     return nullptr;
 }
 
-float* float_field(s_PcConfig& c, std::string_view key)
-{
+float* float_field(sh::config::Settings& c, std::string_view key) {
     if (key == "post_process_intensity") return &c.postProcessIntensity;
     if (key == "flashlight_intensity") return &c.flashlightIntensity;
     if (key == "flashlight_size") return &c.flashlightSize;
@@ -181,8 +179,7 @@ float* float_field(s_PcConfig& c, std::string_view key)
     return nullptr;
 }
 
-float config_value(s_PcConfig& c, std::string_view key)
-{
+float config_value(sh::config::Settings& c, std::string_view key) {
     if (int* i = int_field(c, key)) return static_cast<float>(*i);
     if (float* f = float_field(c, key)) return *f;
     return 0.0f;
@@ -194,7 +191,7 @@ float current_value(std::string_view key)
     if (key == "use_pgxp") return sh::render::precise().enabled ? 1.0f : 0.0f;
     if (key == "post_process") return static_cast<float>(sh::render::graphics().post_process);
     if (key == "tonemap") return static_cast<float>(sh::render::graphics().tonemap);
-    return config_value(g_PcConfig, key);
+    return config_value(sh::config::settings(), key);
 }
 
 // Saved as config.cfg spells it: a number, or the name of a value for keys that take names.
@@ -207,23 +204,23 @@ void save_int(std::string_view key, int v)
     } else {
         std::snprintf(buf, sizeof(buf), "%.*s", static_cast<int>(name.size()), name.data());
     }
-    PcConfig_SaveKeyValue(std::string(key).c_str(), buf);
+    sh::config::save_value(std::string(key).c_str(), buf);
 }
 
 // False after a start of the upscaler failed (no tool beside the game): the row says so.
 bool g_upscale_available = true;
 
-// Sets one grouped key in g_PcConfig and in the renderer. persist = false leaves config.cfg to
+// Sets one grouped key in sh::config::settings() and in the renderer. persist = false leaves config.cfg to
 // the caller; the keys that go through pc_settings are saved either way, unless live_only.
 void apply_key(std::string_view key, float value, bool persist, bool live_only = false)
 {
     const int i = static_cast<int>(std::lround(value));
     const std::string k(key);
     if (key == "flashlight_mode") {
-        Pc_FlashlightModeApply(i, persist ? 1 : 0);
+        ShFlashlight_ApplyMode(i, persist ? 1 : 0);
         return;
     }
-    if (float* f = float_field(g_PcConfig, key)) {
+    if (float* f = float_field(sh::config::settings(), key)) {
         char buf[24];
         std::snprintf(buf, sizeof(buf), "%.2f", static_cast<double>(value));
         const std::string text(buf);
@@ -234,7 +231,7 @@ void apply_key(std::string_view key, float value, bool persist, bool live_only =
             } else {
                 sh::render::graphics().post_process_intensity = value;
             }
-            if (persist) PcConfig_SaveKeyValue(k.c_str(), buf);
+            if (persist) sh::config::save_value(k.c_str(), buf);
         } else {
             sh::ui::pc_settings::set_float(k, value, persist ? &text : nullptr);
         }
@@ -247,7 +244,7 @@ void apply_key(std::string_view key, float value, bool persist, bool live_only =
         sh::ui::pc_settings::set_int(k, i, !live_only);
         return;
     }
-    int* field = int_field(g_PcConfig, key);
+    int* field = int_field(sh::config::settings(), key);
     if (field == nullptr) {
         return;
     }
@@ -291,9 +288,9 @@ const pr::Getter& current_getter()
 
 int detect_preset()
 {
-    s_PcConfig copies[pr::kPresetCount];
+    sh::config::Settings copies[pr::kPresetCount];
     for (int p = 0; p < pr::kPresetCount; p++) {
-        copies[p] = g_PcConfig;
+        copies[p] = sh::config::settings();
         RenderPreset_Apply(p, &copies[p]);
     }
     return pr::detect_preset([&](int p, std::string_view key) { return config_value(copies[p], key); },
@@ -305,7 +302,7 @@ int detect_preset()
 // keep_resolution leaves native_resolution as it is (Reset to Defaults keeps the resolution).
 void apply_preset(int preset, bool keep_resolution)
 {
-    s_PcConfig target = g_PcConfig;
+    sh::config::Settings target = sh::config::settings();
     RenderPreset_Apply(preset, &target);
     // The look first, the preset's own keys over it: mobile keeps deband off under the Modern lighting, and a
     // preset the row could not read back afterwards could not be picked from the list either.
@@ -321,12 +318,13 @@ void apply_preset(int preset, bool keep_resolution)
             apply_key(key, v, false);
         }
     }
-    if (target.dithering != g_PcConfig.dithering || target.textureFilter != g_PcConfig.textureFilter) {
+    if (target.dithering != sh::config::settings().dithering ||
+        target.textureFilter != sh::config::settings().textureFilter) {
         // The Texture Filtering row's combined value: 1 = dither, n + 1 = filter n.
         sh::ui::pc_settings::set_int("texture_filter", target.dithering ? 1 : (target.textureFilter == 0 ? 0 : target.textureFilter + 1));
     }
-    g_PcConfig.graphicsPreset = preset;
-    PcConfig_SaveKeyValue("graphics_preset", RenderPreset_Name(preset));
+    sh::config::settings().graphicsPreset = preset;
+    sh::config::save_value("graphics_preset", RenderPreset_Name(preset));
 
     std::vector<const char*> keys;
     std::vector<std::string> names;
@@ -341,7 +339,7 @@ void apply_preset(int preset, bool keep_resolution)
     for (const char* k : kLegacyFlashlightKeys) {
         keys.push_back(k);
     }
-    PcConfig_RemoveKeys(keys.data(), static_cast<int>(keys.size()));
+    sh::config::remove_keys(keys.data(), static_cast<int>(keys.size()));
 }
 
 std::string preset_label(int preset)
@@ -428,7 +426,7 @@ void set_grain(float& field, float& live, const char* key, float v)
     live = v;
     char buf[24];
     std::snprintf(buf, sizeof(buf), "%.2f", static_cast<double>(v));
-    PcConfig_SaveKeyValue(key, buf);
+    sh::config::save_value(key, buf);
 }
 
 void register_grouped(sh::menu::Registry& reg)
@@ -485,44 +483,46 @@ void register_grouped(sh::menu::Registry& reg)
     // The shadow edge kernel: Low / Medium / High = shadow_filter 0 / 1 / 2 (2x2, 3x3, 5x5 texels).
     sh::menu::NativeSetting filter;
     filter.step = [](int dir) {
-        const int level = pr::step_choice(std::clamp(g_PcConfig.shadowFilter, 0, 2), 3, dir);
+        const int level = pr::step_choice(std::clamp(sh::config::settings().shadowFilter, 0, 2), 3, dir);
         apply_key("shadow_filter", static_cast<float>(level), true);
     };
     filter.text = []() {
         static const char* const kNames[] = {"low", "medium", "high"};
-        return value_label(kNames[std::clamp(g_PcConfig.shadowFilter, 0, 2)]);
+        return value_label(kNames[std::clamp(sh::config::settings().shadowFilter, 0, 2)]);
     };
     filter.texts = value_labels({"low", "medium", "high"});
     reg.native_setting("setting.shadow_filter", std::move(filter));
 
     // On adds the characters mirrored in the water under its surface (a preset key: enhanced and above).
     sh::menu::NativeSetting reflections;
-    reflections.step = [](int) { apply_key("water_reflections", g_PcConfig.waterReflections != 0 ? 0.0f : 1.0f, true); };
-    reflections.text = []() { return on_off(g_PcConfig.waterReflections != 0); };
+    reflections.step = [](int) {
+        apply_key("water_reflections", sh::config::settings().waterReflections != 0 ? 0.0f : 1.0f, true);
+    };
+    reflections.text = []() { return on_off(sh::config::settings().waterReflections != 0); };
     reflections.texts = on_off_labels();
     reg.native_setting("setting.water_reflections", std::move(reflections));
 
     // The dashes of light on the water (water.json glint_step off hole_bias per step): Fewer, Default, More, Most.
     sh::menu::NativeSetting glints;
     glints.step = [](int dir) {
-        const int v = pr::step_choice(std::clamp(g_PcConfig.waterGlints, -1, 2) + 1, 4, dir) - 1;
-        g_PcConfig.waterGlints = v;
+        const int v = pr::step_choice(std::clamp(sh::config::settings().waterGlints, -1, 2) + 1, 4, dir) - 1;
+        sh::config::settings().waterGlints = v;
         sh::render::graphics().water_glints = v;
         save_int("water_glints", v);
     };
-    glints.text = []() { return value_label(kGlintNames[std::clamp(g_PcConfig.waterGlints, -1, 2) + 1]); };
+    glints.text = []() { return value_label(kGlintNames[std::clamp(sh::config::settings().waterGlints, -1, 2) + 1]); };
     glints.texts = value_labels({kGlintNames[0], kGlintNames[1], kGlintNames[2], kGlintNames[3]});
     reg.native_setting("setting.water_glints", std::move(glints));
 
     // The size of the water's picture in steps of water.json size_step, -5..5 around Default.
     sh::menu::NativeSetting pattern;
     pattern.step = [](int dir) {
-        const int v = pr::step_choice(std::clamp(g_PcConfig.waterPatternSize, -5, 5) + 5, 11, dir) - 5;
-        g_PcConfig.waterPatternSize = v;
+        const int v = pr::step_choice(std::clamp(sh::config::settings().waterPatternSize, -5, 5) + 5, 11, dir) - 5;
+        sh::config::settings().waterPatternSize = v;
         sh::render::graphics().water_pattern_size = v;
         save_int("water_pattern_size", v);
     };
-    pattern.text = []() { return signed_step_label(g_PcConfig.waterPatternSize); };
+    pattern.text = []() { return signed_step_label(sh::config::settings().waterPatternSize); };
     pattern.texts = []() {
         std::vector<std::string> out;
         for (int v = -5; v <= 5; v++) out.push_back(signed_step_label(v));
@@ -534,22 +534,24 @@ void register_grouped(sh::menu::Registry& reg)
     // Cinematic screen filters.
     sh::menu::NativeSetting grain_size;
     grain_size.step = [](int dir) {
-        const int at = pr::step_choice(nearest_step(kGrainSizes, g_PcConfig.grainSize), 5, dir);
-        set_grain(g_PcConfig.grainSize, sh::render::graphics().grain_size, "grain_size", kGrainSizes[at]);
+        const int at = pr::step_choice(nearest_step(kGrainSizes, sh::config::settings().grainSize), 5, dir);
+        set_grain(sh::config::settings().grainSize, sh::render::graphics().grain_size, "grain_size", kGrainSizes[at]);
     };
-    grain_size.text = []() { return value_label(kGrainSizeNames[nearest_step(kGrainSizes, g_PcConfig.grainSize)]); };
+    grain_size.text = []() {
+        return value_label(kGrainSizeNames[nearest_step(kGrainSizes, sh::config::settings().grainSize)]);
+    };
     grain_size.texts = value_labels({kGrainSizeNames[0], kGrainSizeNames[1], kGrainSizeNames[2], kGrainSizeNames[3],
                                      kGrainSizeNames[4]});
     reg.native_setting("setting.grain_size", std::move(grain_size));
 
     sh::menu::NativeSetting grain_strength;
     grain_strength.step = [](int dir) {
-        const int at = pr::step_choice(nearest_step(kGrainStrengths, g_PcConfig.grainStrength), 4, dir);
-        set_grain(g_PcConfig.grainStrength, sh::render::graphics().grain_strength, "grain_strength",
+        const int at = pr::step_choice(nearest_step(kGrainStrengths, sh::config::settings().grainStrength), 4, dir);
+        set_grain(sh::config::settings().grainStrength, sh::render::graphics().grain_strength, "grain_strength",
                   kGrainStrengths[at]);
     };
     grain_strength.text = []() {
-        return value_label(kGrainStrengthNames[nearest_step(kGrainStrengths, g_PcConfig.grainStrength)]);
+        return value_label(kGrainStrengthNames[nearest_step(kGrainStrengths, sh::config::settings().grainStrength)]);
     };
     grain_strength.texts = value_labels(
         {kGrainStrengthNames[0], kGrainStrengthNames[1], kGrainStrengthNames[2], kGrainStrengthNames[3]});
@@ -558,13 +560,14 @@ void register_grouped(sh::menu::Registry& reg)
     // Scene resolution against the window, 50..200 % in steps of 25; above 100 % it is supersampling.
     sh::menu::NativeSetting scale;
     scale.step = [](int dir) {
-        const float v = std::clamp(std::round(g_PcConfig.renderScale * 4.0f) / 4.0f + (dir < 0 ? -0.25f : 0.25f),
-                                   kRenderScaleMin, kRenderScaleMax);
+        const float v =
+            std::clamp(std::round(sh::config::settings().renderScale * 4.0f) / 4.0f + (dir < 0 ? -0.25f : 0.25f),
+                       kRenderScaleMin, kRenderScaleMax);
         apply_key("render_scale", v, true);
     };
-    scale.text = []() { return std::to_string(std::lround(g_PcConfig.renderScale * 100.0f)) + "%"; };
+    scale.text = []() { return std::to_string(std::lround(sh::config::settings().renderScale * 100.0f)) + "%"; };
     scale.fraction = []() {
-        return (std::clamp(g_PcConfig.renderScale, kRenderScaleMin, kRenderScaleMax) - kRenderScaleMin) /
+        return (std::clamp(sh::config::settings().renderScale, kRenderScaleMin, kRenderScaleMax) - kRenderScaleMin) /
                static_cast<double>(kRenderScaleMax - kRenderScaleMin);
     };
     scale.texts = []() { return std::vector<std::string>{"50%", "200%"}; };
@@ -574,17 +577,17 @@ void register_grouped(sh::menu::Registry& reg)
     for (const char* key : {"flashlight_intensity", "flashlight_size"}) {
         sh::menu::NativeSetting beam;
         beam.step = [key](int dir) {
-            const float now = config_value(g_PcConfig, key);
+            const float now = config_value(sh::config::settings(), key);
             const float v = std::clamp(std::round((now + (dir < 0 ? -0.1f : 0.1f)) * 20.0f) / 20.0f, kBeamMin, kBeamMax);
             apply_key(key, v, true);
         };
         beam.text = [key]() {
             char buf[16];
-            std::snprintf(buf, sizeof(buf), "%.2f", static_cast<double>(config_value(g_PcConfig, key)));
+            std::snprintf(buf, sizeof(buf), "%.2f", static_cast<double>(config_value(sh::config::settings(), key)));
             return std::string(buf);
         };
         beam.fraction = [key]() {
-            return (std::clamp(config_value(g_PcConfig, key), kBeamMin, kBeamMax) - kBeamMin) /
+            return (std::clamp(config_value(sh::config::settings(), key), kBeamMin, kBeamMax) - kBeamMin) /
                    static_cast<double>(kBeamMax - kBeamMin);
         };
         beam.texts = []() { return std::vector<std::string>{"0.50", "3.00"}; };
@@ -595,11 +598,12 @@ void register_grouped(sh::menu::Registry& reg)
     // Shown in the order Smooth, Original, Off (config values 2, 1, 0).
     sh::menu::NativeSetting trail;
     trail.step = [](int dir) {
-        const int shown = 2 - std::clamp(g_PcConfig.loadScreenTrail, 0, 2);
+        const int shown = 2 - std::clamp(sh::config::settings().loadScreenTrail, 0, 2);
         apply_key("load_screen_trail", static_cast<float>(2 - pr::step_choice(shown, 3, dir)), true);
     };
     trail.text = []() {
-        const std::string_view name = pr::value_name("load_screen_trail", std::clamp(g_PcConfig.loadScreenTrail, 0, 2));
+        const std::string_view name =
+            pr::value_name("load_screen_trail", std::clamp(sh::config::settings().loadScreenTrail, 0, 2));
         return value_label(std::string(name).c_str());
     };
     trail.texts = value_labels({"smooth", "original", "off"});
@@ -635,7 +639,7 @@ sh::gpu::BackendKind running_backend() {
 #else
     constexpr sh::gpu::BackendKind kFallback = sh::gpu::BackendKind::Gl;
 #endif
-    return sh::gpu::backend_from_name(g_PcConfig.renderer).value_or(kFallback);
+    return sh::gpu::backend_from_name(sh::config::settings().renderer).value_or(kFallback);
 }
 
 sh::gpu::BackendKind chosen_backend() { return g_renderer_choice.value_or(running_backend()); }
@@ -677,12 +681,12 @@ void register_model_upscaling(sh::menu::Registry& reg) {
     up.step = [](int dir) {
         const int top = upscale_available();
         if (top == 0) return;
-        const int v = pr::step_choice(std::clamp(g_PcConfig.modelUpscaling, 0, top), top + 1, dir);
-        g_PcConfig.modelUpscaling = v;
+        const int v = pr::step_choice(std::clamp(sh::config::settings().modelUpscaling, 0, top), top + 1, dir);
+        sh::config::settings().modelUpscaling = v;
         sh::render::graphics().model_upscaling = v;
-        PcConfig_SaveKeyValue("model_upscaling", kNames[v]);
+        sh::config::save_value("model_upscaling", kNames[v]);
     };
-    up.text = []() { return value_label(kNames[std::clamp(g_PcConfig.modelUpscaling, 0, 2)]); };
+    up.text = []() { return value_label(kNames[std::clamp(sh::config::settings().modelUpscaling, 0, 2)]); };
     up.texts = value_labels({"off", "tessellation", "mesh_shaders"});
     up.help = []() -> std::string {
         sh::gpu::Renderer* r = sh::gpu::renderer();
@@ -705,15 +709,15 @@ void register_texture_upscale(sh::menu::Registry& reg) {
         constexpr int kCount = 3;
         int at = 0;
         for (int i = 0; i < kCount; ++i)
-            if (kValues[i] == g_PcConfig.textureUpscale) at = i;
-        g_PcConfig.textureUpscale = kValues[(at + (dir < 0 ? kCount - 1 : 1)) % kCount];
-        save_int("texture_upscale", g_PcConfig.textureUpscale);
-        g_upscale_available = sh::app::apply_texture_upscale(g_PcConfig.textureUpscale);
+            if (kValues[i] == sh::config::settings().textureUpscale) at = i;
+        sh::config::settings().textureUpscale = kValues[(at + (dir < 0 ? kCount - 1 : 1)) % kCount];
+        save_int("texture_upscale", sh::config::settings().textureUpscale);
+        g_upscale_available = sh::app::apply_texture_upscale(sh::config::settings().textureUpscale);
     };
     // The scale, and while its pass runs how far it is: the language-neutral text is shown as it is.
     upscale.text = []() -> std::string {
-        if (g_PcConfig.textureUpscale == 0) return on_off(false);
-        std::string text = "x" + std::to_string(g_PcConfig.textureUpscale);
+        if (sh::config::settings().textureUpscale == 0) return on_off(false);
+        std::string text = "x" + std::to_string(sh::config::settings().textureUpscale);
         if (const char* status = sh::app::texture_upscale_status(); *status != '\0') text += std::string(" ") + status;
         return text;
     };
@@ -730,13 +734,13 @@ void register_renderer(sh::menu::Registry& reg) {
     using sh::gpu::BackendKind;
     sh::menu::NativeSetting renderer;
     renderer.step = [](int direction) {
-        if (g_PcRendererFromCommandLine != 0) return;
+        if (g_rendererFromCommandLine != 0) return;
         std::size_t at = 0;
         while (at + 1 < kBackendOrder.size() && kBackendOrder[at] != chosen_backend()) ++at;
         const std::size_t n = kBackendOrder.size();
         const BackendKind next = kBackendOrder[(at + (direction < 0 ? n - 1 : 1)) % n];
         g_renderer_choice = next;
-        PcConfig_SaveKeyValue("renderer", std::string(sh::gpu::backend_name(next)).c_str());
+        sh::config::save_value("renderer", std::string(sh::gpu::backend_name(next)).c_str());
     };
     renderer.text = []() { return backend_label(chosen_backend()); };
     renderer.texts = []() {
@@ -745,16 +749,16 @@ void register_renderer(sh::menu::Registry& reg) {
         return out;
     };
     renderer.help = []() -> std::string {
-        if (g_PcRendererFromCommandLine != 0) return "ui.options.renderer.locked";
+        if (g_rendererFromCommandLine != 0) return "ui.options.renderer.locked";
         if (renderer_restart_pending()) return "ui.options.renderer.restart";
-        const auto asked = sh::gpu::backend_from_name(g_PcConfig.renderer);
+        const auto asked = sh::gpu::backend_from_name(sh::config::settings().renderer);
         if (!g_renderer_choice && asked && *asked != BackendKind::Gl && running_backend() == BackendKind::Gl) {
             return "ui.options.renderer.fallback";
         }
         return "";
     };
     reg.native_setting("setting.renderer", std::move(renderer));
-    reg.native_enabled("setting.renderer", []() { return g_PcRendererFromCommandLine == 0; });
+    reg.native_enabled("setting.renderer", []() { return g_rendererFromCommandLine == 0; });
 
     reg.native_action("options.restart", []() {
         if (const sh::Result<void> done = sh::mods::request_restart(); !done) {
@@ -765,8 +769,8 @@ void register_renderer(sh::menu::Registry& reg) {
     reg.native_visible("options.restart", renderer_restart_pending);
     // Run Quick Setup: the next start shows it, and the game restarts now.
     reg.native_action("options.quick_setup", []() {
-        g_PcConfig.quickSetup = 1;
-        PcConfig_SaveKeyValue("quick_setup", "1");
+        sh::config::settings().quickSetup = 1;
+        sh::config::save_value("quick_setup", "1");
         if (const sh::Result<void> done = sh::mods::request_restart(); !done) {
             SH_LOG_WARN(GAME, "options: cannot restart into the quick setup: %.*s",
                         static_cast<int>(done.error().size()), done.error().data());
@@ -779,11 +783,11 @@ void register_interface(sh::menu::Registry& reg)
 {
     sh::menu::NativeSetting widescreen;
     widescreen.step = [](int dir) {
-        sh::ui::pc_settings::set_int("widescreen_mode", pr::step_choice(g_PcConfig.widescreenMode, 3, dir));
+        sh::ui::pc_settings::set_int("widescreen_mode", pr::step_choice(sh::config::settings().widescreenMode, 3, dir));
     };
     widescreen.text = []() {
         static const char* const kNames[] = {"pillarbox", "hor_plus", "stretch"};
-        const int m = g_PcConfig.widescreenMode;
+        const int m = sh::config::settings().widescreenMode;
         return value_label(kNames[(m >= 0 && m <= 2) ? m : 1]);
     };
     widescreen.texts = value_labels({"pillarbox", "hor_plus", "stretch"});
@@ -796,12 +800,12 @@ void register_interface(sh::menu::Registry& reg)
             const std::vector<int> caps = sh::platform::phone_frame_caps();
             int at = 0;
             for (int i = 0; i < static_cast<int>(caps.size()); i++) {
-                if (caps[static_cast<std::size_t>(i)] <= g_PcConfig.fpsCap) at = i;
+                if (caps[static_cast<std::size_t>(i)] <= sh::config::settings().fpsCap) at = i;
             }
             at = pr::step_choice(at, static_cast<int>(caps.size()), dir);
             sh::ui::pc_settings::set_int("fps_cap", caps[static_cast<std::size_t>(at)]);
         };
-        cap.text = []() { return std::to_string(g_PcConfig.fpsCap); };
+        cap.text = []() { return std::to_string(sh::config::settings().fpsCap); };
         cap.texts = []() {
             std::vector<std::string> texts;
             for (int c : sh::platform::phone_frame_caps()) texts.push_back(std::to_string(c));
@@ -835,23 +839,23 @@ void register_interface(sh::menu::Registry& reg)
     reg.native_visible("setting.language", []() { return sh::i18n::languages().size() > 1; });
     reg.native_enabled("setting.language", []() { return sh::i18n::language_switch_allowed(); });
 
-    // On is skip_intros 1, the main menu at once. 2 (a new game at once, as -skiptogame) stays a config.cfg value
+    // On is skip_intros 1, the main menu at once. 2 (a new game at once, as --skip-title) stays a config.cfg value
     // for testing: the row shows it as on and turns it off.
     sh::menu::NativeSetting quick_start;
     quick_start.step = [](int) {
-        g_PcConfig.skipIntros = g_PcConfig.skipIntros != 0 ? 0 : 1;
-        save_int("skip_intros", g_PcConfig.skipIntros);
+        sh::config::settings().skipIntros = sh::config::settings().skipIntros != 0 ? 0 : 1;
+        save_int("skip_intros", sh::config::settings().skipIntros);
     };
-    quick_start.text = []() { return on_off(g_PcConfig.skipIntros != 0); };
+    quick_start.text = []() { return on_off(sh::config::settings().skipIntros != 0); };
     quick_start.texts = on_off_labels();
     reg.native_setting("setting.skip_intros", std::move(quick_start));
 
     sh::menu::NativeSetting debug;
     debug.step = [](int) {
-        g_PcConfig.debugOptions = g_PcConfig.debugOptions != 0 ? 0 : 1;
-        save_int("debug_options", g_PcConfig.debugOptions);
+        sh::config::settings().debugOptions = sh::config::settings().debugOptions != 0 ? 0 : 1;
+        save_int("debug_options", sh::config::settings().debugOptions);
     };
-    debug.text = []() { return on_off(g_PcConfig.debugOptions != 0); };
+    debug.text = []() { return on_off(sh::config::settings().debugOptions != 0); };
     debug.texts = on_off_labels();
     reg.native_setting("setting.debug_options", std::move(debug));
 
@@ -859,13 +863,14 @@ void register_interface(sh::menu::Registry& reg)
     // save_anywhere on.
     sh::menu::NativeSetting instant;
     instant.step = [](int) {
-        g_PcConfig.quickSaveInstant = g_PcConfig.quickSaveInstant != 0 ? 0 : 1;
-        save_int("quick_save_instant", g_PcConfig.quickSaveInstant);
+        sh::config::settings().quickSaveInstant = sh::config::settings().quickSaveInstant != 0 ? 0 : 1;
+        save_int("quick_save_instant", sh::config::settings().quickSaveInstant);
     };
-    instant.text = []() { return on_off(g_PcConfig.quickSaveInstant != 0); };
+    instant.text = []() { return on_off(sh::config::settings().quickSaveInstant != 0); };
     instant.texts = on_off_labels();
     instant.help = []() {
-        return std::string(g_PcConfig.quickSaveInstant != 0 ? "" : "ui.options.quick_save_instant.help_off");
+        return std::string(sh::config::settings().quickSaveInstant != 0 ? ""
+                                                                        : "ui.options.quick_save_instant.help_off");
     };
     reg.native_setting("setting.quick_save_instant", std::move(instant));
 
@@ -873,28 +878,30 @@ void register_interface(sh::menu::Registry& reg)
     // the notebooks. Read at every press (quick_save.cpp, pause_menu.cpp).
     sh::menu::NativeSetting anywhere;
     anywhere.step = [](int) {
-        g_PcConfig.saveAnywhere = g_PcConfig.saveAnywhere != 0 ? 0 : 1;
-        save_int("save_anywhere", g_PcConfig.saveAnywhere);
+        sh::config::settings().saveAnywhere = sh::config::settings().saveAnywhere != 0 ? 0 : 1;
+        save_int("save_anywhere", sh::config::settings().saveAnywhere);
     };
-    anywhere.text = []() { return on_off(g_PcConfig.saveAnywhere != 0); };
+    anywhere.text = []() { return on_off(sh::config::settings().saveAnywhere != 0); };
     anywhere.texts = on_off_labels();
     anywhere.help = []() {
-        return std::string(g_PcConfig.quickSaveInstant != 0 ? "ui.options.save_anywhere.help_instant" : "");
+        return std::string(sh::config::settings().quickSaveInstant != 0 ? "ui.options.save_anywhere.help_instant" : "");
     };
     reg.native_setting("setting.save_anywhere", std::move(anywhere));
 
     // The quick keys beside their switch: the row shows the keyboard binds and opens the Controls screen on them.
     sh::menu::NativeSetting quick_keys;
     quick_keys.step = [](int) { sh::ui::bindings_screen().open_at_bind("action_quick_save"); };
-    quick_keys.text = []() { return std::string(g_PcConfig.keyQuickSave) + " / " + g_PcConfig.keyQuickLoad; };
+    quick_keys.text = []() {
+        return std::string(sh::config::settings().keyQuickSave) + " / " + sh::config::settings().keyQuickLoad;
+    };
     reg.native_setting("setting.quick_save_keys", std::move(quick_keys));
     // GAMEPLAY CHANGE, off by default: dead enemies and their blood stay for good.
     sh::menu::NativeSetting remains;
     remains.step = [](int) {
-        g_PcConfig.persistentRemains = g_PcConfig.persistentRemains != 0 ? 0 : 1;
-        save_int("persistent_remains", g_PcConfig.persistentRemains);
+        sh::config::settings().persistentRemains = sh::config::settings().persistentRemains != 0 ? 0 : 1;
+        save_int("persistent_remains", sh::config::settings().persistentRemains);
     };
-    remains.text = []() { return on_off(g_PcConfig.persistentRemains != 0); };
+    remains.text = []() { return on_off(sh::config::settings().persistentRemains != 0); };
     remains.texts = on_off_labels();
     reg.native_setting("setting.persistent_remains", std::move(remains));
 
@@ -902,28 +909,28 @@ void register_interface(sh::menu::Registry& reg)
     // pause (pause_menu.cpp), so the next pause follows the row.
     sh::menu::NativeSetting pause;
     pause.step = [](int) {
-        g_PcConfig.pauseMenu = g_PcConfig.pauseMenu != 0 ? 0 : 1;
-        save_int("pause_menu", g_PcConfig.pauseMenu);
+        sh::config::settings().pauseMenu = sh::config::settings().pauseMenu != 0 ? 0 : 1;
+        save_int("pause_menu", sh::config::settings().pauseMenu);
     };
-    pause.text = []() { return on_off(g_PcConfig.pauseMenu != 0); };
+    pause.text = []() { return on_off(sh::config::settings().pauseMenu != 0); };
     pause.texts = on_off_labels();
     reg.native_setting("setting.pause_menu", std::move(pause));
 
     sh::menu::NativeSetting pause_back;
     pause_back.step = [](int) {
-        g_PcConfig.pauseMenuOnBack = g_PcConfig.pauseMenuOnBack != 0 ? 0 : 1;
-        save_int("pause_menu_on_back", g_PcConfig.pauseMenuOnBack);
+        sh::config::settings().pauseMenuOnBack = sh::config::settings().pauseMenuOnBack != 0 ? 0 : 1;
+        save_int("pause_menu_on_back", sh::config::settings().pauseMenuOnBack);
     };
-    pause_back.text = []() { return on_off(g_PcConfig.pauseMenuOnBack != 0); };
+    pause_back.text = []() { return on_off(sh::config::settings().pauseMenuOnBack != 0); };
     pause_back.texts = on_off_labels();
     reg.native_setting("setting.pause_menu_on_back", std::move(pause_back));
 
     sh::menu::NativeSetting weapons;
     weapons.step = [](int) {
-        g_PcQuickWeaponsEnabled = g_PcQuickWeaponsEnabled != 0 ? 0 : 1;
-        PcConfig_SaveKeyValue(kQuickWeaponKey, g_PcQuickWeaponsEnabled != 0 ? "1" : "0");
+        g_quickWeaponsOn = g_quickWeaponsOn != 0 ? 0 : 1;
+        sh::config::save_value(kQuickWeaponKey, g_quickWeaponsOn != 0 ? "1" : "0");
     };
-    weapons.text = []() { return on_off(g_PcQuickWeaponsEnabled != 0); };
+    weapons.text = []() { return on_off(g_quickWeaponsOn != 0); };
     weapons.texts = on_off_labels();
     reg.native_setting(std::string("setting.") + kQuickWeaponKey, std::move(weapons));
 }
@@ -955,10 +962,10 @@ void register_camera(sh::menu::Registry& reg)
         const char* key;
         int* field;
     };
-    for (const Flag f : {Flag{"crosshair_fps_aim_only", &g_PcConfig.crosshairFpsAimOnly},
-                         Flag{"crosshair_hide_melee", &g_PcConfig.crosshairHideMelee},
-                         Flag{"tps_camera_collision", &g_PcConfig.tpsCameraCollision},
-                         Flag{"tps_camera_recenter", &g_PcConfig.tpsCameraRecenter}}) {
+    for (const Flag f : {Flag{"crosshair_fps_aim_only", &sh::config::settings().crosshairFpsAimOnly},
+                         Flag{"crosshair_hide_melee", &sh::config::settings().crosshairHideMelee},
+                         Flag{"tps_camera_collision", &sh::config::settings().tpsCameraCollision},
+                         Flag{"tps_camera_recenter", &sh::config::settings().tpsCameraRecenter}}) {
         sh::menu::NativeSetting n;
         n.step = [f](int) {
             *f.field = *f.field != 0 ? 0 : 1;
@@ -970,8 +977,8 @@ void register_camera(sh::menu::Registry& reg)
     }
 
     // The spring arm's smoothing, 0..100 in steps of 10.
-    for (const Flag f : {Flag{"tps_camera_smoothing", &g_PcConfig.tpsCameraSmoothing},
-                         Flag{"tps_look_smoothing", &g_PcConfig.tpsLookSmoothing}}) {
+    for (const Flag f : {Flag{"tps_camera_smoothing", &sh::config::settings().tpsCameraSmoothing},
+                         Flag{"tps_look_smoothing", &sh::config::settings().tpsLookSmoothing}}) {
         sh::menu::NativeSetting n;
         n.step = [f](int dir) {
             *f.field = std::clamp(*f.field + (dir < 0 ? -10 : 10), 0, 100);
@@ -987,11 +994,12 @@ void register_camera(sh::menu::Registry& reg)
     {
         sh::menu::NativeSetting n;
         n.step = [](int dir) {
-            g_PcConfig.lookSpeed = std::clamp((g_PcConfig.lookSpeed + 2) / 5 * 5 + (dir < 0 ? -5 : 5), 25, 300);
-            save_int("look_speed", g_PcConfig.lookSpeed);
+            sh::config::settings().lookSpeed =
+                std::clamp((sh::config::settings().lookSpeed + 2) / 5 * 5 + (dir < 0 ? -5 : 5), 25, 300);
+            save_int("look_speed", sh::config::settings().lookSpeed);
         };
-        n.text = []() { return std::to_string(g_PcConfig.lookSpeed) + "%"; };
-        n.fraction = []() { return (std::clamp(g_PcConfig.lookSpeed, 25, 300) - 25) / 275.0; };
+        n.text = []() { return std::to_string(sh::config::settings().lookSpeed) + "%"; };
+        n.fraction = []() { return (std::clamp(sh::config::settings().lookSpeed, 25, 300) - 25) / 275.0; };
         n.texts = []() { return std::vector<std::string>{"25%", "300%"}; };
         reg.native_setting("setting.look_speed", std::move(n));
     }
@@ -1003,9 +1011,9 @@ void register_camera(sh::menu::Registry& reg)
         int* field;
         int max;
     };
-    for (const Zone z : {Zone{"pad_deadzone", &g_PcConfig.padDeadzone, 50},
-                         Zone{"pad_look_deadzone", &g_PcConfig.padLookDeadzone, 50},
-                         Zone{"pad_outer_deadzone", &g_PcConfig.padOuterDeadzone, 30}}) {
+    for (const Zone z : {Zone{"pad_deadzone", &sh::config::settings().padDeadzone, 50},
+                         Zone{"pad_look_deadzone", &sh::config::settings().padLookDeadzone, 50},
+                         Zone{"pad_outer_deadzone", &sh::config::settings().padOuterDeadzone, 30}}) {
         sh::menu::NativeSetting n;
         n.step = [z](int dir) {
             *z.field = std::clamp((*z.field + 2) / 5 * 5 + (dir < 0 ? -5 : 5), 0, z.max);
@@ -1020,22 +1028,23 @@ void register_camera(sh::menu::Registry& reg)
     // visible_if over config.cfg keys: the camera kind and the renderer by their config names, the rest as numbers.
     reg.config_reader("config.cfg", [](std::string_view key) -> std::optional<sh::menu::Value> {
         if (key == "control_style") return sh::menu::Value{std::string(sh::input::camera_style_id(sh::input::camera_styles().style()))};
-        if (key == "crosshair_fps_aim_only") return sh::menu::Value{static_cast<double>(g_PcConfig.crosshairFpsAimOnly)};
-        if (key == kQuickWeaponKey) return sh::menu::Value{static_cast<double>(g_PcQuickWeaponsEnabled)};
-        if (key == "save_anywhere") return sh::menu::Value{static_cast<double>(g_PcConfig.saveAnywhere)};
-        if (key == "debug_options") return sh::menu::Value{static_cast<double>(g_PcConfig.debugOptions)};
+        if (key == "crosshair_fps_aim_only")
+            return sh::menu::Value{static_cast<double>(sh::config::settings().crosshairFpsAimOnly)};
+        if (key == kQuickWeaponKey) return sh::menu::Value{static_cast<double>(g_quickWeaponsOn)};
+        if (key == "save_anywhere") return sh::menu::Value{static_cast<double>(sh::config::settings().saveAnywhere)};
+        if (key == "debug_options") return sh::menu::Value{static_cast<double>(sh::config::settings().debugOptions)};
         // The renderer the row has chosen, so its rows come and go before the restart that brings it.
         if (key == "renderer") return sh::menu::Value{std::string(sh::gpu::backend_name(chosen_backend()))};
-        if (key == "ray_tracing") return sh::menu::Value{static_cast<double>(g_PcConfig.rayTracing)};
+        if (key == "ray_tracing") return sh::menu::Value{static_cast<double>(sh::config::settings().rayTracing)};
         // A phone or tablet: no window, resolution or aspect of its own to choose.
         if (key == "mobile") return sh::menu::Value{static_cast<double>(Sh_IsMobile())};
         // The touch controls' page shows where they can be used.
         if (key == "touch_device") {
-            return sh::menu::Value{Sh_IsMobile() != 0 || g_PcConfig.touchControls == 1 ? 1.0 : 0.0};
+            return sh::menu::Value{Sh_IsMobile() != 0 || sh::config::settings().touchControls == 1 ? 1.0 : 0.0};
         }
         // The stick's own rows show only while the stick moves Harry.
         if (key == "touch_movement") {
-            return sh::menu::Value{std::string(g_PcConfig.touchMovement != 0 ? "dpad" : "stick")};
+            return sh::menu::Value{std::string(sh::config::settings().touchMovement != 0 ? "dpad" : "stick")};
         }
         double v = 0.0;
         if (sh::ui::pc_settings::known(std::string(key), v)) return sh::menu::Value{v};
@@ -1048,7 +1057,7 @@ void register_camera(sh::menu::Registry& reg)
 extern "C" int Pc_Options_GraphicsKeyValue(const char* key, float* value)
 {
     const std::string_view k(key);
-    if (int_field(g_PcConfig, k) == nullptr && float_field(g_PcConfig, k) == nullptr) return 0;
+    if (int_field(sh::config::settings(), k) == nullptr && float_field(sh::config::settings(), k) == nullptr) return 0;
     *value = current_value(k);
     return 1;
 }
@@ -1056,7 +1065,7 @@ extern "C" int Pc_Options_GraphicsKeyValue(const char* key, float* value)
 extern "C" int Pc_Options_ApplyGraphicsKeyLive(const char* key, float value)
 {
     const std::string_view k(key);
-    if (int_field(g_PcConfig, k) == nullptr && float_field(g_PcConfig, k) == nullptr) return 0;
+    if (int_field(sh::config::settings(), k) == nullptr && float_field(sh::config::settings(), k) == nullptr) return 0;
     apply_key(k, value, false, true);
     return 1;
 }
@@ -1079,56 +1088,56 @@ extern "C" void Pc_OptionsBinds_Register(void)
     register_texture_upscale(reg);
 
     reg.native_action("options.reset_defaults", []() {
-        Pc_Options_ResetToDefaults();
+        ShOptions_ResetToDefaults();
         // Last, so the grouped keys end on the shipped look whatever the pages reset above.
         apply_preset(RENDER_PRESET_DEFAULT, true);
-        g_PcConfig.debugOptions = 0;
-        PcConfig_SaveKeyValue("debug_options", "0");
-        g_PcQuickWeaponsEnabled = 0;
-        PcConfig_SaveKeyValue(kQuickWeaponKey, "0");
-        g_PcConfig.quickSaveInstant = PcConfig_Defaults()->quickSaveInstant;
-        save_int("quick_save_instant", g_PcConfig.quickSaveInstant);
-        g_PcConfig.saveAnywhere = PcConfig_Defaults()->saveAnywhere;
-        save_int("save_anywhere", g_PcConfig.saveAnywhere);
-        g_PcConfig.persistentRemains = PcConfig_Defaults()->persistentRemains;
-        save_int("persistent_remains", g_PcConfig.persistentRemains);
-        g_PcConfig.pauseMenu = PcConfig_Defaults()->pauseMenu;
-        save_int("pause_menu", g_PcConfig.pauseMenu);
-        g_PcConfig.pauseMenuOnBack = PcConfig_Defaults()->pauseMenuOnBack;
-        save_int("pause_menu_on_back", g_PcConfig.pauseMenuOnBack);
-        g_PcConfig.waterGlints = PcConfig_Defaults()->waterGlints;
-        sh::render::graphics().water_glints = g_PcConfig.waterGlints;
-        save_int("water_glints", g_PcConfig.waterGlints);
-        g_PcConfig.waterPatternSize = PcConfig_Defaults()->waterPatternSize;
-        sh::render::graphics().water_pattern_size = g_PcConfig.waterPatternSize;
-        save_int("water_pattern_size", g_PcConfig.waterPatternSize);
-        set_grain(g_PcConfig.grainSize, sh::render::graphics().grain_size, "grain_size",
-                  PcConfig_Defaults()->grainSize);
-        set_grain(g_PcConfig.grainStrength, sh::render::graphics().grain_strength, "grain_strength",
-                  PcConfig_Defaults()->grainStrength);
-        g_PcConfig.textureUpscale = PcConfig_Defaults()->textureUpscale;
-        save_int("texture_upscale", g_PcConfig.textureUpscale);
-        sh::app::apply_texture_upscale(g_PcConfig.textureUpscale);
-        g_PcConfig.crosshairFpsAimOnly = PcConfig_Defaults()->crosshairFpsAimOnly;
-        save_int("crosshair_fps_aim_only", g_PcConfig.crosshairFpsAimOnly);
-        g_PcConfig.crosshairHideMelee = PcConfig_Defaults()->crosshairHideMelee;
-        save_int("crosshair_hide_melee", g_PcConfig.crosshairHideMelee);
-        g_PcConfig.lookSpeed = PcConfig_Defaults()->lookSpeed;
-        save_int("look_speed", g_PcConfig.lookSpeed);
-        g_PcConfig.padDeadzone = PcConfig_Defaults()->padDeadzone;
-        save_int("pad_deadzone", g_PcConfig.padDeadzone);
-        g_PcConfig.padLookDeadzone = PcConfig_Defaults()->padLookDeadzone;
-        save_int("pad_look_deadzone", g_PcConfig.padLookDeadzone);
-        g_PcConfig.padOuterDeadzone = PcConfig_Defaults()->padOuterDeadzone;
-        save_int("pad_outer_deadzone", g_PcConfig.padOuterDeadzone);
-        g_PcConfig.tpsCameraCollision = PcConfig_Defaults()->tpsCameraCollision;
-        save_int("tps_camera_collision", g_PcConfig.tpsCameraCollision);
-        g_PcConfig.tpsCameraRecenter = PcConfig_Defaults()->tpsCameraRecenter;
-        save_int("tps_camera_recenter", g_PcConfig.tpsCameraRecenter);
-        g_PcConfig.tpsCameraSmoothing = PcConfig_Defaults()->tpsCameraSmoothing;
-        save_int("tps_camera_smoothing", g_PcConfig.tpsCameraSmoothing);
-        g_PcConfig.tpsLookSmoothing = PcConfig_Defaults()->tpsLookSmoothing;
-        save_int("tps_look_smoothing", g_PcConfig.tpsLookSmoothing);
+        sh::config::settings().debugOptions = 0;
+        sh::config::save_value("debug_options", "0");
+        g_quickWeaponsOn = 0;
+        sh::config::save_value(kQuickWeaponKey, "0");
+        sh::config::settings().quickSaveInstant = sh::config::defaults()->quickSaveInstant;
+        save_int("quick_save_instant", sh::config::settings().quickSaveInstant);
+        sh::config::settings().saveAnywhere = sh::config::defaults()->saveAnywhere;
+        save_int("save_anywhere", sh::config::settings().saveAnywhere);
+        sh::config::settings().persistentRemains = sh::config::defaults()->persistentRemains;
+        save_int("persistent_remains", sh::config::settings().persistentRemains);
+        sh::config::settings().pauseMenu = sh::config::defaults()->pauseMenu;
+        save_int("pause_menu", sh::config::settings().pauseMenu);
+        sh::config::settings().pauseMenuOnBack = sh::config::defaults()->pauseMenuOnBack;
+        save_int("pause_menu_on_back", sh::config::settings().pauseMenuOnBack);
+        sh::config::settings().waterGlints = sh::config::defaults()->waterGlints;
+        sh::render::graphics().water_glints = sh::config::settings().waterGlints;
+        save_int("water_glints", sh::config::settings().waterGlints);
+        sh::config::settings().waterPatternSize = sh::config::defaults()->waterPatternSize;
+        sh::render::graphics().water_pattern_size = sh::config::settings().waterPatternSize;
+        save_int("water_pattern_size", sh::config::settings().waterPatternSize);
+        set_grain(sh::config::settings().grainSize, sh::render::graphics().grain_size, "grain_size",
+                  sh::config::defaults()->grainSize);
+        set_grain(sh::config::settings().grainStrength, sh::render::graphics().grain_strength, "grain_strength",
+                  sh::config::defaults()->grainStrength);
+        sh::config::settings().textureUpscale = sh::config::defaults()->textureUpscale;
+        save_int("texture_upscale", sh::config::settings().textureUpscale);
+        sh::app::apply_texture_upscale(sh::config::settings().textureUpscale);
+        sh::config::settings().crosshairFpsAimOnly = sh::config::defaults()->crosshairFpsAimOnly;
+        save_int("crosshair_fps_aim_only", sh::config::settings().crosshairFpsAimOnly);
+        sh::config::settings().crosshairHideMelee = sh::config::defaults()->crosshairHideMelee;
+        save_int("crosshair_hide_melee", sh::config::settings().crosshairHideMelee);
+        sh::config::settings().lookSpeed = sh::config::defaults()->lookSpeed;
+        save_int("look_speed", sh::config::settings().lookSpeed);
+        sh::config::settings().padDeadzone = sh::config::defaults()->padDeadzone;
+        save_int("pad_deadzone", sh::config::settings().padDeadzone);
+        sh::config::settings().padLookDeadzone = sh::config::defaults()->padLookDeadzone;
+        save_int("pad_look_deadzone", sh::config::settings().padLookDeadzone);
+        sh::config::settings().padOuterDeadzone = sh::config::defaults()->padOuterDeadzone;
+        save_int("pad_outer_deadzone", sh::config::settings().padOuterDeadzone);
+        sh::config::settings().tpsCameraCollision = sh::config::defaults()->tpsCameraCollision;
+        save_int("tps_camera_collision", sh::config::settings().tpsCameraCollision);
+        sh::config::settings().tpsCameraRecenter = sh::config::defaults()->tpsCameraRecenter;
+        save_int("tps_camera_recenter", sh::config::settings().tpsCameraRecenter);
+        sh::config::settings().tpsCameraSmoothing = sh::config::defaults()->tpsCameraSmoothing;
+        save_int("tps_camera_smoothing", sh::config::settings().tpsCameraSmoothing);
+        sh::config::settings().tpsLookSmoothing = sh::config::defaults()->tpsLookSmoothing;
+        save_int("tps_look_smoothing", sh::config::settings().tpsLookSmoothing);
     });
     reg.native_action("options.edit_keybinds", []() { sh::ui::bindings_screen().open_from_menu(); });
     reg.native_action("options.controls_reference", []() {

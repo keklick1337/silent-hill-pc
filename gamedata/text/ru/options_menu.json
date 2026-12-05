@@ -286,7 +286,7 @@
     "ui.options.renderer": "Рендерер",
     "ui.options.renderer.help": "Графический API, которым рисует игра. Применяется после перезапуска.",
     "ui.options.renderer.restart": "Новый рендерер будет использован после перезапуска.",
-    "ui.options.renderer.locked": "На этот запуск задан аргументом командной строки -renderer.",
+    "ui.options.renderer.locked": "На этот запуск задан аргументом командной строки --renderer.",
     "ui.options.renderer.fallback": "Vulkan здесь не запустился, поэтому игра работает на OpenGL.",
     "ui.options.value.opengl": "OpenGL",
     "ui.options.value.vulkan": "Vulkan",

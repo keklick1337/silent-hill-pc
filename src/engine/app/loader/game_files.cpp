@@ -35,9 +35,9 @@
 #include "render/gpu/renderer.h"
 #include "render/textures/replacements.h"
 
-// FASTLOAD (config cd_fast_load, on by default; console FASTLOAD): blocking loads are drained at storage speed
-// instead of a vertical blank per queue step.
-int g_PcFastBlockingLoads = 0;
+// Fast loads (config cd_fast_load, on by default; console `set cd_fast_load`): blocking loads are drained at storage
+// speed instead of a vertical blank per queue step.
+int g_fastBlockingLoads = 0;
 
 extern "C" {
 void Lm_LooseValidateDiag(const void* raw, unsigned int fileSize, const char* name);
@@ -78,7 +78,7 @@ bool file_valid(std::int32_t file) { return file >= 0 && file < table().count();
 std::optional<std::string> slurp(const char* path) {
     FILE* f = std::fopen(path, "rb");
     if (f == nullptr) {
-        SH_DBG("[LOOSE/WARN] %s: fopen failed (errno=%d %s)", path, errno, std::strerror(errno));
+        SH_LOG_DEBUG(FS, "%s cannot be opened: %s (%d)", path, std::strerror(errno), errno);
         return std::nullopt;
     }
     long size = -1;
@@ -88,13 +88,13 @@ std::optional<std::string> slurp(const char* path) {
     }
     std::optional<std::string> out;
     if (size <= 0) {
-        SH_DBG("[LOOSE/WARN] %s: invalid size %ld", path, size);
+        SH_LOG_DEBUG(FS, "%s: its size %ld makes no sense", path, size);
     } else if (size >= 64 * 1024 * 1024) {
-        SH_DBG("[LOOSE/WARN] %s: too large (%ld bytes, cap 64MB)", path, size);
+        SH_LOG_DEBUG(FS, "%s is %ld bytes, over the 64 MB a game file may have", path, size);
     } else {
         std::string bytes(static_cast<std::size_t>(size), '\0');
         if (std::fread(bytes.data(), 1, bytes.size(), f) != bytes.size()) {
-            SH_DBG("[LOOSE/WARN] %s: short read of %ld bytes", path, size);
+            SH_LOG_DEBUG(FS, "%s: fewer than its %ld bytes could be read", path, size);
         } else {
             out = std::move(bytes);
         }
@@ -158,7 +158,7 @@ public:
         sh::disc::read_sector(static_cast<int>(sector), sh::disc::SectorKind::Data, dest);
     }
     void trace(const SourceRequest& r, const char* from) override { DbgTrace_FileRead(r.file, from); }
-    void note(const std::string& line) override { SH_DBG("%s", line.c_str()); }
+    void note(const std::string& line) override { SH_NOTE("%s", line.c_str()); }
 };
 
 FileSource& source() {
@@ -220,7 +220,7 @@ public:
     void nearest(bool on) override { point_sampled_ = on; }
     std::optional<std::string> pending_picture() override { return source().pending().pop(file); }
     bool per_row(const std::string& path) override { return ShModAsset_TimPerRow(path.c_str()) != 0; }
-    void note(const std::string& line) override { SH_DBG("%s", line.c_str()); }
+    void note(const std::string& line) override { SH_NOTE("%s", line.c_str()); }
 
     // A picture read to a virtual slot is uploaded nowhere and nothing samples it: the scene draws the models that
     // name it from the imported files (a mod's picture of it reaches them there, by its path under convert/).
@@ -248,8 +248,8 @@ public:
         if (!mod_whole_picture(path.c_str(), whole, sizeof(whole))) return false;
         const auto picture = read(whole);
         if (!picture) return false;
-        SH_DBG("[TEXTURES] %s replaces the picture at (%d,%d %dx%d) under %d palette row(s) from (%d,%d), %d bits",
-               whole, p.x, p.y, p.w, p.h, rows, cx, cy, bpp);
+        SH_NOTE("[TEXTURES] %s replaces the picture at (%d,%d %dx%d) under %d palette row(s) from (%d,%d), %d bits",
+                whole, p.x, p.y, p.w, p.h, rows, cx, cy, bpp);
         return sh::textures::replacements().put_rows(key_of(p, cx, cy, bpp), rows, picture->pixels, picture->width,
                                                      picture->height, point_sampled_);
     }
@@ -400,8 +400,8 @@ public:
     void before_wait() override { queue_drain_now(); }
     void wait_vblank() override { sh::timing::wait_vblank(); }
     void stuck(int waited, int limit) override {
-        SH_DBG("[FSQ] WaitForEmpty STUCK after %d vsyncs (limit %d) - forcing queue empty (len=%d step=%d)", waited,
-               limit, queue().length(), static_cast<int>(queue().read_step()));
+        SH_NOTE("[FSQ] WaitForEmpty STUCK after %d vsyncs (limit %d) - forcing queue empty (len=%d step=%d)", waited,
+                limit, queue().length(), static_cast<int>(queue().read_step()));
         ShLog_Flush();
     }
 };
@@ -419,8 +419,8 @@ std::int32_t enqueue(std::int32_t file, FileOp op, AfterLoad after, void* dest, 
     }
     const std::optional<std::int32_t> t = queue().enqueue(s_host, r);
     if (!t) {
-        SH_DBG("[FSQ] REJECT enqueue fileIdx=%d op=%d postLoad=%d data=%p", static_cast<int>(file),
-               static_cast<int>(op), static_cast<int>(after), dest);
+        SH_LOG_DEBUG(FS, "file queue refused file %d (operation %d, after-load %d, buffer %p)", static_cast<int>(file),
+                     static_cast<int>(op), static_cast<int>(after), dest);
         return queue().last_ticket();
     }
     return *t;
@@ -462,14 +462,14 @@ bool queue_load_chunks() {
     view::chunk_load_mark();
     // Reads finish within the update on PC, so a bounded drain empties the queue here: waiting for an already empty
     // queue softlocked whenever streaming kept requeuing reads every frame.
-    sh::disc::drive_pacing().instant = g_PcFastBlockingLoads != 0;
+    sh::disc::drive_pacing().instant = g_fastBlockingLoads != 0;
     queue().drain(s_host, 500);
     sh::disc::drive_pacing().instant = false;
     return queue().length() == 0;
 }
 
 void queue_drain_now() {
-    if (!g_PcFastBlockingLoads) return;
+    if (!g_fastBlockingLoads) return;
     sh::disc::drive_pacing().instant = true;
     queue().drain(s_host, 4096);
     sh::disc::drive_pacing().instant = false;

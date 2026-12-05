@@ -46,7 +46,7 @@ extern "C" {
 // The pictures' homes in video memory (engine/app/loader/picture_places.cpp).
 // The animation slots (engine/gameflow/game/anim_slots_host.cpp).
 // The puzzle close-up draws with exact depths this frame (engine/inventory/game/item_screens_draw.cpp).
-extern int g_PcPuzzleItemDepth;
+extern int g_puzzleItemDepth;
 // The world drawer (render/world/world_objects_draw.cpp), the active clip and its speed.
 void WorldGfx_ObjectAdd(void* model, const void* position, const void* rotation);
 ent::ClipInfoRecord* ModelAnim_ActiveInfoGet(ent::ModelAnimRecord* anim);
@@ -202,7 +202,7 @@ void item_view_finish() {}
 void item_view_model_draw(int slot, int mode) {
     sh::inventory::item_stage().draw(slot, static_cast<sh::inventory::StageDraw>(mode));
 }
-void item_view_precise_depth() { g_PcPuzzleItemDepth = 1; }
+void item_view_precise_depth() { g_puzzleItemDepth = 1; }
 
 // The item close-ups are unlit (their polygons carry no light flag): the flat lights and the light mode have no
 // reader; the ambient colour is the geometry state's background colour (Q12 in, the state keeps Q8).

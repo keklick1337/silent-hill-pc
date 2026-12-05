@@ -5,39 +5,65 @@
 
 namespace sh::app {
 
+namespace {
+
+// The options that take a value, and where it goes.
+struct ValueOption {
+    std::string_view name;
+    std::optional<std::string> CommandLine::* field;
+};
+
+constexpr ValueOption kValueOptions[] = {
+    {"--data-dir", &CommandLine::data_dir},         {"--image", &CommandLine::image},
+    {"--renderer", &CommandLine::renderer},         {"--console-script", &CommandLine::command_file},
+    {"--setup-script", &CommandLine::setup_script}, {"--import-script", &CommandLine::import_script},
+};
+
+struct SwitchOption {
+    std::string_view name;
+    bool CommandLine::* field;
+};
+
+constexpr SwitchOption kSwitches[] = {
+    {"--reimport", &CommandLine::reimport},
+    {"--quit-after-import", &CommandLine::quit_after_import},
+    {"--dialogs-to-console", &CommandLine::dialogs_to_console},
+    {"--skip-title", &CommandLine::skip_to_game},
+    {"--setup", &CommandLine::setup},
+};
+
+}  // namespace
+
 CommandLine parse_command_line(int argc, const char* const* argv) {
     CommandLine line;
     for (int i = 1; i < argc; ++i) {
-        const std::string_view arg = argv[i];
-        // An option with a value takes the next argument, when there is one.
-        const auto value_into = [&](std::optional<std::string>& out) {
-            if (i + 1 < argc) {
-                out = argv[++i];
+        std::string_view arg = argv[i];
+        std::optional<std::string_view> inline_value;
+        if (const std::size_t eq = arg.find('='); arg.starts_with("--") && eq != std::string_view::npos) {
+            inline_value = arg.substr(eq + 1);
+            arg = arg.substr(0, eq);
+        }
+
+        bool taken = false;
+        for (const ValueOption& option : kValueOptions) {
+            if (arg != option.name) continue;
+            taken = true;
+            // The value is the rest of "--name=value", or the next word whatever it looks like.
+            if (inline_value) {
+                line.*option.field = std::string(*inline_value);
+            } else if (i + 1 < argc) {
+                line.*option.field = argv[++i];
             }
-        };
-        if (arg == "-data") {
-            value_into(line.data_dir);
-        } else if (arg == "--image") {
-            value_into(line.image);
-        } else if (arg == "-renderer") {
-            value_into(line.renderer);
-        } else if (arg == "-consolecmd") {
-            value_into(line.command_file);
-        } else if (arg == "--reimport") {
-            line.reimport = true;
-        } else if (arg == "--quit-after-import") {
-            line.quit_after_import = true;
-        } else if (arg == "--dialogs-to-console") {
-            line.dialogs_to_console = true;
-        } else if (arg == "--setup") {
-            line.setup = true;
-        } else if (arg == "--setup-script") {
-            value_into(line.setup_script);
-        } else if (arg == "--import-script") {
-            value_into(line.import_script);
-        } else if (arg == "-skiptogame") {
-            line.skip_to_game = true;
-        } else if (arg == "--install-desktop") {
+        }
+        for (const SwitchOption& option : kSwitches) {
+            if (arg == option.name && !inline_value) {
+                line.*option.field = true;
+                taken = true;
+            }
+        }
+        if (taken) continue;
+
+        if (arg == "--install-desktop") {
             line.action = CommandLine::Action::InstallDesktop;
         } else if (arg == "--uninstall-desktop") {
             line.action = CommandLine::Action::UninstallDesktop;
@@ -47,35 +73,44 @@ CommandLine parse_command_line(int argc, const char* const* argv) {
         } else if (arg == "-h" || arg == "--help") {
             line.action = CommandLine::Action::ShowHelp;
             break;
+        } else {
+            line.unknown.emplace_back(argv[i]);
         }
     }
     return line;
 }
 
 const char* usage_text() {
-    return "Usage: SilentHillPC [options]\n"
-           "Options:\n"
-           "  -data <path>         Game data directory (default: gamedata next to the executable)\n"
-           "  --image <path>       Disc image (.cue/.bin/.zip) to import on the first start\n"
-           "  --reimport           Import the disc image again, replacing the game data\n"
-           "  --quit-after-import  Import the disc image if the game data needs it, then exit without\n"
-           "                       starting the game (exit code 0: the game data is ready, 1: no image or\n"
-           "                       the import failed, 2: cancelled)\n"
-           "  --setup              Show the quick setup (language, renderer, graphics, display) before\n"
-           "                       the game, as on the first start\n"
-           "  --setup-script <file> Tests: show the quick setup and drive it from the commands of a file\n"
-           "                       also on the offscreen video driver\n"
-           "  --import-script <file> Tests: drive the disc import screen from the commands of a file, also\n"
-           "                       on the offscreen video driver\n"
-           "  -skiptogame          Start on the map the config names, past the title\n"
-           "  -renderer <name>     Use this renderer instead of the config's (gl, vulkan, sdlgpu)\n"
-           "  -consolecmd <file>   Run the console commands of a file once the game is up\n"
-           "  --dialogs-to-console Print error dialogs instead of showing them\n"
-           "  --install-desktop    Linux: add the game to this user's applications menu\n"
-           "                       (~/.local/share/applications/silent-hill-pc.desktop and the icons), then exit\n"
-           "  --uninstall-desktop  Linux: remove that menu entry and the icons, then exit\n"
-           "  --version            Print the engine version and exit\n"
-           "  -h, --help           Show this help\n";
+    return "usage: SilentHillPC [option...]\n"
+           "\n"
+           "Game data\n"
+           "  --data-dir <dir>         imported game data to use instead of gamedata/ beside the program\n"
+           "  --image <file>           disc image (.cue, .bin or .zip) to import when the game data is missing\n"
+           "  --reimport               import the disc image again over the existing game data\n"
+           "  --quit-after-import      import if needed, then exit without playing; the exit code says how it\n"
+           "                           went: 0 the data is ready, 1 no image or a failed import, 2 cancelled\n"
+           "\n"
+           "Starting\n"
+           "  --renderer <name>        gl, vulkan or sdlgpu for this run, whatever config.cfg says\n"
+           "  --skip-title             go past the title straight to the map named by the config key map\n"
+           "  --setup                  open the quick setup (language, renderer, graphics, display) first\n"
+           "\n"
+           "Automation and tests\n"
+           "  --console-script <file>  run the console commands of a file, one a line (@N waits N seconds,\n"
+           "                           @+N waits N sixtieths of play time)\n"
+           "  --setup-script <file>    drive the quick setup from the commands of a file\n"
+           "  --import-script <file>   drive the disc import screen from the commands of a file\n"
+           "  --dialogs-to-console     print error dialogs to stderr instead of opening them\n"
+           "\n"
+           "Desktop (Linux)\n"
+           "  --install-desktop        add a menu entry and icons for this user\n"
+           "                           (~/.local/share/applications/silent-hill-pc.desktop), then exit\n"
+           "  --uninstall-desktop      remove that entry and the icons, then exit\n"
+           "\n"
+           "  --version                print the engine version and exit\n"
+           "  -h, --help               print this text and exit\n"
+           "\n"
+           "An option's value can also follow an equals sign: --renderer=vulkan.\n";
 }
 
 }  // namespace sh::app

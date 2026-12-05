@@ -12,7 +12,7 @@
 #include "engine/screens/screens_view.h"
 #include "engine/mods/data_reload.h"
 
-extern "C" const char* PcPort_GetGameDataPath(void);
+extern "C" const char* ShGameData_Path(void);
 
 namespace sh::ui {
 namespace {
@@ -148,7 +148,7 @@ const sc::MenuWidgets* menu_widgets()
     char mods[1024];
     PcPaths_ExeFile(mods, sizeof(mods), "mods");
     std::string source;
-    sh::Result<sc::MenuStyle> style = sc::load_menu_style(PcPort_GetGameDataPath(), mods, &source);
+    sh::Result<sc::MenuStyle> style = sc::load_menu_style(ShGameData_Path(), mods, &source);
     if (!style) {
         SH_ERR("[MENU] %s - the selection widgets draw nothing", style.error().c_str());
         return nullptr;

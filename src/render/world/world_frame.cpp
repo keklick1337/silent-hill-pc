@@ -28,9 +28,9 @@ void Collision_Init(void);
 void Game_FlashlightAttributesFix(void);
 void LensFlare_SpriteTableInit(void* view_frame);
 // The geometry offset the world is projected with this frame (main_loop.cpp).
-std::int32_t Pc_WorldAnchorOfy(void);
+std::int32_t ShWorld_AnchorOffsetY(void);
 std::int32_t Vc_VectorMagnitudeCalc(std::int32_t x, std::int32_t y, std::int32_t z);
-void Pc_DecalsDraw(void* ot);
+void ShDecals_Draw(void* ot);
 void Gfx_2dEffectsDraw(void);
 // The debug collision view (src/engine/debug/collision_view.cpp); nothing when it is off.
 void Pc_CollisionViewDraw(void);
@@ -80,7 +80,7 @@ extern "C" void Ipd_CloseRangeChunksInit(void) {
         near.z = q12(200);
 
     Point view;
-    if (sh::world::atmosphere().state().fog_enabled && g_PcConfig.culling == 0) {
+    if (sh::world::atmosphere().state().fog_enabled && sh::config::settings().culling == 0) {
         const cam::Vec3 eye = cam::view_system().position();
         const cam::PackedAngles& rot = cam::view_system().angles();
         view = {eye.x, eye.z};
@@ -117,11 +117,11 @@ extern "C" void Ipd_CloseRangeChunksInit(void) {
 extern "C" void Map_WorldClear(void) {
     const std::uint8_t flags = sh::world_scene::source::map_flags();
     if ((flags & kInterior) && (flags & (kOneActiveChunk | kTwoActiveChunks))) {
-        SH_DBG("[TRANSITION] Map_WorldClear: small interior room, window reset (flags=0x%02X)", flags);
+        SH_NOTE("[TRANSITION] Map_WorldClear: small interior room, window reset (flags=0x%02X)", flags);
         sh::world::stream::reset();
         return;
     }
-    SH_DBG("[TRANSITION] Map_WorldClear: full clear (flags=0x%02X)", flags);
+    SH_NOTE("[TRANSITION] Map_WorldClear: full clear (flags=0x%02X)", flags);
     sh::world::stream::clear_slots();
     sh::world::stream::clear_unreferenced_textures();
 }
@@ -154,7 +154,7 @@ extern "C" bool Ipd_ChunkInitCheck(void) {
 // late), the queued objects drawn, the cell window loaded completely this frame, then the cells, the decals on them
 // and the 2D effects.
 extern "C" void Gfx_InGameDraw(bool shift) {
-    sh::app::view::set_projection_offset(0, Pc_WorldAnchorOfy());
+    sh::app::view::set_projection_offset(0, ShWorld_AnchorOffsetY());
     sh::world_scene::draw_objects();
 
     // Reads are queued by the window step and reformatted by the next: two queue-and-drain rounds and a last step
@@ -167,7 +167,7 @@ extern "C" void Gfx_InGameDraw(bool shift) {
     Ipd_CloseRangeChunksInit();
 
     sh::world_scene::draw_world(shift);
-    Pc_DecalsDraw(nullptr);
+    ShDecals_Draw(nullptr);
     Pc_CollisionViewDraw();
     Gfx_2dEffectsDraw();
 }

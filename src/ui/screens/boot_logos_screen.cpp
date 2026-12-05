@@ -35,7 +35,7 @@
 #include "engine/mods/data_reload.h"
 
 extern "C" {
-const char* PcPort_GetGameDataPath(void);
+const char* ShGameData_Path(void);
 extern const unsigned char* g_sdlKeyboardState;
 }
 
@@ -64,7 +64,7 @@ const sc::BootLogos& logos()
         char mods[1024];
         PcPaths_ExeFile(mods, sizeof(mods), "mods");
         std::string source;
-        sh::Result<sc::BootLogos> loaded = sc::load_boot_logos(PcPort_GetGameDataPath(), mods, &source);
+        sh::Result<sc::BootLogos> loaded = sc::load_boot_logos(ShGameData_Path(), mods, &source);
         if (loaded) {
             s_logos.emplace(std::move(loaded.value()));
             SH_LOG("[MENU] boot logos from %s", source.c_str());

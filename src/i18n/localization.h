@@ -99,7 +99,7 @@ void install_map_messages(int map_index);
 std::string message_voice_name(int map_index, int slot);
 
 // ---- diagnostics ----
-// Prints the languages, the layers of the one in force and the font. The `langcheck` console command.
+// Prints the languages, the layers of the one in force and the font. The `textcheck` console command.
 void describe(void (*out)(const char*, ...));
 
 }  // namespace sh::i18n

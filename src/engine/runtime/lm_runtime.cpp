@@ -34,8 +34,8 @@ bool usable(const LmHeader* lm, const char* what) {
     static int logged = 0;
     if (logged < 8) {
         logged++;
-        SH_DBG("[LM-GARBAGE] %s on invalid header %p (magic=0x%02X) -- skipped", what, static_cast<const void*>(lm),
-               lm != nullptr ? static_cast<unsigned>(lm->magic) : 0u);
+        SH_NOTE("[LM-GARBAGE] %s on invalid header %p (magic=0x%02X) -- skipped", what, static_cast<const void*>(lm),
+                lm != nullptr ? static_cast<unsigned>(lm->magic) : 0u);
     }
     return false;
 }

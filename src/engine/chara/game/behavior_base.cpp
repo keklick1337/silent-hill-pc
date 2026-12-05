@@ -412,7 +412,7 @@ Pc_CharaUpdateFn Pc_CharaBehavior_ForSlot(int npcIdx) {
     const int chara_id = cg::slots().npcs[npcIdx].model.chara_id;
     const bool valid = chara_id > ids::kNone && chara_id < ids::kMaxTypes;
     const Pc_CharaUpdateFn map_fn = valid ? cg::link::map_chara_update(chara_id) : nullptr;
-    switch (behavior::choose_update(chara_id, map_fn != nullptr, g_PcNpcDebugSpawned[npcIdx] != 0,
+    switch (behavior::choose_update(chara_id, map_fn != nullptr, g_spawnedFromConsole[npcIdx] != 0,
                                     static_cast<behavior::SpawnRun>(g_PcNpcSpawnAi[npcIdx]))) {
         case behavior::SlotUpdate::Map: return map_fn;
         case behavior::SlotUpdate::Behaviour: return Pc_CharaBehavior_Scripted;

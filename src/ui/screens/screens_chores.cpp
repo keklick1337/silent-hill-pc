@@ -22,7 +22,7 @@ void Game_TimerUpdate(void);
 void Game_RadioSoundStop(void);
 void Options_BrightnessMenu_LinesDraw(std::int32_t level);
 // The first-person eye baseline in Harry's body frame (src/input/alt_camera_host.cpp).
-extern sh::entities::Vec3 g_PcFpsOffset;
+extern sh::entities::Vec3 g_firstPersonEyeOffset;
 }
 
 namespace sh::screens {
@@ -71,7 +71,7 @@ void draw_brightness_lines(int level) { Options_BrightnessMenu_LinesDraw(level);
 void start_title_loads() { sh::app::title_graphics_load(); }
 void stop_all_sound_effects() { Sd_AllSfxWithRRStop(); }
 void set_fps_head_axis(int axis, int value) {
-    (axis == 0 ? g_PcFpsOffset.x : axis == 1 ? g_PcFpsOffset.y : g_PcFpsOffset.z) = value;
+    (axis == 0 ? g_firstPersonEyeOffset.x : axis == 1 ? g_firstPersonEyeOffset.y : g_firstPersonEyeOffset.z) = value;
 }
 
 }  // namespace sh::screens

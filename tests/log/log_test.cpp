@@ -102,13 +102,13 @@ SH_TEST(log_disabled_message_is_not_evaluated)
     reset_journal();
     g_evaluated = 0;
     SH_LOG_DEBUG(TEXTURE, "value %d", side_effect());
-    SH_DBG("[POOL] value %d", side_effect());
+    SH_NOTE("[POOL] value %d", side_effect());
     SH_CHECK(g_evaluated == 0);
     SH_CHECK(captured().empty());
 
     ShLog_SetLevel(SH_LOGCAT_TEXTURE, SH_LOGLV_DEBUG);
     SH_LOG_DEBUG(TEXTURE, "value %d", side_effect());
-    SH_DBG("[POOL] value %d", side_effect());  // spawn stays at info
+    SH_NOTE("[POOL] value %d", side_effect());  // spawn stays at info
     SH_CHECK(g_evaluated == 1);
     SH_CHECK(captured().size() == 1);
     SH_CHECK(captured()[0].category == SH_LOGCAT_TEXTURE);
@@ -122,7 +122,7 @@ SH_TEST(log_legacy_macros_keep_their_levels)
     SH_LOG("[XA] started %d", 7);
     SH_WARN("[POOL] full");
     SH_ERR("[FSQ] broken");
-    SH_DBG("[GL] hidden at info");
+    SH_NOTE("[GL] hidden at info");
     SH_CHECK(captured().size() == 3);
     if (captured().size() == 3)
     {
@@ -140,7 +140,7 @@ SH_TEST(log_console_sink_takes_up_to_its_level_and_echoes)
     SH_LOG_INFO(MODEL, "shown");
     SH_LOG_TRACE(MODEL, "terminal only");
     ShLog_SetLevel(-1, SH_LOGLV_ERROR);
-    SH_DBG_ECHO("[CHEAT] god %s", "on");
+    SH_ECHO("[CHEAT] god %s", "on");
 
     static std::vector<std::pair<std::string, int>> got;
     got.clear();

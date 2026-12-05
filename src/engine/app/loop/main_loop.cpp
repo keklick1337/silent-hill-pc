@@ -5,6 +5,7 @@
 // colour and the order-table passes), the boot state machine's host, the game state dispatch by data names and the
 // debug camera chain. The flags the developer tools and the cheats set live here.
 
+#include "engine/devtools/free_camera_api.h"
 #include "engine/effects/map_lights.h"
 #include "engine/loader/map_list.h"
 #include "engine/save/game_saves.h"
@@ -78,79 +79,76 @@
 #include "input/mouse_pointer.h"
 
 // --- the developer tools' and cheats' flags (read by name across the engine) ---
-int g_DebugCamEnabled = 0;        // the free camera flies
-int g_DebugFogDisabled = 0;       // fog forced off (free camera only)
-int g_DebugNoWallCollision = 0;   // walk through walls
+int g_freeCameraOn = 0;         // the free camera flies
+int g_freeCameraFogHidden = 0;  // fog forced off (free camera only)
+int g_cheatNoclip = 0;          // walk through walls
 // God mode: no combat damage and health held full. One flag for the `god` command and debug key 7, so either way
 // turns it fully off.
-int g_PcGodMode = 0;
+int g_cheatGodMode = 0;
 // Firing spends no ammo: the two decrements are skipped and an empty clip fires; the inventory is never written.
-int g_PcInfiniteAmmo = 0;
-int g_DebugNoFloorCollision = 0;  // always 0 (the toggle is gone)
-int g_DebugThirdPersonCam = 0;    // a control style's alternate camera instead of the game camera
-int g_DebugNoTarget = 0;          // enemies ignore Harry
-// The fast-forward toggle of the quick options and the console's `ff`; the main loop mirrors it into
+int g_cheatEndlessAmmo = 0;
+int g_cheatNoFloorCollision = 0;  // always 0 (the toggle is gone)
+int g_thirdPersonCameraOn = 0;    // a control style's alternate camera instead of the game camera
+int g_cheatUnseen = 0;            // enemies ignore Harry
+// Turbo: the debug menu's row and the console's `turbo`; the main loop mirrors it into
 // g_skipSwapInterval (the swap skip). The game clock speeds up when either is set.
-int g_PcFastForward = 0;
-int g_DebugAnimKfView = 0;        // Harry's skeleton frozen on g_DebugAnimKf (keyframe inspector)
-int g_DebugAnimKf = 588;          // absolute keyframe posed while inspecting (588: gun forward)
-int g_DebugAnimKfMax = 0;         // keyframes of Harry's active animation, published by the player update
-int g_DebugAnimPlaying = 0;       // loop the selected keyframe range instead of freezing on one frame
-int g_DebugAnimKfStart = 0;
-int g_DebugAnimKfEnd = 0;
-std::int32_t g_DebugAnimRate = 15 * 4096;  // loop rate, Q12 keyframes per second at 30 fps
-int g_DebugViewNpcSlot = -1;      // keyframe viewer target: -1 Harry, else an NPC slot
-int g_DebugAnimPlayGen = 0;       // bumped on each loop start so the loop cursor re-seeds
+int g_turboOn = 0;
+int g_animInspectOn = 0;             // Harry's skeleton frozen on g_animInspectKeyframe (keyframe inspector)
+int g_animInspectKeyframe = 588;     // absolute keyframe posed while inspecting (588: gun forward)
+int g_animInspectKeyframeCount = 0;  // keyframes of Harry's active animation, published by the player update
+int g_animInspectLooping = 0;        // loop the selected keyframe range instead of freezing on one frame
+int g_animInspectLoopStart = 0;
+int g_animInspectLoopEnd = 0;
+std::int32_t g_animInspectLoopRate = 15 * 4096;  // loop rate, Q12 keyframes per second at 30 fps
+int g_animInspectSlot = -1;                      // animation inspector target: -1 Harry, else an NPC slot
+int g_animInspectLoopGeneration = 0;             // bumped on each loop start so the loop cursor re-seeds
 int g_SH_PostFireTrace = 0;       // frames left of verbose post-fire tracing
 int g_SH_AlwaysMlTrace = 0;
-int g_DebugUnlockFps = 0;         // uncapped frame rate (debug toggle)
+int g_frameRateUnlocked = 0;  // uncapped frame rate (debug toggle)
 
 // --- frame state the renderer and the HUD read ---
-int g_PcMapScreenActive = 0;  // the paper map overlay is shown
+int g_mapScreenOpen = 0;  // the paper map overlay is shown
 // This frame submitted the world: the fog-coloured clear is right only behind a drawn world; on a frame that drew
 // nothing it is the visible image (the grey flash).
-int g_PcWorldDrawnThisFrame = 0;
+int g_worldDrawnThisFrame = 0;
 // The framing the world was last drawn with: HUD parts laid out before the world is submitted (the minimap) follow
 // this rather than the live Hor+ flag, which menus drive to 0 too.
-int g_PcWorldHorPlus = 0;
+int g_worldWidePicture = 0;
 // The framing the gate decided for the UI pass: the world asserts Hor+ for itself at submission, which must not
 // leak into the 320-wide UI drawn in the same frame.
-int g_PcHorPlusGate = 0;
+int g_widePictureGate = 0;
 // A freeze-frame state (pause, map messages) hands control back through this instead of dropping the freeze on
 // the spot.
-int g_PcFreezeReleasePending = 0;
+int g_freezeReleasePending = 0;
 // A blocking movie returned: its whole runtime lands in the next frame's step, which must not become cutscene
 // catch-up debt.
-int g_PcFmvClockDiscard = 0;
+int g_movieClockDiscard = 0;
 
-extern int g_PcAllowDebugControls;
+extern int g_devControlsAllowed;
 extern int g_skipSwapInterval;
-extern int g_PcPuzzleItemDepth;
-extern int g_Pc2dBackgroundActive;
-extern int g_PcPickupItemActive;
-extern int g_PcConsoleInputActive;
+extern int g_puzzleItemDepth;
+extern int g_flatBackgroundActive;
+extern int g_pickupShowing;
+extern int g_consoleTyping;
 extern int g_PcDebugMenuActive;
 extern "C" const unsigned char* g_sdlKeyboardState;
 
 extern "C" {
-const char* PcPort_GetGameDataPath(void);
+const char* ShGameData_Path(void);
 int Pc_MapWarp_Due(void);
 void Pc_MapWarp_Run(void);
 int Pc_DataReload_Due(void);
 void Pc_DataReload_Run(void);
 std::int32_t Gameplay_MaxHealthQ12(void);
-int Pc_AltCamStateOk(void);
-void Pc_TpsCamera_Apply(void);
-void Pc_FreeCam_Set(int on);
-void Pc_FreeCam_Fly(void);
-void Pc_FreeCam_Apply(void);
+int ShAltCamera_StateAllows(void);
+void ShThirdPerson_Apply(void);
 void Pc_DevKeys_Update(void);
 void Pc_DebugMenu_Init(void);
 void ShScript_OnUpdate(void);
-void Pc_ExtraActionsUpdate(void);
-void Pc_RearLookUpdate(void);
+void ShActions_UpdateExtra(void);
+void ShRearLook_Update(void);
 void Sh_LogPeriodicFlush(void);
-void Pc_FogFloorFrameEnd(void);
+void ShFogFloor_FrameEnd(void);
 }
 
 namespace {
@@ -183,7 +181,7 @@ T load_rules(const char* name, const char* tag, const char* what)
     char mods[1024];
     PcPaths_ExeFile(mods, sizeof(mods), "mods");
     std::string err;
-    T p = gf::load_config<T>(PcPort_GetGameDataPath(), mods, name, &err);
+    T p = gf::load_config<T>(ShGameData_Path(), mods, name, &err);
     if (!err.empty()) SH_ERR("[%s] config/%s: %s (built-in %s)", tag, name, err.c_str(), what);
     return p;
 }
@@ -210,15 +208,15 @@ int s_buffer = 0;  // the display buffer this frame builds
 class SessionDebugCameraHost final : public gf::DebugCameraHost {
 public:
     bool keyboard_ready() const override { return g_sdlKeyboardState != nullptr; }
-    bool dev_controls_allowed() const override { return g_PcAllowDebugControls != 0; }
-    bool console_or_debug_menu_open() const override { return g_PcConsoleInputActive || g_PcDebugMenuActive; }
-    bool free_camera_on() const override { return g_DebugCamEnabled != 0; }
-    bool third_person_on() const override { return g_DebugThirdPersonCam != 0; }
-    bool alt_camera_state_ok() const override { return Pc_AltCamStateOk() != 0; }
-    void free_camera_fly() override { Pc_FreeCam_Fly(); }
-    void free_camera_apply() override { Pc_FreeCam_Apply(); }
-    void free_camera_set(bool on) override { Pc_FreeCam_Set(on ? 1 : 0); }
-    void third_person_apply() override { Pc_TpsCamera_Apply(); }
+    bool dev_controls_allowed() const override { return g_devControlsAllowed != 0; }
+    bool console_or_debug_menu_open() const override { return g_consoleTyping || g_PcDebugMenuActive; }
+    bool free_camera_on() const override { return g_freeCameraOn != 0; }
+    bool third_person_on() const override { return g_thirdPersonCameraOn != 0; }
+    bool alt_camera_state_ok() const override { return ShAltCamera_StateAllows() != 0; }
+    void free_camera_fly() override { sh::devtools::free_camera_fly(); }
+    void free_camera_apply() override { sh::devtools::free_camera_apply(); }
+    void free_camera_set(bool on) override { sh::devtools::set_free_camera(on); }
+    void third_person_apply() override { ShThirdPerson_Apply(); }
     void dev_keys_update() override {
         // The editor's UI may be taking the keys the dev table binds.
         if (!sh::devtools::tool_mode().keyboard_captured) Pc_DevKeys_Update();
@@ -229,7 +227,7 @@ public:
 
 class SessionBootHost final : public gf::BootHost {
 public:
-    bool skip_intros() const override { return g_PcConfig.skipIntros != 0; }
+    bool skip_intros() const override { return sh::config::settings().skipIntros != 0; }
     void screen_init() override { sh::app::view::screen_init(); }
     bool audio_streaming() const override { return sh::app::view::audio_streaming(); }
     void audio_call(int task) override { gs::sound_command(task); }
@@ -254,7 +252,7 @@ public:
         sh::app::title_graphics_load();
         // The title's attract mode starts from the setup file of the first demo. A start straight into the game
         // shows no title; the reset that later leads to one reads the next demo's setup itself.
-        if (g_PcConfig.skipIntros < 2) {
+        if (sh::config::settings().skipIntros < 2) {
             sh::gameflow::demo_player().advance(0);
             sh::gameflow::demo_player().read_setup(sh::gameflow::demo_host());
         }
@@ -350,14 +348,14 @@ void hook_warning_screen()
 void hook_frame_cheats()
 {
     gf::FrameCheatIn ci;
-    ci.god_mode = g_PcGodMode != 0;
-    ci.no_target = g_DebugNoTarget != 0;
-    ci.fast_forward = g_PcFastForward != 0;
+    ci.god_mode = g_cheatGodMode != 0;
+    ci.no_target = g_cheatUnseen != 0;
+    ci.fast_forward = g_turboOn != 0;
     ci.in_game = state_is(gs::GameState::InGame);
     ci.game_over = sys_is(gs::SysState::GameOver);
     ci.player_dead = gs::chara_health(0) <= 0;
     const gf::FrameCheatOut co = gf::frame_cheats_apply(ci);
-    g_PcFastForward = co.fast_forward ? 1 : 0;
+    g_turboOn = co.fast_forward ? 1 : 0;
     if (co.refill_health) gs::set_chara_health(0, Gameplay_MaxHealthQ12());
     if (co.write_skip_swap) g_skipSwapInterval = co.skip_swap ? 1 : 0;
     if (co.hold_no_target) sh::app::view::hold_no_target();
@@ -366,7 +364,7 @@ void hook_frame_cheats()
 void hook_dpad_movement_gate()
 {
     sh::input::bindings().dpadMovementDisabled =
-        gf::dpad_movement_disabled(g_PcConfig.disableDpadMovement != 0, state_is(gs::GameState::InGame),
+        gf::dpad_movement_disabled(sh::config::settings().disableDpadMovement != 0, state_is(gs::GameState::InGame),
                                    sys_is(gs::SysState::Gameplay), g_PcDebugMenuActive != 0);
 }
 
@@ -381,28 +379,30 @@ void hook_packet_arena_check()
     const int map = gs::save_map_index();
 
     if (rep.cull_stat) {
-        SH_DBG("[CULLSTAT] culling=%s avg %ld packet bytes/frame over %d frames, peak %ld, map %d",
-               g_PcConfig.culling ? "modern" : "original", rep.cull_avg, static_cast<int>(rep.cull_frames), rep.peak, map);
+        SH_LOG_DEBUG(RENDER, "culling %s: %ld bytes of draw packets a frame over %d frames, at most %ld, map %d",
+                     sh::config::settings().culling ? "modern" : "original", rep.cull_avg,
+                     static_cast<int>(rep.cull_frames), rep.peak, map);
     }
     for (int b = 0; b < 2; b++) {
         if (rep.overrun_new[b]) {
-            SH_WARN("[PKTARENA] buffer %d OVERRUN — packets past the %d-byte arena "
-                    "(this frame used %ld, peak %ld). Expect garbage or missing "
-                    "geometry; map %d",
-                    b, size, rep.used, rep.peak, map);
+            SH_LOG_WARN(RENDER,
+                        "draw packets of buffer %d ran past its %d bytes (%ld this frame, at most %ld): "
+                        "geometry may be missing or broken; map %d",
+                        b, size, rep.used, rep.peak, map);
         }
     }
-    if (rep.high_water_new) SH_LOG("[PKTARENA] high-water %ld of %d bytes (map %d)", rep.peak, size, map);
+    if (rep.high_water_new)
+        SH_LOG_INFO(RENDER, "draw packets: new peak of %ld of %d bytes (map %d)", rep.peak, size, map);
 }
 
 void hook_freeze_frame()
 {
     gf::FreezeLatch latch;
     latch.present_last_frame = sh::render::feedback_control().present_last_frame != 0;
-    latch.release_pending = g_PcFreezeReleasePending != 0;
+    latch.release_pending = g_freezeReleasePending != 0;
 
     gf::FreezeInputs in;
-    in.pickup_active = g_PcPickupItemActive != 0;
+    in.pickup_active = g_pickupShowing != 0;
     in.in_game = state_is(gs::GameState::InGame);
     in.at_or_below_load_screen = game_state() <= static_cast<int>(gs::GameState::MainLoadScreen);
     in.load_screen_or_menu = state_is(gs::GameState::MainLoadScreen) || state_is(gs::GameState::MainMenu);
@@ -413,22 +413,20 @@ void hook_freeze_frame()
     static gf::FreezeRules rules;
     rules.update(in, latch, host);
     sh::render::feedback_control().present_last_frame = latch.present_last_frame ? 1 : 0;
-    g_PcFreezeReleasePending = latch.release_pending ? 1 : 0;
+    g_freezeReleasePending = latch.release_pending ? 1 : 0;
 }
 
+// The free camera's fog: the world's fog flag is cleared every frame the camera flies with the fog hidden, and comes
+// back once it lands. The rules class also has a key edge; the log key is a developer action now (dev_keys_host.cpp).
 void hook_position_key()
 {
     static gf::PositionKey s_key;
     gf::PositionKeyIn in;
-    in.enabled = g_PcAllowDebugControls && g_sdlKeyboardState && state_is(gs::GameState::InGame);
-    in.key_down = in.enabled && g_sdlKeyboardState[SDL_SCANCODE_KP_PERIOD] != 0;
-    in.free_camera = g_DebugCamEnabled != 0;
-    in.fog_disabled = g_DebugFogDisabled != 0;
+    in.enabled = g_sdlKeyboardState && state_is(gs::GameState::InGame);
+    in.free_camera = g_freeCameraOn != 0;
+    in.fog_disabled = g_freeCameraFogHidden != 0;
     const gf::PositionKeyOut out = s_key.update(in);
-    // Marks spots where Harry falls through the floor (pairs with Numpad 3's fall position, where he lands).
-    if (out.log_position) sh::app::view::log_player_position(g_DebugCamEnabled != 0);
-    g_DebugFogDisabled = out.fog_disabled ? 1 : 0;
-    if (out.fog_toggled) SH_DBG_ECHO("[DEBUG] Numpad . (debug cam) Fog: %s", g_DebugFogDisabled ? "OFF" : "ON");
+    g_freeCameraFogHidden = out.fog_disabled ? 1 : 0;
     if (out.force_fog_off) sh::app::view::set_fog_enabled(false);
 }
 
@@ -439,7 +437,8 @@ struct FrameHook {
 
 const FrameHook kFrameHooks[] = {
     {"vcount_init", [] { sh::timing::start_line_counter(); }},
-    {"save_init", [] { sh::save::game_saves().open(PcPaths_ExeDir(), g_PcConfig.savegameDir, PcPort_GetGameDataPath()); }},
+    {"save_init",
+     [] { sh::save::game_saves().open(PcPaths_ExeDir(), sh::config::settings().savegameDir, ShGameData_Path()); }},
     {"pad_init", [] { sh::loop::pad_init(); }},
     // The sound driver's init clears the vertical-blank callback, so it is registered again after it.
     {"vsync_callback", [] { sh::loop::install_vblank_tick(); }},
@@ -452,7 +451,8 @@ const FrameHook kFrameHooks[] = {
 
     {"debug_menu_init", [] { Pc_DebugMenu_Init(); }},
     {"debug_overlay", [] { sh::debug::overlay_update(); }},
-    {"console_command_file", [] {
+    {"console_command_file",
+     [] {
          sh::app::command_script_frame();
          sh::debug::stall_test_frame();
      }},
@@ -460,7 +460,8 @@ const FrameHook kFrameHooks[] = {
     {"mod_hooks", [] { sh::hooks::game_frame_tick(); }},
 
     {"pad_read", [] { sh::loop::pad_read(); }},
-    {"replay_pad", [] {
+    {"replay_pad",
+     [] {
          sh::devtools::replay_pad(session().game.pads[0].raw);
          // The console's `pad` command holds buttons for scripted checks.
          if (sh::debug::script_pad_held()) {
@@ -480,17 +481,19 @@ const FrameHook kFrameHooks[] = {
     {"input_gate_after_pad", [] { sh::loop::input_gate_after_pad(); }},
     {"quick_save_load", [] { sh::quicksave::poll_keys(); }},
     {"control_style", [] { sh::input::camera_styles().frame_update(); }},
-    {"extra_actions", [] { Pc_ExtraActionsUpdate(); }},
-    {"rear_look", [] { Pc_RearLookUpdate(); }},
+    {"extra_actions", [] { ShActions_UpdateExtra(); }},
+    {"rear_look", [] { ShRearLook_Update(); }},
     {"dpad_movement_gate", hook_dpad_movement_gate},
     {"mouse_cursor", [] { sh::input::mouse_pointer().frame_update(); }},
     {"console_fmv", [] { sh::debug::play_queued_movie(); }},
-    {"console_gpu_bench", [] { sh::debug::gpu_bench_frame(); }},
+    // An empty slot of the frame rules (gamedata/config/main_frame.json): its console benchmark is gone, and the rules'
+    // recorded tests keep the order of the slots.
+    {"console_gpu_bench", [] {}},
     {"texture_upscale", [] { sh::app::poll_texture_upscale(); }},
 
     {"packet_arena_check", hook_packet_arena_check},
     // The light's depth pre-pass runs on exactly the frames that submitted the world.
-    {"shadow_gate", [] { sh::render::flashlight().shadows_allowed = g_PcWorldDrawnThisFrame; }},
+    {"shadow_gate", [] { sh::render::flashlight().shadows_allowed = g_worldDrawnThisFrame; }},
     {"freeze_frame", hook_freeze_frame},
     {"demo_update", [] { sh::gameflow::demo_player().update(sh::gameflow::demo_host()); }},
     {"demo_random_seed", [] { sh::gameflow::demo_player().apply_frame_seed(sh::gameflow::demo_host()); }},
@@ -503,9 +506,12 @@ const FrameHook kFrameHooks[] = {
     {"audio_tasks_drain", [] { sh::app::view::audio_tasks_drain(); }},
     {"xa_player", [] { sh::audio::voice_lines().update(); }},
     {"message_voice", [] { sh::audio::message_voice().frame_ended(); }},
-    {"fog_floor_frame_end", [] { Pc_FogFloorFrameEnd(); }},
+    {"fog_floor_frame_end", [] { ShFogFloor_FrameEnd(); }},
     // The counter's font is read here, never from the draw hook.
-    {"fps_counter_preload", [] { if (g_PcConfig.fpsDisplay || g_PcConfig.fpsProfiler) sh::hud::load_shared_font(); }},
+    {"fps_counter_preload",
+     [] {
+         if (sh::config::settings().fpsDisplay || sh::config::settings().fpsProfiler) sh::hud::load_shared_font();
+     }},
     // Ticked every frame: on PC reads and XA streams do not share one laser, and gating the queue on audio
     // streaming let any audio-task stall block inventory opening and room loads.
     {"file_queue", [] { sh::loader::queue_update(); }},
@@ -517,7 +523,10 @@ const FrameHook kFrameHooks[] = {
 
     {"position_key", hook_position_key},
 
-    {"post_fire_trace", [] { if (g_SH_PostFireTrace > 0) g_SH_PostFireTrace--; }},
+    {"post_fire_trace",
+     [] {
+         if (g_SH_PostFireTrace > 0) g_SH_PostFireTrace--;
+     }},
 };
 
 class SessionMainFrameHost final : public gf::MainFrameHost {
@@ -692,9 +701,9 @@ public:
     void clear_frame_flags() override
     {
         session().system.process.music_status = 0;
-        g_PcPickupItemActive = 0;
-        g_PcPuzzleItemDepth = 0;
-        g_PcWorldDrawnThisFrame = 0;
+        g_pickupShowing = 0;
+        g_puzzleItemDepth = 0;
+        g_worldDrawnThisFrame = 0;
     }
     void replay_tick() override { sh::devtools::replay_tick(); }
     void update_game_state() override
@@ -734,19 +743,19 @@ public:
         in.in_game = state_is(gs::GameState::InGame);
         in.skip_framebuffer_store = sh::render::feedback_control().skip_store != 0;  // the paper map's tick
         in.cutscene_live = session().sys_flag(sh::game::sys_flag::kCutscene) || border_active();
-        in.map_screen_active = g_PcMapScreenActive != 0;
-        in.world_drawn = g_PcWorldDrawnThisFrame != 0;
+        in.map_screen_active = g_mapScreenOpen != 0;
+        in.world_drawn = g_worldDrawnThisFrame != 0;
         in.present_last_frame = sh::render::feedback_control().present_last_frame != 0;
         in.fade_holds_framing = fade_opaque();
-        in.bg2d_active = g_Pc2dBackgroundActive;
+        in.bg2d_active = g_flatBackgroundActive;
         in.now_ms = SDL_GetTicks();
 
         const gf::FrameGateOutputs out = frame_gate().update(in);
-        g_Pc2dBackgroundActive = out.bg2d_active;
+        g_flatBackgroundActive = out.bg2d_active;
         sh::render::frame_state().world_3d = out.frame_is_3d_world ? 1 : 0;
         sh::render::picture().hor_plus = out.wide ? 1 : 0;
         // The 2D UI pass uses this, not whatever the world asserted later.
-        g_PcHorPlusGate = sh::render::picture().hor_plus;
+        g_widePictureGate = sh::render::picture().hor_plus;
         return out.bg2d_held;
     }
     gf::FrameSignals signals() override
@@ -757,12 +766,12 @@ public:
         s.cutscene_flag = session().sys_flag(sh::game::sys_flag::kCutscene);
         s.border_active = border_active();
         s.menu_flag = session().sys_flag(sh::game::sys_flag::kMenu);
-        s.pickup_item = g_PcPickupItemActive;
-        s.puzzle_depth = g_PcPuzzleItemDepth != 0;
-        s.world_drawn = g_PcWorldDrawnThisFrame != 0;
+        s.pickup_item = g_pickupShowing;
+        s.puzzle_depth = g_puzzleItemDepth != 0;
+        s.world_drawn = g_worldDrawnThisFrame != 0;
         s.present_last_frame = sh::render::feedback_control().present_last_frame != 0;
         s.fade_opaque = fade_opaque();
-        s.map_screen = g_PcMapScreenActive != 0;
+        s.map_screen = g_mapScreenOpen != 0;
         s.fog_enabled = sh::app::view::fog_enabled();
         s.has_save = gs::save_active();
         if (s.has_save) {
@@ -821,7 +830,7 @@ public:
         // The UI pass draws with the gate's framing, not what the world pass asserted for itself, and a 4:3 menu
         // narrows it; restored so nothing after it sees the swap.
         const int saved = sh::render::picture().hor_plus;
-        sh::render::picture().hor_plus = menu_framing ? 0 : g_PcHorPlusGate;
+        sh::render::picture().hor_plus = menu_framing ? 0 : g_widePictureGate;
         sh::render::frame_state().ui_ortho_pass = 1;
         {
             SH_PERF_SCOPE("ui_list_draw", "");
@@ -1006,25 +1015,24 @@ extern "C" void DebugCamera_Update(void)
 
 extern "C" void GameState_Boot_Update(void) { boot_machine().update(); }
 
-extern "C" int Pc_ScriptOwnsScene(void) { return scene_owner().owns_scene(scene_snapshot()) ? 1 : 0; }
+extern "C" int ShScript_OwnsScene(void) { return scene_owner().owns_scene(scene_snapshot()) ? 1 : 0; }
 
-extern "C" int Pc_ScriptOwnsShot(void) { return scene_owner().owns_shot(scene_snapshot()) ? 1 : 0; }
+extern "C" int ShScript_OwnsShot(void) { return scene_owner().owns_shot(scene_snapshot()) ? 1 : 0; }
 
-extern "C" std::int32_t Pc_WorldAnchorOfy(void)
-{
+extern "C" std::int32_t ShWorld_AnchorOffsetY(void) {
     gf::AnchorSnapshot a;
     a.game_state = game_state();
     a.sys_state = sys_state();
-    a.pickup_active = g_PcPickupItemActive != 0;
+    a.pickup_active = g_pickupShowing != 0;
     a.cutscene_active = sh::render::frame_state().cutscene != 0;
     a.border_active = border_active();
-    a.third_person = g_DebugThirdPersonCam != 0;
+    a.third_person = g_thirdPersonCameraOn != 0;
     a.cutscene_shift = static_cast<std::int32_t>(sh::render::picture().cutscene_v_shift);
     a.world_shift = static_cast<std::int32_t>(sh::render::picture().world_v_shift);
     return scene_owner().world_anchor(a);
 }
 
-std::int32_t SessionMainFrameHost::world_anchor() { return Pc_WorldAnchorOfy(); }
+std::int32_t SessionMainFrameHost::world_anchor() { return ShWorld_AnchorOffsetY(); }
 
 extern "C" void MainLoop(void)
 {

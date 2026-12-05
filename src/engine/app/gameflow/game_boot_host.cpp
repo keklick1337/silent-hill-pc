@@ -45,7 +45,7 @@
 #include "engine/mods/stories.h"
 
 extern "C" {
-const char* PcPort_GetGameDataPath(void);
+const char* ShGameData_Path(void);
 
 // The game's model, animation and held item systems.
 void WorldGfx_MapInit(void);
@@ -96,7 +96,7 @@ struct LoadBootParams {
                 std::vector<std::string> warnings;
                 std::string source;
                 const sh::Result<std::string> text =
-                    gf::read_config_file(PcPort_GetGameDataPath(), mods, "load_boot.json", &source, warnings);
+                    gf::read_config_file(ShGameData_Path(), mods, "load_boot.json", &source, warnings);
                 if (text) {
                     if (const sh::Result<gf::SaveInitParams> s = gf::SaveInitParams::parse(text.value())) {
                         p.save_init = s.value();
@@ -174,7 +174,7 @@ public:
 
 class MapEntryHost final : public gf::MapEntryHost {
 public:
-    int force_enemy_spawn() const override { return g_PcConfig.forceEnemySpawn != 0; }
+    int force_enemy_spawn() const override { return sh::config::settings().forceEnemySpawn != 0; }
     int inventory_empty() const override { return ::inventory_empty() ? 1 : 0; }
     const char* map_name(std::int32_t idx) const override { return sh::loader::map_name(idx); }
 
@@ -254,9 +254,9 @@ void sh::app::view::map_load(int mapIdx) {
 
     // The journal is flushed line by line on this path: a crash inside the map swap must not lose its lead-up.
     std::fflush(g_ShDebugLog);
-    SH_DBG("[AUTO-EQUIP-CHECK] mapIdx=%d processFlags=0x%x inventorySlotCount=%d equippedWeapon=%d invEmpty=%d",
-           mapIdx, (unsigned)session().system.process.process_flags, (int)save_record().slot_count,
-           (int)save_record().equipped_weapon, inventory_empty() ? 1 : 0);
+    SH_LOG_DEBUG(MAP, "map %d boots: process flags 0x%x, %d inventory slots, weapon in hand %d, inventory empty %d",
+                 mapIdx, (unsigned)session().system.process.process_flags, (int)save_record().slot_count,
+                 (int)save_record().equipped_weapon, inventory_empty() ? 1 : 0);
     std::fflush(g_ShDebugLog);
 
     // force_enemy_spawn (gameplay change, off by default) and the starting loadout of a New Game booted straight

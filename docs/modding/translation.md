@@ -50,7 +50,7 @@ mods/my_hebrew/
 - In an `rtl` language the lines of the message window are aligned to the right and the engine's own menus are mirrored.
 - To change lines of an existing language a mod needs no descriptor: a file `text/<code>/<any name>.json` with the keys it changes is enough ([assets.md](assets.md#text)).
 
-Check in the game: the console command `langcheck` prints the languages found and which font draws their letters.
+Check in the game: the console command `textcheck` prints the languages found and which font draws their letters.
 
 ## The workflow
 

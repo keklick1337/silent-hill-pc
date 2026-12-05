@@ -28,7 +28,7 @@
 #include "engine/mods/data_reload.h"
 
 extern "C" {
-const char* PcPort_GetGameDataPath(void);
+const char* ShGameData_Path(void);
 std::uint8_t Sd_AudioStreamingCheck(void);
 void Player_WeaponModelStateSet(std::int32_t weaponAttack, std::int8_t nextWeaponAttack);
 void Gfx_Primitive2dTextureSet(std::int32_t x, std::int32_t y, std::int32_t otIdx, std::int32_t abr);
@@ -88,7 +88,7 @@ public:
     std::int32_t message_line_cap() override { return kMessageLineCap; }
     bool right_to_left() override { return sh::i18n::right_to_left(); }
     std::int32_t message_v_shift() override { return sh::render::picture().message_v_shift; }
-    float text_size_percent() override { return g_PcConfig.textSize; }
+    float text_size_percent() override { return sh::config::settings().textSize; }
     bool cutscene_active() override { return sh::render::frame_state().cutscene != 0; }
     bool message_timer_running() override { return session().system.map_message_timer != -1; }
     void set_message_timer(std::int32_t value) override { session().system.map_message_timer = value; }
@@ -221,7 +221,7 @@ GameText& game_text() {
         char mods[1024];
         PcPaths_ExeFile(mods, sizeof(mods), "mods");
         std::string source;
-        const sh::Result<TextStyle> style = load_text_style(PcPort_GetGameDataPath(), mods, &source);
+        const sh::Result<TextStyle> style = load_text_style(ShGameData_Path(), mods, &source);
         if (style) {
             t.set_style(style.value());
             SH_LOG("[TEXT] text style from %s", source.c_str());

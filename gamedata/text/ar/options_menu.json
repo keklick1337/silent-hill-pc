@@ -286,7 +286,7 @@
     "ui.options.renderer": "أداة العرض",
     "ui.options.renderer.help": "واجهة الرسوميات التي ترسم بها اللعبة. تُطبَّق بعد إعادة التشغيل.",
     "ui.options.renderer.restart": "تُستخدم أداة العرض الجديدة بعد إعادة التشغيل.",
-    "ui.options.renderer.locked": "محددة لهذا التشغيل بوسيط سطر الأوامر -renderer.",
+    "ui.options.renderer.locked": "محددة لهذا التشغيل بوسيط سطر الأوامر --renderer.",
     "ui.options.renderer.fallback": "تعذّر تشغيل Vulkan هنا، لذا تعمل اللعبة على OpenGL.",
     "ui.options.value.opengl": "OpenGL",
     "ui.options.value.vulkan": "Vulkan",

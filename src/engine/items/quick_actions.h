@@ -32,7 +32,7 @@ public:
     virtual std::int32_t frame_time() = 0;  // Q12 seconds
     virtual bool console_open() = 0;
     virtual bool debug_menu_open() = 0;
-    virtual bool keyframe_viewer() = 0;  // the debug keyframe viewer owns the '-' key
+    virtual bool keyframe_viewer() = 0;  // the animation inspector owns the '-' key (its loop key)
     virtual bool quick_weapons_enabled() = 0;
 
     // The inventory: slots shown (the live ones), the item number and amount of a slot.

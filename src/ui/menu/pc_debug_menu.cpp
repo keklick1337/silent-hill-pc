@@ -34,12 +34,13 @@ sh::menu::Controller& controller() {
     return c;
 }
 
-// The Options screen's look over the frozen game (or the title), under a darkening veil.
+// The Options screen's look over the game (or the title) with no veil: unlike the pause menu, the game stays in
+// full view behind the debug menu.
 sh::menu::MenuView& view() {
     static sh::menu::MenuView v = [] {
         sh::menu::MenuView m(sh::menu::nm_canvas());
         m.set_style(sh::menu::Style::Options);
-        m.set_veil(true);
+        m.set_veil(false);
         return m;
     }();
     return v;

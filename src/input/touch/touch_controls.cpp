@@ -187,9 +187,9 @@ State& st() {
     return s;
 }
 
-bool device_active() { return Sh_IsMobile() != 0 || g_PcConfig.touchControls == 1; }
+bool device_active() { return Sh_IsMobile() != 0 || sh::config::settings().touchControls == 1; }
 
-bool dpad_mode() { return g_PcConfig.touchMovement == 1; }
+bool dpad_mode() { return sh::config::settings().touchMovement == 1; }
 
 // The controls of the chosen movement: the stick, or the d-pad with its run toggle (also in the layout editor).
 bool in_use(Control c) {
@@ -228,7 +228,7 @@ Screen screen() {
     return s;
 }
 
-float scale() { return std::clamp(g_PcConfig.touchScale, 0.6f, 1.6f); }
+float scale() { return std::clamp(sh::config::settings().touchScale, 0.6f, 1.6f); }
 
 Circle circle(const Place& p, const Screen& s) { return circle_of(p, s.safe, scale()); }
 
@@ -251,7 +251,7 @@ bool in_game(gs::GameState g) { return g == gs::GameState::InGame || g == gs::Ga
 bool free_gameplay() {
     if (!in_game(gs::game_state()) || gs::sys_state() != gs::SysState::Gameplay) return false;
     if (sh::game::session().cutscene_live() || sh::game::session().sys_flag(sh::game::sys_flag::kDemo)) return false;
-    return Pc_ConsoleIsOpen() == 0 && Pc_DebugMenu_IsOpen() == 0;
+    return ShConsole_IsOpen() == 0 && Pc_DebugMenu_IsOpen() == 0;
 }
 
 bool skip_shown() { return skip_asked_within(kSkipShownMs); }
@@ -291,7 +291,7 @@ Mode compute_mode() {
     if (g == gs::GameState::PaperMapScreen || (in_game(g) && gs::sys_state() == gs::SysState::MapScreen))
         return Mode::Map;
     if (free_gameplay()) {
-        const bool pad = g_PcConfig.touchControls == 0 && last_device() == LastDevice::Pad;
+        const bool pad = sh::config::settings().touchControls == 0 && last_device() == LastDevice::Pad;
         return controls_enabled() && !pad ? Mode::Controls : Mode::Idle;
     }
     return Mode::Pointer;
@@ -316,7 +316,7 @@ void load_kinds() {
     std::vector<std::string> warnings;
     std::string source;
     const Result<std::string> text =
-        sh::gameflow::read_config_file(PcPort_GetGameDataPath(), mods, "touch_actions.json", &source, warnings);
+        sh::gameflow::read_config_file(ShGameData_Path(), mods, "touch_actions.json", &source, warnings);
     if (!text) {
         SH_LOG_WARN(GAME, "touch: config/touch_actions.json: %s (the action button shows no kinds)",
                     text.error().c_str());
@@ -470,7 +470,7 @@ void down_controls(Finger& f, const Screen& scr) {
             case Control::Run: s.run.press(); break;
             default: break;
         }
-        if (*c == Control::Aim && g_PcConfig.touchAimToggle != 0) {
+        if (*c == Control::Aim && sh::config::settings().touchAimToggle != 0) {
             if (aim_hold_mode()) {
                 s.aim_latched = !s.aim_latched;
             } else {
@@ -644,9 +644,9 @@ void move_edit(Finger& f, const Screen& scr) {
 void save_layout() {
     State& s = st();
     const std::string text = s.layout == default_layout() ? std::string() : format_layout(s.layout);
-    std::snprintf(g_PcConfig.touchLayout, sizeof(g_PcConfig.touchLayout), "%s", text.c_str());
-    s.layout_text = g_PcConfig.touchLayout;
-    PcConfig_SaveKeyValue("touch_layout", g_PcConfig.touchLayout);
+    std::snprintf(sh::config::settings().touchLayout, sizeof(sh::config::settings().touchLayout), "%s", text.c_str());
+    s.layout_text = sh::config::settings().touchLayout;
+    sh::config::save_value("touch_layout", sh::config::settings().touchLayout);
 }
 
 void close_editor() {
@@ -891,7 +891,7 @@ std::uint32_t held_actions(const Screen& scr) {
             case Control::Action: add(Action::Interact); break;
             case Control::Attack: add(Action::Attack); break;
             case Control::Aim:
-                if (g_PcConfig.touchAimToggle == 0) add(Action::Aim);
+                if (sh::config::settings().touchAimToggle == 0) add(Action::Aim);
                 break;
             case Control::Map: add(Action::Map); break;
             case Control::Inventory: add(Action::Inventory); break;
@@ -927,8 +927,8 @@ void enter_mode(Mode from, Mode to) {
 
 void refresh_layout() {
     State& s = st();
-    if (s.editor || s.layout_text == g_PcConfig.touchLayout) return;
-    s.layout_text = g_PcConfig.touchLayout;
+    if (s.editor || s.layout_text == sh::config::settings().touchLayout) return;
+    s.layout_text = sh::config::settings().touchLayout;
     std::vector<std::string> warnings;
     s.layout = parse_layout(s.layout_text, &warnings);
     for (const std::string& w : warnings) SH_LOG_WARN(CONFIG, "touch_layout: %s", w.c_str());
@@ -985,7 +985,7 @@ TouchStick frame() {
             if (f.down && f.owner == Owner::Control && f.control == Control::Aim) aim_finger = true;
         facts.aiming = gs::player_aiming() || s.aim_latched || aim_finger;
         facts.action_target = s.target;
-        facts.action_always = g_PcConfig.touchActionButton != 0;
+        facts.action_always = sh::config::settings().touchActionButton != 0;
         facts.dpad = dpad_mode();
         facts.look_drag = !in_use(Control::Camera);
         facts.armed = s.armed;
@@ -995,7 +995,7 @@ TouchStick frame() {
         if (s.stick_finger >= 0) {
             const Finger& f = s.fingers[static_cast<std::size_t>(s.stick_finger)];
             StickTuning tuning;
-            tuning.run = g_PcConfig.touchStickRun != 0;
+            tuning.run = sh::config::settings().touchStickRun != 0;
             tuning.running = s.stick.run;
             s.stick = stick_output(f.pos.x - s.stick_origin.x, f.pos.y - s.stick_origin.y,
                                    circle(s.layout[Control::Stick], scr).r, tuning);
@@ -1229,8 +1229,8 @@ void load_icon(const std::string& name) {
     PcPaths_ExeFile(mods, sizeof(mods), "mods");
     std::vector<std::string> warnings;
     std::string source;
-    const Result<std::string> text = sh::gameflow::read_data_file(PcPort_GetGameDataPath(), mods, "ui/touch",
-                                                                   name + ".svg", &source, warnings);
+    const Result<std::string> text =
+        sh::gameflow::read_data_file(ShGameData_Path(), mods, "ui/touch", name + ".svg", &source, warnings);
     std::optional<VectorIcon>& slot = cache[name];
     if (!text) {
         SH_LOG_WARN(GAME, "touch: ui/touch/%s.svg: %s", name.c_str(), text.error().c_str());
@@ -1382,14 +1382,15 @@ void install() {
         // The touch screen drives the pointer itself (a tap clicks, a drag scrolls): SDL's mouse made of the first
         // finger would click at every touch.
         SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
-    } else if (g_PcConfig.touchControls == 1) {
+    } else if (sh::config::settings().touchControls == 1) {
         // Testing on a desktop: the mouse becomes a finger for the controls.
         SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "1");
     }
 }
 
 bool controls_enabled() {
-    return (Sh_IsMobile() != 0 && g_PcConfig.touchControls != 2) || g_PcConfig.touchControls == 1;
+    return (Sh_IsMobile() != 0 && sh::config::settings().touchControls != 2) ||
+           sh::config::settings().touchControls == 1;
 }
 
 bool pointer_pressed() {
@@ -1422,7 +1423,7 @@ void draw() {
     const Screen scr = screen();
     if (scr.w <= 0.0f || scr.h <= 0.0f) return;
     Painter p(o, scr);
-    const float opacity = std::clamp(g_PcConfig.touchOpacity, 0.2f, 1.0f);
+    const float opacity = std::clamp(sh::config::settings().touchOpacity, 0.2f, 1.0f);
 
     switch (s.mode) {
         case Mode::Controls:
@@ -1486,7 +1487,7 @@ void draw_over_movie() {
     const Screen scr = screen();
     if (!o.frame().valid() || scr.w <= 0.0f || scr.h <= 0.0f) return;
     Painter p(o, scr);
-    draw_button(p, scr, skip_place(), "skip", std::clamp(g_PcConfig.touchOpacity, 0.2f, 1.0f), false);
+    draw_button(p, scr, skip_place(), "skip", std::clamp(sh::config::settings().touchOpacity, 0.2f, 1.0f), false);
 }
 
 void open_editor() {
@@ -1504,7 +1505,7 @@ void take_look(double* yaw, double* pitch) {
     *yaw = *pitch = 0.0;
     if (s.mode == Mode::Controls) {
         // Degrees per screen width to angle units (4096 a turn); a finger moved up looks up, as the mouse does.
-        const double units = std::clamp(g_PcConfig.touchLookSensitivity, 30.0f, 360.0f) * (4096.0 / 360.0);
+        const double units = std::clamp(sh::config::settings().touchLookSensitivity, 30.0f, 360.0f) * (4096.0 / 360.0);
         *yaw = s.look_x * units;
         *pitch = -s.look_y * units;
     }
@@ -1519,4 +1520,4 @@ void reset_layout() {
 
 }  // namespace sh::input::touch
 
-extern "C" int Pc_Touch_Active(void) { return sh::input::touch::controls_enabled() ? 1 : 0; }
+extern "C" int ShTouch_Active(void) { return sh::input::touch::controls_enabled() ? 1 : 0; }

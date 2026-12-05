@@ -63,4 +63,4 @@ ListFinger list_finger();
 }  // namespace sh::input::touch
 
 // The C name pc_quick_actions.cpp asks: auto reload while played by touch (a touch screen has no reload button).
-extern "C" int Pc_Touch_Active(void);
+extern "C" int ShTouch_Active(void);

@@ -45,11 +45,11 @@
 #include "engine/mods/data_reload.h"
 
 extern int g_PcDebugMenuActive;
-extern int g_DebugAnimKfView;
-extern int g_PcAimDevice;
+extern int g_animInspectOn;
+extern int g_aimDevice;
 
 extern "C" {
-int Pc_ConsoleIsOpen(void);
+int ShConsole_IsOpen(void);
 bool Player_ItemRemove(int item, int count);
 void Player_WeaponModelStateSet(std::int32_t held_attack, std::int8_t event);
 void Gfx_PlayerHeldItemAttach(std::int32_t weapon_attack);
@@ -61,9 +61,9 @@ std::uint32_t Ray_TraceQuery(sh::world::game::RayTraceRecord* out, const sh::wor
 // The player bullet's "fat hitbox" (bullet_fat_hitbox): while the player's gun ray is traced (set around the trace by
 // the combat view) the enemy's narrow bullet cylinder grows by these radius-relative amounts, so the whole visible
 // body is hittable; the aim assist clamps its aim point to the same span.
-std::int32_t g_PcBulletHitActive = 0;
-std::int32_t g_PcBulletVertMul = 2 * 4096;  // vertical reach added each side = 2x collision radius
-std::int32_t g_PcBulletRadMul = 4096;       // horizontal radius added = 1x collision radius
+std::int32_t g_bulletHitActive = 0;
+std::int32_t g_bulletHeightScale = 2 * 4096;  // vertical reach added each side = 2x collision radius
+std::int32_t g_bulletRadiusScale = 4096;      // horizontal radius added = 1x collision radius
 }
 
 namespace {
@@ -117,10 +117,10 @@ public:
                session().system.characters.player_upper.upper_state != kUpperBodyReload;
     }
     std::int32_t frame_time() override { return sh::loop::frame_delta(); }
-    bool console_open() override { return Pc_ConsoleIsOpen() != 0; }
+    bool console_open() override { return ShConsole_IsOpen() != 0; }
     bool debug_menu_open() override { return g_PcDebugMenuActive != 0; }
-    bool keyframe_viewer() override { return g_DebugAnimKfView != 0; }
-    bool quick_weapons_enabled() override { return g_PcQuickWeaponsEnabled != 0; }
+    bool keyframe_viewer() override { return g_animInspectOn != 0; }
+    bool quick_weapons_enabled() override { return g_quickWeaponsOn != 0; }
 
     int slot_count() override { return sh::game_state::inventory_shown_slots(); }
     int slot_item(int slot) override { return sh::game_state::inventory_slot(slot).item; }
@@ -233,9 +233,9 @@ public:
     }
 
     void toggle_flashlight() override { sh::effects::map_lighting().toggle_flashlight(); }
-    void set_quick_turn_request(bool request) override { g_PcQuickTurnRequest = request ? 1 : 0; }
+    void set_quick_turn_request(bool request) override { g_quickTurnRequested = request ? 1 : 0; }
 
-    void log(const std::string& line) override { SH_DBG("%s", line.c_str()); }
+    void log(const std::string& line) override { SH_NOTE("%s", line.c_str()); }
     void toast(const std::string& line) override { sh::debug::console_notice(line.c_str()); }
 };
 
@@ -293,15 +293,15 @@ void run_low_health_glow()
 {
     static LowHealthGlow s_glow;
     LowHealthGlowInput in;
-    in.enabled = g_PcConfig.lowHealthGlow != 0;
+    in.enabled = sh::config::settings().lowHealthGlow != 0;
     in.gameplay = in_gameplay();
     in.cutscene = sh::render::frame_state().cutscene != 0 || sh::render::feedback_control().present_last_frame != 0;
     in.health = session().system.characters.player.health;
     in.frame_time = sh::loop::frame_delta();
     in.half_height = kScreenHeight / 2;
     in.half_width = glow_half_width(kScreenWidth, kScreenHeight, sh::render::picture().hor_plus != 0,
-                                    PcConfig_RenderWidth(), PcConfig_RenderHeight(), sh::render::picture().pixel_aspect,
-                                    sh::render::picture().world_h_scale);
+                                    sh::config::render_width(), sh::config::render_height(),
+                                    sh::render::picture().pixel_aspect, sh::render::picture().world_h_scale);
     submit_cue(s_glow.update(in), s_cue_keys.glow[frame_buffer()]);
 }
 
@@ -314,9 +314,8 @@ void run_low_health_glow()
 // the enemy's vertical axis at the aimed height. The choice is the engine's (sh::world::aim_assist_pick); this turns the
 // NPC records into candidates with the bullet trace's own filters, and answers the occlusion query
 // with the level geometry ray. Returns the NPC index or -1.
-extern "C" std::int32_t Pc_AimAssistFind(const std::int32_t* cam_pos, const std::int32_t* cam_fwd, std::int32_t range,
-                                         std::int32_t* aim_point)
-{
+extern "C" std::int32_t ShAim_FindTarget(const std::int32_t* cam_pos, const std::int32_t* cam_fwd, std::int32_t range,
+                                         std::int32_t* aim_point) {
     constexpr int kNpcs = sh::entities::kNpcSlotCount;
     sh::world::AimAssistTarget targets[kNpcs];
     std::int32_t npc_index[kNpcs];
@@ -350,10 +349,10 @@ extern "C" std::int32_t Pc_AimAssistFind(const std::int32_t* cam_pos, const std:
     }
 
     sh::world::AimAssistParams params;
-    params.magnetic_cone = g_PcAimDevice == 1;
+    params.magnetic_cone = g_aimDevice == 1;
     params.range_q12 = range;
-    params.expand_vertical = g_PcConfig.bulletFatHitbox != 0;
-    params.expand_mul_q12 = g_PcBulletVertMul;
+    params.expand_vertical = sh::config::settings().bulletFatHitbox != 0;
+    params.expand_mul_q12 = g_bulletHeightScale;
     const sh::world::Vec3 cam{cam_pos[0], cam_pos[1], cam_pos[2]};
     AimOcclusion occ{&cam};
 

@@ -23,11 +23,7 @@ void register_game_commands(sh::console::Registry& registry) {
     commands::register_spawn_commands(registry);
     commands::register_selection_commands(registry);
     commands::register_cheat_commands(registry);
-    commands::register_camera_commands(registry);
-    commands::register_display_commands(registry);
-    commands::register_render_commands(registry);
-    commands::register_light_commands(registry);
-    commands::register_loading_commands(registry);
+    commands::register_setting_commands(registry);
     commands::register_perf_commands(registry);
 }
 

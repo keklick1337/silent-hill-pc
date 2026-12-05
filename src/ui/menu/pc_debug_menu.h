@@ -6,10 +6,10 @@
 extern "C" {
 #endif
 
-/* The host of the engine's data-driven menus (sh::menu, src/engine/menu): the F10 "DEBUG OPTIONS" menu
- * (menu id "debug") and the PC options ("options") drawn in the pause menu's look. It lives in the
- * pause state in gameplay (the pause machinery freezes and captures the world) and over the title
- * screen on the title. */
+/* The host of the engine's data-driven menus (sh::menu, src/engine/menu): the F10 debug menu (menu id "debug") and
+ * any other menu of gamedata/menus opened by id, drawn in the Options look without a veil, so the game stays in view
+ * behind it. It lives in the pause state in gameplay (the pause machinery freezes and captures the world) and over
+ * the title screen on the title. */
 
 /* 1 while a menu owns the input; read by every site that freezes gameplay while the console is up. */
 extern int g_PcDebugMenuActive;

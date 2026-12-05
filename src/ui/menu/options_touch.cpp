@@ -24,12 +24,12 @@ namespace {
 std::string value(const char* name) { return std::string("ui.options.value.") + name; }
 std::string on_off(bool on) { return on ? "ui.menu.on" : "ui.menu.off"; }
 
-void save_int(const char* key, int v) { PcConfig_SaveKeyValue(key, std::to_string(v).c_str()); }
+void save_int(const char* key, int v) { sh::config::save_value(key, std::to_string(v).c_str()); }
 
 void save_float(const char* key, float v) {
     char text[32];
     std::snprintf(text, sizeof text, "%.2f", v);
-    PcConfig_SaveKeyValue(key, text);
+    sh::config::save_value(key, text);
 }
 
 void flag_row(sh::menu::Registry& reg, const char* key, int* field) {
@@ -82,12 +82,12 @@ void register_touch_rows(sh::menu::Registry& reg) {
     // Auto, On, Off: the config's 0, 1, 2.
     sh::menu::NativeSetting controls;
     controls.step = [](int dir) {
-        g_PcConfig.touchControls = (g_PcConfig.touchControls + (dir < 0 ? 2 : 1)) % 3;
+        sh::config::settings().touchControls = (sh::config::settings().touchControls + (dir < 0 ? 2 : 1)) % 3;
         static const char* const kNames[] = {"auto", "on", "off"};
-        PcConfig_SaveKeyValue("touch_controls", kNames[g_PcConfig.touchControls]);
+        sh::config::save_value("touch_controls", kNames[sh::config::settings().touchControls]);
     };
     controls.text = []() {
-        const int v = g_PcConfig.touchControls;
+        const int v = sh::config::settings().touchControls;
         return v == 1 ? on_off(true) : v == 2 ? on_off(false) : value("auto");
     };
     controls.texts = []() { return std::vector<std::string>{value("auto"), on_off(true), on_off(false)}; };
@@ -95,30 +95,30 @@ void register_touch_rows(sh::menu::Registry& reg) {
 
     sh::menu::NativeSetting action;
     action.step = [](int) {
-        g_PcConfig.touchActionButton = g_PcConfig.touchActionButton != 0 ? 0 : 1;
-        save_int("touch_action_button", g_PcConfig.touchActionButton);
+        sh::config::settings().touchActionButton = sh::config::settings().touchActionButton != 0 ? 0 : 1;
+        save_int("touch_action_button", sh::config::settings().touchActionButton);
     };
-    action.text = []() { return value(g_PcConfig.touchActionButton != 0 ? "always" : "when_needed"); };
+    action.text = []() { return value(sh::config::settings().touchActionButton != 0 ? "always" : "when_needed"); };
     action.texts = []() { return std::vector<std::string>{value("always"), value("when_needed")}; };
     reg.native_setting("setting.touch_action_button", std::move(action));
 
     // The floating stick or the d-pad with its run toggle: the config's 0, 1.
     sh::menu::NativeSetting movement;
     movement.step = [](int) {
-        g_PcConfig.touchMovement = g_PcConfig.touchMovement != 0 ? 0 : 1;
-        PcConfig_SaveKeyValue("touch_movement", g_PcConfig.touchMovement != 0 ? "dpad" : "stick");
+        sh::config::settings().touchMovement = sh::config::settings().touchMovement != 0 ? 0 : 1;
+        sh::config::save_value("touch_movement", sh::config::settings().touchMovement != 0 ? "dpad" : "stick");
     };
-    movement.text = []() { return value(g_PcConfig.touchMovement != 0 ? "touch_dpad" : "touch_stick"); };
+    movement.text = []() { return value(sh::config::settings().touchMovement != 0 ? "touch_dpad" : "touch_stick"); };
     movement.texts = []() { return std::vector<std::string>{value("touch_stick"), value("touch_dpad")}; };
     reg.native_setting("setting.touch_movement", std::move(movement));
 
-    flag_row(reg, "touch_aim_toggle", &g_PcConfig.touchAimToggle);
-    flag_row(reg, "touch_stick_run", &g_PcConfig.touchStickRun);
-    percent_row(reg, "touch_opacity", &g_PcConfig.touchOpacity, 0.2f, 1.0f);
-    percent_row(reg, "touch_scale", &g_PcConfig.touchScale, 0.6f, 1.6f);
-    percent_row(reg, "phone_vibration", &g_PcConfig.phoneVibration, 0.0f, 1.0f);
+    flag_row(reg, "touch_aim_toggle", &sh::config::settings().touchAimToggle);
+    flag_row(reg, "touch_stick_run", &sh::config::settings().touchStickRun);
+    percent_row(reg, "touch_opacity", &sh::config::settings().touchOpacity, 0.2f, 1.0f);
+    percent_row(reg, "touch_scale", &sh::config::settings().touchScale, 0.6f, 1.6f);
+    percent_row(reg, "phone_vibration", &sh::config::settings().phoneVibration, 0.0f, 1.0f);
     // Degrees for a drag across the screen's width.
-    whole_row(reg, "touch_look_sensitivity", &g_PcConfig.touchLookSensitivity, 30.0f, 360.0f, 10.0f);
+    whole_row(reg, "touch_look_sensitivity", &sh::config::settings().touchLookSensitivity, 30.0f, 360.0f, 10.0f);
 
     reg.native_action("options.touch_edit_layout", []() { sh::input::touch::open_editor(); });
     reg.native_action("options.touch_reset_layout", []() { sh::input::touch::reset_layout(); });
@@ -126,16 +126,18 @@ void register_touch_rows(sh::menu::Registry& reg) {
     // Off, the frame rate, the profiler: fps_display 0 / 1 (top left) and fps_profiler.
     sh::menu::NativeSetting fps;
     fps.step = [](int dir) {
-        const int now = g_PcConfig.fpsProfiler != 0 ? 2 : g_PcConfig.fpsDisplay != 0 ? 1 : 0;
+        const int now = sh::config::settings().fpsProfiler != 0 ? 2 : sh::config::settings().fpsDisplay != 0 ? 1 : 0;
         const int next = (now + (dir < 0 ? 2 : 1)) % 3;
-        g_PcConfig.fpsDisplay = next == 0 ? 0 : (g_PcConfig.fpsDisplay != 0 ? g_PcConfig.fpsDisplay : 1);
-        g_PcConfig.fpsProfiler = next == 2 ? 1 : 0;
-        save_int("fps_display", g_PcConfig.fpsDisplay);
-        save_int("fps_profiler", g_PcConfig.fpsProfiler);
+        sh::config::settings().fpsDisplay =
+            next == 0 ? 0 : (sh::config::settings().fpsDisplay != 0 ? sh::config::settings().fpsDisplay : 1);
+        sh::config::settings().fpsProfiler = next == 2 ? 1 : 0;
+        save_int("fps_display", sh::config::settings().fpsDisplay);
+        save_int("fps_profiler", sh::config::settings().fpsProfiler);
     };
     fps.text = []() {
-        return g_PcConfig.fpsProfiler != 0 ? value("profiler") : g_PcConfig.fpsDisplay != 0 ? value("fps")
-                                                                                              : on_off(false);
+        return sh::config::settings().fpsProfiler != 0  ? value("profiler")
+               : sh::config::settings().fpsDisplay != 0 ? value("fps")
+                                                        : on_off(false);
     };
     fps.texts = []() { return std::vector<std::string>{on_off(false), value("fps"), value("profiler")}; };
     reg.native_setting("setting.fps_overlay", std::move(fps));

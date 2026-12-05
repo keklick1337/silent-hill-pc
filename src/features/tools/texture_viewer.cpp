@@ -392,7 +392,7 @@ void browse_texture(const std::string& path, int palette) {
 
 namespace {
 
-// The browser's commands for scripted runs (-consolecmd): pick a texture, the world highlight, reload from disk.
+// The browser's commands for scripted runs (--console-script): pick a texture, the world highlight, reload from disk.
 void register_texture_commands() {
     using sh::console::ArgSpec;
     using sh::console::ArgType;

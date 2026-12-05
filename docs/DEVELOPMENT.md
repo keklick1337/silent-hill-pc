@@ -43,9 +43,9 @@ The first start imports the image into `build/gamedata/` and then starts the gam
 | --- | --- |
 | `--quit-after-import` | import if needed and exit: 0 ready, 1 no image, 2 import failed |
 | `--reimport` (or `import_overwrite = 1`) | import again |
-| `-data <dir>` (or `gamedata_dir`) | another game data directory |
-| `-skiptogame` | start on the map named by the config key `map`, past the title |
-| `-consolecmd <file>` | run console commands from a file |
+| `--data-dir <dir>` (or `gamedata_dir`) | another game data directory |
+| `--skip-title` | start on the map named by the config key `map`, past the title |
+| `--console-script <file>` | run console commands from a file |
 | `--dialogs-to-console` | print error dialogs instead of showing them |
 
 Settings are in `config.cfg` beside the executable; the defaults and the explanation of every key are [assets/config.cfg](../assets/config.cfg). The importer is also a tool of its own: `build/tools/sh-import/sh-import <image.cue> --out <dir>`.

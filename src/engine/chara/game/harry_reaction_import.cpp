@@ -46,7 +46,7 @@ namespace rc = sh::chara;
 namespace rt = sh::maps;
 
 extern "C" {
-const char* PcPort_GetGameDataPath(void);
+const char* ShGameData_Path(void);
 // The entity bank's Harry keyframes (entity_host.cpp).
 int PcEntityAnim_HarryMapKeyframeFirst(void);
 int PcEntityAnim_HarryBankAppend(const char* game_path, int local_first, int count);
@@ -140,7 +140,7 @@ const rc::MapReactionTable* map_table(const std::string& map) {
         const std::string file = rc::tables_bin(json);
         std::optional<std::vector<std::uint8_t>> disc;
         if (!file.empty()) {
-            disc = sh::convert::gamefiles::read_game_file(PcPort_GetGameDataPath(), file);
+            disc = sh::convert::gamefiles::read_game_file(ShGameData_Path(), file);
         }
         if (disc) {
             bin.assign(disc->begin(), disc->end());

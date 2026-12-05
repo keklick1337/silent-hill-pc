@@ -286,7 +286,7 @@
     "ui.options.renderer": "渲染器",
     "ui.options.renderer.help": "游戏绘制所用的图形 API。重启后生效。",
     "ui.options.renderer.restart": "新的渲染器将在重启后使用。",
-    "ui.options.renderer.locked": "本次运行由命令行参数 -renderer 指定。",
+    "ui.options.renderer.locked": "本次运行由命令行参数 --renderer 指定。",
     "ui.options.renderer.fallback": "此处无法启动 Vulkan，因此游戏使用 OpenGL 运行。",
     "ui.options.value.opengl": "OpenGL",
     "ui.options.value.vulkan": "Vulkan",

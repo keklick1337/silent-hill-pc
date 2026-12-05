@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "engine/devtools/free_camera_api.h"
 #include "engine/app/game_view.h"
 #include "engine/app/loader/game_files_view.h"
 #include "engine/camera/game_camera.h"
@@ -34,7 +35,6 @@ extern unsigned char* GsOUT_PACKET_P;    // the frame's packet cursor
 // The lake and sewer water drawers (src/engine/effects/game/water_host.cpp).
 void shLensFlareDraw(void);
 // The free camera's eye (src/engine/app/devtools/free_camera_host.cpp): Q12 x, y, z.
-void Pc_FreeCam_Position(std::int32_t* out);
 // The running map event's flag bits (src/engine/gameflow/game/map_events_host.cpp).
 std::int8_t GameState_UnkS8Get(void);
 // The sound driver's XA line (src/audio/game/game_sound_driver.cpp).
@@ -67,7 +67,7 @@ void log_player_position(bool free_camera)
 {
     std::int32_t cam[3];
     if (free_camera) {
-        Pc_FreeCam_Position(cam);
+        sh::devtools::free_camera_position(cam);
     } else {
         const sh::camera::Vec3& p = sh::camera::game_camera().state().cam_pos;
         cam[0] = p.x;
@@ -79,11 +79,14 @@ void log_player_position(bool free_camera)
     const sh::game::SaveRecord& save = sh::game::save_record();
     const sh::camera::Angles& cam_rot = sh::camera::game_camera().state().cam_rotation;
     constexpr std::int32_t kNoGround = 8 * 4096;  // the surface query's height where there is no ground
-    SH_DBG("HARRY POSITION LOGGED mapId=%d roomIdx=%d pos=(%ld,%ld,%ld) yaw=%d pitch=%d moveSpeed=%ld camPos=(%ld,%ld,%ld) camYaw=%d camPitch=%d groundH=%ld slopeX=%d slopeZ=%d validPts=%d voidCell=%d",
-           (int)save.map, (int)save.room, (long)p.position.x, (long)p.position.y, (long)p.position.z,
-           (int)p.rotation.y, (int)p.rotation.x, (long)p.move_speed, (long)cam[0], (long)cam[1], (long)cam[2],
-           (int)cam_rot.y, (int)cam_rot.x, (long)here.height, (int)here.slope_x, (int)here.slope_z,
-           (int)here.ground_type, (int)(here.height == kNoGround));
+    // In whole units (Q12) and angle units, as the map files and the replay dumps hold them, to paste into data.
+    SH_ECHO(
+        "Harry's spot: map %d room %d, at %ld %ld %ld facing %d tilt %d moving %ld; camera at %ld %ld %ld "
+        "heading %d tilt %d; ground %ld slope %d %d, ground type %d%s",
+        (int)save.map, (int)save.room, (long)p.position.x, (long)p.position.y, (long)p.position.z, (int)p.rotation.y,
+        (int)p.rotation.x, (long)p.move_speed, (long)cam[0], (long)cam[1], (long)cam[2], (int)cam_rot.y, (int)cam_rot.x,
+        (long)here.height, (int)here.slope_x, (int)here.slope_z, (int)here.ground_type,
+        here.height == kNoGround ? ", no ground under him" : "");
 }
 
 void geometry_init() { sh::math::geometry().reset(); }
@@ -115,7 +118,7 @@ int map_event_flags() { return GameState_UnkS8Get(); }
 
 void audio_state_force_clear()
 {
-    SH_DBG("[SH] load watchdog: forcing audio state clear (xaIdx %d)", (int)Sd_GetXaAudioIdx());
+    SH_NOTE("[SH] load watchdog: forcing audio state clear (xaIdx %d)", (int)Sd_GetXaAudioIdx());
     Sd_ForceClearXaAudioIdx();
 }
 

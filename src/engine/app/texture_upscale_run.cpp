@@ -170,7 +170,7 @@ bool write_tool_inputs(const fs::path& gamedata) {
 }
 
 bool start(int scale) {
-    const fs::path gamedata = PcPort_GetGameDataPath();
+    const fs::path gamedata = ShGameData_Path();
     const fs::path exe = tool_path();
     std::error_code ec;
     if (!fs::exists(exe, ec)) {
@@ -236,7 +236,7 @@ bool apply_texture_upscale(int scale) {
     // No AI upscaling on a phone or tablet, whatever config.cfg says (the tool is not in the APK).
     scale = 0;
 #endif
-    sh::upscale::set_gamedata(PcPort_GetGameDataPath());
+    sh::upscale::set_gamedata(ShGameData_Path());
     sh::upscale::set_scale(scale);
     scale = sh::upscale::scale();
     std::error_code ec;
@@ -250,7 +250,7 @@ bool apply_texture_upscale(int scale) {
     }
     if (scale == 0 || still_running()) return true;
     // A finished cache is checked again when the lettering list or the mods' pictures changed.
-    const bool inputs_changed = write_tool_inputs(PcPort_GetGameDataPath());
+    const bool inputs_changed = write_tool_inputs(ShGameData_Path());
     if (sh::upscale::progress(scale).complete && !inputs_changed) return true;
     // Started from the poll once the value has held for a moment: stepping through the Options values would
     // otherwise start and kill a pass per step.

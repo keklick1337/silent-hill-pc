@@ -172,7 +172,7 @@ const char* spawn_name_of(int chara_id) {
     const sh::chara::CharacterDef* def = sh::chara::type_def(chara_id);
     if (def == nullptr) return nullptr;
     std::string& name = names[chara_id];
-    if (name.empty()) name = commands::upper(def->folder);
+    if (name.empty()) name = def->folder;
     return name.c_str();
 }
 

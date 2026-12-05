@@ -152,7 +152,7 @@ void Sfx_Play3dWithFalloff(int sfxId, WorldPoint* pos, std::int32_t vol, std::in
 }
 
 // Once per frame, after the map and event code had their chance to update the loops.
-void Pc_3dAudio_SustainPositionalLoops(void) {
+void ShSound3d_SustainLoops(void) {
     loops().sweep([](std::uint16_t id) { return au::game_sound_driver().effect_has_voice(id); },
                   [](const au::SustainedLoop& l) {
                       WorldPoint pos{l.position[0], l.position[1], l.position[2]};
@@ -160,7 +160,7 @@ void Pc_3dAudio_SustainPositionalLoops(void) {
                   });
 }
 
-void Pc_3dAudio_SustainReset(void) { loops().reset(); }
+void ShSound3d_SustainReset(void) { loops().reset(); }
 
 // Carousel music mix of map6_s04. Returns the stored pan byte; outPan/outVolume are the values to apply.
 void Pc_CarouselMix_Reset(void) { carousel_mix().reset(); }

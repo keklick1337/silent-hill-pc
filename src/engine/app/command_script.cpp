@@ -62,7 +62,7 @@ public:
                 return;
             }
             consumed();
-            Pc_ConsoleExec(line_.command.c_str());
+            ShConsole_Run(line_.command.c_str());
             return;  // one command a call keeps the console's output readable
         }
     }

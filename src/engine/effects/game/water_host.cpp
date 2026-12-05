@@ -38,10 +38,10 @@
 #include "engine/mods/data_reload.h"
 
 extern "C" {
-const char* PcPort_GetGameDataPath(void);
+const char* ShGameData_Path(void);
 // The flashlight colour the player picked (options), applied to the flare.
-extern std::int32_t g_PcFlashlightColorActive;
-extern unsigned char g_PcFlashlightColorR, g_PcFlashlightColorG, g_PcFlashlightColorB;
+extern std::int32_t g_flashlightTintOn;
+extern unsigned char g_flashlightTintR, g_flashlightTintG, g_flashlightTintB;
 // The screen point and angles of a light at `pos` (Q12) facing `rot` (the world drawing's billboard helper).
 void Screen_BillboardAnglesCalc(std::int32_t* screen, std::int32_t* azimuth, std::int32_t* altitude,
                                 const std::int16_t* rot, const std::int32_t* pos);
@@ -88,7 +88,7 @@ fx::WaterEffects* water() {
         char mods[1024];
         PcPaths_ExeFile(mods, sizeof(mods), "mods");
         std::string source;
-        sh::Result<fx::WaterParams> loaded = fx::load_water_params(PcPort_GetGameDataPath(), mods, &source);
+        sh::Result<fx::WaterParams> loaded = fx::load_water_params(ShGameData_Path(), mods, &source);
         if (loaded) {
             s_water.emplace(std::move(loaded.value()));
             give_surface(s_water->params());
@@ -102,13 +102,13 @@ fx::WaterEffects* water() {
 
 // The flare takes the flashlight's tint (luma-preserving) when the player set one.
 fx::Rgb tinted(fx::Rgb c) {
-    if (!g_PcFlashlightColorActive) {
+    if (!g_flashlightTintOn) {
         return c;
     }
     const int luma = (c.r + c.g + c.b) / 3;
-    return fx::Rgb{static_cast<std::uint8_t>((luma * g_PcFlashlightColorR) / 255),
-                   static_cast<std::uint8_t>((luma * g_PcFlashlightColorG) / 255),
-                   static_cast<std::uint8_t>((luma * g_PcFlashlightColorB) / 255)};
+    return fx::Rgb{static_cast<std::uint8_t>((luma * g_flashlightTintR) / 255),
+                   static_cast<std::uint8_t>((luma * g_flashlightTintG) / 255),
+                   static_cast<std::uint8_t>((luma * g_flashlightTintB) / 255)};
 }
 
 sh::draw3d::Palette palette_of(const fx::TextureRef& t) {
@@ -404,8 +404,7 @@ const fx::WaterStream* stream() {
         char mods[1024];
         PcPaths_ExeFile(mods, sizeof(mods), "mods");
         std::string source;
-        sh::Result<fx::WaterStreamParams> loaded =
-            fx::load_water_stream_params(PcPort_GetGameDataPath(), mods, &source);
+        sh::Result<fx::WaterStreamParams> loaded = fx::load_water_stream_params(ShGameData_Path(), mods, &source);
         if (loaded) {
             s_stream.emplace(loaded.value());
             SH_LOG("[FX] water stream from %s", source.c_str());

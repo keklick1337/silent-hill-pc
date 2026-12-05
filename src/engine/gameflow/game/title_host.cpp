@@ -126,8 +126,8 @@ void new_game_boot(int map_id, std::int32_t base_difficulty, bool warp = false, 
     link::boot_savegame_initialize(map_id, base_difficulty);
     // Before the run hooks: the scripts ask sh.story.active() in game.new_game.
     sh::game::session().game.save.story = story;
-    if (g_PcNewGameDifficulty != kNoDifficultyOverride) {
-        gs::set_save_difficulty(g_PcNewGameDifficulty);
+    if (g_newGameDifficulty != kNoDifficultyOverride) {
+        gs::set_save_difficulty(g_newGameDifficulty);
     }
     if (warp) {
         warp_story_apply(map_id);
@@ -138,7 +138,7 @@ void new_game_boot(int map_id, std::int32_t base_difficulty, bool warp = false, 
     link::boot_player_init();
     sh::game::session().system.process.process_flags = sh::game::process_flag::kNewGame;
     link::boot_map_load(link::saved_map());
-    // Flags the console set (setending/setflag) were wiped with the savegame; they carry into the new game.
+    // Flags the console set (`ending`, `flag set`) were wiped with the savegame; they carry into the new game.
     link::console_apply_pending_flags();
 }
 
@@ -243,7 +243,7 @@ void story_new_game(const sh::mods::StoryNewGame& game, int difficulty_index) {
     std::string map = !game.map.empty() ? game.map : story->decl.start_map;
     if (map.empty()) {
         const char* difficulty_map = difficulty_index >= 0 ? link::difficulty_start_map(difficulty_index) : nullptr;
-        map = difficulty_map != nullptr ? difficulty_map : g_PcConfig.mapName;
+        map = difficulty_map != nullptr ? difficulty_map : sh::config::settings().mapName;
     }
     int map_id = sh::loader::find_map(map.c_str());
     if (map_id < 0) {
@@ -262,7 +262,7 @@ void story_new_game(const sh::mods::StoryNewGame& game, int difficulty_index) {
 class TitleMenuHost : public gf::TitleHost {
 public:
     int idle_frames() const override {
-        // No attract demo while the quick options are open over the title: the demo would close them.
+        // No attract demo while the debug menu is open over the title: the demo would close it.
         if (g_PcDebugMenuActive) {
             sh::game::session().system.flow.frame_counters[1] = 0;
         }
@@ -271,8 +271,8 @@ public:
     int demo_count() const override { return gf::title_demo_count(); }
     void set_demo_count(int count) override { gf::title_demo_count() = static_cast<std::int8_t>(count); }
 
-    bool skip_to_game() const override { return g_PcConfig.skipIntros >= 2; }
-    bool attract_demos() const override { return g_PcConfig.attractDemos != 0; }
+    bool skip_to_game() const override { return sh::config::settings().skipIntros >= 2; }
+    bool attract_demos() const override { return sh::config::settings().attractDemos != 0; }
     bool autosave_alive() const override { return link::autosave_health() > 0; }
     void poll_saves() override { TitleMenu_PollSaves(); }
     int save_count() const override { return g_title_save_count; }
@@ -296,7 +296,7 @@ public:
     }
     gf::TitleMouse mouse() const override {
         gf::TitleMouse m;
-        // The quick options overlay over the title owns the mouse.
+        // The debug menu over the title owns the mouse.
         if (g_PcDebugMenuActive) {
             return m;
         }
@@ -370,7 +370,7 @@ public:
         // A difficulty's own start map (difficulties.json) beats the configured map; without either the game starts
         // on the first map, as the original does for every difficulty.
         const char* difficulty_map = link::difficulty_start_map(difficulty);
-        int map_id = sh::loader::find_map(difficulty_map != nullptr ? difficulty_map : g_PcConfig.mapName);
+        int map_id = sh::loader::find_map(difficulty_map != nullptr ? difficulty_map : sh::config::settings().mapName);
         if (map_id < 0) {
             map_id = 0;
         }
@@ -421,7 +421,7 @@ public:
     void load_movie_stream() override { link::load_movie_stream(); }
     int file_queue_length() override { return link::file_queue_length(); }
     void quit() override {
-        SH_DBG("[MENU] Exit selected — closing game");
+        SH_LOG_DEBUG(GAME, "Exit chosen on the title: the program ends");
         link::flush_debug_log();
         exit(0);
     }
@@ -485,9 +485,9 @@ extern "C" void GameState_MainMenu_Update(void) {
     }
 }
 
-// Map warp (quick options Go to map, console MAP in game): a New Game on the picked map, started from the title or
-// from play. The request only records the map; the main frame runs it at its warm reset point, between frames, where
-// nothing of the old session is mid-update.
+// Map warp (the debug menu's Enter map, the console's `map` in game): a New Game on the picked map, started from the
+// title or from play. The request only records the map; the main frame runs it at its warm reset point, between frames,
+// where nothing of the old session is mid-update.
 extern "C" int Pc_MapWarp_Request(int mapId) {
     if (mapId < 0 || mapId >= sh::loader::map_count() || sh::loader::map_name(mapId) == nullptr) {
         return 0;

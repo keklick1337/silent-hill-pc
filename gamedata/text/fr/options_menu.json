@@ -286,7 +286,7 @@
     "ui.options.renderer": "Moteur de rendu",
     "ui.options.renderer.help": "L'API graphique utilisée par le jeu. S'applique après un redémarrage.",
     "ui.options.renderer.restart": "Le nouveau moteur de rendu sera utilisé après un redémarrage.",
-    "ui.options.renderer.locked": "Fixé pour cette session par l'argument -renderer de la ligne de commande.",
+    "ui.options.renderer.locked": "Fixé pour cette session par l'argument --renderer de la ligne de commande.",
     "ui.options.renderer.fallback": "Vulkan n'a pas pu démarrer ici : le jeu tourne sous OpenGL.",
     "ui.options.value.opengl": "OpenGL",
     "ui.options.value.vulkan": "Vulkan",

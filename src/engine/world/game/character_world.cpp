@@ -33,9 +33,9 @@
 
 extern "C" {
 // The PC bullet hitbox overlay (off by default; its knobs are the combat glue's).
-extern std::int32_t g_PcBulletHitActive;
-extern std::int32_t g_PcBulletVertMul;
-extern std::int32_t g_PcBulletRadMul;
+extern std::int32_t g_bulletHitActive;
+extern std::int32_t g_bulletHeightScale;
+extern std::int32_t g_bulletRadiusScale;
 
 // The game's tick counter.
 
@@ -150,9 +150,9 @@ RayTarget ray_target(const CharacterRecord& c, bool cylinder, int id) {
     source.path = cylinder ? VolumePath::Cylinder : VolumePath::Box;
 
     VolumeInflate inflate{};
-    inflate.active = g_PcBulletHitActive != 0 && !cylinder;
-    inflate.vert_mul = g_PcBulletVertMul;
-    inflate.rad_mul = g_PcBulletRadMul;
+    inflate.active = g_bulletHitActive != 0 && !cylinder;
+    inflate.vert_mul = g_bulletHeightScale;
+    inflate.rad_mul = g_bulletRadiusScale;
 
     const CharaVolume v = build_chara_volume(source, inflate);
     RayTarget t;
@@ -262,7 +262,7 @@ int slide(MoveRecord& out, const Vec3& offset, const MoveCylinder& cylinder, int
     build_move_inputs(in, mover_state, charas);
     MoveOptions options;
     options.walls_to_ceiling = walls_to_ceiling;
-    options.slope_fix = g_PcConfig.slopeFix != 0;
+    options.slope_fix = sh::config::settings().slopeFix != 0;
     options.observer = tap != nullptr ? &tap->observer : nullptr;
     ++w.stats().move_queries;
     const std::uint16_t groups = active_triggers().groups;
@@ -312,7 +312,7 @@ int move_pass(MoveRecord& out, const Vec3& offset, CharacterRecord& chara, const
     const int code = slide(out, offset, cylinder, state, rules.holes_as_walls, charas,
                            is_player(&chara) ? s_player_tap : nullptr);
 
-    // Console NOCOLLIDE: the asked horizontal movement, with the surveyed ground, tilt and ceiling kept.
+    // The console's `ghost`: the asked horizontal movement, with the surveyed ground, tilt and ceiling kept.
     if (sh::input::pick_no_collide(&chara)) {
         out.offset.x = offset.x;
         out.offset.z = offset.z;

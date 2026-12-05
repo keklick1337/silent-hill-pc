@@ -3,7 +3,7 @@
 //
 // The developer layer over the game's picture: once a frame it runs the console, the key binds, the tools and
 // the keys that work in every state (the debug menu key, the exit key), and after the frame is captured it
-// draws the panels that sit above the game (the tools, the console and its pointer, the keyframe inspector,
+// draws the panels that sit above the game (the tools, the console and its pointer, the animation inspector,
 // the message toast). Console output of the game's other modules comes in through console_print.
 
 #pragma once

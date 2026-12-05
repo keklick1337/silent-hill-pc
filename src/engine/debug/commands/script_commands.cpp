@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright 2026 Vladislav Tislenko (keklick1337)
 //
-// Console commands of scripted checks (-consolecmd files, the replay harness, tests/smoke): a held pad, a
+// Console commands of scripted checks (--console-script files, the replay harness, tests/smoke): a held pad, a
 // fixed random seed, updates that stall as on a loaded machine, a mouse and a right stick that turn the view
 // at a steady rate, and a record of the camera of every presented frame.
 

@@ -55,7 +55,7 @@ struct CatchUpInput {
     std::int64_t wall_clock = 0;  // Q12 seconds of the wall clock, read once every frame
     bool wall_clock_step = false;  // fast-forward: the step is the wall clock's, not the line counter's
     bool scene_playing = false;    // an authored scene is on screen: it may run fast to repay lost time
-    bool frozen = false;           // the game is held (console, quick options): a scene owes nothing
+    bool frozen = false;           // the game is held (console, debug menu): a scene owes nothing
     bool forget_debt = false;      // a blocking movie just ended: its run time is not lost scene time
     bool free_rate = false;        // frames come faster than updates: a frame without a line step only presents
 };

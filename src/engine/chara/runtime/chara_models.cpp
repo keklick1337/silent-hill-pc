@@ -253,9 +253,9 @@ void CharaModels::process_load(CharaModelRecord& model) {
     sh::formats::records::lm_convert(model.lm);
     Lm_MaterialFileIdxApply(model.lm, row.texture, &model.texture, row.blend % 4);
     Lm_MaterialFlagsApply(model.lm);
-    SH_DBG("[CHARA-TEX] chara=%d materials=%d models=%d page=[%d,%d] u=%d v=%d palette=(%d,%d)", model.chara,
-           model.lm->material_count, model.lm->model_count, model.texture.page[0], model.texture.page[1],
-           model.texture.u, model.texture.v, model.texture.palette_x, model.texture.palette_y);
+    SH_NOTE("[CHARA-TEX] chara=%d materials=%d models=%d page=[%d,%d] u=%d v=%d palette=(%d,%d)", model.chara,
+            model.lm->material_count, model.lm->model_count, model.texture.page[0], model.texture.page[1],
+            model.texture.u, model.texture.v, model.texture.palette_x, model.texture.palette_y);
 
     sw::SkeletonRecord& skel = model.skeleton;
     sw::skeleton_init(skel, skel.storage, sw::kSkeletonMaxParts);

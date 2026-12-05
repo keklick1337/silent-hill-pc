@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The natives behind the DEBUG OPTIONS menu (gamedata/menus/debug.lua). Every one drives the same
-// globals and helpers as the console commands and the debug keys, so a cheat reads the same from
-// the menu, the console and the keys.
+// The natives behind the debug menu (gamedata/menus/debug.lua). Each drives the same switches and helpers as the
+// console command of the same thing, so a cheat reads the same from the panel, the console and the developer keys.
 
+#include "engine/app/game_view.h"
+#include "engine/camera/game_camera.h"
+#include "engine/devtools/free_camera_api.h"
 #include "engine/ids/game_numbers.h"
 #include "engine/ids/ids.h"
 #include "engine/inventory/item_catalog.h"
@@ -33,13 +35,13 @@ namespace gs = sh::game_state;
 namespace menu = sh::menu;
 
 /* engine/app/loop/main_loop.cpp: the flags the console and the debug keys drive. */
-extern int g_PcGodMode;
-extern int g_DebugNoWallCollision;
-extern int g_DebugNoTarget;
-extern int g_PcInfiniteAmmo;
-extern int g_DebugCamEnabled;
-extern "C" void Pc_FreeCam_Set(int on);
-extern "C" void Pc_CamSnapDump(void);
+extern int g_cheatGodMode;
+extern int g_cheatNoclip;
+extern int g_cheatUnseen;
+extern int g_cheatEndlessAmmo;
+extern int g_freeCameraOn;
+extern int g_turboOn;
+extern int g_animInspectOn;
 
 /* engine/debug/commands/spawn_roster.h: the characters the console SPAWN and this menu list. */
 extern "C" int Pc_Spawn_AiFind(const char* name);
@@ -53,14 +55,15 @@ using menu::Value;
 
 bool in_play() { return gs::game_state() >= gs::GameState::InGame; }
 
-void echo_toggle(const char* name, bool on) { SH_DBG_ECHO("[DEBUG] %s: %s", name, on ? "ON" : "OFF"); }
+// The panel's own line in the console and the log: what changed, in words.
+void echo_toggle(const char* what, bool on) { SH_ECHO("%s %s", what, on ? "on" : "off"); }
 
 /* A toggle bound to an int flag shared with the console and the keys. */
-void bind_flag(const char* native, int* flag) {
+void bind_flag(const char* native, int* flag, const char* what) {
     menu::registry().native_value(native, {[flag] { return Value{*flag != 0}; },
-                                           [flag, native](const Value& v) {
+                                           [flag, what](const Value& v) {
                                                *flag = menu::as_bool(v) ? 1 : 0;
-                                               echo_toggle(native, *flag != 0);
+                                               echo_toggle(what, *flag != 0);
                                            }});
 }
 
@@ -77,7 +80,7 @@ void close_menu() {
 
 void heal_full() {
     gs::set_chara_health(0, 100 * 4096);
-    SH_DBG_ECHO("[DEBUG] Harry healed");
+    SH_ECHO("Harry is at full health");
 }
 
 void heal_items() {
@@ -95,11 +98,10 @@ void heal_items() {
         const int given = sh::hooks::game_item_given(item, 3, "debug");
         if (given > 0) gs::inventory_add(item, given);
     }
-    SH_DBG_ECHO("[DEBUG] Added 3 of each healing item (%d kinds)", static_cast<int>(healing.size()));
+    SH_ECHO("Three of each healing item added (%d kinds)", static_cast<int>(healing.size()));
 }
 
-/* Same routing as the KILLALL console command: a huge hit sends every nearby enemy through its
- * own death path. */
+/* As the console's killall: a blow no enemy survives sends each one within 50 m through its own death. */
 void kill_nearby() {
     const sh::entities::Vec3 harry = gs::chara_position(0);
     int killed = 0;
@@ -112,7 +114,7 @@ void kill_nearby() {
         gs::chara_take_damage(slot, 99999 * 4096);
         killed++;
     }
-    SH_DBG_ECHO("[DEBUG] Killed %d nearby enemies", killed);
+    SH_ECHO("%d enemies within 50 m struck down", killed);
 }
 
 /* ---- items ------------------------------------------------------------ */
@@ -135,18 +137,18 @@ void give() {
     }
     const sh::items::ItemDef* item = library->find_item(s_giveItem);
     if (!item || item->number == 0) {
-        SH_DBG_ECHO("[DEBUG] Give: %s cannot be given", s_giveItem.c_str());
+        SH_ECHO("%s cannot be handed out", s_giveItem.c_str());
         return;
     }
     const int given = sh::hooks::game_item_given(item->number, static_cast<int>(s_giveQuantity), "debug");
     if (given <= 0) {
-        SH_DBG_ECHO("[DEBUG] Give: %s cancelled by item.given", s_giveItem.c_str());
+        SH_ECHO("%s: a mod's item.given hook kept it back", s_giveItem.c_str());
         return;
     }
     gs::inventory_add(item->number, given);
     // As the console's give: without the unlock the inventory's functional test keeps a given blaster from aiming.
     if (sh::ids::local_name(item->id) == "HyperBlaster") gs::unlock_hyperblaster();
-    SH_DBG_ECHO("[DEBUG] Gave %s x%d", s_giveItem.c_str(), given);
+    SH_ECHO("%d x %s added", given, s_giveItem.c_str());
 }
 
 /* ---- maps ------------------------------------------------------------- */
@@ -166,15 +168,16 @@ void warp_to(const std::string& name) {
     const int id = gs::map_find(name.c_str());
     if (id < 0) return;
     if (!Pc_MapWarp_Request(id)) {
-        SH_DBG_ECHO("[DEBUG] Go to map: not now (only in play or on the title)");
+        SH_ECHO("A map can be entered from play or from the title only");
         return;
     }
-    SH_DBG_ECHO("[DEBUG] Going to %s - %s", gs::map_name(id), gs::map_description(id));
+    SH_ECHO("Entering %s (%s)", gs::map_name(id), gs::map_description(id));
     close_menu();
 }
 
 void restart_map() {
-    if (!Pc_MapWarp_Request(gs::current_map())) SH_DBG_ECHO("[DEBUG] Restart map: not now");
+    if (!Pc_MapWarp_Request(gs::current_map()))
+        SH_ECHO("The map cannot start over just now");
     else close_menu();
 }
 
@@ -183,10 +186,10 @@ void restart_map() {
 void set_start_map(const std::string& name) {
     const int id = gs::map_find(name.c_str());
     if (id < 0) return;
-    std::strncpy(g_PcConfig.mapName, name.c_str(), sizeof(g_PcConfig.mapName) - 1);
-    g_PcConfig.mapName[sizeof(g_PcConfig.mapName) - 1] = '\0';
-    PcConfig_SaveMapName(g_PcConfig.mapName);
-    SH_DBG_ECHO("[DEBUG] Starting map: %s - %s", name.c_str(), gs::map_description(id));
+    std::strncpy(sh::config::settings().mapName, name.c_str(), sizeof(sh::config::settings().mapName) - 1);
+    sh::config::settings().mapName[sizeof(sh::config::settings().mapName) - 1] = '\0';
+    sh::config::save_map_name(sh::config::settings().mapName);
+    SH_ECHO("A new game begins on %s (%s)", name.c_str(), gs::map_description(id));
 }
 
 /* ---- spawn ------------------------------------------------------------ */
@@ -217,7 +220,7 @@ std::vector<menu::Choice> spawn_character_list() {
     const std::string cat = spawn_category();
     for (int i = 0; i < sh::debug::spawn_roster().count(); ++i) {
         if (cat != sh::debug::spawn_roster().category(i)) continue;
-        // Not spawnable (Padlock, the placeholder Dummy* types): the console's `spawn list` says why.
+        // Not spawnable (Padlock, the placeholder Dummy* types): the console's `spawn` says why.
         if (!sh::debug::spawn_roster().spawnable(i)) continue;
         out.push_back({std::to_string(i), sh::debug_binds::spawn_character_label(sh::debug::spawn_roster().name(i), sh::debug::spawn_roster().ai_run(i))});
     }
@@ -234,11 +237,11 @@ const char* spawn_turntable_pick() {
 void spawn() {
     if (s_spawnIdx < 0 || s_spawnIdx >= sh::debug::spawn_roster().count()) return;
     if (!sh::debug::spawn_roster().spawnable(s_spawnIdx)) {
-        SH_DBG_ECHO("[DEBUG] %s cannot be spawned (see 'spawn list')", sh::debug::spawn_roster().name(s_spawnIdx));
+        SH_ECHO("%s cannot be put in the world ('spawn' lists why)", sh::debug::spawn_roster().name(s_spawnIdx));
         return;
     }
     sh::debug::spawn_roster().spawn_at(s_spawnIdx, static_cast<int>(s_spawnDist), static_cast<int>(s_spawnState));
-    SH_DBG_ECHO("[DEBUG] Spawned %s", sh::debug::spawn_roster().name(s_spawnIdx));
+    SH_ECHO("%s stands in front of Harry", sh::debug::spawn_roster().name(s_spawnIdx));
 }
 
 /* ---- tools ------------------------------------------------------------ */
@@ -263,12 +266,9 @@ int flag_bit() {
     return sh::ids::flag_number(s_flagName.c_str());
 }
 
-void log_position() {
-    const sh::entities::Vec3 p = gs::chara_position(0);
-    SH_DBG_ECHO("HARRY POSITION LOGGED mapId=%d roomIdx=%d pos=(%ld,%ld,%ld) yaw=%d", gs::save_map_index(),
-                gs::save_room(), static_cast<long>(p.x), static_cast<long>(p.y), static_cast<long>(p.z),
-                static_cast<int>(gs::chara_rotation(0).y));
-}
+void log_position() { sh::app::view::log_player_position(sh::devtools::free_camera_on()); }
+
+void log_camera() { (void)sh::camera::describe_shot(); }
 
 }  // namespace
 
@@ -276,10 +276,10 @@ extern "C" void Pc_DebugBinds_Register(void) {
     menu::Registry& reg = menu::registry();
 
     /* Cheats */
-    bind_flag("debug.god_mode", &g_PcGodMode);
-    bind_flag("debug.infinite_ammo", &g_PcInfiniteAmmo);
-    bind_flag("debug.noclip", &g_DebugNoWallCollision);
-    bind_flag("debug.enemies_ignore", &g_DebugNoTarget);
+    bind_flag("debug.god_mode", &g_cheatGodMode, "God mode");
+    bind_flag("debug.infinite_ammo", &g_cheatEndlessAmmo, "Endless ammo");
+    bind_flag("debug.noclip", &g_cheatNoclip, "Noclip");
+    bind_flag("debug.enemies_ignore", &g_cheatUnseen, "Unseen by enemies");
     bind_action("debug.heal_full", heal_full, true);
     bind_action("debug.heal_items", heal_items, true);
     bind_action("debug.kill_nearby", kill_nearby, true);
@@ -304,13 +304,14 @@ extern "C" void Pc_DebugBinds_Register(void) {
     /* Maps: the pick is the action. */
     reg.native_list("debug.goto_map", map_list);
     reg.native_value("debug.goto_map", {[] {
-                                            const int id = in_play() ? gs::current_map() : gs::map_find(g_PcConfig.mapName);
+                                            const int id = in_play() ? gs::current_map()
+                                                                     : gs::map_find(sh::config::settings().mapName);
                                             const char* name = id >= 0 ? gs::map_name(id) : nullptr;
                                             return Value{std::string(name ? name : "")};
                                         },
                                         [](const Value& v) { warp_to(menu::as_string(v)); }});
     reg.native_list("debug.start_map", map_list);
-    reg.native_value("debug.start_map", {[] { return Value{std::string(g_PcConfig.mapName)}; },
+    reg.native_value("debug.start_map", {[] { return Value{std::string(sh::config::settings().mapName)}; },
                                          [](const Value& v) { set_start_map(menu::as_string(v)); }});
     bind_action("debug.restart_map", restart_map, true);
 
@@ -353,12 +354,27 @@ extern "C" void Pc_DebugBinds_Register(void) {
         reg.native_enabled(n, in_play);
 
     /* Camera */
-    reg.native_value("debug.free_camera", {[] { return Value{g_DebugCamEnabled != 0}; }, [](const Value& v) {
-                                               Pc_FreeCam_Set(menu::as_bool(v) ? 1 : 0);
-                                               echo_toggle("Free camera", g_DebugCamEnabled != 0);
+    reg.native_value("debug.free_camera", {[] { return Value{g_freeCameraOn != 0}; },
+                                           [](const Value& v) {
+                                               sh::devtools::set_free_camera(menu::as_bool(v));
+                                               echo_toggle("Free camera", g_freeCameraOn != 0);
                                            }});
     reg.native_enabled("debug.free_camera", in_play);
-    bind_action("debug.log_camera", Pc_CamSnapDump, true);
+    reg.native_value("debug.free_camera_fog",
+                     {[] { return Value{sh::devtools::free_camera_fog()}; },
+                      [](const Value& v) { sh::devtools::set_free_camera_fog(menu::as_bool(v)); }});
+    reg.native_value(
+        "debug.free_camera_speed",
+        {[] { return Value{static_cast<std::int64_t>(sh::devtools::free_camera().speed_level() + 1)}; },
+         [](const Value& v) { sh::devtools::set_free_camera_speed(static_cast<int>(menu::as_int(v)) - 1); }});
+    reg.native_value("debug.anim_inspector", {[] { return Value{g_animInspectOn != 0}; },
+                                              [](const Value& v) {
+                                                  g_animInspectOn = menu::as_bool(v) ? 1 : 0;
+                                                  echo_toggle("Animation inspector", g_animInspectOn != 0);
+                                              }});
+    reg.native_enabled("debug.anim_inspector", in_play);
+    bind_flag("debug.turbo", &g_turboOn, "Turbo");
+    bind_action("debug.log_camera", log_camera, true);
 
     /* Tools */
     reg.native_list("debug.flag", flag_list);
@@ -375,7 +391,8 @@ extern "C" void Pc_DebugBinds_Register(void) {
                                               const int bit = flag_bit();
                                               if (bit <= 0) return;
                                               gs::set_event_flag(bit, menu::as_bool(v));
-                                              SH_DBG_ECHO("[DEBUG] Flag %s: %s", s_flagName.c_str(), menu::as_bool(v) ? "SET" : "CLEARED");
+                                              SH_ECHO("Flag %s %s", s_flagName.c_str(),
+                                                      menu::as_bool(v) ? "set" : "cleared");
                                           }});
     reg.native_enabled("debug.flag", in_play);
     reg.native_enabled("debug.flag_value", in_play);
@@ -387,14 +404,17 @@ extern "C" void Pc_DebugBinds_Register(void) {
                                          {"3", "ui.debug.fps_bottom_left"},
                                          {"4", "ui.debug.fps_bottom_right"}};
     });
-    reg.native_value("debug.fps_display", {[] { return Value{std::to_string(g_PcConfig.fpsDisplay)}; }, [](const Value& v) {
+    reg.native_value("debug.fps_display", {[] { return Value{std::to_string(sh::config::settings().fpsDisplay)}; },
+                                           [](const Value& v) {
                                                const int pos = std::clamp(std::atoi(menu::as_string(v).c_str()), 0, 4);
-                                               g_PcConfig.fpsDisplay = pos;
-                                               PcConfig_SaveKeyValue("fps_display", std::to_string(pos).c_str());
+                                               sh::config::settings().fpsDisplay = pos;
+                                               sh::config::save_value("fps_display", std::to_string(pos).c_str());
                                            }});
-    reg.native_value("debug.profiler", {[] { return Value{g_PcConfig.fpsProfiler != 0}; }, [](const Value& v) {
-                                            g_PcConfig.fpsProfiler = menu::as_bool(v) ? 1 : 0;
-                                            PcConfig_SaveKeyValue("fps_profiler", g_PcConfig.fpsProfiler ? "1" : "0");
+    reg.native_value("debug.profiler", {[] { return Value{sh::config::settings().fpsProfiler != 0}; },
+                                        [](const Value& v) {
+                                            sh::config::settings().fpsProfiler = menu::as_bool(v) ? 1 : 0;
+                                            sh::config::save_value("fps_profiler",
+                                                                   sh::config::settings().fpsProfiler ? "1" : "0");
                                         }});
     reg.native_value("debug.perf_record",
                      {[] { return Value{sh::dump::perf_record_active()}; },
@@ -403,20 +423,19 @@ extern "C" void Pc_DebugBinds_Register(void) {
                           if (on == sh::dump::perf_record_active()) return;
                           if (on) {
                               auto r = sh::dump::perf_record_start({});
-                              SH_DBG_ECHO("%s", r ? ("perfrec: recording to " + r.value()).c_str() : r.error().c_str());
+                              SH_ECHO("%s", r ? ("perfrec: recording to " + r.value()).c_str() : r.error().c_str());
                           } else if (auto r = sh::dump::perf_record_stop(); r) {
-                              SH_DBG_ECHO("%s", r.value().c_str());
+                              SH_ECHO("%s", r.value().c_str());
                           }
                       }});
     reg.native_value("debug.collision_view", {[] { return Value{sh::debug::collision_view().enabled()}; },
                                               [](const Value& v) {
                                                   sh::debug::collision_view().set_enabled(menu::as_bool(v));
-                                                  echo_toggle("debug.collision_view",
-                                                              sh::debug::collision_view().enabled());
+                                                  echo_toggle("Collision view", sh::debug::collision_view().enabled());
                                               }});
     bind_action("debug.log_position", log_position, true);
 
     /* A name in kNativeNames that was not registered above is a bug in this file. */
     for (const char* name : sh::debug_binds::kNativeNames)
-        if (!reg.has_native(name)) SH_DBG_ECHO("[DEBUG] native %s is not registered", name);
+        if (!reg.has_native(name)) SH_LOG_ERROR(GAME, "debug menu: native %s has no binding", name);
 }

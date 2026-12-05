@@ -1479,7 +1479,7 @@ int kind_of(const std::string& name) {
     return -1;
 }
 
-// editormap: the overlays, the selection and the search by name, for scripted runs (-consolecmd).
+// editormap: the overlays, the selection and the search by name, for scripted runs (--console-script).
 void register_command() {
     using sh::console::ArgSpec;
     using sh::console::ArgType;

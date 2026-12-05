@@ -7,7 +7,7 @@
 
 #include <cstdint>
 
-// Non-zero while fast-forward runs (the quick options toggle or the console's `ff`, mirrored by the main loop).
+// Non-zero while turbo runs (the debug menu's row or the console's `turbo`, mirrored by the main loop).
 extern int g_skipSwapInterval;
 
 namespace sh::timing {

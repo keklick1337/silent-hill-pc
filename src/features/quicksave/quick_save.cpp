@@ -21,7 +21,7 @@
 #include "input/pc_quick_actions.h"
 #include "ui/screens/save_screen_game.h"
 
-extern "C" int Pc_ConsoleIsOpen(void);
+extern "C" int ShConsole_IsOpen(void);
 
 namespace sh::quicksave {
 
@@ -43,14 +43,14 @@ namespace {
 // The one slot the keys use (.savegames/quick/quick_01.sav).
 constexpr int kSlot = 0;
 
-void tell_player(const char* text_key) { SH_DBG_ECHO("%s", sh::i18n::ui_text(text_key)); }
+void tell_player(const char* text_key) { SH_ECHO("%s", sh::i18n::ui_text(text_key)); }
 
 // The player walks around: the game runs, no menu, cutscene or map event has the controls.
 bool in_gameplay() {
     return gs::game_state() == gs::GameState::InGame && gs::sys_state() == gs::SysState::Gameplay;
 }
 
-bool console_in_the_way(bool from_console) { return !from_console && Pc_ConsoleIsOpen() != 0; }
+bool console_in_the_way(bool from_console) { return !from_console && ShConsole_IsOpen() != 0; }
 
 // Gameplay that a save can be taken from: also not the demo, not between two rooms, not during a fade.
 bool in_free_play(bool from_console) {
@@ -133,7 +133,7 @@ bool read_slot(bool from_console) {
 
 // The save key when it does not save at once: the save screen, where the settings allow it.
 void save_through_screen() {
-    if (!g_PcConfig.saveAnywhere) {
+    if (!sh::config::settings().saveAnywhere) {
         // Names the setting: a key that only refuses leaves the player looking for the switch.
         tell_player("ui.save.quick_off");
     } else if (boss_alive()) {
@@ -152,14 +152,14 @@ struct Binds {
     int generation = -1;
 
     void refresh() {
-        if (generation == g_PcBindsGen) {
+        if (generation == g_bindsGeneration) {
             return;
         }
-        generation = g_PcBindsGen;
-        save_key = SDL_GetScancodeFromName(g_PcConfig.keyQuickSave);
-        load_key = SDL_GetScancodeFromName(g_PcConfig.keyQuickLoad);
-        save_button = button(g_PcConfig.padQuickSave);
-        load_button = button(g_PcConfig.padQuickLoad);
+        generation = g_bindsGeneration;
+        save_key = SDL_GetScancodeFromName(sh::config::settings().keyQuickSave);
+        load_key = SDL_GetScancodeFromName(sh::config::settings().keyQuickLoad);
+        save_button = button(sh::config::settings().padQuickSave);
+        load_button = button(sh::config::settings().padQuickLoad);
     }
 
     static int button(const char* name) { return name[0] != '\0' ? sh::input::lookup_controller_bind(name, -1) : -1; }
@@ -192,7 +192,9 @@ void open_load_screen() {
     gs::open_load_screen();
 }
 
-bool instant() { return instant(g_PcConfig.saveAnywhere != 0, g_PcConfig.quickSaveInstant != 0); }
+bool instant() {
+    return instant(sh::config::settings().saveAnywhere != 0, sh::config::settings().quickSaveInstant != 0);
+}
 
 bool save_now(bool from_console) {
     if (!instant()) {
@@ -234,7 +236,7 @@ void poll_keys() {
         request == Request::Save ? write_slot(false) : read_slot(false);
         return;
     }
-    if (!in_gameplay() || Pc_ConsoleIsOpen()) {
+    if (!in_gameplay() || ShConsole_IsOpen()) {
         return;
     }
     if (request == Request::Save) {

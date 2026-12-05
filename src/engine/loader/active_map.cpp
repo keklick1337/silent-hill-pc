@@ -36,7 +36,7 @@
 #include "i18n/text_bridge.h"
 
 extern "C" {
-const char* PcPort_GetGameDataPath(void);
+const char* ShGameData_Path(void);
 /* The clip tables of the new map, as the PS1 read them with its overlay (engine/chara/game/clip_tables.cpp). */
 void ClipTables_MapLoaded(const char* mapName);
 /* The story-character tables of a map with gamedata/maps/<map>/charas.json; 1 when
@@ -98,7 +98,7 @@ void tables_load(const std::string& map)
     }
     // The overlay as the disc had it, from the import's game files (formats/convert/gamefiles/game_files.h).
     const std::optional<std::vector<std::uint8_t>> overlay =
-        sh::convert::gamefiles::read_game_file(PcPort_GetGameDataPath(), tables.bin());
+        sh::convert::gamefiles::read_game_file(ShGameData_Path(), tables.bin());
     if (!overlay)
     {
         // Without the disc there is nothing to fill from: the arrays stay zero.
@@ -296,7 +296,7 @@ void data_load(const std::string& map)
         configured = true;
         PcPaths_ExeFile(mods_dir, sizeof(mods_dir), "mods");
         ShMapsConfig config{};
-        config.gamedataDir = PcPort_GetGameDataPath();
+        config.gamedataDir = ShGameData_Path();
         config.modsDir = mods_dir;
         config.log = data_log;
         ShMaps_Configure(&config);
@@ -356,7 +356,7 @@ void* run_long_word(const char* name)
     if (!globals.loaded())
     {
         globals.set_loaded();
-        const std::optional<std::string> text = ShVfs_ReadDataJsonText("config/map_globals.json", PcPort_GetGameDataPath());
+        const std::optional<std::string> text = ShVfs_ReadDataJsonText("config/map_globals.json", ShGameData_Path());
         std::string error;
         if (!text)
         {

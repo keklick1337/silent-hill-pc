@@ -106,7 +106,7 @@ int parse_mouse(const char* v) {
 }
 
 void resolve() {
-    const int gen = s_dirtyGen + g_PcBindsGen * 7919;
+    const int gen = s_dirtyGen + g_bindsGeneration * 7919;
     if (gen == s_resolvedGen) {
         return;
     }
@@ -157,14 +157,15 @@ PadConfig query(Context* ctx) {
 
 std::string legacy_value(std::string_view key, int scheme, bool defaults) {
     const std::string k(key);
-    const char* v = defaults ? PcConfig_BindDefault(k.c_str(), scheme) : PcConfig_BindField(k.c_str(), scheme, nullptr);
+    const char* v =
+        defaults ? sh::config::bind_default(k.c_str(), scheme) : sh::config::bind_field(k.c_str(), scheme, nullptr);
     return v ? std::string(v) : std::string();
 }
 
 void save_action(Action a, int scheme) {
     const std::string key = config_key(a, scheme);
     const std::string value = format_binding(get_binding(a, scheme));
-    PcConfig_SaveKeyValue(key.c_str(), value.c_str());
+    sh::config::save_value(key.c_str(), value.c_str());
 }
 
 }  // namespace
@@ -237,7 +238,7 @@ void PcActions_Project(void) {
                     continue;
                 }
                 const std::string k(keys[static_cast<std::size_t>(slot)]);
-                char* field = PcConfig_BindField(k.c_str(), s, nullptr);
+                char* field = sh::config::bind_field(k.c_str(), s, nullptr);
                 if (field != nullptr) {
                     std::snprintf(field, kField, "%s", s_fields[s][i][slot]);
                 }

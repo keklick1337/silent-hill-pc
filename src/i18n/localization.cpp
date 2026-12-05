@@ -20,7 +20,7 @@
 #include <filesystem>
 #include <unordered_map>
 
-extern "C" const char* PcPort_GetGameDataPath(void);
+extern "C" const char* ShGameData_Path(void);
 
 namespace sh::i18n {
 namespace {
@@ -150,7 +150,7 @@ void init() {
     State& s = state();
     s.started = true;
     s.languages = find_languages();
-    std::string wanted = g_PcConfig.languageCode;
+    std::string wanted = sh::config::settings().languageCode;
     if (wanted.empty() || wanted == "auto") {
         wanted = kBaseLanguage;
     }
@@ -213,12 +213,13 @@ bool set_language(int index) {
     }
     apply_language(s, index);
     // The code, not the position: installing a mod with a language moves the positions.
-    std::snprintf(g_PcConfig.languageCode, sizeof g_PcConfig.languageCode, "%s", language().code.c_str());
-    PcConfig_SaveKeyValue("language", language().code.c_str());
+    std::snprintf(sh::config::settings().languageCode, sizeof sh::config::settings().languageCode, "%s",
+                  language().code.c_str());
+    sh::config::save_value("language", language().code.c_str());
     if (map_is_loaded()) {
         install_map_messages(gs::save_map_index());
     }
-    SH_LOG("[LANG] language switched to '%s'", language().code.c_str());
+    SH_LOG("[LANG] now in %s", language().code.c_str());
     return true;
 }
 

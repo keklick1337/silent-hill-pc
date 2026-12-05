@@ -1,0 +1,21 @@
+{
+  "description": "What the console's give hands out besides the item itself. with: an item named here (a name of items/) comes with these items and counts, as a gun with a box of its rounds. fire_unlock: giving one of these items also grants the Hyper Blaster's fire unlock, without which the inventory keeps a console-given blaster from aiming. sets: 'give @<name>' hands out the whole list at once. A health, ammo or portable item is added every time; any other item only when Harry does not hold it yet. A mod patches this file like any data file.",
+  "with": {
+    "Handgun": [{"item": "HandgunBullets", "count": 15}],
+    "HuntingRifle": [{"item": "RifleShells", "count": 30}],
+    "Shotgun": [{"item": "ShotgunShells", "count": 30}],
+    "HyperBlaster": [{"item": "HandgunBullets", "count": 30}]
+  },
+  "fire_unlock": ["HyperBlaster"],
+  "sets": {
+    "ammo": [{"item": "HandgunBullets", "count": 30}, {"item": "RifleShells", "count": 30}, {"item": "ShotgunShells", "count": 30}],
+    "arsenal": [
+      {"item": "KitchenKnife"}, {"item": "SteelPipe"}, {"item": "RockDrill"}, {"item": "Hammer"}, {"item": "Chainsaw"},
+      {"item": "Katana"}, {"item": "Axe"}, {"item": "Handgun"}, {"item": "HuntingRifle"}, {"item": "Shotgun"},
+      {"item": "HyperBlaster"},
+      {"item": "HandgunBullets", "count": 60}, {"item": "RifleShells", "count": 60}, {"item": "ShotgunShells", "count": 60},
+      {"item": "GasolineTank", "count": 5}
+    ],
+    "healing": [{"item": "HealthDrink", "count": 3}, {"item": "FirstAidKit", "count": 3}, {"item": "Ampoule", "count": 3}]
+  }
+}

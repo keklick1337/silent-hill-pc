@@ -211,7 +211,7 @@ public:
             scene.npc_flags |= static_cast<std::int32_t>(1u << npc);
             scene.spawned_groups |= static_cast<std::int32_t>(1u << npc);
         }
-        g_PcNpcDebugSpawned[npc] = 1;
+        g_spawnedFromConsole[npc] = 1;
         g_PcNpcSpawnAi[npc] = 0;
         return npc + 1;
     }
@@ -233,8 +233,8 @@ public:
         return Pc_Spawn_CharacterAi(chara_id, state, x, z, rot_y, ai_mode);
     }
     bool has_behavior(int slot) override { return Pc_CharaBehavior_ForSlot(slot - 1) != nullptr; }
-    int spawn_choice(int slot) override { return g_PcNpcDebugSpawned[slot - 1] != 0 ? g_PcNpcSpawnAi[slot - 1] : 0; }
-    bool engine_spawned(int slot) override { return g_PcNpcDebugSpawned[slot - 1] != 0; }
+    int spawn_choice(int slot) override { return g_spawnedFromConsole[slot - 1] != 0 ? g_PcNpcSpawnAi[slot - 1] : 0; }
+    bool engine_spawned(int slot) override { return g_spawnedFromConsole[slot - 1] != 0; }
     std::string_view spawn_kind(int chara_id) override { return Pc_Chara_AiKind(chara_id); }
 };
 

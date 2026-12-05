@@ -34,7 +34,7 @@ extern "C" {
 void Collision_SurfaceGet(void* surface, std::int32_t x, std::int32_t z);
 
 // Character pool (src/engine/chara/game/chara_pool.cpp): the console's spawns.
-extern std::uint8_t g_PcNpcDebugSpawned[];
+extern std::uint8_t g_spawnedFromConsole[];
 
 // Inventory: the special-item add that stacks what stacks.
 void Inventory_AddSpecialItem(int item, int count);

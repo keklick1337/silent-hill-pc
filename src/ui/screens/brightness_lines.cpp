@@ -15,7 +15,8 @@
 extern "C" void Options_BrightnessMenu_LinesDraw(std::int32_t level) {
     namespace d2 = sh::draw2d;
     const auto& game = sh::game::session().game;
-    const auto grey = static_cast<std::uint8_t>(sh::world::brightness_level_grey(level, g_PcConfig.brightnessLevelBias));
+    const auto grey =
+        static_cast<std::uint8_t>(sh::world::brightness_level_grey(level, sh::config::settings().brightnessLevelBias));
     for (int i = -10; i <= 10; i++) {
         const auto x = static_cast<std::int16_t>(((game.screen_width - 64) / 20) * i);
         d2::Line line;

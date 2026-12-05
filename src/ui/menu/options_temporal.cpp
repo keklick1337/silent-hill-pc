@@ -29,7 +29,7 @@ namespace post = sh::post;
 
 std::string value(const char* name) { return std::string("ui.options.value.") + name; }
 
-void save_int(const char* key, int v) { PcConfig_SaveKeyValue(key, std::to_string(v).c_str()); }
+void save_int(const char* key, int v) { sh::config::save_value(key, std::to_string(v).c_str()); }
 
 bool native_vulkan() {
     sh::gpu::Renderer* r = sh::gpu::renderer();
@@ -46,7 +46,7 @@ std::string upscaler_blocked() {
 }
 
 bool upscaler_ok() { return upscaler_blocked().empty(); }
-bool upscaler_on() { return upscaler_ok() && g_PcConfig.upscaler != 0; }
+bool upscaler_on() { return upscaler_ok() && sh::config::settings().upscaler != 0; }
 
 bool wait_ok() {
     sh::gpu::Renderer* r = sh::gpu::renderer();
@@ -75,57 +75,61 @@ sh::menu::NativeSetting choice(const char* key, int* field, int post::TemporalSe
 }  // namespace
 
 void register_temporal_rows(sh::menu::Registry& reg) {
-    sh::menu::NativeSetting up = choice("upscaler", &g_PcConfig.upscaler, &post::TemporalSettings::upscaler,
+    sh::menu::NativeSetting up = choice("upscaler", &sh::config::settings().upscaler, &post::TemporalSettings::upscaler,
                                         {"ui.menu.off", value("taa"), value("taau"), value("spatial")}, 0, upscaler_ok);
     up.help = upscaler_blocked;
     reg.native_setting("setting.upscaler", std::move(up));
     reg.native_enabled("setting.upscaler", upscaler_ok);
 
-    reg.native_setting("setting.upscale_quality",
-                       choice("upscale_quality", &g_PcConfig.upscaleQuality, &post::TemporalSettings::quality,
-                              {value("quality"), value("balanced"), value("performance"), value("ultra_performance")},
-                              0, upscaler_ok));
+    reg.native_setting(
+        "setting.upscale_quality",
+        choice("upscale_quality", &sh::config::settings().upscaleQuality, &post::TemporalSettings::quality,
+               {value("quality"), value("balanced"), value("performance"), value("ultra_performance")}, 0,
+               upscaler_ok));
     reg.native_visible("setting.upscale_quality", []() {
-        return upscaler_ok() && (g_PcConfig.upscaler == static_cast<int>(post::Upscaler::Taau) ||
-                                 g_PcConfig.upscaler == static_cast<int>(post::Upscaler::Spatial));
+        return upscaler_ok() && (sh::config::settings().upscaler == static_cast<int>(post::Upscaler::Taau) ||
+                                 sh::config::settings().upscaler == static_cast<int>(post::Upscaler::Spatial));
     });
 
     // 0.00 .. 1.00 in steps of 0.05.
     sh::menu::NativeSetting sharp;
     sharp.step = [](int dir) {
         const float v = std::clamp(
-            std::round((g_PcConfig.upscaleSharpness + (dir < 0 ? -0.05f : 0.05f)) * 20.0f) / 20.0f, 0.0f, 1.0f);
-        g_PcConfig.upscaleSharpness = v;
+            std::round((sh::config::settings().upscaleSharpness + (dir < 0 ? -0.05f : 0.05f)) * 20.0f) / 20.0f, 0.0f,
+            1.0f);
+        sh::config::settings().upscaleSharpness = v;
         post::temporal().sharpness = v;
         char text[16];
         std::snprintf(text, sizeof text, "%.2f", static_cast<double>(v));
-        PcConfig_SaveKeyValue("upscale_sharpness", text);
+        sh::config::save_value("upscale_sharpness", text);
     };
     sharp.text = []() {
         char text[16];
-        std::snprintf(text, sizeof text, "%.2f", static_cast<double>(g_PcConfig.upscaleSharpness));
+        std::snprintf(text, sizeof text, "%.2f", static_cast<double>(sh::config::settings().upscaleSharpness));
         return std::string(text);
     };
-    sharp.fraction = []() { return std::clamp(static_cast<double>(g_PcConfig.upscaleSharpness), 0.0, 1.0); };
+    sharp.fraction = []() {
+        return std::clamp(static_cast<double>(sh::config::settings().upscaleSharpness), 0.0, 1.0);
+    };
     sharp.texts = []() { return std::vector<std::string>{"0.00", "1.00"}; };
     reg.native_setting("setting.upscale_sharpness", std::move(sharp));
     reg.native_visible("setting.upscale_sharpness", upscaler_on);
 
     sh::menu::NativeSetting mode = choice(
-        "present_mode", &g_PcConfig.presentMode, &post::TemporalSettings::present_mode,
+        "present_mode", &sh::config::settings().presentMode, &post::TemporalSettings::present_mode,
         {value("auto"), value("fifo"), value("mailbox"), value("immediate"), value("fifo_relaxed")}, 0, native_vulkan);
     mode.help = vulkan_help;
     reg.native_setting("setting.present_mode", std::move(mode));
     reg.native_enabled("setting.present_mode", native_vulkan);
 
-    sh::menu::NativeSetting flight = choice("frames_in_flight", &g_PcConfig.framesInFlight,
+    sh::menu::NativeSetting flight = choice("frames_in_flight", &sh::config::settings().framesInFlight,
                                             &post::TemporalSettings::frames_in_flight, {"1", "2"}, 1, native_vulkan);
     flight.help = vulkan_help;
     reg.native_setting("setting.frames_in_flight", std::move(flight));
     reg.native_enabled("setting.frames_in_flight", native_vulkan);
 
     sh::menu::NativeSetting wait =
-        choice("present_wait", &g_PcConfig.presentWait, &post::TemporalSettings::present_wait,
+        choice("present_wait", &sh::config::settings().presentWait, &post::TemporalSettings::present_wait,
                {"ui.menu.off", "ui.menu.on"}, 0, wait_ok);
     wait.help = []() -> std::string {
         if (!native_vulkan()) return "ui.options.atmosphere.vulkan_only";

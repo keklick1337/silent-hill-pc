@@ -74,7 +74,8 @@ endif()
 # The retired config keys are compiled into the game (src/engine/config); their test builds the file itself.
 set(SH_TEST_RETIRED_KEYS "${CMAKE_CURRENT_SOURCE_DIR}/gconfig/retired_keys_test.cpp")
 if(SH_TEST_RETIRED_KEYS IN_LIST SH_TEST_SOURCES)
-    target_sources(sh_tests PRIVATE "${PROJECT_SOURCE_DIR}/src/engine/config/retired_keys.cpp")
+    target_sources(sh_tests PRIVATE "${PROJECT_SOURCE_DIR}/src/engine/config/retired_keys.cpp"
+                                    "${PROJECT_SOURCE_DIR}/src/engine/config/config_value.cpp")
 endif()
 
 # The character hosts are compiled into the game (src/engine/chara/game); their test builds the parts that need no

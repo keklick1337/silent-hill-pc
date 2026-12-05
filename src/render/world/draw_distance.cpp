@@ -10,10 +10,10 @@
 #include "engine/world/mesh_draw.h"
 
 extern "C" std::int32_t Pc_FogFarDist(void);
-extern "C" int Pc_WholeMapDrawActive(void);
+extern "C" int ShWholeMap_DrawOn(void);
 
 extern "C" std::int32_t Pc_MeshFarLimit(std::int32_t shift) {
-    return sh::world::mesh_far_limit(g_PcConfig.drawDistancePct, shift,
+    return sh::world::mesh_far_limit(sh::config::settings().drawDistancePct, shift,
                                      sh::world::atmosphere().state().fog_enabled != 0, Pc_FogFarDist(),
-                                     Pc_WholeMapDrawActive() != 0);
+                                     ShWholeMap_DrawOn() != 0);
 }

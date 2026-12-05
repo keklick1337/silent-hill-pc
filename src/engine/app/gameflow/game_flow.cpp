@@ -29,9 +29,9 @@
 #include "render/gpu/render_state.h"
 
 // The freeze frame of pause, map messages and pickups (the renderer and the main loop).
-extern int g_PcFreezeReleasePending;
+extern int g_freezeReleasePending;
 // The blood colour the effect textures re-apply on a map load.
-extern unsigned char g_PcTrustedBloodColor;
+extern unsigned char g_chosenBloodColor;
 
 namespace sh::app {
 namespace {
@@ -58,7 +58,7 @@ public:
         // item pickup re-arm it every tick and only drop it on their own exit path, which a reset never takes. Left
         // set, the title would come up drawn over the last frame of play.
         sh::render::feedback_control().present_last_frame = 0;
-        g_PcFreezeReleasePending = 0;
+        g_freezeReleasePending = 0;
     }
     void pause_menu_reset() override { sh::ui::pause_menu().reset(); }
     void draw_sync() override { sh::screens::wait_frame_done(false); }
@@ -133,7 +133,7 @@ void settings_restore_defaults()
     s.sfx_volume = kVolumeMax;
     settings_apply_screen_and_volume();
     s.blood_color = 0;
-    g_PcTrustedBloodColor = 0;
+    g_chosenBloodColor = 0;
 }
 
 void settings_restore_control_defaults(int layout)

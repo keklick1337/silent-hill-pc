@@ -30,7 +30,7 @@
 extern "C" {
 extern unsigned char* GsOUT_PACKET_P;  // the game's packet cursor
 // Frames a full-screen 2D picture keeps the black clear colour (no fog colour behind it); the main loop counts it down.
-std::int32_t g_Pc2dBackgroundActive = 0;
+std::int32_t g_flatBackgroundActive = 0;
 
 // The menus' pictures (src/engine/app/loader/picture_places.cpp).
 void Screen_BackgroundImgDraw(sh::loader::ImagePlace* image);
@@ -233,7 +233,7 @@ extern "C" {
 void Screen_BackgroundImgDraw(sh::loader::ImagePlace* image) {
     using namespace sh::screens;
     const sh::game::GameBlock& g = sh::game::session().game;
-    g_Pc2dBackgroundActive = 2;
+    g_flatBackgroundActive = 2;
     submit_back(background_tiles(picture(*image), g.screen_width, g.screen_height, fade_control().background_gamma));
     picture_shown();
     fade_control().background_gamma = 128;
@@ -243,7 +243,7 @@ void Screen_BackgroundImgTransition(sh::loader::ImagePlace* image0, sh::loader::
                                     std::int16_t alpha) {
     using namespace sh::screens;
     // Keeps the black clear through the whole fade (about a second of 1/32 steps).
-    g_Pc2dBackgroundActive = 2;
+    g_flatBackgroundActive = 2;
     for (const sh::draw2d::Polygon& poly : background_transition(picture(*image0), picture(*image1), alpha))
         place(key_of(Table2d::World, 0), packet_size(Packet2d::PolyFT4), poly);
     picture_shown();
@@ -251,7 +251,7 @@ void Screen_BackgroundImgTransition(sh::loader::ImagePlace* image0, sh::loader::
 
 void Screen_BackgroundImgDrawAlt(sh::loader::ImagePlace* image) {
     using namespace sh::screens;
-    g_Pc2dBackgroundActive = 2;
+    g_flatBackgroundActive = 2;
     for (const sh::draw2d::Polygon& poly : background_columns(picture(*image), fade_control().background_gamma))
         place(key_of(Table2d::World, 2), packet_size(Packet2d::PolyFT4), poly);
     picture_shown();

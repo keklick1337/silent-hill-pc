@@ -64,10 +64,10 @@ public:
     int half_width() override {
         // The real drawable size (a borderless window on a wide display is wider than the configured one), so the
         // bars reach the window edges at any aspect.
-        const int rw =
-            sh::render::published().scene_width > 0 ? sh::render::published().scene_width : g_PcConfig.windowWidth;
-        const int rh =
-            sh::render::published().scene_height > 0 ? sh::render::published().scene_height : g_PcConfig.windowHeight;
+        const int rw = sh::render::published().scene_width > 0 ? sh::render::published().scene_width
+                                                               : sh::config::settings().windowWidth;
+        const int rh = sh::render::published().scene_height > 0 ? sh::render::published().scene_height
+                                                                : sh::config::settings().windowHeight;
         const float hs = (sh::render::picture().world_h_scale > 0.01f) ? sh::render::picture().world_h_scale : 1.0f;
         float fw = (rh > 0) ? ((float)session().game.screen_height * (float)rw / (2.0f * (float)rh)) *
                                   GR_LivePixelAspect() / hs

@@ -25,7 +25,7 @@
 #include "render/scene/scene.h"
 
 extern "C" {
-const char* PcPort_GetGameDataPath(void);
+const char* ShGameData_Path(void);
 void Inventory_GamedataReload(const char* gamedata_dir, const char* mods_dir);
 void ControllerLayouts_GamedataReload(const char* gamedataDir, const char* modsDir);
 int Pc_MapReload_Possible(void);
@@ -81,7 +81,7 @@ void reload_game_json(const std::string& gamedata, const std::string& mods) {
 // Everything parsed from the data, read again. Runs between frames with no play state alive (after the exit to the
 // title in play), so nothing still points into what it replaces.
 void reload_data() {
-    const std::string gamedata = PcPort_GetGameDataPath();
+    const std::string gamedata = ShGameData_Path();
     const std::string mods = mods_dir();
     sh::mods::advance_data_epoch();
     sh::ids::refresh();

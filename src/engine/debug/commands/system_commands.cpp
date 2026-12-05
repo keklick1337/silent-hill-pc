@@ -24,8 +24,9 @@
 #include "engine/platform/window.h"
 #include "engine/version/engine_version.h"
 #include "input/bind/console_binds.h"
+#include "input/dev_bindings.h"
+#include "i18n/localization.h"
 #include "ui/menu/pc_debug_menu.h"
-#include "ui/screens/title_style.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -37,29 +38,6 @@
 namespace sh::debug::commands {
 
 namespace {
-
-constexpr const char* kKeysPage1[] = {
-    "Debug keys (page 1/2) - what is left on the keyboard:",
-    " F10     DEBUG OPTIONS menu (needs Options > Interface > Debug Options)",
-    " F11     fullscreen on/off (also Alt+Enter)",
-    " , .     keyframe scrub while the viewer is on (hold = faster)",
-    " ~       console open/close (game pauses; PgUp/PgDn scroll)",
-    " TAB     with the console open: hide the panel, keep the cursor",
-    "No function key does a debug action. Console: ff (fast forward),",
-    "shot, vramdump, pgxp, postfx, tonemap, flmode; cheats and tools",
-    "are in DEBUG OPTIONS (god, noclip, spawn, collision view).",
-    "type DEBUG 2 for the camera keys",
-};
-
-constexpr const char* kKeysPage2[] = {
-    "Debug keys (page 2/2) - camera:",
-    " Num *        free camera on/off (also DEBUG OPTIONS > Camera)",
-    " Free camera: mouse look, W/A/S/D move, Space/C up/down,",
-    "              Shift fast, Ctrl slow. Fog starts off so the",
-    "              world is visible outdoors; Num . toggles it.",
-    " Num .        log Harry position (+ fog toggle in free cam)",
-    " Num 3        rescue teleport after falling through a floor",
-};
 
 const char* log_file_or_hint() {
     return ShLog_FilePath()[0] != '\0' ? ShLog_FilePath() : "off (config log_file = 1)";
@@ -158,8 +136,9 @@ void complete_log_levels(std::string_view, std::vector<Candidate>& out) {
 Result<void> run_fps(Context& ctx, const Args& args) {
     const std::string& mode = args.str(0);
     if (mode.size() == 1 && mode[0] >= '0' && mode[0] <= '4') {
-        g_PcConfig.fpsDisplay = mode[0] - '0';
-        say(ctx, "fps counter %s (fps_display in config.cfg keeps it)", g_PcConfig.fpsDisplay ? "on" : "off");
+        sh::config::settings().fpsDisplay = mode[0] - '0';
+        say(ctx, "fps counter %s (fps_display in config.cfg keeps it)",
+            sh::config::settings().fpsDisplay ? "on" : "off");
         return done();
     }
     float average = 0.0f, shortest = 0.0f, longest = 0.0f;
@@ -171,44 +150,88 @@ Result<void> run_fps(Context& ctx, const Args& args) {
     }
     say(ctx, "fps %.1f  frame %.2f ms avg, %.2f min, %.2f max over %d frames%s",
         average > 0.0f ? 1000.0f / average : 0.0f, average, shortest, longest, frames,
-        g_PcConsoleInputActive ? " (console open: game paused)" : "");
+        g_consoleTyping ? " (console open: game paused)" : "");
     say(ctx, "'fps 1..4' shows a counter in a corner, 'fps 0' hides it");
     return done();
 }
 
-Result<void> run_menustyle(Context& ctx, const Args& args) {
-    static constexpr const char* kShown[2] = {"US", "JAPANESE"};
-    const int before = g_PcConfig.menuStyle;
-    const std::string& style = args.str(0);
-    if (style == "auto") {
-        g_PcConfig.menuStyle = sh::ui::kTitleStyleAuto;
-    } else if (style == "us") {
-        g_PcConfig.menuStyle = sh::ui::kTitleStyleUs;
-    } else if (style == "japanese") {
-        g_PcConfig.menuStyle = sh::ui::kTitleStyleJapanese;
-    } else if (before < sh::ui::kTitleStyleUs) {  // no word: auto -> us -> japanese -> auto
-        g_PcConfig.menuStyle = sh::ui::kTitleStyleUs;
-    } else {
-        g_PcConfig.menuStyle = before >= sh::ui::kTitleStyleJapanese ? sh::ui::kTitleStyleAuto : before + 1;
-    }
+// ---- developer keys ----
 
-    const int chosen = g_PcConfig.menuStyle;
-    PcConfig_SaveKeyValue("menu_style", sh::ui::title_style_name(chosen));
-    const int shown = sh::ui::title_art().style();
-    if (chosen == sh::ui::kTitleStyleAuto) {
-        say(ctx, "menu style AUTO - this disc's own, %s", kShown[shown]);
-    } else {
-        say(ctx, "menu style %s", kShown[shown]);
+std::string dev_label(sh::input::DevAction action) {
+    return sh::i18n::ui_text(std::string(sh::input::dev_action_info(action).label).c_str());
+}
+
+void complete_dev_actions(std::string_view, std::vector<Candidate>& out) {
+    for (int i = 0; i < sh::input::kDevActionCount; ++i) {
+        const auto action = static_cast<sh::input::DevAction>(i);
+        out.push_back({std::string(sh::input::dev_action_info(action).name), dev_label(action)});
     }
-    if (before != chosen && !sh::ui::title_art().reload()) say(ctx, "  shows next time the title screen is up");
+}
+
+void list_dev_keys(Context& ctx) {
+    static constexpr const char* kGroups[] = {"free camera", "animation inspector", "tools"};
+    int group = -1;
+    for (int i = 0; i < sh::input::kDevActionCount; ++i) {
+        const auto action = static_cast<sh::input::DevAction>(i);
+        const sh::input::DevActionInfo& info = sh::input::dev_action_info(action);
+        if (static_cast<int>(info.group) != group) {
+            group = static_cast<int>(info.group);
+            say(ctx, "%s:", kGroups[group]);
+        }
+        const std::string& key = sh::input::dev_bindings().key_name(action);
+        say(ctx, "  %-20.*s %-12s %s", static_cast<int>(info.name.size()), info.name.data(),
+            key == "NONE" ? "-" : key.c_str(), dev_label(action).c_str());
+    }
+}
+
+Result<void> run_devbind(Context& ctx, const Args& args) {
+    const std::vector<std::string> words = spaced_words(args);
+    if (words.empty()) {
+        list_dev_keys(ctx);
+        if (g_devControlsAllowed == 0) say_text(ctx, "(they act while allow_debug_controls is 1)");
+        return done();
+    }
+    const std::optional<sh::input::DevAction> action = sh::input::find_dev_action(lower(words[0]));
+    if (!action) {
+        say(ctx, "devbind: no developer action called '%s'; 'devbind' lists them", words[0].c_str());
+        return done();
+    }
+    if (words.size() < 2) {
+        say(ctx, "%s is on %s", words[0].c_str(), sh::input::dev_bindings().key_name(*action).c_str());
+        return done();
+    }
+    std::string key = words[1];
+    for (std::size_t i = 2; i < words.size(); ++i) key += " " + words[i];  // "Left Shift"
+    if (same_word(key, "default")) {
+        sh::input::dev_bindings().reset(*action, true);
+    } else if (!sh::input::dev_bindings().rebind(*action, key, true)) {
+        say(ctx, "devbind: no key is called '%s'", key.c_str());
+        return done();
+    }
+    say(ctx, "%s is on %s now", words[0].c_str(), sh::input::dev_bindings().key_name(*action).c_str());
     return done();
+}
+
+// `help keys`: the keys of the developer's tools and of the console in one page.
+void show_keys(Context& ctx) {
+    const auto key_text = [](const char* name) { return name != nullptr && name[0] != '\0' ? name : "-"; };
+    say(ctx, "debug menu     %s (Options > Interface > Debug Options must be on)",
+        key_text(sh::config::settings().keyDebugMenu));
+    say(ctx, "console         %s; Tab completes, Up/Down recall, PgUp/PgDn scroll",
+        key_text(sh::config::settings().keyConsole));
+    say(ctx, "fullscreen      F11 or Alt+Enter");
+    say(ctx, "quick save/load %s / %s", key_text(sh::config::settings().keyQuickSave),
+        key_text(sh::config::settings().keyQuickLoad));
+    say_text(ctx, "With allow_debug_controls = 1 the developer keys below act in play (devbind moves them):");
+    list_dev_keys(ctx);
+    say_text(ctx, "Keys of your own: bind <key> <command>.");
 }
 
 }  // namespace
 
 void register_system_commands(Registry& registry) {
     add(registry, "quit", "system", "exit the game", {}, [](Context&, const Args&) -> Result<void> {
-        SH_DBG("[CONSOLE] quit");
+        SH_LOG_INFO(CONSOLE, "quit from the console");
         std::exit(0);
     });
 
@@ -230,19 +253,10 @@ void register_system_commands(Registry& registry) {
             return done();
         });
 
-    add(registry, "debug", "system", "debug key reference", {arg("page", ArgType::Int, true, "1 or 2")},
-        [](Context& ctx, const Args& args) {
-            if (args.str(0) == "2") {
-                for (const char* line : kKeysPage2) say_text(ctx, line);
-            } else {
-                for (const char* line : kKeysPage1) say_text(ctx, line);
-            }
-            return done();
-        });
-
     // The debug menu key's request, for scripts: with a menu id that menu opens, so runs without a keyboard
     // reach Options and the mods' pages.
-    add(registry, "debugmenu", "ui", "open or close the DEBUG OPTIONS menu (the F10 menu, gamedata/menus)",
+    add(registry, "debugmenu", "ui",
+        "open or close the debug menu (the F10 key), or open a menu of gamedata/menus by id",
         {arg("menu", ArgType::String, true, "open this menu id instead (options, options.mods, a mod's page)")},
         [](Context& ctx, const Args& args) {
             const std::string menu = args.joined(0);
@@ -298,26 +312,37 @@ void register_system_commands(Registry& registry) {
             return done();
         });
 
-    add(registry, "bind", "system", "run console commands from a key",
-        {arg("key", ArgType::String, false, "key name, or 'list'", {"list"}),
-         arg("commands", ArgType::Rest, true, "commands to run, ';' separated (quote the list)")},
+    add(
+        registry, "bind", "keys", "make a key run console commands",
+        {arg("key", ArgType::String, false, "a key's name, or list", {"list"}),
+         arg("commands", ArgType::Rest, true, "the commands, split by ';'")},
         [](Context&, const Args& args) {
             sh::input::console_binds().command_bind(upper(args.joined(0)));
             return done();
         },
         {},
-        "bind <key> <command>[; <command>...]   put several commands in quotes\n"
-        "bind list                              show the binds\n"
-        "unbind <key>, unbindall                remove them");
-    add(registry, "unbind", "system", "remove a key bind", {arg("key", ArgType::String, false, "key name")},
+        "bind <key> <command>[; <command>...]   the key runs the commands when pressed in play\n"
+        "bind list                              the keys bound so far\n"
+        "Kept in config.cfg; they act while allow_debug_controls is 1.");
+    add(registry, "unbind", "keys", "free a key bound with bind", {arg("key", ArgType::String, false, "the key")},
         [](Context&, const Args& args) {
             sh::input::console_binds().command_unbind(upper(args.joined(0)));
             return done();
         });
-    add(registry, "unbindall", "system", "remove every key bind", {}, [](Context&, const Args&) {
+    add(registry, "unbindall", "keys", "free every key bound with bind", {}, [](Context&, const Args&) {
         sh::input::console_binds().command_unbind_all();
         return done();
     });
+    add(registry, "devbind", "keys", "the developer keys: list them or move one to another key",
+        {arg("action", ArgType::String, true, "a developer action (freecam_forward, anim_loop, ...)", {},
+             complete_dev_actions),
+         arg("key", ArgType::String, true, "a key's name, none, or default")},
+        run_devbind, {},
+        "devbind                    every developer action and its key\n"
+        "devbind <action> <key>     move it (written to config.cfg as devkey_<action>)\n"
+        "devbind <action> none      leave it without a key\n"
+        "devbind <action> default   back to its own key");
+    registry.add_topic("keys", "the developer keys and the console's own keys", show_keys);
 
     add(registry, "log", "system", "log categories and levels",
         {arg("what", ArgType::String, true, "category, level, list, file, screen or all", {}, complete_log_targets),
@@ -334,34 +359,13 @@ void register_system_commands(Registry& registry) {
     add(registry, "profiler", "system", "profiler overlay: frame time and 1% low, CPU, GPU, RAM, VRAM, draw calls",
         {arg("mode", ArgType::String, true, "on or off; toggles without it")}, [](Context& ctx, const Args& args) {
             const std::string mode = lower(args.joined(0));
-            g_PcConfig.fpsProfiler = mode.empty() ? !g_PcConfig.fpsProfiler : (mode != "0" && mode != "off");
-            PcConfig_SaveKeyValue("fps_profiler", g_PcConfig.fpsProfiler ? "1" : "0");
-            say(ctx, "profiler overlay %s (fps_profiler in config.cfg keeps it)", g_PcConfig.fpsProfiler ? "on" : "off");
+            sh::config::settings().fpsProfiler =
+                mode.empty() ? !sh::config::settings().fpsProfiler : (mode != "0" && mode != "off");
+            sh::config::save_value("fps_profiler", sh::config::settings().fpsProfiler ? "1" : "0");
+            say(ctx, "profiler overlay %s (fps_profiler in config.cfg keeps it)",
+                sh::config::settings().fpsProfiler ? "on" : "off");
             return done();
         });
-
-    add(registry, "conscale", "display", "Console text scale",
-        {opt_integer("scale", "0..8; 0 = auto from the window height")}, [](Context& ctx, const Args& args) {
-            if (args.has(0)) g_PcConfig.consoleScale = std::clamp(whole(args.str(0)), 0, 8);
-            say(ctx, "console scale: %d (0=auto from window height; config key console_scale)",
-                g_PcConfig.consoleScale);
-            return done();
-        });
-
-    add(registry, "menustyle", "ui", "Main menu style",
-        {arg("style", ArgType::Enum, true, "no argument steps auto -> us -> japanese", {"auto", "us", "japanese"})},
-        run_menustyle, {},
-        "Saved to the config (menu_style). Shows at the next title screen if it is not up now.");
-
-    add(registry, "xavolume", "audio", "FMV and voice volume", {opt_number("percent", "0..100")},
-        [](Context& ctx, const Args& args) {
-            if (args.has(0)) {
-                PcConfig_ApplyXaVolume(std::clamp(static_cast<float>(real(args.str(0))), 0.0f, 100.0f) / 100.0f);
-            }
-            say(ctx, "xa (fmv/voice) volume: %.0f%% (0..100)", sh::audio::voice_lines().volume() * 100.0f);
-            return done();
-        },
-        {"xavol"});
 
     add(registry, "sounds", "audio", "what sounds now: the radio's static and the sound files playing",
         {}, [](Context& ctx, const Args&) {

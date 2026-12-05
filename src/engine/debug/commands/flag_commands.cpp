@@ -123,20 +123,22 @@ const EndingData& ending_data() {
 
 // ---- commands ----
 
-Result<void> run_flags(Context& ctx, const Args& args) {
-    const std::string filter = upper(args.joined(0));
-    if (!filter.empty() && std::isdigit(static_cast<unsigned char>(filter[0])) != 0) {
-        const int flag = whole(filter);
-        if (flag >= flag_count()) {
-            say(ctx, "flags: %d is past the last flag (%d)", flag, flag_count() - 1);
-            return done();
-        }
-        const char* name = DbgTrace_EventFlagName(flag);
-        say(ctx, "flag %d %s%s%s", flag, flag_is_set(flag) ? "SET" : "clear", name != nullptr ? " " : "",
-            name != nullptr ? name : "");
-        return done();
-    }
+// A flag by its name of gamedata/flags (the base prefix may be left out), a mod's full id, or a save bit number;
+// -1 when nothing has that name.
+int flag_named(const std::string& word) {
+    std::string typed = lower(word);
+    if (typed.rfind("silenthill:", 0) == 0) typed.erase(0, 11);
+    if (!typed.empty() && std::isdigit(static_cast<unsigned char>(typed[0])) != 0) return whole(typed);
+    if (const auto known = flags_by_name().find(typed); known != flags_by_name().end()) return known->second;
+    return sh::ids::flag_number(word.c_str());
+}
 
+std::string flag_label(int flag) {
+    const char* name = sh::ids::flag_name(flag);
+    return name != nullptr ? std::string(name) : "#" + std::to_string(flag);
+}
+
+void list_flags(Context& ctx, const std::string& filter) {
     int set = 0, shown = 0;
     LineWrapper list(ctx, 120, 2, "  ");
     for (int flag = 0; flag < flag_count(); ++flag) {
@@ -144,59 +146,71 @@ Result<void> run_flags(Context& ctx, const Args& args) {
         ++set;
         const char* name = DbgTrace_EventFlagName(flag);
         if (!filter.empty() && (name == nullptr || !contains_word(name, filter))) continue;
-        const std::string item = std::to_string(flag) + (name != nullptr ? std::string(":") + name : std::string());
+        const std::string item = std::to_string(flag) + (name != nullptr ? std::string(" ") + name : std::string());
         list.add(item.substr(0, 63), item.size());
         ++shown;
     }
     list.flush();
-    say(ctx, "%d event flag(s) set of %d%s%s, %d shown ('flags <n>' for one flag)", set, flag_count(),
-        filter.empty() ? "" : ", filter ", filter.c_str(), shown);
-    return done();
+    say(ctx, "%d of %d flags are set%s%s; %d listed", set, flag_count(), filter.empty() ? "" : ", matching ",
+        filter.c_str(), shown);
 }
 
-Result<void> run_setflag(Context& ctx, const Args& args) {
-    // A name of gamedata/flags (with or without the base prefix) or a save bit.
-    std::string typed = lower(args.str(0));
-    if (typed.rfind("silenthill:", 0) == 0) typed.erase(0, 11);
-    int flag = -1;
-    if (!typed.empty() && std::isdigit(static_cast<unsigned char>(typed[0])) != 0) {
-        flag = whole(typed);
-    } else if (const auto known = flags_by_name().find(typed); known != flags_by_name().end()) {
-        flag = known->second;
-    } else {
-        flag = sh::ids::flag_number(args.str(0).c_str());  // a mod's full id ("mymod:door_opened")
-    }
-    if (flag < 0) {
-        ctx.out.error("unknown flag '" + args.str(0) + "'");
-        return Result<void>::fail("unknown flag");
-    }
-    if (flag == 0 || flag >= flag_count()) {
-        say(ctx, "usage: setflag <name> 0|1  (a flag of gamedata/flags; a save bit works too)");
+Result<void> run_flag(Context& ctx, const Args& args) {
+    const std::vector<std::string> words = spaced_words(args);
+    const std::string verb = words.empty() ? std::string() : lower(words[0]);
+    if (verb.empty() || verb == "list") {
+        list_flags(ctx, words.size() >= 2 ? words[1] : std::string());
         return done();
     }
-    const bool value = args.boolean(1, true);
+    if (verb == "forget") {
+        // Only the kept list goes; flags already in the game stay until a save is loaded.
+        remembered().forget_all();
+        say_text(ctx, "the flags kept across map changes are forgotten; the ones set now stay until a load");
+        return done();
+    }
+    const bool get = verb == "get";
+    const bool set = verb == "set" || verb == "clear";
+    if ((!get && !set) || words.size() < 2) {
+        say_text(ctx, "flag list [part] | flag get <flag> | flag set <flag> [0|1] | flag clear <flag> | flag forget");
+        return done();
+    }
+    const int flag = flag_named(words[1]);
+    if (flag < 0) {
+        ctx.out.error("no flag called '" + words[1] + "'");
+        return Result<void>::fail("unknown flag");
+    }
+    if (flag >= flag_count() || (set && flag == 0)) {
+        say(ctx, "flag %d is outside the flags of the save (1..%d)", flag, flag_count() - 1);
+        return done();
+    }
+    if (get) {
+        say(ctx, "%s (#%d) is %s", flag_label(flag).c_str(), flag, flag_is_set(flag) ? "set" : "clear");
+        return done();
+    }
+    const bool value = verb == "clear" ? false : words.size() >= 3 ? Args({words[2]}).boolean(0, true) : true;
     gs::set_event_flag(flag, value);
     remembered().remember(flag, value);
-    const char* name = sh::ids::flag_name(flag);
-    say(ctx, "flag %s = %d", name != nullptr ? name : std::to_string(flag).c_str(), value ? 1 : 0);
-    return done();
-}
-
-Result<void> run_getflags(Context& ctx, const Args&) {
-    const EndingData& data = ending_data();
-    say(ctx, "Ending = %s + %s. set BEFORE ending:", data.cybil_saved_flag.c_str(), data.good_path_flag.c_str());
-    for (const EndingData::Shown& row : data.shown) {
-        const int flag = sh::ids::flag_number(row.flag.c_str());
-        say(ctx, " %-14s %-38s = %d", row.label.c_str(), row.flag.c_str(), flag > 0 && gs::event_flag(flag) ? 1 : 0);
-    }
-    say(ctx, "setending bad|bad+|good|good+  | setflag <name> 0|1");
+    say(ctx, "%s %s", flag_label(flag).c_str(), value ? "set" : "cleared");
     return done();
 }
 
 // The flags must be set before the final boss falls (the ending reads them there); story progress is not
 // touched.
-Result<void> run_setending(Context& ctx, const Args& args) {
+Result<void> run_ending(Context& ctx, const Args& args) {
     const EndingData& data = ending_data();
+    if (!args.has(0)) {
+        say(ctx, "the ending follows %s and %s when the last boss falls:", data.cybil_saved_flag.c_str(),
+            data.good_path_flag.c_str());
+        for (const EndingData::Shown& row : data.shown) {
+            const int flag = sh::ids::flag_number(row.flag.c_str());
+            say(ctx, "  %-16s %s  (%s)", row.label.c_str(), flag > 0 && gs::event_flag(flag) ? "yes" : "no ",
+                row.flag.c_str());
+        }
+        std::string names;
+        for (const EndingData::Ending& e : data.endings) names += (names.empty() ? "" : ", ") + e.name;
+        say(ctx, "'ending <%s>' sets the two flags", names.c_str());
+        return done();
+    }
     const EndingData::Ending* ending = nullptr;
     for (const EndingData::Ending& known : data.endings) {
         if (same_word(known.name, args.str(0))) ending = &known;
@@ -204,17 +218,22 @@ Result<void> run_setending(Context& ctx, const Args& args) {
     const int cybil_flag = sh::ids::flag_number(data.cybil_saved_flag.c_str());
     const int good_flag = sh::ids::flag_number(data.good_path_flag.c_str());
     if (ending == nullptr || cybil_flag <= 0 || good_flag <= 0) {
-        say(ctx, "setending: the ending flags are not in this gamedata");
+        say(ctx, "ending: '%s' is not an ending of console_endings.json, or its flags are missing",
+            args.str(0).c_str());
         return done();
     }
     gs::set_event_flag(cybil_flag, ending->cybil_saved);
     gs::set_event_flag(good_flag, ending->good_path);
     remembered().remember(cybil_flag, ending->cybil_saved);
     remembered().remember(good_flag, ending->good_path);
-    say(ctx, "ending '%s': %s=%d %s=%d", upper(args.str(0)).c_str(), data.cybil_saved_flag.c_str(),
-        ending->cybil_saved ? 1 : 0, data.good_path_flag.c_str(), ending->good_path ? 1 : 0);
-    say(ctx, "persists across 'map' warp; set before the ending");
+    say(ctx, "the '%s' ending is set (%s %s, %s %s); it holds across map changes until the last boss",
+        ending->name.c_str(), data.cybil_saved_flag.c_str(), ending->cybil_saved ? "set" : "clear",
+        data.good_path_flag.c_str(), ending->good_path ? "set" : "clear");
     return done();
+}
+
+void complete_endings(std::string_view, std::vector<Candidate>& out) {
+    for (const EndingData::Ending& e : ending_data().endings) out.push_back({e.name, {}});
 }
 
 }  // namespace
@@ -226,26 +245,22 @@ void apply_remembered_flags() {
 namespace commands {
 
 void register_flag_commands(Registry& registry) {
-    add(registry, "flags", "debug", "event flags that are set",
-        {arg("filter", ArgType::String, true, "part of a flag name, or a flag number", {}, complete_flags)}, run_flags);
+    add(registry, "flag", "story", "read, set or list the event flags",
+        {arg("verb", ArgType::String, true, "list, get, set, clear or forget",
+             {"list", "get", "set", "clear", "forget"}),
+         arg("flag", ArgType::String, true, "a flag of gamedata/flags by name, or its number", {}, complete_flags),
+         arg("value", ArgType::Bool, true, "set: 1 (the default) or 0")},
+        run_flag, {},
+        "flag list [part]        the flags that are set, their names holding the part\n"
+        "flag get <flag>         one flag\n"
+        "flag set <flag> [0|1]   set it (or clear it with 0); it is kept across map changes\n"
+        "flag clear <flag>       the same as set ... 0\n"
+        "flag forget             stop keeping the flags set here across map changes");
 
-    add(registry, "setflag", "game", "set an event flag",
-        {arg("flag", ArgType::String, false, "flag number or name", {}, complete_flags),
-         arg("value", ArgType::Bool, true, "default on")},
-        run_setflag, {}, "The flag is remembered and re-applied after a 'map' warp. 'clearflags' forgets those.");
-
-    add(registry, "getflags", "game", "show the ending flags", {}, run_getflags);
-
-    // Only the remembered list is dropped; flags already written to the save stay (load a save for that).
-    add(registry, "clearflags", "game", "forget the flags remembered by setflag and setending", {},
-        [](Context& ctx, const Args&) {
-            remembered().forget_all();
-            say(ctx, "cleared pending flags (live flags unchanged; load a save to reset)");
-            return done();
-        });
-
-    add(registry, "setending", "game", "set the flags of an ending (before the final boss)",
-        {arg("ending", ArgType::Enum, false, "ending", {"bad", "bad+", "good", "good+"})}, run_setending);
+    add(registry, "ending", "story", "show the two flags the ending follows, or set them for one ending",
+        {arg("which", ArgType::String, true, "an ending of gamedata/config/console_endings.json", {},
+             complete_endings)},
+        run_ending);
 }
 
 }  // namespace commands

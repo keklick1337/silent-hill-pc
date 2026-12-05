@@ -18,7 +18,7 @@
 #include "engine/log/sh_log.h"
 #include "engine/mods/extra_config.h"
 
-extern int g_DebugFogDisabled;
+extern int g_freeCameraFogHidden;
 
 namespace sh::tools {
 
@@ -28,7 +28,7 @@ namespace {
 class EchoOutput final : public sh::console::Output {
 public:
     void print(sh::console::Level, std::string_view line) override {
-        SH_DBG_ECHO("%.*s", static_cast<int>(line.size()), line.data());
+        SH_ECHO("%.*s", static_cast<int>(line.size()), line.data());
     }
 };
 
@@ -48,21 +48,21 @@ float number(const char* key, float fallback, float lo, float hi) {
 
 const char* config_value(const char* key) { return sh::mods::extra_config().value(key); }
 
-bool tools_enabled() { return g_PcConfig.moddingTools != 0; }
+bool tools_enabled() { return sh::config::settings().moddingTools != 0; }
 
 bool world_fog_enabled() { return sh::app::view::fog_enabled(); }
 void set_world_fog_enabled(bool on) { sh::app::view::set_fog_enabled(on); }
-int fog_debug_disabled() { return g_DebugFogDisabled; }
-void set_fog_debug_disabled(int value) { g_DebugFogDisabled = value; }
+int fog_debug_disabled() { return g_freeCameraFogHidden; }
+void set_fog_debug_disabled(int value) { g_freeCameraFogHidden = value; }
 
 void draw_distance(int* pct, int* whole_map) {
-    *pct = g_PcConfig.drawDistancePct;
-    *whole_map = g_PcConfig.wholeMapExteriors;
+    *pct = sh::config::settings().drawDistancePct;
+    *whole_map = sh::config::settings().wholeMapExteriors;
 }
 
 void set_draw_distance(int pct, int whole_map) {
-    g_PcConfig.drawDistancePct = pct;
-    g_PcConfig.wholeMapExteriors = whole_map;
+    sh::config::settings().drawDistancePct = pct;
+    sh::config::settings().wholeMapExteriors = whole_map;
 }
 
 bool collision_view_enabled() { return sh::debug::collision_view().enabled(); }
@@ -101,10 +101,10 @@ void save_viewer_settings() {
                             v.flashlight_off ? "1" : "0", bright,                    contrast,
                             v.wireframe ? "1" : "0",      v.collision_view ? "1" : "0"};
     constexpr int kCount = static_cast<int>(sizeof(keys) / sizeof(keys[0]));
-    PcConfig_SaveKeyValues(keys, values, kCount);
+    sh::config::save_values(keys, values, kCount);
     // The parser keeps the keys it does not know by name; the saved values are read back from there next time.
     for (int i = 0; i < kCount; ++i) sh::mods::extra_config().store(keys[i], values[i]);
-    SH_DBG_ECHO("[EDITOR] viewer settings saved to config.cfg");
+    SH_ECHO("[EDITOR] viewer settings saved to config.cfg");
 }
 
 }  // namespace sh::tools

@@ -37,8 +37,7 @@
 #include "platform/sh_platform.h"
 #include "render/gpu/render_state.h"
 
-extern "C" const char* PcPort_GetGameDataPath(void);
-
+extern "C" const char* ShGameData_Path(void);
 
 namespace {
 
@@ -128,7 +127,7 @@ const inv::InventoryScreenData& screen_data()
         char mods[1024];
         PcPaths_ExeFile(mods, sizeof(mods), "mods");
         std::string source;
-        sh::Result<inv::InventoryScreenData> data = inv::load_screen_data(PcPort_GetGameDataPath(), mods, &source);
+        sh::Result<inv::InventoryScreenData> data = inv::load_screen_data(ShGameData_Path(), mods, &source);
         if (!data)
         {
             SH_ERR("[INVENTORY] %s - using the built-in screen layout", data.error().c_str());
@@ -204,7 +203,7 @@ const inv::ResultsInfoData* results_data()
     char mods[1024];
     PcPaths_ExeFile(mods, sizeof(mods), "mods");
     std::string source;
-    sh::Result<inv::ResultsInfoData> data = inv::load_results_info(PcPort_GetGameDataPath(), mods, &source);
+    sh::Result<inv::ResultsInfoData> data = inv::load_results_info(ShGameData_Path(), mods, &source);
     if (!data)
     {
         SH_ERR("[RESULTS] %s - the results sheet draws nothing", data.error().c_str());
@@ -233,7 +232,8 @@ WideLayout wide_screen()
             factor = (static_cast<float>(width) / static_cast<float>(height)) / (4.0f / 3.0f);
     }
     // The touch controls' corner buttons (Back, Pause) sit over the screen's corners.
-    const bool touch = (Sh_IsMobile() != 0 && g_PcConfig.touchControls != 2) || g_PcConfig.touchControls == 1;
+    const bool touch =
+        (Sh_IsMobile() != 0 && sh::config::settings().touchControls != 2) || sh::config::settings().touchControls == 1;
     return wide_layout(screen_data().wide, factor, touch);
 }
 

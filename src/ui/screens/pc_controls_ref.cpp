@@ -21,7 +21,7 @@
 #include "input/bind/bind_table.h"
 #include "ui/menu/nm_draw.h"
 
-extern "C" int g_DebugThirdPersonCam;
+extern "C" int g_thirdPersonCameraOn;
 
 namespace ref = sh::input::ref;
 namespace nm = sh::ui::nm;
@@ -160,7 +160,8 @@ void draw_cell(int x, int y, int w, int color, const std::string& text) {
 }  // namespace
 
 extern "C" void Pc_ControlsRef_Open(void) {
-    sh::input::bind_table().set_scheme(g_DebugThirdPersonCam != 0 ? sh::input::BindScheme::AltCamera : sh::input::BindScheme::Classic);
+    sh::input::bind_table().set_scheme(g_thirdPersonCameraOn != 0 ? sh::input::BindScheme::AltCamera
+                                                                  : sh::input::BindScheme::Classic);
     s_open = true;
     s_age = 0;
 }

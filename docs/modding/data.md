@@ -396,11 +396,11 @@ Files of `config/*.json` merge. A mod that changes them declares `"gameplay": tr
 
 - `config/gameplay.json`: the player's maximum health, how much each health item heals (`health_items`), how many presses free Harry from a grab.
 - `config/difficulties.json`: the difficulty list of the New Game menu. An entry is `{"label": "NIGHTMARE", "base_difficulty": 1}`; `base_difficulty` (−1, 0, 1) is the difficulty the game's mechanics run on, `"default": true` preselects an entry, `"start_map"` starts another map.
-- `config/quick_actions.json`, `config/console_give.json`, `config/pickups.json`, `door_sounds.json`, `game_over_tips.json` and the rest are described by their own `"description"`.
+- `config/quick_actions.json`, `config/give_kits.json`, `config/pickups.json`, `door_sounds.json`, `game_over_tips.json` and the rest are described by their own `"description"`.
 
 Save points: `menu/save_screen.json` `location_keys` lists the text key of every save point name by its number (0..24 the game's). A mod appends its own with `{"location_keys": {"$append": ["mymod:save.tower"]}}`; they get the numbers after the game's in load order, the save keeps the number, and a script opens the save screen at one with `sh.map_event_set(9, number, 0)`.
 
-`game.json` holds the movies of the intro (`intro_file`, `opening_file`), the map of a new game (`new_game_map`), the map of `-skiptogame` (`start_map`) and the list of maps (`maps`, each a `name`; a map's number is its place in the list). A mod's `game.json` is a patch: a new map is appended or placed with `"$after"` / `"$before"`.
+`game.json` holds the movies of the intro (`intro_file`, `opening_file`), the map of a new game (`new_game_map`), the map of `--skip-title` (`start_map`) and the list of maps (`maps`, each a `name`; a map's number is its place in the list). A mod's `game.json` is a patch: a new map is appended or placed with `"$after"` / `"$before"`.
 
 ## Saves
 

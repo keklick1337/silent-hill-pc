@@ -18,11 +18,11 @@ std::int32_t GameFlow_DoorOpenSound(std::int32_t set);
 unsigned int GameFlow_DoorStartsLoading(std::int32_t set);
 void Chara_PositionSet(const void* mapPoint);
 
-// Transition timing probe ([TXNTIME] log) and the door out-fade rate, 1/seconds in Q12 (Q12 1.6 ~= 0.63 s; console
-// TXNFADE).
-int g_PcTxnStartMs = 0;
-int g_PcTxnFadeEndMs = 0;
-std::int32_t g_PcTxnFadeTimestep = 6553;
+// Door timing (a log line when the fade is over) and the door out-fade rate, 1/seconds in Q12 (Q12 1.6 ~= 0.63 s;
+// the console's `tune door.fade`).
+int g_doorFadeStartMs = 0;
+int g_doorFadeEndMs = 0;
+std::int32_t g_doorFadeStep = 6553;
 }
 
 namespace {
@@ -54,14 +54,15 @@ public:
     void start_out_fade() override {
         // Continue an in-flight fade from its level, and keep a scene's white fade white.
         gs::screen_fade_start(false, false, link::screen_fade_white());
-        gs::set_screen_fade_timestep(g_PcTxnFadeTimestep);
+        gs::set_screen_fade_timestep(g_doorFadeStep);
     }
-    void fade_progress() override { g_PcTxnFadeEndMs = now_ms(); }
+    void fade_progress() override { g_doorFadeEndMs = now_ms(); }
     std::int32_t raw_delta() const override { return gs::delta_time_raw(); }
     void set_delta(std::int32_t d) override { link::set_delta_time(d); }
 
     void begin_load() override {
-        SH_DBG("[TXNTIME] fade done, blocking work begins (fade took %d ms)", g_PcTxnFadeEndMs - g_PcTxnStartMs);
+        SH_LOG_DEBUG(MAP, "door fade over after %d ms; the load that blocks begins",
+                     g_doorFadeEndMs - g_doorFadeStartMs);
         gf::MapEventState& s = gf::map_event_state();
         const link::EventInfo e = event();
         auto& scene = sh::game::session().system.scene;
@@ -166,7 +167,7 @@ extern "C" void SysState_LoadArea_Update(void) {
 extern "C" void AreaLoad_UpdatePlayerPosition(void) {
     gf::MapEventState& s = gf::map_event_state();
     if (g_arrival_saved && s.arrival.x == 0 && s.arrival.z == 0 && (g_arrival_backup.x != 0 || g_arrival_backup.z != 0)) {
-        SH_DBG("[TRANSITION] arrival point was zeroed, restoring x=%d z=%d", g_arrival_backup.x, g_arrival_backup.z);
+        SH_NOTE("[TRANSITION] arrival point was zeroed, restoring x=%d z=%d", g_arrival_backup.x, g_arrival_backup.z);
         s.arrival = g_arrival_backup;
     }
     g_arrival_saved = false;

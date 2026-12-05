@@ -49,7 +49,7 @@
 #include "engine/mods/data_reload.h"
 
 extern "C" {
-const char* PcPort_GetGameDataPath(void);
+const char* ShGameData_Path(void);
 // The renderer draws precise positions.
 // Sound placement and the sound driver's commands (src/audio/game).
 void Sfx_WithFalloffAndPitchPlay(int sfx, void* position, std::int32_t volume, std::int32_t falloff,
@@ -206,7 +206,7 @@ const fx::WeaponBeams* beams() {
     if (sh::mods::data_stale(s_beamsEpoch)) {
         s_beams.reset();
         std::string source;
-        sh::Result<fx::WeaponBeams> loaded = fx::load_weapon_beams(PcPort_GetGameDataPath(), mods_dir(), &source);
+        sh::Result<fx::WeaponBeams> loaded = fx::load_weapon_beams(ShGameData_Path(), mods_dir(), &source);
         if (loaded) {
             s_beams.emplace(std::move(loaded.value()));
             SH_LOG("[FX] weapon beams from %s", source.c_str());
@@ -324,7 +324,7 @@ fx::WeatherSystem* weather() {
         std::string source;
         bool found = false;
         sh::Result<fx::WeatherParams> loaded =
-            fx::load_weather_params(PcPort_GetGameDataPath(), mods_dir(), map, &source, &found);
+            fx::load_weather_params(ShGameData_Path(), mods_dir(), map, &source, &found);
         if (loaded) {
             params = std::move(loaded.value());
             if (found) {
@@ -345,7 +345,7 @@ public:
     std::int32_t cos(std::int32_t angle) override { return sh::world::fixed_cos(angle); }
     std::int32_t square_root(std::int32_t v) override { return sh::world::fixed_sqrt(v); }
     std::int32_t delta_time() override { return sh::game_state::delta_time(); }
-    int sim_hz() override { return g_PcConfig.weatherSimHz; }
+    int sim_hz() override { return sh::config::settings().weatherSimHz; }
     bool tick30() override { return sh::loop::frame_timing().tick30 != 0; }
     int room() override { return sh::game::save_record().room; }
     fx::Vec3 player() override { return vec(::player().position); }
@@ -424,7 +424,7 @@ const fx::AcidEffects* acid() {
     if (sh::mods::data_stale(s_acidEpoch)) {
         s_acid.reset();
         std::string source;
-        sh::Result<fx::AcidConfig> loaded = fx::load_acid_config(PcPort_GetGameDataPath(), mods_dir(), &source);
+        sh::Result<fx::AcidConfig> loaded = fx::load_acid_config(ShGameData_Path(), mods_dir(), &source);
         if (loaded) {
             s_acid.emplace(std::move(loaded.value()));
             SH_LOG("[FX] acid from %s", source.c_str());
@@ -617,7 +617,7 @@ const fx::GlassEffects* glass() {
     if (sh::mods::data_stale(s_glassEpoch)) {
         s_glass.reset();
         std::string source;
-        sh::Result<fx::GlassParams> loaded = fx::load_glass_params(PcPort_GetGameDataPath(), mods_dir(), &source);
+        sh::Result<fx::GlassParams> loaded = fx::load_glass_params(ShGameData_Path(), mods_dir(), &source);
         if (loaded) {
             s_glass.emplace(loaded.value());
             SH_LOG("[FX] glass from %s", source.c_str());
@@ -831,7 +831,7 @@ fx::InsectSwarms* insects() {
     if (sh::mods::data_stale(s_insectsEpoch)) {
         s_insects.reset();
         std::string source;
-        sh::Result<fx::InsectConfig> loaded = fx::load_insect_config(PcPort_GetGameDataPath(), mods_dir(), &source);
+        sh::Result<fx::InsectConfig> loaded = fx::load_insect_config(ShGameData_Path(), mods_dir(), &source);
         if (loaded) {
             s_insects.emplace(std::move(loaded.value()));
             SH_LOG("[FX] insects from %s", source.c_str());

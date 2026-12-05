@@ -27,7 +27,7 @@ struct FrameCheatOut {
 
 FrameCheatOut frame_cheats_apply(const FrameCheatIn& in);
 
-// "Disable D-pad for movement" applies only in plain gameplay with the debug menu closed.
+// disable_dpad_movement holds only in plain gameplay with the debug menu closed.
 bool dpad_movement_disabled(bool config_on, bool in_game, bool sys_gameplay, bool debug_menu_active);
 
 }  // namespace sh::gameflow

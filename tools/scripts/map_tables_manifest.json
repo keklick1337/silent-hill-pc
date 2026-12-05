@@ -300,7 +300,7 @@
           "bytes": 35
         },
         {
-          "name": "g_PcAsFlybyActive",
+          "name": "g_flybyActive",
           "type": "s32",
           "count": 1,
           "port_word": true

@@ -83,16 +83,18 @@ bool ObjectPick::project(const PickPosition& world, float* x, float* y, int* dep
 
 std::string ObjectPick::describe(PickKind kind, int npc, int chara_id) const {
     switch (kind) {
-        case PickKind::Player: return "player";
+        case PickKind::Player:
+            return "Harry";
         case PickKind::Prop:
-            return format("prop @ (%.1f, %.1f, %.1f)", selected_prop_.x / 256.0f, selected_prop_.y / 256.0f,
+            return format("the object at %.1f %.1f %.1f", selected_prop_.x / 256.0f, selected_prop_.y / 256.0f,
                           selected_prop_.z / 256.0f);
         case PickKind::Npc:
             if (const char* name = world_.chara_name(chara_id)) {
-                return format("npc[%d] %s", npc, name);
+                return format("%s in slot %d", name, npc);
             }
-            return format("npc[%d] chara %d", npc, chara_id);
-        default: return "nothing";
+            return format("character type %d in slot %d", chara_id, npc);
+        default:
+            return "no one";
     }
 }
 
@@ -110,7 +112,7 @@ void ObjectPick::click_at(int window_x, int window_y) {
 
 void ObjectPick::clear(bool announce) {
     if (announce) {
-        world_.print(kind_ == PickKind::None ? std::string("nothing was selected") : "deselected " + describe());
+        world_.print(kind_ == PickKind::None ? std::string("nothing was picked") : "no longer picked: " + describe());
     }
     kind_ = PickKind::None;
     npc_ = -1;
@@ -351,7 +353,7 @@ void ObjectPick::frame_end() {
     }
     click_ = Click::None;
     if (best_.kind == PickKind::None) {
-        world_.print("nothing there to select");
+        world_.print("nothing to pick there");
         return;
     }
 
@@ -363,12 +365,12 @@ void ObjectPick::frame_end() {
     }
     const std::string what = describe();
     if (kind_ == PickKind::Prop) {
-        world_.print("selected " + what);
+        world_.print("picked " + what);
         return;
     }
     const int slot = kind_ == PickKind::Player ? -1 : npc_;
     const PickPosition at = world_.position(slot);
-    world_.print(format("selected %s  hp %.1f  pos (%.1f, %.1f, %.1f)", what.c_str(), units(world_.health(slot)),
+    world_.print(format("picked %s: health %.1f, at %.1f %.1f %.1f", what.c_str(), units(world_.health(slot)),
                         units(at.x), units(at.y), units(at.z)));
 }
 

@@ -6,6 +6,7 @@
 // the frame captures the overlay stays out of), the editor's enter and leave, the registries of tools.h and the
 // console commands `editor` and `editorshot`.
 
+#include "engine/devtools/free_camera_api.h"
 #include "features/tools/tools.h"
 #include "features/tools/tools_internal.h"
 
@@ -44,17 +45,11 @@
 #include "render/world/world_scene_source.h"
 
 extern SDL_Window* g_window;
-extern int g_DebugCamEnabled;
+extern int g_freeCameraOn;
 extern "C" {
 void Pc_MapWarp_SetStory(const char* story);
-extern int g_PcConsoleInputActive;
+extern int g_consoleTyping;
 extern int g_PcDebugMenuActive;
-void Pc_FreeCam_Set(int on);
-void Pc_FreeCam_Position(std::int32_t* out);
-void Pc_FreeCam_Place(const std::int32_t* position, std::int32_t yaw);
-void Pc_FreeCam_Angles(std::int32_t* yaw, std::int32_t* pitch);
-void Pc_FreeCam_Aim(double yaw, double pitch);
-void Pc_FreeCam_ExactAngles(double* yaw, double* pitch);
 }
 
 namespace sh::tools {
@@ -360,11 +355,11 @@ void apply_viewer() {
 void enter_editor() {
     if (tool_mode_active()) return;
     if (!tools_enabled()) {
-        SH_DBG_ECHO("[EDITOR] off: Options > Interface > Modding Tools (F2), or modding_tools = 1 in config.cfg");
+        SH_ECHO("[EDITOR] off: Options > Interface > Modding Tools (F2), or modding_tools = 1 in config.cfg");
         return;
     }
-    if (!can_hold_game() || g_PcConsoleInputActive || g_PcDebugMenuActive) {
-        SH_DBG_ECHO("[EDITOR] opens in play only (not over a menu, a movie, a load or the game over)");
+    if (!can_hold_game() || g_consoleTyping || g_PcDebugMenuActive) {
+        SH_ECHO("[EDITOR] opens in play only (not over a menu, a movie, a load or the game over)");
         return;
     }
     init_imgui();
@@ -376,11 +371,11 @@ void enter_editor() {
     s_keep_view_story = false;
     s_saved.fog_disabled = fog_debug_disabled();
     s_saved.fog_enabled = world_fog_enabled();
-    s_saved.free_camera = g_DebugCamEnabled;
-    if (g_DebugCamEnabled) {
-        Pc_FreeCam_Position(s_saved.camera_pos);
+    s_saved.free_camera = g_freeCameraOn;
+    if (g_freeCameraOn) {
+        sh::devtools::free_camera_position(s_saved.camera_pos);
         std::int32_t pitch = 0;
-        Pc_FreeCam_Angles(&s_saved.camera_yaw, &pitch);
+        sh::devtools::free_camera_angles(&s_saved.camera_yaw, &pitch);
     }
     draw_distance(&s_saved.draw_distance_pct, &s_saved.whole_map);
     s_saved.brightness = render::graphics().brightness;
@@ -390,16 +385,16 @@ void enter_editor() {
     sh::devtools::ToolMode& mode = sh::devtools::tool_mode();
     mode.active = true;
     mode.mouse_look = mode.keyboard_captured = mode.wheel_captured = false;
-    if (!g_DebugCamEnabled) {
-        Pc_FreeCam_Set(1);
+    if (!g_freeCameraOn) {
+        sh::devtools::set_free_camera(true);
         // From the game camera's place, turned toward the player: the view the player was looking at.
         std::int32_t cam[3] = {};
-        Pc_FreeCam_Position(cam);
+        sh::devtools::free_camera_position(cam);
         const sh::entities::Vec3 p = gs::chara_position(0);
         const double dx = p.x - cam[0], dz = p.z - cam[2];
         if (dx != 0.0 || dz != 0.0) {
             const auto yaw = static_cast<std::int32_t>(std::lround(std::atan2(dx, dz) * 4096.0 / (2.0 * std::numbers::pi))) & 4095;
-            Pc_FreeCam_Place(cam, yaw);
+            sh::devtools::free_camera_place(cam, yaw);
         }
     }
     apply_viewer();
@@ -419,9 +414,9 @@ void leave_editor() {
     render::graphics().contrast = s_saved.contrast;
     set_collision_view(s_saved.collision_view);
     if (s_saved.free_camera) {
-        Pc_FreeCam_Place(s_saved.camera_pos, s_saved.camera_yaw);
-    } else if (g_DebugCamEnabled) {
-        Pc_FreeCam_Set(0);
+        sh::devtools::free_camera_place(s_saved.camera_pos, s_saved.camera_yaw);
+    } else if (g_freeCameraOn) {
+        sh::devtools::set_free_camera(false);
     }
     set_fog_debug_disabled(s_saved.fog_disabled);
     set_world_fog_enabled(s_saved.fog_enabled);
@@ -589,8 +584,8 @@ float ui_scale() { return std::max(1.0f, host().ui_scale); }
 
 Vec3 camera_position() {
     std::int32_t p[3] = {};
-    if (g_DebugCamEnabled) {
-        Pc_FreeCam_Position(p);
+    if (g_freeCameraOn) {
+        sh::devtools::free_camera_position(p);
     } else {
         gs::camera_position(p);
     }
@@ -599,7 +594,7 @@ Vec3 camera_position() {
 
 void camera_angles(double* yaw_deg, double* pitch_deg) {
     std::int32_t yaw = 0, pitch = 0;
-    Pc_FreeCam_Angles(&yaw, &pitch);
+    sh::devtools::free_camera_angles(&yaw, &pitch);
     if (yaw_deg) *yaw_deg = yaw * 360.0 / 4096.0;
     if (pitch_deg) *pitch_deg = pitch * 360.0 / 4096.0;
 }
@@ -607,9 +602,9 @@ void camera_angles(double* yaw_deg, double* pitch_deg) {
 void place_camera(const Vec3& position, double yaw_deg, double pitch_deg) {
     const std::int32_t p[3] = {q12(position.x), q12(position.y), q12(position.z)};
     const auto yaw = static_cast<std::int32_t>(std::lround(yaw_deg * 4096.0 / 360.0)) & 4095;
-    if (!g_DebugCamEnabled) return;
-    Pc_FreeCam_Place(p, yaw);
-    Pc_FreeCam_Aim(yaw_deg * 4096.0 / 360.0, pitch_deg * 4096.0 / 360.0);
+    if (!g_freeCameraOn) return;
+    sh::devtools::free_camera_place(p, yaw);
+    sh::devtools::free_camera_aim(yaw_deg * 4096.0 / 360.0, pitch_deg * 4096.0 / 360.0);
 }
 
 // --- Draw3D ---
@@ -736,7 +731,7 @@ void save_ui_scale() {
     std::snprintf(value, sizeof(value), "%.2f", host().ui_scale);
     const char* key = "editor_ui_scale";
     const char* values[] = {value};
-    PcConfig_SaveKeyValues(&key, values, 1);
+    sh::config::save_values(&key, values, 1);
     sh::mods::extra_config().store(key, value);
 }
 
@@ -1058,10 +1053,10 @@ void update_hook() {
 
     if (h.turn_frames > 0) {
         --h.turn_frames;
-        if (g_DebugCamEnabled) {
+        if (g_freeCameraOn) {
             double yaw = 0.0, pitch = 0.0;
-            Pc_FreeCam_ExactAngles(&yaw, &pitch);
-            Pc_FreeCam_Aim(yaw + h.turn_yaw, pitch + h.turn_pitch);
+            sh::devtools::free_camera_exact_angles(&yaw, &pitch);
+            sh::devtools::free_camera_aim(yaw + h.turn_yaw, pitch + h.turn_pitch);
         }
     }
 }
@@ -1070,8 +1065,8 @@ bool event_hook(const void* ev) {
     const SDL_Event& e = *static_cast<const SDL_Event*>(ev);
     Host& h = host();
     sh::devtools::ToolMode& mode = sh::devtools::tool_mode();
-    if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_F2 && !e.key.repeat &&
-        !g_PcConsoleInputActive && tools_enabled()) {
+    if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_F2 && !e.key.repeat && !g_consoleTyping &&
+        tools_enabled()) {
         h.toggle_requested = true;
         return true;
     }
@@ -1090,7 +1085,7 @@ bool event_hook(const void* ev) {
     if (mode.mouse_look && e.type == SDL_EVENT_MOUSE_MOTION) return true;
 
     // The console takes its keys itself while it is open.
-    if (g_PcConsoleInputActive) return false;
+    if (g_consoleTyping) return false;
     // The real pointer moved: it takes over from a scripted one.
     if (e.type == SDL_EVENT_MOUSE_MOTION && h.mouse_scripted && h.mouse_steps.empty()) h.mouse_scripted = false;
     if (e.type == SDL_EVENT_MOUSE_MOTION) {
@@ -1133,10 +1128,10 @@ void frame_end_hook() {
     }
     const std::string path = h.shot_path;
     h.shot_path.clear();
-    if (g_DebugCamEnabled) {
+    if (g_freeCameraOn) {
         // Which camera the captured frame had: a scripted turn's frames are told apart by it.
         double yaw = 0.0, pitch = 0.0;
-        Pc_FreeCam_ExactAngles(&yaw, &pitch);
+        sh::devtools::free_camera_exact_angles(&yaw, &pitch);
         SH_LOG("[TOOLS] shot %s: camera yaw %.4f pitch %.4f (angle units)", path.c_str(), yaw, pitch);
     }
     h.hide_ui_this_frame = false;
@@ -1188,7 +1183,7 @@ void register_commands() {
     };
     (void)r.add(std::move(shot));
 
-    // The viewer panel's controls by name, for scripted runs (-consolecmd) and key binds.
+    // The viewer panel's controls by name, for scripted runs (--console-script) and key binds.
     sh::console::CommandSpec view;
     view.name = "editorview";
     view.group = "debug";

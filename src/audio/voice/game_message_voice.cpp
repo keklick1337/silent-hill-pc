@@ -18,18 +18,17 @@ MessageVoice& message_voice() {
         [](const std::string& mod_path) {
             char file[1024];
             const bool played = ShModAsset_Find(mod_path.c_str(), file, sizeof file) &&
-                                voice_lines().play_file(file, g_PcConfig.msgVoiceLeadMs);
+                                voice_lines().play_file(file, sh::config::settings().msgVoiceLeadMs);
             // Once per page of a box: the log shows which file each page asked for.
-            SH_DBG("[MSGBOX] %s%s", mod_path.c_str(), played ? " (plays)" : "");
+            SH_NOTE("[MSGBOX] %s%s", mod_path.c_str(), played ? " (plays)" : "");
             return played;
         },
         [] {
-            SH_DBG("[MSGBOX] the box's voice stops");
+            SH_NOTE("[MSGBOX] the box's voice stops");
             voice_lines().stop_file();
         },
-        [] { return voice_lines().file_audible(); },
-        [] { return timing::virtual_time::ticks_ms(); },
-        [] { return static_cast<std::uint32_t>(g_PcConfig.msgVoiceTailMs); },
+        [] { return voice_lines().file_audible(); }, [] { return timing::virtual_time::ticks_ms(); },
+        [] { return static_cast<std::uint32_t>(sh::config::settings().msgVoiceTailMs); },
         [] { return sh::game::session().music_status(sh::game::music_status::kPause); },
         [](bool held) { voice_lines().hold_file(held); }});
     return voice;

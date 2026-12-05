@@ -43,7 +43,7 @@ extern unsigned char* GsOUT_PACKET_P;
 std::uint8_t WorldEnv_DarknessAtGet(std::int32_t x, std::int32_t y, std::int32_t z);
 void WorldEnv_ColorFogApply(void* fog, void* tint, std::uint8_t level, std::int32_t depth);
 void WorldEnv_ColorFadeApply(void* color, std::uint8_t level);
-int Pc_BloodFogKeep(std::int32_t depth);
+int ShFog_KeepBloodTint(std::int32_t depth);
 void Sfx_WithFlagsPlay(int sound, const std::int32_t* at, std::int32_t volume, std::int32_t flags);
 }
 
@@ -398,7 +398,7 @@ public:
         return {c.r, c.g, c.b};
     }
 
-    std::int32_t fog_keep(std::int32_t depth) override { return Pc_BloodFogKeep(depth); }
+    std::int32_t fog_keep(std::int32_t depth) override { return ShFog_KeepBloodTint(depth); }
 
     fx::GroundSample surface(std::int32_t x, std::int32_t z) override {
         const sh::world::game::SurfaceRecord s = sh::world::game::surface_at(x, z);

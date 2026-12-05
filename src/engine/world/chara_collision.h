@@ -21,7 +21,7 @@ struct CollisionStates {
 
 struct CollisionCandidate {
     bool present = false;  // a character occupies the slot
-    bool phased = false;   // the console's NOCOLLIDE: collides with nobody, nobody with it
+    bool phased = false;   // the console's `ghost`: collides with nobody, nobody with it
     int state = 0;
 };
 

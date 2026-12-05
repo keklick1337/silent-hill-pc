@@ -12,7 +12,7 @@
 
 #include <SDL3/SDL.h>
 
-// The -consolecmd script's step at a present (engine/app/command_script.h): a `shot` that falls due while a movie
+// The --console-script file's step at a present (engine/app/command_script.h): a `shot` that falls due while a movie
 // holds the loop captures the movie frame just shown.
 
 namespace sh::fmv {

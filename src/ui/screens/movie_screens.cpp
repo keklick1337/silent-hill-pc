@@ -20,9 +20,9 @@
 #include "engine/text/game_text.h"
 #include "media/fmv/movie_player.h"
 
-extern "C" const char* PcPort_GetGameDataPath(void);
+extern "C" const char* ShGameData_Path(void);
 // The movie's whole runtime lands in one frame of the frame clock; the clock drops that frame's delta.
-extern "C" int g_PcFmvClockDiscard;
+extern "C" int g_movieClockDiscard;
 
 namespace {
 
@@ -41,7 +41,7 @@ sc::MovieScreens& screens()
         char mods[1024];
         PcPaths_ExeFile(mods, sizeof(mods), "mods");
         std::string source;
-        sh::Result<sc::MovieStates> loaded = sc::load_movie_states(PcPort_GetGameDataPath(), mods, &source);
+        sh::Result<sc::MovieStates> loaded = sc::load_movie_states(ShGameData_Path(), mods, &source);
         if (loaded) {
             s_spec.emplace(std::move(loaded.value()));
             SH_LOG("[MOVIE] movie states from %s", source.c_str());
@@ -135,9 +135,9 @@ public:
             return;
         }
         sh::fmv::play_movie(id, static_cast<std::int16_t>(frames));
-        SH_DBG("[SH] open_main: the movie returned");
+        SH_NOTE("[SH] open_main: the movie returned");
     }
-    void after_movie() override { g_PcFmvClockDiscard = 1; }
+    void after_movie() override { g_movieClockDiscard = 1; }
 };
 
 MovieHostImpl s_host;
@@ -155,7 +155,7 @@ void GameState_MovieIntroAlternate_Update(void) { screens().intro_alternate(s_ho
 
 void open_main(std::int32_t file_idx, std::int16_t num_frames)
 {
-    SH_DBG("[SH] open_main: playing FMV (file=%d frames=%d)", static_cast<int>(file_idx), static_cast<int>(num_frames));
+    SH_LOG_DEBUG(FMV, "movie of file %d plays (%d frames)", static_cast<int>(file_idx), static_cast<int>(num_frames));
     screens().play(s_host, file_idx, num_frames);
 }
 

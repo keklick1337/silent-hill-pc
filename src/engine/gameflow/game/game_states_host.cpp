@@ -255,7 +255,7 @@ void log_script(int param) {
     const auto& steps = sh::game::session().system.flow.sys_steps;
     const int now[4] = {param, static_cast<int>(steps[0]), static_cast<int>(steps[1]), static_cast<int>(steps[2])};
     if (now[0] != last[0] || now[1] != last[1] || now[2] != last[2] || now[3] != last[3]) {
-        SH_DBG("[SS] event script param=%d step0=%d step1=%d step2=%d", now[0], now[1], now[2], now[3]);
+        SH_NOTE("[SS] event script param=%d step0=%d step1=%d step2=%d", now[0], now[1], now[2], now[3]);
         for (int i = 0; i < 4; ++i) {
             last[i] = now[i];
         }
@@ -281,7 +281,8 @@ public:
     void run_state(gf::GameState s) override {
         static int logged = -1;
         if (static_cast<int>(s) != logged) {
-            SH_DBG("[SYSSTATE] dispatch sysState=%d mapEventData=%p", static_cast<int>(s), gf::map_event_state().event);
+            SH_LOG_DEBUG(EVENT, "system state %d runs (map event %p)", static_cast<int>(s),
+                         gf::map_event_state().event);
             logged = static_cast<int>(s);
         }
         // The states with their own entry point; the others run in the state machine.
@@ -333,7 +334,7 @@ public:
         }
         // The overlays' tables have no length (map0_s02 has 7); a stale parameter must not call past the end.
         if (param < 0 || param >= kMapEventScripts || !link::overlay_event_script_present(param)) {
-            SH_DBG("[SS] event script param=%d out of range or empty, skipped", param);
+            SH_NOTE("[SS] event script param=%d out of range or empty, skipped", param);
             return false;
         }
         log_script(param);
@@ -419,8 +420,9 @@ void gameplay_frame() {
 
     if (d.next != gf::GameState::None) {
         if (d.next == in.map_event) {
-            SH_DBG("[GP-STATE-TXN] Gameplay -> sysState=%d (param=%d)", static_cast<int>(gf::map_event_state().sys_state),
-                   static_cast<int>(gf::map_event_state().param));
+            SH_LOG_DEBUG(EVENT, "play hands over to system state %d (parameter %d)",
+                         static_cast<int>(gf::map_event_state().sys_state),
+                         static_cast<int>(gf::map_event_state().param));
             // Door out-fade. Retail left the last gameplay frame in the other framebuffer and decayed it under the
             // load; the renderer blanks both display rects unless the store is armed for this frame's present,
             // which is the last one that still renders the world.

@@ -111,8 +111,8 @@ SH_TEST(pick_click_selects_what_is_drawn_under_it) {
     draw_all(w, pick);
     pick.frame_end();
     SH_CHECK(pick.kind() == PickKind::Npc && pick.slot() == 0 && pick.selected_npc() == 0);
-    SH_CHECK(w.lines.back() == "selected npc[0] GROANER  hp 30.0  pos (2.0, 0.0, 8.0)");
-    SH_CHECK(pick.describe() == "npc[0] GROANER");
+    SH_CHECK(w.lines.back() == "picked GROANER in slot 0: health 30.0, at 2.0 0.0 8.0");
+    SH_CHECK(pick.describe() == "GROANER in slot 0");
 
     // The player in the middle; a type without a name is described by its number.
     pick.click_at(0, -50);
@@ -120,19 +120,19 @@ SH_TEST(pick_click_selects_what_is_drawn_under_it) {
     pick.frame_end();
     pick.frame_end();
     SH_CHECK(pick.kind() == PickKind::Player && pick.slot() == -1);
-    SH_CHECK(w.lines.back() == "selected player  hp 100.0  pos (0.0, 0.0, 4.0)");
+    SH_CHECK(w.lines.back() == "picked Harry: health 100.0, at 0.0 0.0 4.0");
     pick.click_at(-85, -30);
     draw_all(w, pick);
     pick.frame_end();
     pick.frame_end();
-    SH_CHECK(pick.describe() == "npc[3] chara 9");
+    SH_CHECK(pick.describe() == "character type 9 in slot 3");
 
     // Nothing there: the selection stays.
     pick.click_at(300, 200);
     draw_all(w, pick);
     pick.frame_end();
     pick.frame_end();
-    SH_CHECK(w.lines.back() == "nothing there to select");
+    SH_CHECK(w.lines.back() == "nothing to pick there");
     SH_CHECK(pick.slot() == 3);
     // Outside the picture nothing is hit either.
     w.in_picture = false;
@@ -140,7 +140,7 @@ SH_TEST(pick_click_selects_what_is_drawn_under_it) {
     draw_all(w, pick);
     pick.frame_end();
     pick.frame_end();
-    SH_CHECK(w.lines.back() == "nothing there to select");
+    SH_CHECK(w.lines.back() == "nothing to pick there");
 }
 
 SH_TEST(pick_nearest_body_wins_an_overlap) {
@@ -165,8 +165,8 @@ SH_TEST(pick_select_commands) {
     World w = scene();
     ObjectPick pick(w);
     pick.clear(true);
-    SH_CHECK(w.lines.back() == "nothing was selected");
-    SH_CHECK(pick.describe() == "nothing");
+    SH_CHECK(w.lines.back() == "nothing was picked");
+    SH_CHECK(pick.describe() == "no one");
     SH_CHECK(pick.nearest_npc() == 3);  // the nurse: 2 units from the player, the groaner 4.5
     w.at(3).health = 0;
     SH_CHECK(pick.nearest_npc() == 0);  // the dead are skipped
@@ -177,10 +177,10 @@ SH_TEST(pick_select_commands) {
     SH_CHECK(!pick.select_npc(5) && !pick.select_npc(-1) && !pick.select_npc(8));
     SH_CHECK(pick.select_npc(0));
     pick.clear(true);
-    SH_CHECK(w.lines.back() == "deselected npc[0] GROANER");
+    SH_CHECK(w.lines.back() == "no longer picked: GROANER in slot 0");
     SH_CHECK(pick.kind() == PickKind::None && pick.slot() == -1);
     pick.select_player();
-    SH_CHECK(pick.describe() == "player");
+    SH_CHECK(pick.describe() == "Harry");
 }
 
 SH_TEST(pick_a_reused_slot_starts_clean) {
@@ -247,8 +247,8 @@ SH_TEST(pick_props) {
     pick.frame_end();
     pick.frame_end();
     SH_CHECK(pick.kind() == PickKind::Prop);
-    SH_CHECK(pick.describe() == "prop @ (-0.5, 0.0, 5.0)");
-    SH_CHECK(w.lines.back() == "selected prop @ (-0.5, 0.0, 5.0)");
+    SH_CHECK(pick.describe() == "the object at -0.5 0.0 5.0");
+    SH_CHECK(w.lines.back() == "picked the object at -0.5 0.0 5.0");
     int x = 0, y = 0, z = 0;
     SH_CHECK(pick.prop_position(&x, &y, &z) && x == -kUnit / 2 && y == 0 && z == 5 * kUnit);
     SH_CHECK(!pick.set_no_collide(true));  // objects have no collision of their own to switch

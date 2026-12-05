@@ -286,7 +286,7 @@
     "ui.options.renderer": "Oluşturucu",
     "ui.options.renderer.help": "Oyunun çizim için kullandığı grafik API'si. Yeniden başlatınca geçerli olur.",
     "ui.options.renderer.restart": "Yeni oluşturucu yeniden başlatınca kullanılır.",
-    "ui.options.renderer.locked": "Bu çalıştırma için -renderer komut satırı argümanıyla belirlendi.",
+    "ui.options.renderer.locked": "Bu çalıştırma için --renderer komut satırı argümanıyla belirlendi.",
     "ui.options.renderer.fallback": "Vulkan burada başlatılamadı, bu yüzden oyun OpenGL ile çalışıyor.",
     "ui.options.value.opengl": "OpenGL",
     "ui.options.value.vulkan": "Vulkan",

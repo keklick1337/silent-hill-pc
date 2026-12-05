@@ -74,23 +74,23 @@ int for_enemies_nearby(Act act) {
 
 Result<void> run_select(Context& ctx, const Args& args) {
     const std::string& what = args.str(0);
-    if (what == "clear" || what == "none") {
+    if (what == "none") {
         sh::input::object_pick().clear(true);
         return done();
     }
-    if (what == "player") {
+    if (what == "harry") {
         sh::input::object_pick().select_player();
     } else if (what == "nearest") {
         const int npc = sh::input::object_pick().nearest_npc();
         if (npc < 0 || !sh::input::object_pick().select_npc(npc)) {
-            say(ctx, "select: no live enemy in this room");
+            say_text(ctx, "select: no living enemy in this room");
             return done();
         }
     }
     if (sh::input::object_pick().kind() == sh::input::PickKind::None) {
-        say(ctx, "nothing selected - left-click a character in the scene");
+        say_text(ctx, "no one is picked; with the console open, click a character (right click lets go)");
     } else {
-        say(ctx, "selected %s", picked_label().c_str());
+        say(ctx, "picked: %s", picked_label().c_str());
     }
     return done();
 }
@@ -100,11 +100,11 @@ Result<void> run_nocol(Context& ctx, const Args& args) {
     if (sh::input::object_pick().kind() == sh::input::PickKind::None) sh::input::object_pick().select_player();
     const bool on = switched(args, 0, sh::input::object_pick().no_collide_selected());
     if (!sh::input::object_pick().set_no_collide(on)) {
-        say(ctx, "nocollide: select a character first (props have no character collision)");
+        say_text(ctx, "ghost: pick a character first (objects have no body to pass through)");
         return done();
     }
-    say(ctx, "%s nocollide %s%s", picked_label().c_str(), on ? "ON" : "off",
-        on ? " - walls, characters and attacks pass through; the ground still holds" : "");
+    say(ctx, "%s: ghost %s%s", picked_label().c_str(), on ? "on" : "off",
+        on ? " (walls, characters and blows go through; the ground still carries)" : "");
     return done();
 }
 
@@ -113,36 +113,36 @@ RunFn health_command(bool heal) {
     return [heal](Context& ctx, const Args& args) {
         const int picked_npc = sh::input::object_pick().slot();
         if (sh::input::object_pick().kind() == sh::input::PickKind::Prop) {
-            say(ctx, "%s: props have no health", heal ? "heal" : "health");
+            say(ctx, "%s: an object has no health", heal ? "heal" : "health");
             return done();
         }
         const Subject who = subject();
         const bool harry = who.slot == 0;
         const bool sets = heal || args.has(0);
         if (sets && gs::chara_health(who.slot) <= 0) {
-            say(ctx, "%s is dead", who.label.c_str());
+            say(ctx, "%s is dead already", who.label.c_str());
             return done();
         }
         if (heal) {
             const std::int32_t full = harry ? 100 * 4096 : sh::input::object_pick().npc_max_health(picked_npc);
             if (full <= 0) {
-                say(ctx, "heal: %s's full health is not known yet", who.label.c_str());
+                say(ctx, "heal: %s has not shown its full health yet", who.label.c_str());
                 return done();
             }
             gs::set_chara_health(who.slot, full);
         } else if (sets) {
             double value = real(args.str(0));
             if (value <= 0.0) {
-                say(ctx, "health: use a value above 0 (or 'kill')");
+                say_text(ctx, "health: give a value above 0 ('kill' is for 0)");
                 return done();
             }
             if (harry && value > 100.0) value = 100.0;
             gs::set_chara_health(who.slot, static_cast<std::int32_t>(value * 4096.0));
         }
         if (harry) {
-            say(ctx, "%s health %.1f / 100", who.label.c_str(), gs::chara_health(who.slot) / kOne);
+            say(ctx, "%s: health %.1f of 100", who.label.c_str(), gs::chara_health(who.slot) / kOne);
         } else {
-            say(ctx, "%s health %.1f (full %.1f)", who.label.c_str(), gs::chara_health(who.slot) / kOne,
+            say(ctx, "%s: health %.1f of %.1f", who.label.c_str(), gs::chara_health(who.slot) / kOne,
                 sh::input::object_pick().npc_max_health(picked_npc) / kOne);
         }
         return done();
@@ -156,18 +156,18 @@ Result<void> run_info(Context& ctx, const Args&) {
         const std::string label = picked_label();
         sh::input::object_pick().prop_position(&x, &y, &z);
         say(ctx, "%s", label.c_str());
-        say(ctx, " pos %.2f %.2f %.2f", x / kOne, y / kOne, z / kOne);
+        say(ctx, "  at %.2f %.2f %.2f", x / kOne, y / kOne, z / kOne);
         return done();
     }
     const Subject who = subject();
     const sh::entities::Vec3 at = gs::chara_position(who.slot);
-    say(ctx, "%s  charaId %d", who.label.c_str(), gs::chara_id(who.slot));
-    say(ctx, " health %.1f  pos %.2f %.2f %.2f  facing %d deg", gs::chara_health(who.slot) / kOne, at.x / kOne,
+    say(ctx, "%s, character type %d", who.label.c_str(), gs::chara_id(who.slot));
+    say(ctx, "  health %.1f, at %.2f %.2f %.2f, facing %d deg", gs::chara_health(who.slot) / kOne, at.x / kOne,
         at.y / kOne, at.z / kOne, ((gs::chara_rotation(who.slot).y & 0xFFF) * 360) >> 12);
     int state = 0, step = 0;
     gs::chara_control(who.slot, &state, &step);
     if (who.slot != 0) {
-        say(ctx, " state %d/%d%s", state, step, sh::input::object_pick().frozen(picked_npc) ? "  FROZEN" : "");
+        say(ctx, "  state %d.%d%s", state, step, sh::input::object_pick().frozen(picked_npc) ? ", held still" : "");
     }
     return done();
 }
@@ -179,7 +179,7 @@ Result<void> run_goto(Context& ctx, const Args&) {
     if (sh::input::object_pick().kind() == sh::input::PickKind::Npc) {
         const Subject who = subject();
         if (who.slot == 0) {
-            say(ctx, "goto: the selection is gone - select again");
+            say_text(ctx, "goto: the picked character is gone; pick again");
             return done();
         }
         label = who.label;
@@ -192,7 +192,7 @@ Result<void> run_goto(Context& ctx, const Args&) {
         x = prop_x;
         z = prop_z;
     } else {
-        say(ctx, "goto: select an enemy or prop first");
+        say_text(ctx, "goto: pick a character or an object first");
         return done();
     }
 
@@ -209,7 +209,7 @@ Result<void> run_goto(Context& ctx, const Args&) {
     }
     gs::place_player(x, z, nullptr);
     gs::set_chara_rotation_y(0, static_cast<std::int16_t>(gs::atan2_q12(-back_x, -back_z) & 0xFFF));
-    say(ctx, "Harry moved to %s", label.c_str());
+    say(ctx, "Harry stands by %s", label.c_str());
     return done();
 }
 
@@ -217,21 +217,21 @@ Result<void> run_bring(Context& ctx, const Args&) {
     const sh::entities::Vec3 harry = gs::chara_position(0);
     const int heading = gs::chara_rotation(0).y;
     if (sh::input::object_pick().kind() == sh::input::PickKind::Prop) {
-        say(ctx, "bring: props cannot be moved");
+        say_text(ctx, "summon: objects stay where they are");
         return done();
     }
     if (sh::input::object_pick().kind() != sh::input::PickKind::Npc) {
-        say(ctx, "bring: select an enemy first");
+        say_text(ctx, "summon: pick a character first");
         return done();
     }
     const Subject who = subject();
     if (who.slot == 0) {
-        say(ctx, "bring: the selection is gone - select again");
+        say_text(ctx, "summon: the picked character is gone; pick again");
         return done();
     }
     // A held enemy is not posed again, so it would keep drawing where it was.
     if (sh::input::object_pick().frozen(sh::input::object_pick().slot())) {
-        say(ctx, "bring: %s is frozen - 'freeze 0' first", who.label.c_str());
+        say(ctx, "summon: %s is held still; 'unfreeze' it first", who.label.c_str());
         return done();
     }
     const std::int32_t x =
@@ -240,7 +240,7 @@ Result<void> run_bring(Context& ctx, const Args&) {
         harry.z + static_cast<std::int32_t>((static_cast<long long>(kBringReach) * gs::cos_q12(heading)) >> 12);
     gs::set_chara_position(who.slot, sh::entities::Vec3{x, gs::ground_height(x, z), z});
     gs::set_chara_rotation_y(who.slot, static_cast<std::int16_t>((heading + 0x800) & 0xFFF));
-    say(ctx, "brought %s in front of Harry", who.label.c_str());
+    say(ctx, "%s stands in front of Harry", who.label.c_str());
     return done();
 }
 
@@ -252,23 +252,23 @@ void freeze(Context& ctx, const std::string& word) {
         for (int npc = 0; npc < gs::kNpcSlots; ++npc) {
             if (live_enemy(npc) && sh::input::object_pick().set_frozen(npc, hold)) ++changed;
         }
-        say(ctx, "%s %d characters", hold ? "froze" : "unfroze", changed);
+        say(ctx, "%d characters %s", changed, hold ? "held still" : "let go");
         return;
     }
     if (sh::input::object_pick().kind() != sh::input::PickKind::Npc) {
-        say(ctx, "freeze: select an enemy first (or 'freeze all' / 'freeze none')");
+        say_text(ctx, "freeze: pick an enemy first, or say all or none");
         return;
     }
     const Subject who = subject();
     if (who.slot == 0) {
-        say(ctx, "freeze: the selection is gone - select again");
+        say_text(ctx, "freeze: the picked character is gone; pick again");
         return;
     }
     const int npc = sh::input::object_pick().slot();
     const char first = word.empty() ? '\0' : word[0];
     const bool hold = first == '1' ? true : first == '0' ? false : !sh::input::object_pick().frozen(npc);
     sh::input::object_pick().set_frozen(npc, hold);
-    say(ctx, "%s %s", who.label.c_str(), hold ? "frozen" : "unfrozen");
+    say(ctx, "%s %s", who.label.c_str(), hold ? "held still" : "let go");
 }
 
 Result<void> run_kill(Context& ctx, const Args&) {
@@ -277,21 +277,21 @@ Result<void> run_kill(Context& ctx, const Args&) {
             const std::string label = picked_label();
             const int slot = sh::input::object_pick().slot() + 1;
             if (gs::chara_health(slot) <= 0) {
-                say(ctx, "%s is already dead", label.c_str());
+                say(ctx, "%s is dead already", label.c_str());
                 break;
             }
             gs::chara_take_damage(slot, kLethal);
             // The enemy's own update applies the damage, and a held enemy skips its update.
             sh::input::object_pick().set_frozen(sh::input::object_pick().slot(), false);
-            say(ctx, "killed %s", label.c_str());
+            say(ctx, "%s struck down", label.c_str());
             break;
         }
         case sh::input::PickKind::Prop:
-            say(ctx, "%s cannot be killed (select an enemy, or nothing for Harry)", picked_label().c_str());
+            say(ctx, "%s cannot die; pick a character, or no one for Harry", picked_label().c_str());
             break;
         default:
             gs::set_chara_health(0, -4096);
-            say(ctx, "killed Harry");
+            say_text(ctx, "Harry struck down");
             break;
     }
     return done();
@@ -300,21 +300,23 @@ Result<void> run_kill(Context& ctx, const Args&) {
 }  // namespace
 
 void register_selection_commands(Registry& registry) {
-    add(registry, "select", "enemies", "show or change the selection (left-click picks a character)",
-        {arg("what", ArgType::Enum, true, "target", {"clear", "none", "player", "nearest"})}, run_select, {"sel"});
-    add(registry, "nocol", "player", "selection passes through walls and characters (Harry by default)",
-        {arg("state", ArgType::Bool, true, "on/off; omitted toggles")}, run_nocol, {"nocollide"});
+    add(registry, "select", "characters", "show the picked character, or pick Harry, the nearest enemy or no one",
+        {arg("who", ArgType::Enum, true, "harry, nearest or none", {"harry", "nearest", "none"})}, run_select, {},
+        "With the console open a left click on a character picks it, a right click lets go. The commands of this "
+        "group act on the pick, and on Harry while no one is picked.");
+    add(registry, "ghost", "characters", "the pick (Harry when no one is) passes through walls and characters",
+        {arg("state", ArgType::Bool, true, "on or off; without it the switch flips")}, run_nocol);
 
-    add(registry, "heal", "enemies", "refill the selection's health (Harry when nothing is selected)", {},
+    add(registry, "heal", "characters", "the pick's health back to full (Harry when no one is picked)", {},
         health_command(true));
-    add(registry, "health", "enemies", "show or set the selection's health (Harry when nothing is selected)",
-        {arg("value", ArgType::Float, true, "new health above 0")}, health_command(false), {"hp"});
-    add(registry, "info", "enemies", "name, health, position and state of the selection", {}, run_info);
-    add(registry, "goto", "enemies", "move Harry next to the selected enemy or prop", {}, run_goto);
-    add(registry, "bring", "enemies", "move the selected enemy in front of Harry", {}, run_bring);
+    add(registry, "health", "characters", "show or set the pick's health (Harry when no one is picked)",
+        {arg("value", ArgType::Float, true, "the new health, above 0")}, health_command(false));
+    add(registry, "info", "characters", "who is picked: type, health, place and state", {}, run_info);
+    add(registry, "goto", "characters", "Harry steps next to the picked character or object", {}, run_goto);
+    add(registry, "summon", "characters", "the picked character comes to stand in front of Harry", {}, run_bring);
 
-    add(registry, "freeze", "enemies", "hold the selected enemy still, or all / none",
-        {arg("state", ArgType::String, true, "on/off, all or none", {"0", "1", "all", "none"})},
+    add(registry, "freeze", "characters", "hold the picked enemy still, or every enemy (all) or none",
+        {arg("state", ArgType::String, true, "on, off, all or none", {"on", "off", "all", "none"})},
         [](Context& ctx, const Args& args) {
             std::string word = lower(args.str(0));
             if (word == "on" || word == "yes" || word == "true") word = "1";
@@ -322,29 +324,30 @@ void register_selection_commands(Registry& registry) {
             freeze(ctx, upper(word));
             return done();
         });
-    add(registry, "unfreeze", "enemies", "release the selected enemy, or all",
-        {arg("what", ArgType::String, true, "'all' releases everyone", {"all"})}, [](Context& ctx, const Args& args) {
+    add(registry, "unfreeze", "characters", "let the picked enemy go again, or every one (all)",
+        {arg("what", ArgType::String, true, "all lets every enemy go", {"all"})}, [](Context& ctx, const Args& args) {
             const std::string word = upper(args.joined(0));
             freeze(ctx, word.empty() ? "0" : word == "ALL" ? "NONE" : word);
             return done();
         });
 
-    add(registry, "kill", "enemies", "kill the selection, or Harry when nothing is selected", {}, run_kill);
-    add(registry, "killall", "enemies", "kill every live enemy within 50 m", {}, [](Context& ctx, const Args&) {
-        const int killed = for_enemies_nearby([](int npc) {
-            gs::chara_take_damage(npc + 1, kLethal);
-            sh::input::object_pick().set_frozen(npc, false);
+    add(registry, "kill", "characters", "strike down the pick, or Harry while no one is picked", {}, run_kill);
+    add(registry, "killall", "characters", "strike down every living enemy within 50 m", {},
+        [](Context& ctx, const Args&) {
+            const int killed = for_enemies_nearby([](int npc) {
+                gs::chara_take_damage(npc + 1, kLethal);
+                sh::input::object_pick().set_frozen(npc, false);
+            });
+            say(ctx, "%d enemies within 50 m struck down", killed);
+            return done();
         });
-        say(ctx, "killed %d nearby enemies", killed);
-        return done();
-    });
     // A hit that does not kill, so a scenario reaches the recoil and stagger reactions.
-    add(registry, "hurt", "enemies", "hit every live enemy within 50 m without killing",
+    add(registry, "hurt", "characters", "hit every living enemy within 50 m without killing it",
         {arg("points", ArgType::Int, true, "damage, default 50")}, [](Context& ctx, const Args& args) {
             const int typed = whole(args.str(0));
             const int points = typed > 0 ? typed : 50;
             const int hurt = for_enemies_nearby([points](int npc) { gs::chara_take_damage(npc + 1, points * 4096); });
-            say(ctx, "hurt %d nearby enemies by %d", hurt, points);
+            say(ctx, "%d enemies within 50 m lost %d health each", hurt, points);
             return done();
         });
 }

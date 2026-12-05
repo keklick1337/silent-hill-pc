@@ -1,4 +1,4 @@
-// The arguments of the game (engine/app/command_line.h) and the lines of a -consolecmd file
+// The arguments of the game (engine/app/command_line.h) and the lines of a --console-script file
 // (engine/app/command_script.h).
 #include "engine/app/command_line.h"
 #include "engine/app/command_script.h"
@@ -6,6 +6,7 @@
 #include "framework/sh_test.h"
 
 #include <initializer_list>
+#include <string>
 #include <vector>
 
 using sh::app::CommandLine;
@@ -30,21 +31,33 @@ SH_TEST(command_line_defaults_and_values) {
     SH_CHECK(parse({"--setup-script", "s.txt"}).setup_script == "s.txt");
 
     const CommandLine all =
-        parse({"-data", "/d", "--image", "a b.cue", "--reimport", "--quit-after-import", "--dialogs-to-console",
-               "-skiptogame", "-renderer", "gl", "-consolecmd", "c.txt", "--setup"});
+        parse({"--data-dir", "/d", "--image", "a b.cue", "--reimport", "--quit-after-import", "--dialogs-to-console",
+               "--skip-title", "--renderer", "gl", "--console-script", "c.txt", "--setup"});
     SH_CHECK(all.action == CommandLine::Action::Run);
     SH_CHECK(all.data_dir == "/d" && all.image == "a b.cue" && all.renderer == "gl" && all.command_file == "c.txt");
     SH_CHECK(all.reimport && all.quit_after_import && all.dialogs_to_console && all.skip_to_game && all.setup);
 }
 
 SH_TEST(command_line_ignores_what_it_does_not_know) {
-    const CommandLine line = parse({"--nonsense", "-data"});  // no value follows -data
+    const CommandLine line = parse({"--nonsense", "--data-dir"});  // no value follows --data-dir
     SH_CHECK(line.action == CommandLine::Action::Run && !line.data_dir);
-    SH_CHECK(parse({"-data", "one", "-data", "two"}).data_dir == "two");
-    SH_CHECK(parse({"-data", ""}).data_dir == "");  // an empty value is still a value
+    SH_CHECK(parse({"--data-dir", "one", "--data-dir", "two"}).data_dir == "two");
+    SH_CHECK(parse({"--data-dir", ""}).data_dir == "");  // an empty value is still a value
     // A value is taken as it is, even when it looks like an option.
     SH_CHECK(parse({"--image", "--reimport"}).image == "--reimport");
     SH_CHECK(!parse({"--image", "--reimport"}).reimport);
+    // Words the parser does not take are kept for the warning at start, the old one-dash spellings among them.
+    const CommandLine odd = parse({"--nonsense", "-renderer", "gl", "-skiptogame"});
+    SH_CHECK((odd.unknown == std::vector<std::string>{"--nonsense", "-renderer", "gl", "-skiptogame"}));
+    SH_CHECK(!odd.renderer && !odd.skip_to_game);
+}
+
+SH_TEST(command_line_values_after_an_equals_sign) {
+    const CommandLine line = parse({"--renderer=vulkan", "--data-dir=/a b", "--console-script=", "--skip-title"});
+    SH_CHECK(line.renderer == "vulkan" && line.data_dir == "/a b" && line.command_file == "");
+    SH_CHECK(line.skip_to_game && line.unknown.empty());
+    // A switch takes no value: "--setup=1" is no switch.
+    SH_CHECK(!parse({"--setup=1"}).setup);
 }
 
 SH_TEST(command_line_actions) {
@@ -57,9 +70,9 @@ SH_TEST(command_line_actions) {
     SH_CHECK(parse({"--version", "--install-desktop", "--help"}).action == CommandLine::Action::ShowVersion);
     SH_CHECK(parse({"--help", "--version"}).action == CommandLine::Action::ShowHelp);
     const std::string usage = sh::app::usage_text();
-    for (const char* option : {"-data", "--image", "--reimport", "--quit-after-import", "-skiptogame", "-renderer",
-                               "-consolecmd", "--dialogs-to-console", "--install-desktop", "--uninstall-desktop",
-                               "--version", "--help"}) {
+    for (const char* option : {"--data-dir", "--image", "--reimport", "--quit-after-import", "--skip-title",
+                               "--renderer", "--console-script", "--dialogs-to-console", "--install-desktop",
+                               "--uninstall-desktop", "--version", "--help"}) {
         SH_CHECK(usage.find(option) != std::string::npos);
     }
 }

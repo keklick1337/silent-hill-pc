@@ -4,7 +4,7 @@
 # Usage: quit_after_import.sh <binary> <image.cue|.bin> <workdir>
 #
 # The run uses <workdir>/quit-after-import/: a copy of the executable and of its config.cfg, links to the rest of
-# its directory, and its own gamedata directory (-data), so the build's gamedata is not touched.
+# its directory, and its own gamedata directory (--data-dir), so the build's gamedata is not touched.
 # Exit codes: 0 ok; 1 a check failed; 2 error.
 
 set -u
@@ -50,14 +50,14 @@ check() { # <name> <expected code> <args...>
 }
 
 # No image anywhere: the import cannot start.
-check no-image 1 -data "$run/empty" --image "$run/no-such-image.cue"
+check no-image 1 --data-dir "$run/empty" --image "$run/no-such-image.cue"
 # A fresh import, then nothing left to do; neither run starts the game.
-check import 0 -data "$run/gamedata" --image "$image"
+check import 0 --data-dir "$run/gamedata" --image "$image"
 [ -f "$run/gamedata/version.cfg" ] || {
     echo "FAIL import: no version.cfg in $run/gamedata"
     status=1
 }
-check already-imported 0 -data "$run/gamedata"
+check already-imported 0 --data-dir "$run/gamedata"
 if grep -q "ends here" "$run/import.log" && grep -q "ends here" "$run/already-imported.log"; then
     echo "ok   the game did not start"
 else

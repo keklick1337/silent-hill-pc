@@ -669,7 +669,7 @@ def start_route(exe, run_dir, route, dump_path, work_dir, video, stress, paced, 
     if route.console:
         # The console commands of the route (#@console): one per tick, "@<seconds>" waits count the
         # game's virtual clock in replay, so they land on the same tick every run.
-        cmd += ['-consolecmd', os.path.join(run_dir, CONSOLE_FILE)]
+        cmd += ['--console-script', os.path.join(run_dir, CONSOLE_FILE)]
     if stress and shutil.which('taskset'):
         cmd = ['taskset', '-c', '0'] + cmd
     log_path = os.path.join(work_dir, '%s.log' % os.path.basename(dump_path))

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright 2026 Vladislav Tislenko (keklick1337)
 //
-// Console commands that only show what the game holds: charas, textures, actions, langcheck.
+// Console commands that only show what the game holds: charas, textures, actions, textcheck.
 
 #include "engine/debug/commands/command_groups.h"
 #include "engine/debug/commands/command_kit.h"
@@ -46,7 +46,7 @@ void report_line(const char* format, ...) {
 }  // namespace
 
 void register_inspect_commands(Registry& registry) {
-    add(registry, "charas", "debug", "spawned characters: slot, type, health, position", {},
+    add(registry, "charas", "characters", "the characters in the world: slot, type, health, place and state", {},
         [](Context& ctx, const Args&) {
             say_character(ctx, "player", 0);
             int others = 0;
@@ -55,13 +55,14 @@ void register_inspect_commands(Registry& registry) {
                 say_character(ctx, ("npc" + std::to_string(npc)).c_str(), npc + 1);
                 ++others;
             }
-            say(ctx, "%d character(s) besides Harry, %d slots", others, gs::kNpcSlots);
+            say(ctx, "%d characters besides Harry in %d slots", others, gs::kNpcSlots);
             return done();
         },
         {"chars"});
 
-    add(registry, "textures", "debug", "textures uploaded to VRAM",
-        {arg("filter", ArgType::String, true, "part of a name")}, [](Context& ctx, const Args& args) {
+    add(registry, "textures", "inspect", "the game's pictures uploaded since the start",
+        {arg("filter", ArgType::String, true, "part of a name")},
+        [](Context& ctx, const Args& args) {
             const std::string filter = upper(args.joined(0));
             const int total = DbgTrace_TimCount();
             int shown = 0;
@@ -71,21 +72,21 @@ void register_inspect_commands(Registry& registry) {
                 say_text(ctx, line);
                 ++shown;
             }
-            say(ctx, "%d of %d TIM(s) resident in VRAM since boot%s%s", shown, total, filter.empty() ? "" : ", filter ",
+            say(ctx, "%d of %d pictures listed%s%s", shown, total, filter.empty() ? "" : ", names holding ",
                 filter.c_str());
             return done();
         },
         {"tex"});
 
     // Input actions and what they are bound to.
-    add(registry, "actions", "debug", "List the input actions", {}, [](Context& ctx, const Args&) {
+    add(registry, "actions", "keys", "the player's input actions and their keys", {}, [](Context& ctx, const Args&) {
         char line[96];
         for (int i = 0; PcActions_Describe(i, line, static_cast<int>(sizeof(line))); ++i) say_text(ctx, line);
         return done();
     });
 
     // The languages found, the text of the one in force and the fonts, in one place.
-    add(registry, "langcheck", "debug", "Check every text layer of the current language", {},
+    add(registry, "textcheck", "inspect", "report on the languages, the text of the one in force and its fonts", {},
         [](Context& ctx, const Args&) {
             s_report_output = &ctx;
             sh::i18n::describe(report_line);

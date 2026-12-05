@@ -1,9 +1,9 @@
-# sh_devtools: developer tools of the engine: the free camera,
+# sh_devtools: developer tools of the engine: the fly camera,
 # the developer key table and the replay harness.
-# The game is connected through the free-camera and developer-key bridges; sh_world
+# The game is connected through the fly-camera and developer-key bridges; sh_world
 # supplies the fixed-point sine and cosine of the view.
 add_library(sh_devtools STATIC
-    free_camera.cpp
+    fly_camera.cpp
     dev_keys.cpp
     replay.cpp
     replay_format.cpp

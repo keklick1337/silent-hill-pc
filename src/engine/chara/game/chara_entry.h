@@ -77,13 +77,13 @@ void PcCombat_GasSoundDrillRun(int volume, int pitch);
  * registers them where the map left the registries empty or stale; 1 when drawable. */
 int Pc_CharaPool_Ensure(int id);
 /* 1 when the type's registered model is the pool's copy. */
-int Pc_CharaPool_IsPoolModel(int charaId);
+int ShCharaPool_IsPoolModel(int charaId);
 
 /* Per NPC slot: an engine spawn (no savegame identity: its partner byte is the slot, not a spawn row), and what it
  * runs (PcSpawnRun; 0 = not chosen). Cleared with every map load. */
-extern unsigned char g_PcNpcDebugSpawned[];
+extern unsigned char g_spawnedFromConsole[];
 extern unsigned char g_PcNpcSpawnAi[];
-void Pc_NpcDebugSpawnClearAll(void);
+void ShSpawn_ClearConsoleSpawns(void);
 
 #ifdef __cplusplus
 }

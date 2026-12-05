@@ -86,7 +86,8 @@ const char* name_of(OutputResult result) {
         case OutputResult::InvalidSettings: return "invalid settings";
         case OutputResult::AlreadyOpen: return "already open";
         case OutputResult::NoDevice: return "no device";
-        case OutputResult::UnsupportedFormat: return "unsupported format";
+        case OutputResult::UnsupportedFormat:
+            return "the device takes no format the game can give";
         case OutputResult::DeviceBusy: return "device busy";
         case OutputResult::DeviceLost: return "device lost";
         case OutputResult::SinkError: return "sink error";

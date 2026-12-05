@@ -16,7 +16,7 @@
 #include "engine/tables/anim_table_registry.h"
 
 extern "C" {
-const char* PcPort_GetGameDataPath(void);
+const char* ShGameData_Path(void);
 // The engine's playbacks (model_runtime.cpp), under the names the map tables give them.
 void Anim_BlendLinear(sh::entities::ModelRecord* model, void* anm_header, sh::entities::BoneCoord* bones,
                       sh::entities::ClipInfoRecord* clip);
@@ -71,7 +71,7 @@ void configure() {
     PcPaths_ExeFile(mods_dir, sizeof(mods_dir), "mods");
     PcPaths_ExeFile(config_path, sizeof(config_path), "config.cfg");
     ShTablesConfig config{};
-    config.gamedataDir = PcPort_GetGameDataPath();
+    config.gamedataDir = ShGameData_Path();
     config.modsDir = mods_dir;
     config.configPath = config_path;
     config.funcs = g_AnimTableFuncs;

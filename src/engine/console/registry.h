@@ -128,6 +128,15 @@ public:
     // failed (execution stops at the first failure).
     bool execute(std::string_view line, Output& out);
 
+    // A page of `help <name>` that is no command (help keys): `help` lists the topics after the commands.
+    void add_topic(std::string name, std::string help, std::function<void(Context&)> show);
+    struct Topic {
+        std::string help;
+        std::function<void(Context&)> show;
+    };
+    const Topic* topic(std::string_view name) const;
+    const std::map<std::string, Topic, std::less<>>& topics() const { return topics_; }
+
     // Parses and validates the words of one command against `spec` without running it.
     static Result<Args> parse_args(const CommandSpec& spec, const std::vector<std::string>& words);
 
@@ -135,6 +144,7 @@ private:
     std::map<std::string, CommandSpec, std::less<>> commands_;  // canonical name -> spec
     std::map<std::string, std::string, std::less<>> alias_to_name_;
     std::map<std::string, std::string, std::less<>> user_aliases_;
+    std::map<std::string, Topic, std::less<>> topics_;
     int depth_ = 0;
 };
 

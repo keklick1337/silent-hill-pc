@@ -51,9 +51,9 @@ public:
         // is past +-width / 2 (the same bound the mesh cull uses).
         const std::int32_t half = s.width >> 1;
         s.ring_half_w = half;
-        if (PcConfig_RenderHeight() > 0 && PcConfig_RenderWidth() > 0) {
+        if (sh::config::render_height() > 0 && sh::config::render_width() > 0) {
             const float w =
-                ((float)s.height * (float)PcConfig_RenderWidth() / (2.0f * (float)PcConfig_RenderHeight())) *
+                ((float)s.height * (float)sh::config::render_width() / (2.0f * (float)sh::config::render_height())) *
                 GR_LivePixelAspect() /
                 (sh::render::picture().world_h_scale > 0.01f ? sh::render::picture().world_h_scale : 1.0f);
             s.ring_half_w = ((std::int32_t)w < half) ? half : (std::int32_t)w;

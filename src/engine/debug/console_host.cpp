@@ -35,14 +35,14 @@
 #include <string>
 #include "render/gpu/render_queries.h"
 
-extern int g_PcAllowDebugControls;
+extern int g_devControlsAllowed;
 extern SDL_Window* g_window;
 
-int g_PcConsoleInputActive = 0;
-// Set when input mode ends (Enter or the toggle) and held until the keys are physically released:
-// The debug overlay's update runs before the game's input parse, so without this the submitting Enter reached the game
-// the same frame as Start. game_main releases it next to the pad suppression.
-int g_PcConsoleSwallowInput = 0;
+// 1 while the prompt takes the keyboard (the game holds still).
+int g_consoleTyping = 0;
+// 1 from the moment typing ends until Enter and the console key are up again: this frame's pad was read with them
+// down, and the key that sent the line must not reach the game as its own button. The input gate clears it.
+int g_consoleHoldsInput = 0;
 
 namespace {
 
@@ -115,7 +115,7 @@ void on_log_line(const char* text, int level, int toast) {
 
 void on_text(const char* s) {
     // NULL is the text pump's Backspace notification; the console handles Backspace through the key pump.
-    if (!s || !g_PcConsoleInputActive) return;
+    if (!s || !g_consoleTyping) return;
     host().console->on_text(s);
 }
 
@@ -141,8 +141,8 @@ Host& ensure() {
     h.console->run_line = [](std::string_view line) { return run_logged(host(), std::string(line)); };
     h.console->on_executed = [](std::string_view, bool) {
         // Unfreeze briefly so the command's effect renders, then input mode resumes (see ConsoleHost_Update).
-        g_PcConsoleInputActive = 0;
-        g_PcConsoleSwallowInput = 1;
+        g_consoleTyping = 0;
+        g_consoleHoldsInput = 1;
         host().apply_until = SDL_GetTicks() + kApplyMs;
     };
     return h;
@@ -150,7 +150,7 @@ Host& ensure() {
 
 // Em pixel height: console_scale = N fixes it (N * 8), 0 follows the window height.
 float wanted_em(int viewport_height) {
-    if (g_PcConfig.consoleScale > 0) return static_cast<float>(g_PcConfig.consoleScale * 8);
+    if (sh::config::settings().consoleScale > 0) return static_cast<float>(sh::config::settings().consoleScale * 8);
     const float em = std::round(static_cast<float>(viewport_height) / 45.0f);
     return std::clamp(em, 12.0f, 28.0f);
 }
@@ -160,7 +160,7 @@ bool ensure_font(Host& h, int viewport_height) {
     if (!h.font_tried) {
         h.font_tried = true;
         const std::filesystem::path bundled = std::filesystem::path(PcPaths_ExeDir()) / "fonts" / "JetBrainsMonoNL-Regular.ttf";
-        const auto candidates = con::font_candidates(g_PcConfig.consoleFont, bundled);
+        const auto candidates = con::font_candidates(sh::config::settings().consoleFont, bundled);
         std::filesystem::path used;
         auto bytes = con::load_first_font(candidates, &used);
         if (bytes) {
@@ -204,7 +204,7 @@ bool key_repeat(Host& h, const bool* ks, int sc) {
 // swallows game keys. On focus regain the state is re-applied.
 void sync_text_input(Host& h) {
     const bool focused = SDL_GetKeyboardFocus() != nullptr;
-    const bool want = g_PcConsoleInputActive != 0;
+    const bool want = g_consoleTyping != 0;
     if (want != h.text_input_on || (h.text_input_on && focused && !h.had_focus)) {
         sh::input::set_text_input_handler(on_text);
         if (g_window) {
@@ -321,7 +321,7 @@ private:
     con::Console& console_;
 };
 
-// Runs one line already shown in the scrollback. Typed lines, binds, -consolecmd files and the replay harness
+// Runs one line already shown in the scrollback. Typed lines, binds, --console-script files and the replay harness
 // all come here. Output printed through con::active_output() (scripts, tools) goes through the same tee while
 // the command runs; a nested line (a bind or script running a command) tees itself.
 bool run_logged(Host& h, const std::string& text) {
@@ -339,7 +339,7 @@ bool run_logged(Host& h, const std::string& text) {
 
 extern "C" {
 
-int Pc_ConsoleIsOpen(void) { return host().open ? 1 : 0; }
+int ShConsole_IsOpen(void) { return host().open ? 1 : 0; }
 
 int ConsoleHost_PointerVisible(void) { return host().open && host().slide >= 1.0f ? 1 : 0; }
 
@@ -357,8 +357,7 @@ void ConsoleHost_PushLine(const char* line, int shLogLevel) {
     if (s_commands_running > 0) SH_LOG_INFO(CONSOLE, "%s", line);
 }
 
-
-void Pc_ConsoleExec(const char* line) {
+void ShConsole_Run(const char* line) {
     if (!line) return;
     Host& h = ensure();
     const std::string text(line);
@@ -378,22 +377,24 @@ void ConsoleHost_Update(void) {
     static SDL_Scancode toggle_sc = SDL_SCANCODE_GRAVE;
     static bool toggle_resolved = false;
     if (!toggle_resolved) {
-        toggle_sc = g_PcConfig.keyConsole[0] == '\0' ? SDL_SCANCODE_GRAVE : SDL_GetScancodeFromName(g_PcConfig.keyConsole);
+        toggle_sc = sh::config::settings().keyConsole[0] == '\0'
+                        ? SDL_SCANCODE_GRAVE
+                        : SDL_GetScancodeFromName(sh::config::settings().keyConsole);
         toggle_resolved = true;
     }
     const bool toggle = toggle_sc != SDL_SCANCODE_UNKNOWN && ks[toggle_sc];
-    if ((g_PcConfig.consoleEnabled || g_PcAllowDebugControls) && toggle && !h.prev_toggle) {
+    if ((sh::config::settings().consoleEnabled || g_devControlsAllowed) && toggle && !h.prev_toggle) {
         h.open = !h.open;
         h.apply_until = 0;
         if (h.open) {
-            g_PcConsoleInputActive = 1;
+            g_consoleTyping = 1;
             h.console->editor_mut().clear();
             h.console->refresh();
             h.console->close_popup();
             h.console->set_scroll(0);
         } else {
-            g_PcConsoleInputActive = 0;
-            g_PcConsoleSwallowInput = 1;  // don't leak the toggle press
+            g_consoleTyping = 0;
+            g_consoleHoldsInput = 1;  // don't leak the toggle press
             h.selecting = false;
         }
     }
@@ -403,10 +404,10 @@ void ConsoleHost_Update(void) {
     // afterwards input mode resumes if the console is still open.
     if (h.apply_until) {
         if (SDL_GetTicks() < h.apply_until) {
-            g_PcConsoleSwallowInput = 1;
+            g_consoleHoldsInput = 1;
         } else {
             h.apply_until = 0;
-            if (h.open) g_PcConsoleInputActive = 1;
+            if (h.open) g_consoleTyping = 1;
         }
     }
 
@@ -417,7 +418,7 @@ void ConsoleHost_Update(void) {
     }
 
     sync_text_input(h);
-    if (g_PcConsoleInputActive) pump_keys(h, ks);
+    if (g_consoleTyping) pump_keys(h, ks);
 
     for (int sc = 0; sc < SDL_SCANCODE_COUNT; ++sc) h.prev_keys[sc] = ks[sc];
 
@@ -444,7 +445,7 @@ void ConsoleHost_Render(void) {
     params.slide = h.slide * h.slide * (3.0f - 2.0f * h.slide);  // smoothstep over the linear step
     params.panel_fraction = 0.5f;
     params.time_seconds = static_cast<double>(SDL_GetTicks()) / 1000.0;
-    params.show_caret = g_PcConsoleInputActive != 0;
+    params.show_caret = g_consoleTyping != 0;
     const con::DrawList list = h.view.build(*h.console, *h.atlas, params);
     h.picture_x = frame.picture.x;
     h.picture_y = frame.picture.y;

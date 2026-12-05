@@ -149,8 +149,8 @@ extern "C" void MapData_SpawnVariantsApply(void) {
     }
     std::int32_t* words = sh::game::save_record().enemy_states;
     words[pick.enemyStateActive] = words[pick.enemyStateLoad];
-    SH_DBG("[SPAWNVAR] %s: variant %s (killed state %d -> %d)", map_name(), pick.variant, pick.enemyStateLoad,
-           pick.enemyStateActive);
+    SH_NOTE("[SPAWNVAR] %s: variant %s (killed state %d -> %d)", map_name(), pick.variant, pick.enemyStateLoad,
+            pick.enemyStateActive);
 }
 
 // Every frame while the map runs: the map's own killed-enemy word goes back to the chosen variant's word, so a

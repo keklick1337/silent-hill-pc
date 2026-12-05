@@ -16,9 +16,10 @@
 #include "engine/log/sh_log.h"
 #include "engine/screens/screens_view.h"
 #include "features/dump/game_dump.h"
-#include "features/freecam/controls_panel.h"
+#include "features/freecam/fly_panel.h"
 #include "features/hud/fps_counter.h"
 #include "input/bind/console_binds.h"
+#include "input/dev_bindings.h"
 #include "input/mouse_pointer.h"
 #include "input/object_pick.h"
 #include "input/pad.h"
@@ -43,11 +44,14 @@
 #include <string>
 #include <vector>
 
-
-// engine/app/loop/main_loop.cpp: the keyframe inspector (the console's `keyframe`, the , and . keys).
-extern int g_DebugAnimKfView;
-extern int g_DebugAnimKf;
-extern int g_DebugAnimKfMax;
+// engine/app/loop/main_loop.cpp: the animation inspector (the console's `anim`, the developer keys anim_*).
+extern int g_animInspectOn;
+extern int g_animInspectKeyframe;
+extern int g_animInspectKeyframeCount;
+extern int g_animInspectLooping;
+extern int g_animInspectLoopStart;
+extern int g_animInspectLoopEnd;
+extern int g_animInspectSlot;
 
 namespace sh::debug {
 
@@ -56,9 +60,9 @@ namespace {
 namespace gs = sh::game_state;
 
 constexpr int kPanelScale = 2;  // screen pixels per panel pixel
-constexpr int kInspectorColumns = 28;
+constexpr int kInspectorColumns = 30;
 constexpr int kInspectorRows = 8;
-constexpr Ink kInspectorInk{255, 210, 110, 255};  // amber, apart from the white toast
+constexpr Ink kInspectorInk{120, 220, 200, 255};  // sea green, apart from the white toast
 constexpr int kPointerRetryFrames = 30;
 
 // A key of the config that acts on its press, not while held.
@@ -119,7 +123,7 @@ private:
 
     SDL_Scancode menu_key_ = SDL_SCANCODE_UNKNOWN;
     int menu_pad_button_ = -1;
-    int menu_binds_seen_ = 0;  // g_PcBindsGen + 1 of the resolved binds; 0 = never resolved
+    int menu_binds_seen_ = 0;  // g_bindsGeneration + 1 of the resolved binds; 0 = never resolved
     PressEdge menu_edge_;
     PressEdge exit_edge_;
 };
@@ -132,7 +136,7 @@ DebugOverlay& instance() {
 void toast_from_log(const char* line) { instance().notice(line); }
 
 void DebugOverlay::notice(const char* line) {
-    if (!toast_armed_ || Pc_ConsoleIsOpen()) return;  // the open console already shows the line
+    if (!toast_armed_ || ShConsole_IsOpen()) return;  // the open console already shows the line
     toast_.push(line, static_cast<std::uint32_t>(SDL_GetTicks()));
 }
 
@@ -156,12 +160,12 @@ void DebugOverlay::update() {
     ConsoleHost_Update();
 
     // Typing a command or moving in the debug menu must not fire what the letters are bound to.
-    if (!Pc_ConsoleIsOpen() && !g_PcDebugMenuActive) {
+    if (!ShConsole_IsOpen() && !g_PcDebugMenuActive) {
         sh::input::console_binds().update(
             {reinterpret_cast<const std::uint8_t*>(keys), static_cast<std::size_t>(SDL_SCANCODE_COUNT)});
     }
 
-    if (g_DebugAnimKfView) gather_inspector();
+    if (g_animInspectOn) gather_inspector();
 
     debug_menu_key(keys);
     exit_key(keys);
@@ -171,44 +175,50 @@ void DebugOverlay::gather_inspector() {
     std::vector<std::string>& lines = inspector_lines_;
     lines.clear();
     const auto line = [&lines](const char* format, auto... values) {
-        char text[kInspectorColumns];
+        char text[kInspectorColumns + 1];
         std::snprintf(text, sizeof(text), format, values...);
         lines.emplace_back(text);
     };
+    const auto key = [](sh::input::DevAction action) { return sh::input::dev_bindings().key_name(action).c_str(); };
 
     const gs::PlayerAnimDebug anim = gs::player_anim_debug();
-    const unsigned status = static_cast<unsigned>(anim.status) & 0xFFu;  // animation index << 1 | active
-    const int frame = g_DebugAnimKf;
+    const unsigned status = static_cast<unsigned>(anim.status) & 0xFFu;  // clip index << 1 | running
+    const int frame = g_animInspectKeyframe;
+    const char* figure = g_animInspectSlot < 0 ? "Harry" : DbgTrace_CharaName(gs::chara_id(g_animInspectSlot + 1));
 
-    line("%s", "== ANIM (K) ,. / step ==");
-    line("KF %d / %d", frame, g_DebugAnimKfMax > 0 ? g_DebugAnimKfMax - 1 : 0);
-
-    // The base animation whose keyframes hold the inspected frame (blend entries have no range).
+    line("ANIMATION - %s", figure != nullptr ? figure : "?");
+    line("keyframe %d of %d", frame, g_animInspectKeyframeCount > 0 ? g_animInspectKeyframeCount - 1 : 0);
+    // The clip whose keyframes hold the frame looked at (blend entries have no range of their own).
     int holder = -1, first = 0, last = 0;
     for (int index = 0; index < gs::kHarryBaseAnims && holder < 0; ++index) {
         if (gs::harry_anim_range(index, &first, &last) && frame >= first && frame <= last) holder = index;
     }
     if (holder >= 0) {
-        line("in anim %d [%d-%d]", holder, first, last);
+        line("inside clip %d: %d..%d", holder, first, last);
     } else {
-        line("%s", "in anim --  (/ next)");
+        line("between clips");
     }
-
-    line("anim %d  active %d", static_cast<int>(status >> 1), static_cast<int>(status & 1u));
-    line("status 0x%02X flg 0x%X", status, static_cast<unsigned>(anim.flags));
-    line("ctrl %d  step %d", anim.control, anim.step);
-    line("upperBody %d", anim.upper_body);
+    if (g_animInspectLooping) {
+        line("looping %d..%d", g_animInspectLoopStart, g_animInspectLoopEnd);
+    } else {
+        line("held still");
+    }
+    line("running clip %d%s", static_cast<int>(status >> 1), (status & 1u) != 0 ? "" : " (idle)");
+    line("state %d.%d, flags %X, top %d", anim.control, anim.step, static_cast<unsigned>(anim.flags), anim.upper_body);
+    line("%s %s step   %s clip", key(sh::input::DevAction::AnimStepBack), key(sh::input::DevAction::AnimStepForward),
+         key(sh::input::DevAction::AnimNextClip));
+    line("%s figure   %s loop", key(sh::input::DevAction::AnimNextFigure), key(sh::input::DevAction::AnimLoop));
 }
 
 // The debug menu key (key_debug_menu, F10 by default; pad_debug_menu is unbound by default) opens DEBUG
 // OPTIONS or closes it. It is not a debug control: allow_debug_controls does not gate it.
 void DebugOverlay::debug_menu_key(const bool* keys) {
-    if (menu_binds_seen_ != g_PcBindsGen + 1) {  // the controls panel rebinds it
-        menu_key_ = SDL_GetScancodeFromName(g_PcConfig.keyDebugMenu);
-        menu_pad_button_ = g_PcConfig.padDebugMenu[0] != '\0'
-                               ? sh::input::lookup_controller_bind(g_PcConfig.padDebugMenu, -1)
+    if (menu_binds_seen_ != g_bindsGeneration + 1) {  // the controls panel rebinds it
+        menu_key_ = SDL_GetScancodeFromName(sh::config::settings().keyDebugMenu);
+        menu_pad_button_ = sh::config::settings().padDebugMenu[0] != '\0'
+                               ? sh::input::lookup_controller_bind(sh::config::settings().padDebugMenu, -1)
                                : -1;
-        menu_binds_seen_ = g_PcBindsGen + 1;
+        menu_binds_seen_ = g_bindsGeneration + 1;
     }
 
     // Ctrl chords belong to the console and the editors.
@@ -221,45 +231,47 @@ void DebugOverlay::debug_menu_key(const bool* keys) {
     const gs::GameState state = gs::game_state();
     const bool reachable = state == gs::GameState::InGame || state == gs::GameState::MainMenu;
     // An attract demo plays recorded input into the same controller the menu reads.
-    if (g_PcConsoleInputActive || !reachable || gs::demo_active() || sh::ui::bindings_screen().is_open()) return;
+    if (g_consoleTyping || !reachable || gs::demo_active() || sh::ui::bindings_screen().is_open()) return;
 
-    // The player turns DEBUG OPTIONS on in Options > Interface; an open menu always closes.
-    if (g_PcConfig.debugOptions != 0 || Pc_DebugMenu_IsOpen()) {
+    // The player turns the debug menu on in Options > Interface; an open panel always closes.
+    if (sh::config::settings().debugOptions != 0 || Pc_DebugMenu_IsOpen()) {
         Pc_DebugMenu_Request();
     } else {
-        SH_DBG_ECHO("Debug options are off: Options > Interface > Debug Options");
+        SH_ECHO("The debug menu is off; turn it on in Options > Interface > Debug Options");
     }
 }
 
 bool DebugOverlay::exit_bind_down(const bool* keys) const {
-    const char* name = g_PcConfig.keyExitGame;
+    const char* name = sh::config::settings().keyExitGame;
     if (name == nullptr || name[0] == '\0') return false;
     // An open console owns the keyboard and the wheel (the wheel scrolls its text).
-    if (Pc_ConsoleIsOpen()) return false;
+    if (ShConsole_IsOpen()) return false;
     if (SDL_strcasecmp(name, "MouseWheelUp") == 0) return sh::input::wheel().upFrames != 0;
     if (SDL_strcasecmp(name, "MouseWheelDown") == 0) return sh::input::wheel().downFrames != 0;
     const SDL_Scancode key = SDL_GetScancodeFromName(name);
     return key != SDL_SCANCODE_UNKNOWN && keys[key];
 }
 
-// The exit key (key_exit_game, Escape by default; unbound disables it) works in every state: on the title it
-// quits, in play it returns to the title. The screens that use Escape themselves keep it.
+// key_exit_game (unbound unless the player names a key): leaves whatever runs. On the title the program ends; in play
+// the game goes back to the title. Over the brightness page it backs out of the page the way its own cancel does,
+// since that page leaves its calibration bar on screen. Screens that read Escape themselves are left alone.
 void DebugOverlay::exit_key(const bool* keys) {
     if (!exit_edge_.pressed(exit_bind_down(keys))) return;
-    if (g_PcConsoleInputActive || g_PcDebugMenuActive || sh::ui::bindings_screen().is_open()) return;
+    if (g_consoleTyping || g_PcDebugMenuActive || sh::ui::bindings_screen().is_open()) return;
 
-    if (gs::game_state() == gs::GameState::OptionScreen && gs::options_brightness_open()) {
-        // The brightness page draws its calibration bar outside the menu: back out as its own cancel does,
-        // or the bar would stay over the title.
+    const gs::GameState state = gs::game_state();
+    if (state == gs::GameState::OptionScreen && gs::options_brightness_open()) {
         sh::render::graphics().calibration_bar = 0;
         gs::sfx_play(gs::sfx::kMenuCancel, 64);
         gs::options_brightness_leave();
-    } else if (gs::game_state() == gs::GameState::MainMenu) {
-        std::exit(0);
-    } else {
-        gs::request_warm_reset();
-        SH_DBG_ECHO("Exiting to title...");
+        return;
     }
+    if (state == gs::GameState::MainMenu) {
+        SH_LOG_INFO(CONSOLE, "exit key on the title: the program ends");
+        std::exit(0);
+    }
+    gs::request_warm_reset();
+    SH_ECHO("Exit key: back to the title");
 }
 
 sh::overlay::TextureId DebugOverlay::pointer_texture() {
@@ -296,7 +308,7 @@ void DebugOverlay::draw() {
 
     // Bottom to top: the game's own panels, the tools, the pointers, the console.
     sh::screens::draw_veil_credits();
-    sh::freecam::draw_controls_panel();
+    sh::freecam::draw_fly_panel();
     sh::hud::draw_fps_counter();
     if (sh::devtools::tool_mode().draw) sh::devtools::tool_mode().draw();
     sh::input::touch::draw();
@@ -305,9 +317,8 @@ void DebugOverlay::draw() {
 
     // The menus' pointer is off while the console is open: the console's own is drawn here.
     const bool pointer = ConsoleHost_PointerVisible() != 0;
-    const bool inspector = g_DebugAnimKfView != 0 && !inspector_lines_.empty();
-    const int toast_alpha =
-        Pc_ConsoleIsOpen() ? 0 : toast_.alpha(static_cast<std::uint32_t>(SDL_GetTicks()));
+    const bool inspector = g_animInspectOn != 0 && !inspector_lines_.empty();
+    const int toast_alpha = ShConsole_IsOpen() ? 0 : toast_.alpha(static_cast<std::uint32_t>(SDL_GetTicks()));
     if (!pointer && !inspector && toast_alpha <= 0) return;
 
     sh::overlay::Overlay& overlay = sh::overlay::overlay();
@@ -335,13 +346,13 @@ void DebugOverlay::draw() {
                                              top - square.span_y(kPointerSize)));
     }
 
-    if (inspector) {  // bottom-right corner
+    if (inspector) {  // bottom-left corner, clear of the console's toasts at the top
         inspector_panel_.draw(inspector_lines_, kInspectorInk);
         overlay.textures().update(inspector_texture_, inspector_panel_.width(), inspector_panel_.height(),
                                   inspector_panel_.rgba());
-        const float left = 1.0f - square.span_x(inspector_panel_.width() * kPanelScale);
+        const float right = -1.0f + square.span_x(inspector_panel_.width() * kPanelScale);
         const float top = -1.0f + square.span_y(inspector_panel_.height() * kPanelScale);
-        panel(inspector_texture_, square.rect(left, top, 1.0f, -1.0f));
+        panel(inspector_texture_, square.rect(-1.0f, top, right, -1.0f));
     }
 
     if (toast_alpha > 0) {  // top-left corner, where the closed console rests

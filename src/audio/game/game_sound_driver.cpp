@@ -32,7 +32,7 @@
 #include "engine/timing/vblank.h"
 
 extern "C" {
-const char* PcPort_GetGameDataPath(void);
+const char* ShGameData_Path(void);
 
 // File sounds of the sound registry (an own WAV instead of a bank tone).
 int Pc_SoundIsFile(int sfxId);
@@ -73,7 +73,7 @@ DiscDrive& disc_drive() {
 }
 
 SoundRules load_rules() {
-    const std::string path = std::string(PcPort_GetGameDataPath()) + "/config/sound_driver.json";
+    const std::string path = std::string(ShGameData_Path()) + "/config/sound_driver.json";
     std::ifstream in(path, std::ios::binary);
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     Result<SoundRules> parsed = SoundRules::parse(text);

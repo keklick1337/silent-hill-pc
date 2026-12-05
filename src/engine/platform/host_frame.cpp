@@ -68,7 +68,7 @@ bool sh::platform::begin_frame()
     sh::gpu::set_swap_interval(wanted_swap_interval());
     // A phone runs its display at the frame cap (60 at least: scenes and most menus show a frame every blank), so
     // FIFO presents every frame for the same time.
-    sh::platform::request_frame_rate(g_PcConfig.fpsCap > 60 ? g_PcConfig.fpsCap : 60);
+    sh::platform::request_frame_rate(sh::config::settings().fpsCap > 60 ? sh::config::settings().fpsCap : 60);
     // Clears the frame and, while the game is frozen, draws the captured frame again under this
     // frame's UI (render/gpu/frame_driver.h).
     sh::gpu::frame_begin();
@@ -93,7 +93,7 @@ void sh::platform::end_frame()
     // the other overlays (never in those copies), the full-screen look and the present.
     sh::gpu::frame_end();
 
-    // -consolecmd: a due SHOT captures the frame just presented, also on the boot screens that loop outside the
+    // --console-script: a due SHOT captures the frame just presented, also on the boot screens that loop outside the
     // main loop.
     sh::app::command_script_present();
 

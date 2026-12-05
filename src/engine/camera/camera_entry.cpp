@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -572,55 +573,48 @@ std::int8_t Vc_StereoBalanceGet(const cam::Vec3* soundPos) {
     return static_cast<std::int8_t>(sh::audio::stereo_placement(listener.m, dir).balance);
 }
 
-// One-line dump of everything that differs per camera shot (console CAMSNAP), for comparing a good
-// and a bad framing of the same scene.
-void Pc_CamSnapDump(void) {
+}  // extern "C"
+
+namespace sh::camera {
+
+// The shot of this frame in metres and degrees, for a bug report or to compare a good framing with a bad one of the
+// same scene. The matrices stay in the engine's own fixed-point numbers: those are what to search the code for.
+std::vector<std::string> describe_shot() {
     const cam::CameraState& st = camera_state();
     const cam::CameraRoad rd = current_road();
     const cam::MapPlace place = cam::camera_host().map_place();
-    const std::string map(place.map);
-
-    SH_DBG_ECHO("[CAMSNAP] map=%s room=%d camMv=%d rdFlags=0x%02X rdArea=%d rdCamMv=%d vcFlags=0x%08X", map.c_str(),
-                place.room, s_last_move_type, (int)rd.flags, (int)rd.area_size, (int)rd.camera_move,
-                (unsigned)st.flags);
-    SH_DBG_ECHO("[CAMSNAP] camPos=(%ld,%ld,%ld) tgtPos=(%ld,%ld,%ld) watch=(%ld,%ld,%ld)", (long)st.cam_pos.x,
-                (long)st.cam_pos.y, (long)st.cam_pos.z, (long)st.cam_target_pos.x, (long)st.cam_target_pos.y,
-                (long)st.cam_target_pos.z, (long)st.watch_target_pos.x, (long)st.watch_target_pos.y,
-                (long)st.watch_target_pos.z);
     const cam::ScreenProjection proj = cam::projection_now();
-    SH_DBG_ECHO("[CAMSNAP] matAng=(%d,%d,%d) geomH=%d gsH=%d gteOfs=(%ld,%ld)", (int)st.cam_rotation.x,
-                (int)st.cam_rotation.y, (int)st.cam_rotation.z, (int)st.geom_screen_dist,
-                (int)session().game.screen_height, (long)(proj.ofx >> 16), (long)(proj.ofy >> 16));
-    {
-        // Project (watch - cam) with the camera matrix through the engine projection, to compare
-        // against the same numbers computed offline from the printed inputs.
-        cam::Matrix m;
-        for (int i = 0; i < 3; i++) {
-            for (int j = 0; j < 3; j++) {
-                m.m[i][j] = st.cam_matrix.m[j][i];
-            }
-        }
-        const cam::Vec3 d = {(std::int16_t)(st.watch_target_pos.x - st.cam_pos.x),
-                             (std::int16_t)(st.watch_target_pos.y - st.cam_pos.y),
-                             (std::int16_t)(st.watch_target_pos.z - st.cam_pos.z)};
-        cam::ScreenProjection p = proj;
-        p.whole_map_far = false;
-        std::int16_t sx = 0, sy = 0;
-        const std::int32_t otz = cam::project_depth(m, p, d, sx, sy);
-        SH_DBG_ECHO("[CAMSNAP] gteProbe d=(%d,%d,%d) -> scr=(%d,%d) otz=%ld", (int)d.x, (int)d.y, (int)d.z, (int)sx,
-                    (int)sy, (long)otz);
-    }
-    SH_DBG_ECHO("[CAMSNAP] camMat=[%d,%d,%d / %d,%d,%d / %d,%d,%d] t=(%ld,%ld,%ld)", (int)st.cam_matrix.m[0][0],
-                (int)st.cam_matrix.m[0][1], (int)st.cam_matrix.m[0][2], (int)st.cam_matrix.m[1][0],
-                (int)st.cam_matrix.m[1][1], (int)st.cam_matrix.m[1][2], (int)st.cam_matrix.m[2][0],
-                (int)st.cam_matrix.m[2][1], (int)st.cam_matrix.m[2][2], (long)st.cam_matrix.t[0],
-                (long)st.cam_matrix.t[1], (long)st.cam_matrix.t[2]);
-    // The final render matrix: rotation transpose(cam_mat)*diag(1,0.75,1), t that matrix applied to
-    // -campos (Q8); any deviation is the vertical offset, quantified.
-    const cam::Matrix& ws = cam::camera_host().world_screen();
-    SH_DBG_ECHO("[CAMSNAP] wsMat=[%d,%d,%d / %d,%d,%d / %d,%d,%d] t=(%ld,%ld,%ld)", (int)ws.m[0][0], (int)ws.m[0][1],
-                (int)ws.m[0][2], (int)ws.m[1][0], (int)ws.m[1][1], (int)ws.m[1][2], (int)ws.m[2][0], (int)ws.m[2][1],
-                (int)ws.m[2][2], (long)ws.t[0], (long)ws.t[1], (long)ws.t[2]);
+    const auto metres = [](std::int32_t q12) { return static_cast<double>(q12) / 4096.0; };
+    const auto degrees = [](int turn_q12) { return static_cast<double>(turn_q12) * 360.0 / 4096.0; };
+
+    std::vector<std::string> lines;
+    char line[256];
+    std::snprintf(line, sizeof line, "shot of %s, room %d: move %d; road 0x%02X, area %d, road move %d; state 0x%08X",
+                  std::string(place.map).c_str(), place.room, s_last_move_type, static_cast<int>(rd.flags),
+                  static_cast<int>(rd.area_size), static_cast<int>(rd.camera_move), static_cast<unsigned>(st.flags));
+    lines.emplace_back(line);
+    std::snprintf(line, sizeof line, "  eye %.2f %.2f %.2f  aim %.2f %.2f %.2f  watching %.2f %.2f %.2f (m)",
+                  metres(st.cam_pos.x), metres(st.cam_pos.y), metres(st.cam_pos.z), metres(st.cam_target_pos.x),
+                  metres(st.cam_target_pos.y), metres(st.cam_target_pos.z), metres(st.watch_target_pos.x),
+                  metres(st.watch_target_pos.y), metres(st.watch_target_pos.z));
+    lines.emplace_back(line);
+    std::snprintf(line, sizeof line, "  turned %.1f %.1f %.1f deg, lens %d, screen %d lines, centre %ld %ld",
+                  degrees(st.cam_rotation.x), degrees(st.cam_rotation.y), degrees(st.cam_rotation.z),
+                  static_cast<int>(st.geom_screen_dist), static_cast<int>(session().game.screen_height),
+                  static_cast<long>(proj.ofx >> 16), static_cast<long>(proj.ofy >> 16));
+    lines.emplace_back(line);
+    const auto rows = [&line](const char* what, const cam::Matrix& m) {
+        std::snprintf(line, sizeof line, "  %s %d %d %d | %d %d %d | %d %d %d, move %ld %ld %ld", what,
+                      static_cast<int>(m.m[0][0]), static_cast<int>(m.m[0][1]), static_cast<int>(m.m[0][2]),
+                      static_cast<int>(m.m[1][0]), static_cast<int>(m.m[1][1]), static_cast<int>(m.m[1][2]),
+                      static_cast<int>(m.m[2][0]), static_cast<int>(m.m[2][1]), static_cast<int>(m.m[2][2]),
+                      static_cast<long>(m.t[0]), static_cast<long>(m.t[1]), static_cast<long>(m.t[2]));
+        return std::string(line);
+    };
+    lines.push_back(rows("camera rows", st.cam_matrix));
+    lines.push_back(rows("world to screen", cam::camera_host().world_screen()));
+    for (const std::string& text : lines) SH_LOG_INFO(RENDER, "%s", text.c_str());
+    return lines;
 }
 
-}  // extern "C"
+}  // namespace sh::camera

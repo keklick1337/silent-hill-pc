@@ -73,14 +73,14 @@ void bar_row(sh::menu::Registry& reg, const char* key, float* field, const int* 
 }  // namespace
 
 void register_atmosphere_rows(sh::menu::Registry& reg) {
-    flag_row(reg, "ambient_occlusion", &g_PcConfig.ambientOcclusion);
-    bar_row(reg, "ao_strength", &g_PcConfig.aoStrength, &g_PcConfig.ambientOcclusion);
-    flag_row(reg, "volumetric_fog", &g_PcConfig.volumetricFog);
-    bar_row(reg, "fog_scatter", &g_PcConfig.fogScatter, &g_PcConfig.volumetricFog);
-    flag_row(reg, "god_rays", &g_PcConfig.godRays, &g_PcConfig.volumetricFog);
-    flag_row(reg, "map_lights", &g_PcConfig.mapLights);
-    flag_row(reg, "sun_shadows", &g_PcConfig.sunShadows, &g_PcConfig.mapLights);
-    flag_row(reg, "particle_shadows", &g_PcConfig.particleShadows);
+    flag_row(reg, "ambient_occlusion", &sh::config::settings().ambientOcclusion);
+    bar_row(reg, "ao_strength", &sh::config::settings().aoStrength, &sh::config::settings().ambientOcclusion);
+    flag_row(reg, "volumetric_fog", &sh::config::settings().volumetricFog);
+    bar_row(reg, "fog_scatter", &sh::config::settings().fogScatter, &sh::config::settings().volumetricFog);
+    flag_row(reg, "god_rays", &sh::config::settings().godRays, &sh::config::settings().volumetricFog);
+    flag_row(reg, "map_lights", &sh::config::settings().mapLights);
+    flag_row(reg, "sun_shadows", &sh::config::settings().sunShadows, &sh::config::settings().mapLights);
+    flag_row(reg, "particle_shadows", &sh::config::settings().particleShadows);
 }
 
 }  // namespace sh::ui

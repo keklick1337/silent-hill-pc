@@ -158,7 +158,7 @@ bool despawn_npc(int slot) {
     r.model.chara_id = chara::kNone;
     r.flags = 0;
     mark_npc_slot(npc, false);
-    g_PcNpcDebugSpawned[npc] = 0;
+    g_spawnedFromConsole[npc] = 0;
     return true;
 }
 

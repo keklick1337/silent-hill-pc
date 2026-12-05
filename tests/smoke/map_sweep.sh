@@ -201,10 +201,10 @@ launch() {
             -ex 'set pagination off' -ex 'handle SIGPIPE nostop noprint' \
             -ex 'handle SIG32 SIG33 SIG34 SIG35 nostop noprint' \
             -ex run -ex 'bt 40' -ex 'info registers rip' -ex 'x/6i $pc' \
-            --args "$run/SilentHillPC" -consolecmd "$dir/cmds.txt") >"$dir/gdb.txt" 2>&1 &
+            --args "$run/SilentHillPC" --console-script "$dir/cmds.txt") >"$dir/gdb.txt" 2>&1 &
     else
         (cd -- "$run" && exec env "${venv[@]}" \
-            timeout -k 5 "$secs" "$run/SilentHillPC" -consolecmd "$dir/cmds.txt") >"$dir/stdout.txt" 2>&1 &
+            timeout -k 5 "$secs" "$run/SilentHillPC" --console-script "$dir/cmds.txt") >"$dir/stdout.txt" 2>&1 &
     fi
     game_pid=$!
     wait "$game_pid"

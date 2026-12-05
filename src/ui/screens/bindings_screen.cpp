@@ -20,9 +20,9 @@
 #include "input/glyphs/glyph_sheet.h"
 #include "input/mouse_pointer.h"
 
-extern "C" const char* PcPort_GetGameDataPath(void);
+extern "C" const char* ShGameData_Path(void);
 // Set while one of the alternate cameras is in use: they have their own binds.
-extern int g_DebugThirdPersonCam;
+extern int g_thirdPersonCameraOn;
 
 namespace sh::ui {
 
@@ -58,7 +58,7 @@ const sc::ControlsScreenLayout& layout() {
         char mods_dir[1024];
         std::string source;
         PcPaths_ExeFile(mods_dir, sizeof(mods_dir), "mods");
-        sh::Result<sc::ControlsScreenLayout> read = sc::load_controls_layout(PcPort_GetGameDataPath(), mods_dir, &source);
+        sh::Result<sc::ControlsScreenLayout> read = sc::load_controls_layout(ShGameData_Path(), mods_dir, &source);
         if (read) {
             loaded = read.value();
         } else {
@@ -307,7 +307,7 @@ void BindingsScreen::show_tab(Tab tab, bool first) {
 // ---- opening and closing -------------------------------------------------------------------------------------------
 
 void BindingsScreen::start(bool hosted) {
-    table().set_scheme(g_DebugThirdPersonCam != 0 ? sh::input::BindScheme::AltCamera : sh::input::BindScheme::Classic);
+    table().set_scheme(g_thirdPersonCameraOn != 0 ? sh::input::BindScheme::AltCamera : sh::input::BindScheme::Classic);
     show_tab(cursor_.tab(), true);
     capturing_ = false;
     reset_prompt_ = sh::menu::YesNoPrompt{};
@@ -316,8 +316,8 @@ void BindingsScreen::start(bool hosted) {
     hosted_ = hosted;
     last_frame_ = std::chrono::steady_clock::now();
     open_ = true;
-    SH_DBG("[BINDS] controls screen open%s: %s scheme", hosted ? " (menu)" : "",
-           table().scheme() == sh::input::BindScheme::AltCamera ? "altcam" : "classic");
+    SH_NOTE("[BINDS] controls screen open%s: %s scheme", hosted ? " (menu)" : "",
+            table().scheme() == sh::input::BindScheme::AltCamera ? "altcam" : "classic");
 }
 
 void BindingsScreen::open() { start(false); }
@@ -348,7 +348,7 @@ bool BindingsScreen::is_open() const {
 
 bool BindingsScreen::leave() {
     cue(gs::sfx::kMenuCancel);
-    SH_DBG("[BINDS] controls screen closed");
+    SH_LOG_DEBUG(INPUT, "controls screen left");
     return false;
 }
 

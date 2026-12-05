@@ -10,7 +10,7 @@ Scenarios:
   <map>/auto     New Game straight onto the map (skip_intros = 2), Cross every 30 ticks:
                  whatever the map starts by itself (opening cutscenes, auto events).
   <map>/slot<N>  the same boot with the complete flags of the map's auto-start events set and the
-                 required flags of its repeating auto events cleared (SETFLAG before New Game), then the
+                 required flags of its repeating auto events cleared (`flag set` before New Game), then the
                  console command EVENT <idx> AT: the first event-table entry that calls handler slot N
                  is started the way Event_Update starts it, with Harry on the event's map point.
                  One per slot of handlers.json whose name events.lua defines.
@@ -56,7 +56,7 @@ SCENARIO_FILES = sorted(glob.glob(os.path.join(HERE, '*_scenarios.json')))
 DISPLAYS = range(250, 260)
 SYS_STATE_EVENT_CALLBACK = 10
 TRIGGER_NONE = 0
-PENDING_FLAGS_MAX = 24  # the console's remembered SETFLAG list (src/engine/debug/commands/remembered_flags.h)
+PENDING_FLAGS_MAX = 24  # the console's kept list of `flag set` (src/engine/debug/commands/remembered_flags.h)
 BLOCK = 50              # ticks per block digest
 REF_FORMAT = 'sh-handler-ref'
 
@@ -83,7 +83,7 @@ def lua_symbols(path):
 
 
 def flag_bits():
-    """{flag name: save bit}: events.json names flags; the console's SETFLAG takes the save bit. The bits are the
+    """{flag name: save bit}: events.json names flags; the console's `flag set` takes the save bit. The bits are the
     original layout (the "event_flags" list of gamedata/original_order.json, from 1); the former names of
     gamedata/flags/*.json ("aliases") resolve too."""
     with open(os.path.join(ROOT, 'gamedata', 'original_order.json'), 'r', encoding='utf-8') as f:
@@ -163,7 +163,7 @@ def slot_scenarios(build, maps, ticks, auto_ticks):
 
 def file_scenarios(paths, maps):
     """Scenarios of JSON files: a list of {"map", "name", "commands": console lines ("@<seconds> CMD" waits
-    on the game's virtual clock), "ticks", optional "flags" (SETFLAG before New Game), "inputs":
+    on the game's virtual clock), "ticks", optional "flags" (`flag set` before New Game), "inputs":
     [[tick, "Buttons"|"-"], ...] (default: Cross every 30 ticks), "config": {key: value}}."""
     out = []
     for path in paths:
@@ -180,7 +180,7 @@ def file_scenarios(paths, maps):
 
 
 def write_route(sc, path):
-    cmds = ['SETFLAG %d 1' % f for f in sc['flags']] + ['SETFLAG %d 0' % f for f in sc['clear_flags']]
+    cmds = ['flag set %d 1' % f for f in sc['flags']] + ['flag set %d 0' % f for f in sc['clear_flags']]
     if sc['event'] is not None:
         cmds.append('EVENT %d AT' % sc['event'])
     cmds += sc.get('commands', [])

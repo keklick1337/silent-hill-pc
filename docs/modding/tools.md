@@ -151,7 +151,7 @@ Switching mods on and off and their order always need a restart.
 
 ## The console
 
-`` ` `` opens it. `help` lists the commands and `help <command>` explains one; Tab completes. The commands a modder uses most:
+`` ` `` opens it. `help` lists the commands by group and `help <command>` explains one; `help keys` lists the keys of the developer tools; Tab completes names, keys of `config.cfg` and the names of items, characters and maps. The commands a modder uses most:
 
 | Command | What it does |
 | --- | --- |
@@ -160,27 +160,36 @@ Switching mods on and off and their order always need a restart.
 | `hooks_trace [on\|off]` | write every event with its fields to the log |
 | `debugmenu <menu id>` | open any menu (`options`, `options.mods`, a mod's page) |
 | `version` | the engine version, the build and the mod API version |
+| `set <key> [value\|default] [--temp]`, `get [part]` | show or change a setting of `config.cfg` by its key, live; `--temp` leaves the file alone; `get` lists the keys holding a word, `*` marks a changed one |
+| `tune [name] [value]` | the renderer's and the loader's live values that have no key (`shadow.*`, `precise.*`, `feedback.*`, `picture.*`, `inventory.*`, ...), until the game quits |
 | `pos` | Harry's position, heading, map and room |
-| `tp x y z` | teleport Harry; the camera goes with him |
-| `map [name]` | warp to a map, or show the current one and the list |
-| `give <item>` | give an item, weapon or ammunition by name |
-| `equip <weapon>` | take an owned weapon in hand |
-| `spawn [character]` | spawn a character in front of Harry, or list them |
-| `charas` | the spawned characters: slot, type, health, position |
-| `select`, `info`, `health`, `kill`, `freeze` | work on a selected character |
-| `flags`, `setflag <flag>` | the event flags that are set; set one |
+| `tp x y z` | put Harry somewhere else; the camera goes with him |
+| `map [name]` | enter a map, or show the current one and the list |
+| `give <item> [count]`, `give @<set>` | give an item by its name of `items/` (a gun comes with its rounds, `config/give_kits.json`), or a set (`@ammo`, `@arsenal`, `@healing`) |
+| `equip <weapon>` | take a held weapon in hand |
+| `areamap [name\|list\|all]` | give an area map |
+| `spawn [character]` | put a character in front of Harry, or list them |
+| `charas` | the characters in the world: slot, type, health, position |
+| `select`, `info`, `health`, `heal`, `kill`, `freeze`, `goto`, `summon`, `ghost` | act on the picked character (a click with the console open picks one) or on Harry |
+| `flag list\|get\|set\|clear\|forget`, `ending [name]` | the event flags; the two flags the ending follows |
 | `event` | list or start the events of the current map |
 | `difficulty easy\|normal\|hard` | set the difficulty |
-| `god`, `infammo`, `notarget`, `noclip` | cheats for testing |
+| `god`, `endless-ammo`, `notarget`, `noclip` | cheats for testing |
+| `freecam [on\|off\|fog\|speed]`, `anim`, `collision` | the free camera, the animation inspector and the collision view |
+| `devbind [action] [key]` | the developer keys (free camera, animation inspector, tools); `config.cfg` keeps a moved one as `devkey_<action>` |
 | `fmv [name]` | list or play a movie |
-| `langcheck` | check the text layers of the current language and say which font draws its letters |
+| `textcheck` | check the text layers of the current language and say which font draws its letters |
 | `shot [file]` | save a screenshot |
 | `log` | log categories and levels |
 | `sounds` | what sounds now: the radio (on or off, whom its two static channels follow, the monsters in reach) and every sound file playing with its level |
 | `editor`, `editorview`, `editorroom`, `editorcam`, `editorpick`, `editormouse`, `editortexture`, `editormodel`, `luaedit` | drive the editor from the console, for scripted runs |
 | `edit list\|select\|set\|rot\|radius\|undo\|reset\|origin\|copy\|cursor\|path\|tp ...` | the placement editor: select a thing of the map, move, turn and resize it, print where it is written and its corrected line; the cursor point and the path |
 
-A file of console commands can be run at start with `-consolecmd <file>`; a line that begins with `@N` runs N seconds after the start, one with `@+N` N sixtieths of a second of game time after the line before it. Mods add their own commands with [`sh.console.register`](scripting.md#console-commands-shconsole).
+**The debug menu** (F10, with *Options > Interface > Debug Options* on, or the console's `debugmenu`) opens in the look of the Options screen with the game in full view behind it (no darkening, unlike the pause menu). Its pages are the submenus of the menu `debug` (`gamedata/menus/debug.lua`): *Harry* (god mode, noclip, unseen by enemies, endless ammo, health), *World* (enter a map, start it over, the map of a new game, clear enemies nearby), *Items*, *Spawn* (with a turntable of the chosen character), *View* (the free camera, its fog and speed, the animation inspector, the collision view, turbo, the frame counter, the profiler) and *Records* (event flags, the performance recorder, the camera shot and Harry's spot to the log).
+
+**The free camera** (`freecam`, the panel's *View* tab, or the developer key `freecam_toggle` once it has a key) leaves Harry and flies; the game takes no input meanwhile. A card in the top right corner shows its speed on a ladder of nine steps (0.5 to 32 m/s), the speed it moves at, the fog, its place and where it looks, and its keys: W A S D fly along the view, Space and Left Ctrl rise and sink, Left Shift triples the speed while held, Z switches the precise mode (a fifth of the speed, a third of the turn, a look that glides after the hand), PageUp/PageDown or the wheel step the speed, F1 folds the card. On a pad: the left stick flies, the right stick looks, R1/L1 rise and sink, R2 boosts, L2 is precise while held (L3 switches it), the d-pad steps the speed, Select folds the card. The fog is hidden while it flies (`freecam fog on` shows it). All these keys are developer actions that `devbind` lists and moves; the camera's own keys work whenever it flies, while `freecam_toggle` and the animation inspector's keys need `allow_debug_controls = 1`.
+
+A file of console commands can be run at start with `--console-script <file>`; a line that begins with `@N` runs N seconds after the start, one with `@+N` N sixtieths of a second of game time after the line before it. Mods add their own commands with [`sh.console.register`](scripting.md#console-commands-shconsole).
 
 The log is the other half of the console: `log_file = 1` in `config.cfg` writes it into `logs/`. Lines of the mod system begin with `[MODS]`; [troubleshooting.md](troubleshooting.md) lists what they mean.
 

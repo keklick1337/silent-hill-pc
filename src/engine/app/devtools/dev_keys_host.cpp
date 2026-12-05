@@ -1,21 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The game's developer keys on the engine key table. Active only with
-// allow_debug_controls and in game (the main loop's debug camera chain decides when to call):
-//   Numpad *      free camera on/off
-//   , .           keyframe inspector: step the keyframe down/up (held: auto-repeat)
-//   /             keyframe inspector: jump to the next weapon (or base) animation start
-//   N             keyframe inspector: next viewed character (Harry, then the loaded NPCs)
-//   P             keyframe inspector: loop the animation around the keyframe / stop
-//   L             log the first-person eye offset (or the camera's offset in Harry's frame)
-//   Numpad 3      fall rescue: back to the height Harry had on entering the room, pushed back
-// The inspector itself is a quick options row; the pose override lives in the player and NPC updates.
+// The developer keys of the running game (engine/input/dev_actions.h; the keys move with devkey_* in config.cfg or
+// the console's devbind). They work with allow_debug_controls, in game; the main loop's debug camera chain decides
+// when to call. The animation inspector's keys act while the inspector is on (the console's `anim`, the debug
+// panel); the pose it shows is applied by the player's and the characters' updates.
 
 #include <cstdint>
+#include <vector>
 
-#include <SDL3/SDL_scancode.h>
 #include <SDL3/SDL_timer.h>
 
+#include "engine/debug/dbg_trace.h"
 #include "engine/devtools/dev_keys.h"
 #include "engine/entities/character_record.h"
 #include "engine/entities/clip_record.h"
@@ -24,6 +19,9 @@
 #include "engine/game_state/session.h"
 #include "engine/log/sh_log.h"
 #include "input/camera_style.h"
+#include "input/dev_bindings.h"
+#include "engine/app/game_view.h"
+#include "engine/devtools/free_camera_api.h"
 
 namespace {
 
@@ -33,22 +31,19 @@ using sh::entities::Vec3;
 }  // namespace
 
 extern "C" {
-extern const unsigned char* g_sdlKeyboardState;
-extern int g_DebugCamEnabled;
-extern int g_DebugAnimKfView;
-extern int g_DebugAnimKf;
-extern int g_DebugAnimPlaying;
-extern int g_DebugAnimKfStart;
-extern int g_DebugAnimKfEnd;
-extern std::int32_t g_DebugAnimRate;
-extern int g_DebugViewNpcSlot;
-extern int g_DebugAnimPlayGen;
-extern Vec3 g_PcFpsOffset;
-extern Vec3 g_PcCamAppliedPos;
+extern int g_freeCameraOn;
+extern int g_animInspectOn;
+extern int g_animInspectKeyframe;
+extern int g_animInspectLooping;
+extern int g_animInspectLoopStart;
+extern int g_animInspectLoopEnd;
+extern std::int32_t g_animInspectLoopRate;
+extern int g_animInspectSlot;
+extern int g_animInspectLoopGeneration;
+extern Vec3 g_firstPersonEyeOffset;
+extern Vec3 g_cameraAppliedPosition;
 // Harry's base clips (the equipped weapon's clips overwrite entries 56..75).
 extern ClipRecord HARRY_BASE_ANIM_INFOS[];
-void Pc_FreeCam_Set(int on);
-void Pc_FreeCam_Position(std::int32_t* out);
 }
 
 namespace {
@@ -72,18 +67,18 @@ constexpr std::int32_t kVoidCellHeight = 8 * 4096;  // the ground height of a ce
 
 sh::entities::CharacterSlots& characters() { return session().system.characters; }
 
-bool inspector() { return g_DebugAnimKfView != 0; }
+bool inspector() { return g_animInspectOn != 0; }
 
 bool echo_keyframe = false;
 
 void scrub(const dt::KeyEvent& ev, int step) {
     if (ev.fire) {
         if (step < 0) {
-            if (g_DebugAnimKf > 0) g_DebugAnimKf--;
+            if (g_animInspectKeyframe > 0) g_animInspectKeyframe--;
         } else {
-            g_DebugAnimKf++;
+            g_animInspectKeyframe++;
         }
-        g_DebugAnimPlaying = 0;
+        g_animInspectLooping = 0;
     }
     // The amber panel is the live readout; the journal gets the tap and the landed frame only.
     echo_keyframe = echo_keyframe || ev.pressed() || ev.released();
@@ -109,46 +104,47 @@ void next_anim_start() {
             continue;
         }
         if (lowest < 0 || start < lowest) lowest = start;
-        if (start > g_DebugAnimKf && (best < 0 || start < best)) best = start;
+        if (start > g_animInspectKeyframe && (best < 0 || start < best)) best = start;
     }
     if (best < 0) best = lowest;
     if (best >= 0) {
-        g_DebugAnimKf = best;
-        g_DebugAnimPlaying = 0;
-        SH_DBG_ECHO("[DEBUG] / %s anim start: KF %d", weapon ? "weapon" : "base", g_DebugAnimKf);
+        g_animInspectKeyframe = best;
+        g_animInspectLooping = 0;
+        SH_ECHO("Inspector: start of the next %s clip, keyframe %d", weapon ? "weapon" : "body", g_animInspectKeyframe);
     }
 }
 
 void next_viewed_character() {
     int next = -1;
-    for (int i = g_DebugViewNpcSlot + 1; i < sh::entities::kNpcSlotCount; i++) {
+    for (int i = g_animInspectSlot + 1; i < sh::entities::kNpcSlotCount; i++) {
         const int id = characters().npcs[i].model.chara_id;
         if (id != kCharaNone && id != kCharaPadlock) {
             next = i;
             break;
         }
     }
-    g_DebugViewNpcSlot = next;
-    g_DebugAnimPlaying = 0;
+    g_animInspectSlot = next;
+    g_animInspectLooping = 0;
     if (next < 0) {
-        g_DebugAnimKf = kHarryViewKeyframe;
-        SH_DBG_ECHO("[DEBUG] N: view Harry (KF %d)", g_DebugAnimKf);
+        g_animInspectKeyframe = kHarryViewKeyframe;
+        SH_ECHO("Inspector: back on Harry at keyframe %d", g_animInspectKeyframe);
     } else {
-        g_DebugAnimKf = 0;
-        SH_DBG_ECHO("[DEBUG] N: view NPC slot %d (chara %d)", next, (int)characters().npcs[next].model.chara_id);
+        g_animInspectKeyframe = 0;
+        SH_ECHO("Inspector: character slot %d (%s)", next,
+                DbgTrace_CharaName(static_cast<int>(characters().npcs[next].model.chara_id)));
     }
 }
 
 void toggle_loop() {
-    if (g_DebugAnimPlaying) {
-        g_DebugAnimPlaying = 0;
-        SH_DBG_ECHO("[DEBUG] P: play stopped (KF %d)", g_DebugAnimKf);
+    if (g_animInspectLooping) {
+        g_animInspectLooping = 0;
+        SH_ECHO("Inspector: loop stopped at keyframe %d", g_animInspectKeyframe);
         return;
     }
     const ClipRecord* table = HARRY_BASE_ANIM_INFOS;
     int count = kHarryAnimCount;
-    if (g_DebugViewNpcSlot >= 0 && g_DebugViewNpcSlot < sh::entities::kNpcSlotCount) {
-        const sh::entities::CharacterRecord& npc = characters().npcs[g_DebugViewNpcSlot];
+    if (g_animInspectSlot >= 0 && g_animInspectSlot < sh::entities::kNpcSlotCount) {
+        const sh::entities::CharacterRecord& npc = characters().npcs[g_animInspectSlot];
         table = npc.model.chara_id != kCharaNone ? static_cast<const ClipRecord*>(npc.model.anim.clip_table) : nullptr;
         count = kNpcAnimCountMax;
     }
@@ -160,7 +156,7 @@ void toggle_loop() {
         if (table[i].playback == nullptr || start < 0 || end <= start || end >= kLoopKeyframeMax) {
             continue;
         }
-        if (g_DebugAnimKf >= start && g_DebugAnimKf <= end) {
+        if (g_animInspectKeyframe >= start && g_animInspectKeyframe <= end) {
             lo = start;
             hi = end;
             rate = table[i].variable_duration ? kDefaultLoopRate : table[i].duration.constant;
@@ -168,30 +164,30 @@ void toggle_loop() {
         }
     }
     if (lo < 0) {
-        SH_DBG_ECHO("[DEBUG] P: no loopable anim contains KF %d", g_DebugAnimKf);
+        SH_ECHO("Inspector: keyframe %d is in no clip that can loop", g_animInspectKeyframe);
         return;
     }
-    g_DebugAnimKfStart = lo;
-    g_DebugAnimKfEnd = hi;
-    g_DebugAnimRate = rate;
-    g_DebugAnimPlayGen++;
-    g_DebugAnimPlaying = 1;
-    SH_DBG_ECHO("[DEBUG] P: play loop [%d..%d] rate=%d", lo, hi, (int)rate);
+    g_animInspectLoopStart = lo;
+    g_animInspectLoopEnd = hi;
+    g_animInspectLoopRate = rate;
+    g_animInspectLoopGeneration++;
+    g_animInspectLooping = 1;
+    SH_ECHO("Inspector: looping keyframes %d..%d at %.1f a second", lo, hi, rate / 4096.0);
 }
 
-// In first person the eye is the baseline plus live head sway; logging the baseline (which the numpad edits) is
-// what converges when pasted. Otherwise the camera's offset in Harry's frame.
+// In first person the eye's resting offset (the head sway comes on top), which fps_head_x/y/z of config.cfg hold;
+// with any other camera the camera's place in Harry's own frame (x to his right, z ahead), to set a view from.
 void log_eye_offset() {
-    if (sh::input::camera_styles().first_person() && !g_DebugCamEnabled) {
-        SH_DBG_ECHO("[FPSCAM] g_PcFpsOffset = { %d, %d, %d }  (baseline; paste to bake)", (int)g_PcFpsOffset.x,
-                    (int)g_PcFpsOffset.y, (int)g_PcFpsOffset.z);
+    if (sh::input::camera_styles().first_person() && !g_freeCameraOn) {
+        SH_ECHO("First-person eye rests at %d %d %d (fps_head_x/y/z)", (int)g_firstPersonEyeOffset.x,
+                (int)g_firstPersonEyeOffset.y, (int)g_firstPersonEyeOffset.z);
         return;
     }
     const sh::entities::CharacterRecord& harry = characters().player;
-    Vec3 cam = g_PcCamAppliedPos;
-    if (g_DebugCamEnabled) {
+    Vec3 cam = g_cameraAppliedPosition;
+    if (g_freeCameraOn) {
         std::int32_t free_cam[3];
-        Pc_FreeCam_Position(free_cam);
+        sh::devtools::free_camera_position(free_cam);
         cam = {free_cam[0], free_cam[1], free_cam[2]};
     }
     const std::int32_t dx = cam.x - harry.position.x;
@@ -201,9 +197,8 @@ void log_eye_offset() {
     const std::int32_t c = gs::cos_q12(harry.rotation.y);
     const auto local_x = static_cast<std::int32_t>(((std::int64_t)dx * c - (std::int64_t)dz * s) >> 12);
     const auto local_z = static_cast<std::int32_t>(((std::int64_t)dx * s + (std::int64_t)dz * c) >> 12);
-    SH_DBG_ECHO("[FPSCAM] cam=(%d,%d,%d) harry=(%d,%d,%d) bodyYaw=%d  -> LOCAL OFFSET { %d, %d, %d }", cam.x, cam.y,
-                cam.z, harry.position.x, harry.position.y, harry.position.z, (int)harry.rotation.y, local_x, dy,
-                local_z);
+    SH_ECHO("Camera seen from Harry: %d %d %d (right, down, ahead; Harry at %d %d %d facing %d)", local_x, dy, local_z,
+            harry.position.x, harry.position.y, harry.position.z, (int)harry.rotation.y);
 }
 
 // The height Harry had when he entered the room is the last known good floor: a mid-fall frame can also show a zero
@@ -235,49 +230,57 @@ void rescue_fall() {
     const std::int32_t c = gs::cos_q12(facing);
     // Where he landed, with the ground under it.
     const gs::GroundSample ground = gs::ground_sample(p.x, p.z);
-    SH_DBG("HARRY FALL POSITION mapId=%d roomIdx=%d pos=(%ld,%ld,%ld) yaw=%d groundH=%ld slopeX=%d slopeZ=%d "
-           "validPts=%d voidCell=%d",
-           (int)save_record().map, (int)save_record().room, (long)p.x, (long)p.y, (long)p.z, (int)facing,
-           (long)ground.height, ground.tilt_x, ground.tilt_z, ground.type, (int)(ground.height == kVoidCellHeight));
+    SH_LOG_INFO(GAME,
+                "fall rescue: Harry lay at map %d room %d, %ld %ld %ld facing %d; ground %ld slope %d %d, "
+                "ground type %d, no ground %d",
+                (int)save_record().map, (int)save_record().room, (long)p.x, (long)p.y, (long)p.z, (int)facing,
+                (long)ground.height, ground.tilt_x, ground.tilt_z, ground.type,
+                (int)(ground.height == kVoidCellHeight));
     p.y = s_rescue.safe_y;
     harry.fall_speed = 0;
     p.x -= static_cast<std::int32_t>((std::int64_t)s * kRescuePush >> 12);
     p.z -= static_cast<std::int32_t>((std::int64_t)c * kRescuePush >> 12);
 }
 
+bool game_running() { return session().game.game_state == static_cast<std::int32_t>(gs::GameState::InGame); }
+
+using sh::input::DevAction;
+
 dt::DevKeys& keys() {
     static dt::DevKeys k = [] {
         dt::DevKeys d;
-        d.bind({SDL_SCANCODE_KP_MULTIPLY}, false, {}, [](const dt::KeyEvent& ev) {
-            if (ev.fire) Pc_FreeCam_Set(!g_DebugCamEnabled);
+        const auto action = [](DevAction a) { return std::vector<int>{static_cast<int>(a)}; };
+        d.bind(action(DevAction::FreeCameraToggle), false, {}, [](const dt::KeyEvent& ev) {
+            if (ev.fire) sh::devtools::set_free_camera(!sh::devtools::free_camera_on());
         });
-        d.bind({SDL_SCANCODE_COMMA}, true, inspector, [](const dt::KeyEvent& ev) { scrub(ev, -1); });
-        d.bind({SDL_SCANCODE_PERIOD}, true, inspector, [](const dt::KeyEvent& ev) {
+        d.bind(action(DevAction::AnimStepBack), true, inspector, [](const dt::KeyEvent& ev) { scrub(ev, -1); });
+        d.bind(action(DevAction::AnimStepForward), true, inspector, [](const dt::KeyEvent& ev) {
             scrub(ev, 1);
             if (echo_keyframe) {
-                SH_DBG_ECHO("[DEBUG] KF %d", g_DebugAnimKf);
+                SH_ECHO("Inspector: keyframe %d", g_animInspectKeyframe);
                 echo_keyframe = false;
             }
         });
-        d.bind({SDL_SCANCODE_SLASH}, false, inspector, [](const dt::KeyEvent& ev) {
+        d.bind(action(DevAction::AnimNextClip), false, inspector, [](const dt::KeyEvent& ev) {
             if (ev.fire) next_anim_start();
         });
-        d.bind({SDL_SCANCODE_N}, false, inspector, [](const dt::KeyEvent& ev) {
+        d.bind(action(DevAction::AnimNextFigure), false, inspector, [](const dt::KeyEvent& ev) {
             if (ev.fire) next_viewed_character();
         });
-        d.bind({SDL_SCANCODE_P}, false, inspector, [](const dt::KeyEvent& ev) {
+        d.bind(action(DevAction::AnimLoop), false, inspector, [](const dt::KeyEvent& ev) {
             if (ev.fire) toggle_loop();
         });
-        d.bind({SDL_SCANCODE_L}, false, {}, [](const dt::KeyEvent& ev) {
+        d.bind(action(DevAction::LogCameraOffset), false, {}, [](const dt::KeyEvent& ev) {
             if (ev.fire) log_eye_offset();
         });
-        // The first-person eye tuner owns Numpad 3 while that camera is on.
-        d.bind({SDL_SCANCODE_KP_3}, false,
-               [] { return session().game.game_state == static_cast<std::int32_t>(gs::GameState::InGame); },
-               [](const dt::KeyEvent& ev) {
-                   track_room();
-                   if (ev.fire && s_rescue.have_safe_y && !sh::input::camera_styles().first_person()) rescue_fall();
-               });
+        d.bind(action(DevAction::LogPosition), false, game_running, [](const dt::KeyEvent& ev) {
+            if (ev.fire) sh::app::view::log_player_position(sh::devtools::free_camera_on());
+        });
+        // The room is followed every frame in game, so the rescue knows the floor Harry entered on.
+        d.bind(action(DevAction::FallRescue), false, game_running, [](const dt::KeyEvent& ev) {
+            track_room();
+            if (ev.fire && s_rescue.have_safe_y && !sh::input::camera_styles().first_person()) rescue_fall();
+        });
         return d;
     }();
     return k;
@@ -286,6 +289,6 @@ dt::DevKeys& keys() {
 }  // namespace
 
 extern "C" void Pc_DevKeys_Update(void) {
-    const unsigned char* ks = g_sdlKeyboardState;
-    keys().update([ks](int key) { return ks[key] != 0; }, SDL_GetTicks());
+    keys().update([](int action) { return sh::input::dev_bindings().held(static_cast<DevAction>(action)); },
+                  SDL_GetTicks());
 }

@@ -50,7 +50,7 @@ float wide_2d_factor() {
 }  // namespace
 
 bool MousePointer::enabled() const {
-    if (!g_PcConfig.mouseCursor) {
+    if (!sh::config::settings().mouseCursor) {
         return false;
     }
     // A captured mouse has no position, and the console has its own pointer and selection: nothing may reach
@@ -58,7 +58,7 @@ bool MousePointer::enabled() const {
     if (g_window != nullptr && SDL_GetWindowRelativeMouseMode(g_window)) {
         return false;
     }
-    return Pc_ConsoleIsOpen() == 0;
+    return ShConsole_IsOpen() == 0;
 }
 
 void MousePointer::poll_touchpad() {

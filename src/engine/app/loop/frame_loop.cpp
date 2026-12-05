@@ -3,6 +3,7 @@
 // The game's frame loop services (frame_loop.h): the console timing of the game and its answers to the loop
 // classes' questions (who is in control, is a scene playing, is the game held by an overlay) read from the session.
 
+#include "engine/devtools/free_camera_api.h"
 #include "engine/app/loop/frame_loop.h"
 
 #include <algorithm>
@@ -41,15 +42,14 @@
 #include "input/mouse_pointer.h"
 
 extern "C" {
-const char* PcPort_GetGameDataPath(void);
+const char* ShGameData_Path(void);
 void Pc_DebugMenu_Close(void);
-void Pc_FreeCam_Set(int on);
-extern int g_PcFastForward;
-extern int g_DebugUnlockFps;
-extern int g_DebugCamEnabled;
-extern int g_PcFmvClockDiscard;
-extern int g_PcConsoleInputActive;
-extern int g_PcConsoleSwallowInput;
+extern int g_turboOn;
+extern int g_frameRateUnlocked;
+extern int g_freeCameraOn;
+extern int g_movieClockDiscard;
+extern int g_consoleTyping;
+extern int g_consoleHoldsInput;
 extern int g_PcDebugMenuActive;
 extern const unsigned char* g_sdlKeyboardState;
 }
@@ -103,10 +103,10 @@ bool scene_playing() {
 
 bool player_in_control() { return state_is(gs::GameState::InGame) && sys_is(gs::SysState::Gameplay); }
 
-// The console, the quick options or the editor hold the game, unless a pause or a map message already holds it.
+// The console, the debug menu or the editor hold the game, unless a pause or a map message already holds it.
 bool held_by_overlay() {
     const sh::devtools::ToolMode& tool = sh::devtools::tool_mode();
-    return (g_PcConsoleInputActive || g_PcDebugMenuActive || (tool.active && tool.run_frames == 0)) &&
+    return (g_consoleTyping || g_PcDebugMenuActive || (tool.active && tool.run_frames == 0)) &&
            !session().music_status(sh::game::music_status::kPause) && !session().system.flow.message_shown;
 }
 
@@ -148,7 +148,7 @@ public:
 // A phone presents FIFO on a display asked to run at the frame cap (engine/platform/display_rate.h).
 bool display_paces_frames() {
 #ifdef __ANDROID__
-    return g_PcConfig.vsync != 0;
+    return sh::config::settings().vsync != 0;
 #else
     return false;
 #endif
@@ -163,7 +163,7 @@ FramePacer& pacer() {
 // rate cap instead of one vertical blank a frame. The inventory spins live item models on gameplay timing and is
 // left out; cursor puzzles scale their cursor by the step.
 bool screen_unlocked() {
-    if (!g_PcConfig.menuFpsUnlock) {
+    if (!sh::config::settings().menuFpsUnlock) {
         return false;
     }
     if (state_is(gs::GameState::MainMenu) || state_is(gs::GameState::OptionScreen) ||
@@ -193,7 +193,7 @@ const sh::gameflow::SoftResetRules& reset_rules() {
             PcPaths_ExeFile(mods, sizeof(mods), "mods");
             std::string err;
             sh::gameflow::SoftResetRules loaded = sh::gameflow::load_config<sh::gameflow::SoftResetRules>(
-                PcPort_GetGameDataPath(), mods, "soft_reset.json", &err);
+                ShGameData_Path(), mods, "soft_reset.json", &err);
             if (!err.empty()) {
                 SH_ERR("[WARMRESET] config/soft_reset.json: %s (built-in rules)", err.c_str());
             }
@@ -290,9 +290,11 @@ void write_back(sh::game::PadState& c, const PadState& s) {
 
 FpsChoice fps_choice(bool menu) {
     FpsChoice fps;
-    fps.locked_refresh = (g_PcConfig.vsync != 0 && g_PcConfig.refreshRate > 0) ? g_PcConfig.refreshRate : 0;
-    fps.uncapped = g_DebugUnlockFps || g_PcConfig.fpsCap == 0;
-    fps.cap = g_PcConfig.fpsCap;
+    fps.locked_refresh = (sh::config::settings().vsync != 0 && sh::config::settings().refreshRate > 0)
+                             ? sh::config::settings().refreshRate
+                             : 0;
+    fps.uncapped = g_frameRateUnlocked || sh::config::settings().fpsCap == 0;
+    fps.cap = sh::config::settings().fpsCap;
     fps.menu = menu;
     fps.display_paced = display_paces_frames();
     return fps;
@@ -312,7 +314,7 @@ void pace_demo_frame() {
     // fast-forward run the recorded frames one after another.
     s_demo_between = state_is(gs::GameState::InGame) &&
                      (target <= 0 || target * demo_frame_blanks() > kVBlanksPerSecond) &&
-                     !sh::timing::virtual_time::active() && !g_skipSwapInterval && !g_PcFastForward;
+                     !sh::timing::virtual_time::active() && !g_skipSwapInterval && !g_turboOn;
     s_free_rate = s_demo_between;
     s_usual_vblanks = 0;
     if (!s_demo_between) {
@@ -335,7 +337,7 @@ void pace_frame() {
     const bool event_scene = state_is(gs::GameState::InGame) && sys_is(gs::SysState::EventCallback) &&
                              (target <= 0 || target > kVBlanksPerSecond) && !sh::timing::virtual_time::active();
     if (!sys_is(gs::SysState::Gameplay) && !unlocked && !event_scene) {
-        frame_vblanks() = pacer().fixed_frame(host, g_PcFastForward != 0);
+        frame_vblanks() = pacer().fixed_frame(host, g_turboOn != 0);
         s_free_rate = false;
         s_usual_vblanks = 0;
         return;
@@ -389,7 +391,7 @@ void clock_commit() {
     // others before the next present). Replays run on the virtual clock, whose frames keep their recorded steps.
     s_updates_owed = 0;
     if (!demo && !held && s_usual_vblanks > 0 && player_in_control() && !scene_playing() &&
-        !sh::timing::virtual_time::active() && !g_skipSwapInterval && !g_PcFastForward &&
+        !sh::timing::virtual_time::active() && !g_skipSwapInterval && !g_turboOn &&
         frame_uncapped_vblanks() > s_usual_vblanks) {
         const UpdatePlan plan = plan_updates(frame_uncapped_vblanks(), s_usual_vblanks, kMadeUpVBlanks);
         s_updates_owed = plan.updates - 1;
@@ -403,12 +405,12 @@ void clock_commit() {
     if (!demo) {
         CatchUpInput in;
         in.wall_clock = sh::timing::wall_clock_q12();
-        in.wall_clock_step = g_skipSwapInterval || g_PcFastForward;
+        in.wall_clock_step = g_skipSwapInterval || g_turboOn;
         in.scene_playing = scene_playing();
         in.frozen = held;
-        in.forget_debt = g_PcFmvClockDiscard != 0;
+        in.forget_debt = g_movieClockDiscard != 0;
         in.free_rate = frame_rate_free();
-        g_PcFmvClockDiscard = 0;
+        g_movieClockDiscard = 0;
         // Voices hold with the game clock, or a line runs ahead of the held scene.
         sh::audio::voice_lines().hold(held);
         step = clock().catch_up(step, in);
@@ -450,18 +452,21 @@ void profile_sample() {
     const ProfileSample s = s_profiler.sample(now_ms(), frame_uncapped_vblanks());
     if (s.slow) {
         const auto& p = s.slow->phase_ms;
-        SH_DBG("[SLOWFRAME] total=%ums present=%u tail=%u top=%u update=%u fsq=%u sync=%u | gameState=%d sysState=%d",
-               (unsigned)s.slow->total_ms, (unsigned)p[kPresent], (unsigned)p[kTail], (unsigned)p[kTopOfFrame],
-               (unsigned)p[kUpdate], (unsigned)p[kFiles], (unsigned)p[kSync], game_state(), sys_state());
+        SH_LOG_DEBUG(RENDER,
+                     "slow frame: %u ms (present %u, tail %u, top %u, update %u, files %u, sync %u) in game state %d, "
+                     "system state %d",
+                     (unsigned)s.slow->total_ms, (unsigned)p[kPresent], (unsigned)p[kTail], (unsigned)p[kTopOfFrame],
+                     (unsigned)p[kUpdate], (unsigned)p[kFiles], (unsigned)p[kSync], game_state(), sys_state());
     }
     if (s.window) {
         const ProfileWindow& w = *s.window;
-        SH_DBG("[PERF] avg=%.1fms (%.1f fps) worst=%lums vblanks/frame=%.2f over %lu frames", w.average_ms, w.fps,
-               (unsigned long)w.worst_ms, w.vblanks_per_frame, (unsigned long)w.frames);
+        SH_LOG_DEBUG(RENDER, "frame time %.1f ms (%.1f fps), longest %lu ms, %.2f vertical blanks a frame, %lu frames",
+                     w.average_ms, w.fps, (unsigned long)w.worst_ms, w.vblanks_per_frame, (unsigned long)w.frames);
         if (w.has_phases) {
-            SH_DBG("[PERF]   per frame: present=%.1f tail=%.1f top=%.1f update=%.1f fsq=%.1f sync=%.1f ms | mapIdx %d",
-                   w.phase_ms[kPresent], w.phase_ms[kTail], w.phase_ms[kTopOfFrame], w.phase_ms[kUpdate],
-                   w.phase_ms[kFiles], w.phase_ms[kSync], gs::save_active() ? gs::save_map_index() : -1);
+            SH_LOG_DEBUG(RENDER,
+                         "  of it present %.1f, tail %.1f, top %.1f, update %.1f, files %.1f, sync %.1f ms; map %d",
+                         w.phase_ms[kPresent], w.phase_ms[kTail], w.phase_ms[kTopOfFrame], w.phase_ms[kUpdate],
+                         w.phase_ms[kFiles], w.phase_ms[kSync], gs::save_active() ? gs::save_map_index() : -1);
         }
     }
 }
@@ -494,9 +499,11 @@ bool warm_reset_due() {
         return false;
     }
     // One line per reset: a reset nobody asked for drops the player to the title mid-game.
-    SH_DBG("[WARMRESET] cause=%s held=0x%04X timer=%d sysFlags=0x%X gameState=%d sysState=%d", cause,
-           (unsigned int)(s.game.pads[0].held & 0xFFFF), (int)reset_hold_vblanks(),
-           (unsigned int)s.system.process.sys_flags, game_state(), sys_state());
+    SH_LOG_DEBUG(
+        GAME,
+        "back to the title (%s): buttons 0x%04X, hold timer %d, system flags 0x%X, game state %d, system state %d",
+        cause, (unsigned int)(s.game.pads[0].held & 0xFFFF), (int)reset_hold_vblanks(),
+        (unsigned int)s.system.process.sys_flags, game_state(), sys_state());
     return true;
 }
 
@@ -542,26 +549,22 @@ void input_gate_after_pad() {
         Pc_DebugMenu_Close();
     }
     // A load (title, load screens, map load) ends the free camera; its own off path runs in game only.
-    if (g_DebugCamEnabled &&
-        (state_is(gs::GameState::MainMenu) || state_is(gs::GameState::LoadSavegameScreen) ||
-         state_is(gs::GameState::MainLoadScreen) || state_is(gs::GameState::AutoLoadSavegame) ||
-         state_is(gs::GameState::LoadMapScreen))) {
-        Pc_FreeCam_Set(0);
+    if (g_freeCameraOn && (state_is(gs::GameState::MainMenu) || state_is(gs::GameState::LoadSavegameScreen) ||
+                           state_is(gs::GameState::MainLoadScreen) || state_is(gs::GameState::AutoLoadSavegame) ||
+                           state_is(gs::GameState::LoadMapScreen))) {
+        sh::devtools::set_free_camera(false);
     }
-    if (g_DebugCamEnabled && !g_PcDebugMenuActive) {
+    if (g_freeCameraOn && !g_PcDebugMenuActive) {
         PadState s = state_of(c);
         InputGate::free_camera_take(s);
         write_back(c, s);
     }
-    if (g_PcConsoleInputActive || g_PcConsoleSwallowInput) {
+    if (g_consoleTyping || g_consoleHoldsInput) {
         const unsigned char* ks = g_sdlKeyboardState;
         const bool keys_down = ks == nullptr || ks[SDL_SCANCODE_RETURN] || ks[SDL_SCANCODE_GRAVE];
         PadState s = state_of(c);
-        g_PcConsoleSwallowInput =
-            InputGate::console_take(s, g_PcConsoleInputActive != 0, g_PcConsoleSwallowInput != 0, keys_down,
-                                    kButtonStart)
-                ? 1
-                : 0;
+        g_consoleHoldsInput =
+            InputGate::console_take(s, g_consoleTyping != 0, g_consoleHoldsInput != 0, keys_down, kButtonStart) ? 1 : 0;
         write_back(c, s);
     }
 }

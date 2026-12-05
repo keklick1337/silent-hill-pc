@@ -43,9 +43,9 @@
 #include "audio/voice/voice_line_player.h"
 #include "engine/mods/data_reload.h"
 
-extern "C" const char* PcPort_GetGameDataPath(void);
+extern "C" const char* ShGameData_Path(void);
 extern "C" int TitleMenu_PickOptions(void);
-extern unsigned char g_PcTrustedBloodColor;
+extern unsigned char g_chosenBloodColor;
 
 namespace {
 
@@ -80,7 +80,7 @@ std::optional<Layout> load_layout(Loader loader, const char* what)
     char mods[1024];
     PcPaths_ExeFile(mods, sizeof(mods), "mods");
     std::string source;
-    sh::Result<Layout> layout = loader(PcPort_GetGameDataPath(), mods, &source);
+    sh::Result<Layout> layout = loader(ShGameData_Path(), mods, &source);
     if (!layout) {
         SH_ERR("[MENU] %s - %s", layout.error().c_str(), what);
         return std::nullopt;
@@ -329,7 +329,7 @@ public:
         const sh::game::Settings& c = game_settings();
         if (n == "vibration") return c.vibration;
         if (n == "auto_load") return c.auto_load;
-        if (n == "speaker_layout") return g_PcConfig.audioOutput;
+        if (n == "speaker_layout") return sh::config::settings().audioOutput;
         if (n == "weapon_control") return c.weapon_control_press;
         if (n == "blood_color") return c.blood_color;
         if (n == "view_control") return c.view_reverse;
@@ -350,8 +350,8 @@ public:
             c.auto_load = static_cast<std::int8_t>(v);
         } else if (n == "speaker_layout") {
             // The layout is the PC's output; the game's own mix stays stereo so surround layouts keep their image.
-            g_PcConfig.audioOutput = v;
-            PcConfig_SaveKeyValue("audio_output", kSpeakerIds[v]);
+            sh::config::settings().audioOutput = v;
+            sh::config::save_value("audio_output", kSpeakerIds[v]);
             c.mono = 0;
             gs::sound_command(kSoundStereo);
         } else if (n == "weapon_control") {
@@ -359,7 +359,7 @@ public:
         } else if (n == "blood_color") {
             c.blood_color = static_cast<std::uint8_t>(v);
             // Kept so the effect textures can restore it after a map overwrote it.
-            g_PcTrustedBloodColor = c.blood_color;
+            g_chosenBloodColor = c.blood_color;
         } else if (n == "view_control") {
             c.view_reverse = static_cast<std::int8_t>(v);
         } else if (n == "retreat_turn") {
@@ -407,7 +407,7 @@ public:
             c.sfx_volume = static_cast<std::uint8_t>(v);
         } else if (n == "voice_volume") {
             if (v != voice_volume()) {
-                PcConfig_ApplyXaVolume(static_cast<float>(v) / static_cast<float>(kVolumeMax));
+                sh::config::apply_xa_volume(static_cast<float>(v) / static_cast<float>(kVolumeMax));
             }
         } else {
             warn_setting(n);
@@ -586,7 +586,7 @@ public:
     {
         return sh::i18n::ui_text_filled("{n} rows", "{n}", count.c_str());
     }
-    void echo(const std::string& text) override { SH_DBG_ECHO("%s", text.c_str()); }
+    void echo(const std::string& text) override { SH_ECHO("%s", text.c_str()); }
     void log_view_change(const std::string& key, const std::string& text) override
     {
         settings::log_view_change(key, text);
@@ -698,9 +698,9 @@ struct OutputSetting {
 const OutputSetting* output_setting(const std::string& name)
 {
     static const OutputSetting kSettings[] = {
-        {"brightness", &g_PcConfig.brightness, &sh::render::graphics().brightness},
-        {"contrast", &g_PcConfig.contrast, &sh::render::graphics().contrast},
-        {"saturation", &g_PcConfig.saturation, &sh::render::graphics().saturation},
+        {"brightness", &sh::config::settings().brightness, &sh::render::graphics().brightness},
+        {"contrast", &sh::config::settings().contrast, &sh::render::graphics().contrast},
+        {"saturation", &sh::config::settings().saturation, &sh::render::graphics().saturation},
     };
     for (const OutputSetting& s : kSettings) {
         if (name == s.name) {
@@ -763,7 +763,7 @@ public:
         *s->live = value;
         char text[16];
         std::snprintf(text, sizeof(text), "%.3f", value);
-        PcConfig_SaveKeyValue(s->name, text);
+        sh::config::save_value(s->name, text);
     }
     // The original game's brightness level lives in its settings block (saved with it).
     std::int32_t level(const std::string&) override { return game_settings().brightness; }
@@ -1199,8 +1199,7 @@ int Pc_Options_OpenFromConsole(const char* page)
 }
 
 /* Every listed setting back to its default, except the resolution, window mode and map. */
-void Pc_Options_ResetToDefaults(void)
-{
+void ShOptions_ResetToDefaults(void) {
     if (sc::SettingsModel* p = settings_model()) {
         p->reset_all(s_host);
     }

@@ -41,87 +41,93 @@ struct FloatSetting {
 };
 
 const IntSetting kInts[] = {
-    {"fullscreen", &g_PcConfig.fullscreen, nullptr, false, Apply::Window},
-    {"vsync", &g_PcConfig.vsync, nullptr, false, Apply::Vsync},
-    {"texture_filter", &g_PcConfig.legacyDitherFilter, nullptr, false, Apply::Filter},
-    {"use_pgxp", &g_PcConfig.usePgxp, &sh::render::precise().enabled, true, Apply::None},
+    {"fullscreen", &sh::config::settings().fullscreen, nullptr, false, Apply::Window},
+    {"vsync", &sh::config::settings().vsync, nullptr, false, Apply::Vsync},
+    {"texture_filter", &sh::config::settings().legacyDitherFilter, nullptr, false, Apply::Filter},
+    {"use_pgxp", &sh::config::settings().usePgxp, &sh::render::precise().enabled, true, Apply::None},
     // The scene target is rebuilt with the new sample count on the next frame.
-    {"msaa", &g_PcConfig.msaaSamples, &sh::render::graphics().msaa_samples, false, Apply::None},
-    {"post_process", &g_PcConfig.postProcess, &sh::render::graphics().post_process, true, Apply::None},
-    {"tonemap", &g_PcConfig.tonemap, &sh::render::graphics().tonemap, true, Apply::None},
-    {"flashlight_mode", &g_PcConfig.flashlightMode, nullptr, false, Apply::Flashlight},
-    {"culling", &g_PcConfig.culling, nullptr, false, Apply::None},
-    {"fps_cap", &g_PcConfig.fpsCap, nullptr, false, Apply::None},
-    {"weather_sim_hz", &g_PcConfig.weatherSimHz, nullptr, false, Apply::None},
-    {"control_2d", &g_PcConfig.control2d, nullptr, false, Apply::None},
-    {"invert_mouse_y", &g_PcConfig.invertMouseY, nullptr, false, Apply::None},
-    {"invert_controller_y", &g_PcConfig.invertControllerY, nullptr, false, Apply::None},
-    {"bullet_decals", &g_PcConfig.bulletDecals, nullptr, false, Apply::None},
-    {"extra_lights", &g_PcConfig.extraLights, &sh::render::graphics().extra_lights, false, Apply::None},
-    {"ambient_occlusion", &g_PcConfig.ambientOcclusion, &sh::render::atmosphere().ambient_occlusion, false,
+    {"msaa", &sh::config::settings().msaaSamples, &sh::render::graphics().msaa_samples, false, Apply::None},
+    {"post_process", &sh::config::settings().postProcess, &sh::render::graphics().post_process, true, Apply::None},
+    {"tonemap", &sh::config::settings().tonemap, &sh::render::graphics().tonemap, true, Apply::None},
+    {"flashlight_mode", &sh::config::settings().flashlightMode, nullptr, false, Apply::Flashlight},
+    {"culling", &sh::config::settings().culling, nullptr, false, Apply::None},
+    {"fps_cap", &sh::config::settings().fpsCap, nullptr, false, Apply::None},
+    {"weather_sim_hz", &sh::config::settings().weatherSimHz, nullptr, false, Apply::None},
+    {"control_2d", &sh::config::settings().control2d, nullptr, false, Apply::None},
+    {"invert_mouse_y", &sh::config::settings().invertMouseY, nullptr, false, Apply::None},
+    {"invert_controller_y", &sh::config::settings().invertControllerY, nullptr, false, Apply::None},
+    {"bullet_decals", &sh::config::settings().bulletDecals, nullptr, false, Apply::None},
+    {"extra_lights", &sh::config::settings().extraLights, &sh::render::graphics().extra_lights, false, Apply::None},
+    {"ambient_occlusion", &sh::config::settings().ambientOcclusion, &sh::render::atmosphere().ambient_occlusion, false,
      Apply::None},
-    {"volumetric_fog", &g_PcConfig.volumetricFog, &sh::render::atmosphere().volumetric_fog, false, Apply::None},
-    {"map_lights", &g_PcConfig.mapLights, &sh::render::atmosphere().map_lights, false, Apply::None},
-    {"sun_shadows", &g_PcConfig.sunShadows, &sh::render::atmosphere().sun_shadows, false, Apply::None},
-    {"god_rays", &g_PcConfig.godRays, &sh::render::atmosphere().god_rays, false, Apply::None},
-    {"particle_shadows", &g_PcConfig.particleShadows, &sh::render::atmosphere().particle_shadows, false, Apply::None},
-    {"aim_assist", &g_PcConfig.aimAssist, nullptr, false, Apply::None},
-    {"tps_ots_aim", &g_PcConfig.tpsOtsAim, nullptr, false, Apply::None},
-    {"modding_tools", &g_PcConfig.moddingTools, nullptr, false, Apply::None},
-    {"tps_camera_collision", &g_PcConfig.tpsCameraCollision, nullptr, false, Apply::None},
-    {"low_health_glow", &g_PcConfig.lowHealthGlow, nullptr, false, Apply::None},
-    {"crosshair", &g_PcConfig.crosshair, nullptr, false, Apply::None},
-    {"shadow_resolution", &g_PcConfig.shadowMapSize, &sh::render::flashlight().shadow_map_size, false, Apply::None},
-    {"shadow_filter", &g_PcConfig.shadowFilter, &sh::render::flashlight().shadow_filter, false, Apply::None},
-    {"tps_rest_x", &g_PcConfig.tpsRestX, nullptr, false, Apply::None},
-    {"tps_rest_y", &g_PcConfig.tpsRestY, nullptr, false, Apply::None},
-    {"tps_aim_x", &g_PcConfig.tpsAimX, nullptr, false, Apply::None},
-    {"tps_aim_y", &g_PcConfig.tpsAimY, nullptr, false, Apply::None},
+    {"volumetric_fog", &sh::config::settings().volumetricFog, &sh::render::atmosphere().volumetric_fog, false,
+     Apply::None},
+    {"map_lights", &sh::config::settings().mapLights, &sh::render::atmosphere().map_lights, false, Apply::None},
+    {"sun_shadows", &sh::config::settings().sunShadows, &sh::render::atmosphere().sun_shadows, false, Apply::None},
+    {"god_rays", &sh::config::settings().godRays, &sh::render::atmosphere().god_rays, false, Apply::None},
+    {"particle_shadows", &sh::config::settings().particleShadows, &sh::render::atmosphere().particle_shadows, false,
+     Apply::None},
+    {"aim_assist", &sh::config::settings().aimAssist, nullptr, false, Apply::None},
+    {"tps_ots_aim", &sh::config::settings().tpsOtsAim, nullptr, false, Apply::None},
+    {"modding_tools", &sh::config::settings().moddingTools, nullptr, false, Apply::None},
+    {"tps_camera_collision", &sh::config::settings().tpsCameraCollision, nullptr, false, Apply::None},
+    {"low_health_glow", &sh::config::settings().lowHealthGlow, nullptr, false, Apply::None},
+    {"crosshair", &sh::config::settings().crosshair, nullptr, false, Apply::None},
+    {"shadow_resolution", &sh::config::settings().shadowMapSize, &sh::render::flashlight().shadow_map_size, false,
+     Apply::None},
+    {"shadow_filter", &sh::config::settings().shadowFilter, &sh::render::flashlight().shadow_filter, false,
+     Apply::None},
+    {"tps_rest_x", &sh::config::settings().tpsRestX, nullptr, false, Apply::None},
+    {"tps_rest_y", &sh::config::settings().tpsRestY, nullptr, false, Apply::None},
+    {"tps_aim_x", &sh::config::settings().tpsAimX, nullptr, false, Apply::None},
+    {"tps_aim_y", &sh::config::settings().tpsAimY, nullptr, false, Apply::None},
     // The camera's live eye offset follows the stored one.
-    {"fps_head_x", &g_PcConfig.fpsHeadX, nullptr, false, Apply::FpsHead, 0},
-    {"fps_head_y", &g_PcConfig.fpsHeadY, nullptr, false, Apply::FpsHead, 1},
-    {"fps_head_z", &g_PcConfig.fpsHeadZ, nullptr, false, Apply::FpsHead, 2},
-    {"dream_blur", &g_PcConfig.dreamBlur, &sh::render::graphics().dream_feedback, false, Apply::None},
-    {"disable_dpad_movement", &g_PcConfig.disableDpadMovement, nullptr, false, Apply::None},
-    {"crosshair_style", &g_PcConfig.crosshairStyle, nullptr, false, Apply::None},
-    {"cutscene_line_gap_ms", &g_PcConfig.cutsceneLineGapMs, nullptr, false, Apply::None},
-    {"crosshair_hide_melee", &g_PcConfig.crosshairHideMelee, nullptr, false, Apply::None},
-    {"auto_reload", &g_PcConfig.autoReload, nullptr, false, Apply::None},
-    {"aim_resume_after_inventory", &g_PcConfig.aimResumeAfterInventory, nullptr, false, Apply::None},
-    {"audio_output", &g_PcConfig.audioOutput, nullptr, false, Apply::None},
-    {"display_aspect", &g_PcConfig.aspectRaw, &sh::render::picture().aspect_raw, false, Apply::None},
+    {"fps_head_x", &sh::config::settings().fpsHeadX, nullptr, false, Apply::FpsHead, 0},
+    {"fps_head_y", &sh::config::settings().fpsHeadY, nullptr, false, Apply::FpsHead, 1},
+    {"fps_head_z", &sh::config::settings().fpsHeadZ, nullptr, false, Apply::FpsHead, 2},
+    {"dream_blur", &sh::config::settings().dreamBlur, &sh::render::graphics().dream_feedback, false, Apply::None},
+    {"disable_dpad_movement", &sh::config::settings().disableDpadMovement, nullptr, false, Apply::None},
+    {"crosshair_style", &sh::config::settings().crosshairStyle, nullptr, false, Apply::None},
+    {"cutscene_line_gap_ms", &sh::config::settings().cutsceneLineGapMs, nullptr, false, Apply::None},
+    {"crosshair_hide_melee", &sh::config::settings().crosshairHideMelee, nullptr, false, Apply::None},
+    {"auto_reload", &sh::config::settings().autoReload, nullptr, false, Apply::None},
+    {"aim_resume_after_inventory", &sh::config::settings().aimResumeAfterInventory, nullptr, false, Apply::None},
+    {"audio_output", &sh::config::settings().audioOutput, nullptr, false, Apply::None},
+    {"display_aspect", &sh::config::settings().aspectRaw, &sh::render::picture().aspect_raw, false, Apply::None},
     // The present pass reads the mode every frame, so it applies live.
-    {"widescreen_mode", &g_PcConfig.widescreenMode, &sh::render::picture().widescreen_mode, false, Apply::None},
+    {"widescreen_mode", &sh::config::settings().widescreenMode, &sh::render::picture().widescreen_mode, false,
+     Apply::None},
 };
 
 const FloatSetting kFloats[] = {
-    {"flashlight_intensity", &g_PcConfig.flashlightIntensity, &sh::render::flashlight().intensity},
-    {"flashlight_size", &g_PcConfig.flashlightSize, &sh::render::flashlight().size},
-    {"flashlight_intensity_fps", &g_PcConfig.flashlightIntensityFps, &sh::render::flashlight().intensity_fps},
-    {"flashlight_size_fps", &g_PcConfig.flashlightSizeFps, &sh::render::flashlight().size_fps},
-    {"fog_strength", &g_PcConfig.fogStrength, &sh::render::fog().strength},
-    {"ao_strength", &g_PcConfig.aoStrength, &sh::render::atmosphere().ao_strength},
-    {"fog_scatter", &g_PcConfig.fogScatter, &sh::render::atmosphere().fog_scatter},
-    {"fog_anisotropy", &g_PcConfig.fogAnisotropy, &sh::render::atmosphere().fog_anisotropy},
+    {"flashlight_intensity", &sh::config::settings().flashlightIntensity, &sh::render::flashlight().intensity},
+    {"flashlight_size", &sh::config::settings().flashlightSize, &sh::render::flashlight().size},
+    {"flashlight_intensity_fps", &sh::config::settings().flashlightIntensityFps,
+     &sh::render::flashlight().intensity_fps},
+    {"flashlight_size_fps", &sh::config::settings().flashlightSizeFps, &sh::render::flashlight().size_fps},
+    {"fog_strength", &sh::config::settings().fogStrength, &sh::render::fog().strength},
+    {"ao_strength", &sh::config::settings().aoStrength, &sh::render::atmosphere().ao_strength},
+    {"fog_scatter", &sh::config::settings().fogScatter, &sh::render::atmosphere().fog_scatter},
+    {"fog_anisotropy", &sh::config::settings().fogAnisotropy, &sh::render::atmosphere().fog_anisotropy},
     // The renderer resizes the scene target when the live copy changes.
-    {"render_scale", &g_PcConfig.renderScale, &sh::render::picture().render_scale},
-    {"fmv_volume", &g_PcConfig.fmvVolume, &sh::fmv::movie_sound().volume},
-    {"mouse_sensitivity", &g_PcConfig.mouseSensitivity, nullptr},
-    {"controller_sensitivity", &g_PcConfig.controllerSensitivity, nullptr},
-    {"fps_fov", &g_PcConfig.fpsFov, nullptr},
-    {"tps_fov", &g_PcConfig.tpsFov, nullptr},
-    {"tps_aim_zoom_amount", &g_PcConfig.tpsAimZoom, nullptr},
-    {"tps_rest_zoom_amount", &g_PcConfig.tpsRestZoom, nullptr},
-    {"crosshair_size", &g_PcConfig.crosshairSize, nullptr},
-    {"text_size", &g_PcConfig.textSize, nullptr},
-    {"crt_aspect_trim", &g_PcConfig.crtAspectTrim, &sh::render::picture().crt_aspect_trim},
-    {"world_hscale", &g_PcConfig.worldHScale, &sh::render::picture().world_h_scale},
-    {"world_vscale", &g_PcConfig.worldVScale, &sh::render::picture().world_v_scale},
-    {"pixel_aspect", &g_PcConfig.pixelAspect, &sh::render::picture().pixel_aspect},
-    {"world_vshift", &g_PcConfig.worldVShift, &sh::render::picture().world_v_shift},
-    {"cutscene_vshift", &g_PcConfig.cutsceneVShift, &sh::render::picture().cutscene_v_shift},
-    {"fps_melee_swing", &g_PcConfig.fpsMeleeSwing, nullptr},
-    {"dream_blur_strength", &g_PcConfig.dreamBlurStrength, &sh::render::feedback_control().damp_blend},
+    {"render_scale", &sh::config::settings().renderScale, &sh::render::picture().render_scale},
+    {"fmv_volume", &sh::config::settings().fmvVolume, &sh::fmv::movie_sound().volume},
+    {"mouse_sensitivity", &sh::config::settings().mouseSensitivity, nullptr},
+    {"controller_sensitivity", &sh::config::settings().controllerSensitivity, nullptr},
+    {"fps_fov", &sh::config::settings().fpsFov, nullptr},
+    {"tps_fov", &sh::config::settings().tpsFov, nullptr},
+    {"tps_aim_zoom_amount", &sh::config::settings().tpsAimZoom, nullptr},
+    {"tps_rest_zoom_amount", &sh::config::settings().tpsRestZoom, nullptr},
+    {"crosshair_size", &sh::config::settings().crosshairSize, nullptr},
+    {"text_size", &sh::config::settings().textSize, nullptr},
+    {"crt_aspect_trim", &sh::config::settings().crtAspectTrim, &sh::render::picture().crt_aspect_trim},
+    {"world_hscale", &sh::config::settings().worldHScale, &sh::render::picture().world_h_scale},
+    {"world_vscale", &sh::config::settings().worldVScale, &sh::render::picture().world_v_scale},
+    {"pixel_aspect", &sh::config::settings().pixelAspect, &sh::render::picture().pixel_aspect},
+    {"world_vshift", &sh::config::settings().worldVShift, &sh::render::picture().world_v_shift},
+    {"cutscene_vshift", &sh::config::settings().cutsceneVShift, &sh::render::picture().cutscene_v_shift},
+    {"fps_melee_swing", &sh::config::settings().fpsMeleeSwing, nullptr},
+    {"dream_blur_strength", &sh::config::settings().dreamBlurStrength, &sh::render::feedback_control().damp_blend},
 };
 
 // The speaker layouts as config.cfg spells them.
@@ -164,7 +170,7 @@ void save_int(const char* key, int value)
 {
     char buf[24];
     std::snprintf(buf, sizeof(buf), "%d", value);
-    PcConfig_SaveKeyValue(key, buf);
+    sh::config::save_value(key, buf);
 }
 
 // Texture Filtering cycles one combined value over the two keys config.cfg stores (dithering and texture_filter);
@@ -173,8 +179,8 @@ void apply_filter(int combined)
 {
     const int dither = combined == 1 ? 1 : 0;
     const int filter = combined >= 2 && combined <= 7 ? combined - 1 : 0;
-    g_PcConfig.dithering = dither;
-    g_PcConfig.textureFilter = filter;
+    sh::config::settings().dithering = dither;
+    sh::config::settings().textureFilter = filter;
     sh::render::graphics().dither = dither;
     sh::render::graphics().texture_filter = filter >= 3 ? 3 : filter;
     if (filter >= 3) sh::render::graphics().aniso_level = 2 << (filter - 3);
@@ -187,32 +193,33 @@ void apply_filter(int combined)
 // type owns (simple: crt shape x trim; advanced: hfov x vfov / par).
 void switch_control_type(int raw)
 {
-    const float vf = g_PcConfig.worldVScale > 0.0f ? g_PcConfig.worldVScale : 1.0f;
-    const float par = g_PcConfig.pixelAspect > 0.0f ? g_PcConfig.pixelAspect : 1.0f;
+    const float vf = sh::config::settings().worldVScale > 0.0f ? sh::config::settings().worldVScale : 1.0f;
+    const float par = sh::config::settings().pixelAspect > 0.0f ? sh::config::settings().pixelAspect : 1.0f;
     char buf[24];
-    if (!g_PcConfig.aspectRaw) {
-        float hf = (kCrtShape * g_PcConfig.crtAspectTrim) * par / vf;
+    if (!sh::config::settings().aspectRaw) {
+        float hf = (kCrtShape * sh::config::settings().crtAspectTrim) * par / vf;
         if (hf < 0.25f) hf = 0.25f;
         if (hf > 2.00f) hf = 2.00f;
-        g_PcConfig.worldHScale = hf;
+        sh::config::settings().worldHScale = hf;
         sh::render::picture().world_h_scale = hf;
         std::snprintf(buf, sizeof(buf), "%.3f", hf);
-        PcConfig_SaveKeyValue("world_hscale", buf);
+        sh::config::save_value("world_hscale", buf);
     } else {
-        float tr = (g_PcConfig.worldHScale * vf / par) / kCrtShape;
+        float tr = (sh::config::settings().worldHScale * vf / par) / kCrtShape;
         if (tr < 0.50f) tr = 0.50f;
         if (tr > 1.50f) tr = 1.50f;
-        g_PcConfig.crtAspectTrim = tr;
+        sh::config::settings().crtAspectTrim = tr;
         sh::render::picture().crt_aspect_trim = tr;
         std::snprintf(buf, sizeof(buf), "%.3f", tr);
-        PcConfig_SaveKeyValue("crt_aspect_trim", buf);
+        sh::config::save_value("crt_aspect_trim", buf);
     }
-    g_PcConfig.aspectRaw = raw;
-    sh::render::picture().aspect_raw = g_PcConfig.aspectRaw;
-    PcConfig_SaveKeyValue("display_aspect", g_PcConfig.aspectRaw ? "raw" : "crt");
-    SH_LOG("View: control type = %s  (trim %.3f, hfov %.3f, vfov %.2f, par %.3f)",
-           g_PcConfig.aspectRaw ? "advanced" : "simple", g_PcConfig.crtAspectTrim, g_PcConfig.worldHScale,
-           g_PcConfig.worldVScale, g_PcConfig.pixelAspect);
+    sh::config::settings().aspectRaw = raw;
+    sh::render::picture().aspect_raw = sh::config::settings().aspectRaw;
+    sh::config::save_value("display_aspect", sh::config::settings().aspectRaw ? "raw" : "crt");
+    SH_LOG_INFO(
+        RENDER, "picture shape set the %s way: trim %.3f, width scale %.3f, height scale %.2f, pixel aspect %.3f",
+        sh::config::settings().aspectRaw ? "advanced" : "simple", sh::config::settings().crtAspectTrim,
+        sh::config::settings().worldHScale, sh::config::settings().worldVScale, sh::config::settings().pixelAspect);
 }
 
 sh::game::Settings& game_settings() { return sh::game::session().game.settings; }
@@ -223,7 +230,7 @@ std::int32_t get_int(const std::string& key)
 {
     if (key == "music_volume") return game_settings().music_volume;
     if (key == "effects_volume") return game_settings().sfx_volume;
-    if (key == "aspect_control_type") return g_PcConfig.aspectRaw;
+    if (key == "aspect_control_type") return sh::config::settings().aspectRaw;
     const IntSetting* s = int_setting(key);
     if (s == nullptr) {
         warn(key);
@@ -252,26 +259,30 @@ void set_int(const std::string& key, std::int32_t value, bool save)
     *s->field = value;
     if (key == "audio_output") {
         // The layout is the PC's output; the game's own mix stays stereo so surround layouts keep their image.
-        PcConfig_SaveKeyValue("audio_output", kSpeakerIds[value]);
+        sh::config::save_value("audio_output", kSpeakerIds[value]);
         g.mono = 0;
         sh::game_state::sound_command(kSoundStereo);
         return;
     }
     if (key == "display_aspect") {
         *s->live = value;
-        PcConfig_SaveKeyValue("display_aspect", value ? "raw" : "crt");
+        sh::config::save_value("display_aspect", value ? "raw" : "crt");
         return;
     }
     if (s->apply != Apply::Filter && save) save_int(s->key, value);
     if (s->live != nullptr) *s->live = value;
     switch (s->apply) {
         case Apply::Window:
-            sh::platform::apply_window_mode(g_PcConfig.windowWidth, g_PcConfig.windowHeight,
-                                            sh::platform::window_mode_from_config(g_PcConfig.fullscreen));
+            sh::platform::apply_window_mode(sh::config::settings().windowWidth, sh::config::settings().windowHeight,
+                                            sh::platform::window_mode_from_config(sh::config::settings().fullscreen));
             break;
-        case Apply::Vsync: sh::platform::set_vsync(g_PcConfig.vsync != 0); break;
+        case Apply::Vsync:
+            sh::platform::set_vsync(sh::config::settings().vsync != 0);
+            break;
         case Apply::Filter: apply_filter(value); break;
-        case Apply::Flashlight: Pc_FlashlightModeApply(value, 1); break;
+        case Apply::Flashlight:
+            ShFlashlight_ApplyMode(value, 1);
+            break;
         case Apply::FpsHead: sh::screens::set_fps_head_axis(s->axis, value); break;
         case Apply::None: break;
     }
@@ -296,7 +307,7 @@ void set_float(const std::string& key, float value, const std::string* text)
     }
     *s->field = value;
     if (s->live != nullptr) *s->live = value;
-    if (text != nullptr) PcConfig_SaveKeyValue(s->key, text->c_str());
+    if (text != nullptr) sh::config::save_value(s->key, text->c_str());
 }
 
 // Defaults sit at the same place in the defaults block as the setting in the config.
@@ -307,10 +318,10 @@ std::int32_t default_int(const std::string& key)
         warn(key);
         return 0;
     }
-    const s_PcConfig* d = PcConfig_Defaults();
-    return *reinterpret_cast<const int*>(reinterpret_cast<const char*>(d) +
-                                         (reinterpret_cast<const char*>(s->field) -
-                                          reinterpret_cast<const char*>(&g_PcConfig)));
+    const sh::config::Settings* d = sh::config::defaults();
+    return *reinterpret_cast<const int*>(
+        reinterpret_cast<const char*>(d) +
+        (reinterpret_cast<const char*>(s->field) - reinterpret_cast<const char*>(&sh::config::settings())));
 }
 
 float default_float(const std::string& key)
@@ -320,10 +331,10 @@ float default_float(const std::string& key)
         warn(key);
         return 0.0f;
     }
-    const s_PcConfig* d = PcConfig_Defaults();
-    return *reinterpret_cast<const float*>(reinterpret_cast<const char*>(d) +
-                                           (reinterpret_cast<const char*>(s->field) -
-                                            reinterpret_cast<const char*>(&g_PcConfig)));
+    const sh::config::Settings* d = sh::config::defaults();
+    return *reinterpret_cast<const float*>(
+        reinterpret_cast<const char*>(d) +
+        (reinterpret_cast<const char*>(s->field) - reinterpret_cast<const char*>(&sh::config::settings())));
 }
 
 bool known(const std::string& key, double& value)
@@ -342,35 +353,37 @@ bool known(const std::string& key, double& value)
 
 void window_size(std::int32_t& width, std::int32_t& height)
 {
-    width = g_PcConfig.windowWidth;
-    height = g_PcConfig.windowHeight;
+    width = sh::config::settings().windowWidth;
+    height = sh::config::settings().windowHeight;
 }
 
 void set_window_size(std::int32_t width, std::int32_t height)
 {
-    g_PcConfig.windowWidth = width;
-    g_PcConfig.windowHeight = height;
+    sh::config::settings().windowWidth = width;
+    sh::config::settings().windowHeight = height;
     save_int("width", width);
     save_int("height", height);
-    sh::platform::apply_window_mode(g_PcConfig.windowWidth, g_PcConfig.windowHeight,
-                                    sh::platform::window_mode_from_config(g_PcConfig.fullscreen));
+    sh::platform::apply_window_mode(sh::config::settings().windowWidth, sh::config::settings().windowHeight,
+                                    sh::platform::window_mode_from_config(sh::config::settings().fullscreen));
 }
 
-std::string start_map() { return g_PcConfig.mapName; }
+std::string start_map() { return sh::config::settings().mapName; }
 
 void set_start_map(const std::string& name)
 {
-    std::strncpy(g_PcConfig.mapName, name.c_str(), sizeof(g_PcConfig.mapName) - 1);
-    g_PcConfig.mapName[sizeof(g_PcConfig.mapName) - 1] = '\0';
-    PcConfig_SaveMapName(name.c_str());
+    std::strncpy(sh::config::settings().mapName, name.c_str(), sizeof(sh::config::settings().mapName) - 1);
+    sh::config::settings().mapName[sizeof(sh::config::settings().mapName) - 1] = '\0';
+    sh::config::save_map_name(name.c_str());
 }
 
 // A screenshot is only useful when the view settings behind it are known.
 void log_view_change(const std::string& key, const std::string& text)
 {
-    SH_LOG("View: %s = %s  (aspect %s, trim %.2f, hfov %.2f, vfov %.2f, vshift %+d, par %.3f)", key.c_str(),
-           text.c_str(), g_PcConfig.aspectRaw ? "raw" : "crt", g_PcConfig.crtAspectTrim, g_PcConfig.worldHScale,
-           g_PcConfig.worldVScale, (int)g_PcConfig.worldVShift, g_PcConfig.pixelAspect);
+    SH_LOG_INFO(
+        RENDER, "%s now %s; picture %s, trim %.2f, width scale %.2f, height scale %.2f, shift %+d, pixel aspect %.3f",
+        key.c_str(), text.c_str(), sh::config::settings().aspectRaw ? "raw" : "crt",
+        sh::config::settings().crtAspectTrim, sh::config::settings().worldHScale, sh::config::settings().worldVScale,
+        (int)sh::config::settings().worldVShift, sh::config::settings().pixelAspect);
 }
 
 }  // namespace sh::ui::pc_settings

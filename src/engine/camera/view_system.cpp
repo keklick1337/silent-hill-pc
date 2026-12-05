@@ -29,7 +29,8 @@ FrameHost::Frame FrameRecords::parent(Frame f) {
         static bool logged = false;
         if (!logged) {
             logged = true;
-            SH_DBG("[COORD] non-canonical super=%p on coord=%p — treating as root", static_cast<void*>(up), f);
+            SH_LOG_DEBUG(RENDER, "view frame %p hangs on %p, which is no frame of the view tree; taken as a root", f,
+                         static_cast<void*>(up));
         }
         return nullptr;
     }
@@ -40,7 +41,7 @@ void FrameRecords::unusable_root(Frame f) {
     static bool logged = false;
     if (!logged) {
         logged = true;
-        SH_DBG("[COORD] non-canonical rootCoord=%p — identity", f);
+        SH_LOG_DEBUG(RENDER, "view root %p is no frame of the view tree; the identity stands in", f);
     }
 }
 

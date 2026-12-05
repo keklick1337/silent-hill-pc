@@ -190,8 +190,8 @@ public:
         gf::map_event_state().voice_dropped = dropped ? 1 : 0;
         static int logged = 0;
         if (dropped && logged < 20) {
-            SH_DBG("[MSGVOICE] dropped out-of-range voice cmd 0x%04X at audioIdx=%d (msg %d) - table overrun?", command,
-                   index, message);
+            SH_NOTE("[MSGVOICE] dropped out-of-range voice cmd 0x%04X at audioIdx=%d (msg %d) - table overrun?",
+                    command, index, message);
             logged++;
         }
     }

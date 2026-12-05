@@ -10,24 +10,29 @@
 #include <vector>
 
 #include "audio/voice/voice_line_player.h"
+#include "engine/config/config_access.h"
 #include "engine/config/config_keys.h"
+#include "engine/config/config_value.h"
 #include "engine/config/retired_keys.h"
 #include "engine/log/sh_log.h"
 #include "engine/mods/extra_config.h"
 #include "input/bind/console_binds.h"
+#include "input/dev_bindings.h"
 #include "input/pc_actions.h"
 #include "input/pc_quick_actions.h"
 #include "render/gpu/render_state.h"
 
 extern "C" void Pc_LoadScreenMinVblanksSet(int v);
 
-constinit s_PcConfig g_PcConfig = sh::config::built_in_defaults();
-int g_PcNewGameDifficulty = 99;
-int g_PcRendererFromCommandLine = 0;
-int g_PcBindsGen = 0;
+namespace sh::config {
+constinit Settings g_settings = built_in_defaults();
+}  // namespace sh::config
+int g_newGameDifficulty = 99;
+int g_rendererFromCommandLine = 0;
+int g_bindsGeneration = 0;
 // The blood colour the player chose. Its writers (options, save load, settings reset) mirror it here and every map
 // load applies it again, so a stray write into the game's own record cannot change the colour.
-unsigned char g_PcTrustedBloodColor = 0;
+unsigned char g_chosenBloodColor = 0;
 
 namespace {
 
@@ -36,7 +41,7 @@ using sh::config::Kind;
 using sh::config::Setting;
 
 std::string s_path = "config.cfg";
-s_PcConfig s_defaults;
+sh::config::Settings s_defaults;
 bool s_defaults_taken = false;
 
 // What the file said so far, for the keys whose meaning depends on other keys.
@@ -51,7 +56,7 @@ bool s_preset_named = false;
 
 void take_defaults() {
     if (s_defaults_taken) return;
-    s_defaults = g_PcConfig;
+    s_defaults = sh::config::settings();
     s_defaults_taken = true;
 }
 
@@ -85,76 +90,56 @@ bool is_line_key(std::string_view line) {
     return !line.empty() && line.front() != '#' && line.front() != ';' && line.find('=') != std::string_view::npos;
 }
 
-void copy_text(std::span<char> field, std::string_view text, bool clear_rest) {
-    const std::size_t n = text.size() < field.size() - 1 ? text.size() : field.size() - 1;
-    std::memcpy(field.data(), text.data(), n);
-    if (clear_rest) {
-        std::memset(field.data() + n, 0, field.size() - n);
-    } else {
-        field[n] = '\0';
-    }
-}
-
-int clamp_whole(int v, const Setting& s) {
-    const int lo = static_cast<int>(s.lo), hi = static_cast<int>(s.hi);
-    return v < lo ? lo : v > hi ? hi : v;
-}
-
-float clamp_real(float v, const Setting& s) {
-    const float lo = static_cast<float>(s.lo), hi = static_cast<float>(s.hi);
-    return v < lo ? lo : v > hi ? hi : v;
-}
-
 void run_custom(const Setting& s, const char* value) {
     switch (s.hook) {
         case Hook::Culling:
             s_seen.culling = true;
             if (std::strcmp(value, "modern") == 0 || std::strcmp(value, "1") == 0) {
-                g_PcConfig.culling = 1;
+                sh::config::settings().culling = 1;
             } else if (std::strcmp(value, "original") == 0 || std::strcmp(value, "0") == 0) {
-                g_PcConfig.culling = 0;
+                sh::config::settings().culling = 0;
             } else {
                 SH_LOG_WARN(CONFIG, "culling = %s is not valid (modern or original); ignored", value);
             }
             break;
         case Hook::ObsoleteCulling:
             SH_LOG_DEBUG(CONFIG, "disable_culling is obsolete; use culling = modern|original");
-            if (!s_seen.culling) g_PcConfig.culling = std::atoi(value) != 0 ? 1 : 0;
+            if (!s_seen.culling) sh::config::settings().culling = std::atoi(value) != 0 ? 1 : 0;
             break;
         case Hook::WeatherRate:
-            g_PcConfig.weatherSimHz = std::atoi(value) == 30 ? 30 : 60;
+            sh::config::settings().weatherSimHz = std::atoi(value) == 30 ? 30 : 60;
             break;
         case Hook::Msaa: {
             // Snapped to a count every driver takes, so a typo cannot fail the window.
             const int v = std::atoi(value);
-            g_PcConfig.msaaSamples = v >= 8 ? 8 : v >= 4 ? 4 : v >= 2 ? 2 : 0;
+            sh::config::settings().msaaSamples = v >= 8 ? 8 : v >= 4 ? 4 : v >= 2 ? 2 : 0;
             break;
         }
         case Hook::GraphicsPreset: {
             const int preset = RenderPreset_FromName(value);
-            if (preset >= 0) g_PcConfig.graphicsPreset = preset;
+            if (preset >= 0) sh::config::settings().graphicsPreset = preset;
             break;
         }
         case Hook::GlyphSet:
-            g_PcConfig.gamepadIcons = static_cast<int>(sh::input::glyph_set_from(std::atoi(value)));
+            sh::config::settings().gamepadIcons = static_cast<int>(sh::input::glyph_set_from(std::atoi(value)));
             break;
         case Hook::AimZoomSwitch:
-            g_PcConfig.tpsAimZoom = std::atoi(value) != 0 ? 100.0f : 0.0f;
+            sh::config::settings().tpsAimZoom = std::atoi(value) != 0 ? 100.0f : 0.0f;
             break;
         case Hook::RecenterDelay: {
             float v = static_cast<float>(std::atof(value));
             if (!(v >= 0.0f)) v = 0.0f;
-            g_PcConfig.tpsRecenterDelay = v > 30.0f ? 30.0f : v;
+            sh::config::settings().tpsRecenterDelay = v > 30.0f ? 30.0f : v;
             break;
         }
         case Hook::NewGameDifficulty:
-            g_PcNewGameDifficulty = std::strcmp(value, "easy") == 0     ? -1
-                                    : std::strcmp(value, "normal") == 0 ? 0
-                                    : std::strcmp(value, "hard") == 0   ? 1
-                                                                        : 99;
+            g_newGameDifficulty = std::strcmp(value, "easy") == 0     ? -1
+                                  : std::strcmp(value, "normal") == 0 ? 0
+                                  : std::strcmp(value, "hard") == 0   ? 1
+                                                                      : 99;
             break;
         case Hook::QuickWeapons:
-            g_PcQuickWeaponsEnabled = std::atoi(value) != 0;
+            g_quickWeaponsOn = std::atoi(value) != 0;
             break;
         default:
             break;
@@ -170,13 +155,13 @@ void run_after(Hook hook) {
             s_seen.flashlight_mode = true;
             break;
         case Hook::DreamBlur:
-            sh::render::graphics().dream_feedback = g_PcConfig.dreamBlur;
+            sh::render::graphics().dream_feedback = sh::config::settings().dreamBlur;
             break;
         case Hook::DreamBlurStrength:
-            sh::render::feedback_control().damp_blend = g_PcConfig.dreamBlurStrength;
+            sh::render::feedback_control().damp_blend = sh::config::settings().dreamBlurStrength;
             break;
         case Hook::LoadScreenMin:
-            Pc_LoadScreenMinVblanksSet(static_cast<int>(g_PcConfig.loadScreenMin * 60.0f + 0.5f));
+            Pc_LoadScreenMinVblanksSet(static_cast<int>(sh::config::settings().loadScreenMin * 60.0f + 0.5f));
             break;
         default:
             break;
@@ -184,74 +169,22 @@ void run_after(Hook hook) {
 }
 
 void apply(const Setting& s, const char* value) {
-    s_PcConfig& c = g_PcConfig;
-    switch (s.kind) {
-        case Kind::Flag:
-            c.*s.whole = std::atoi(value) != 0;
-            break;
-        case Kind::Whole:
-            c.*s.whole = clamp_whole(std::atoi(value), s);
-            break;
-        case Kind::WholeAtLeast: {
-            const int v = std::atoi(value);
-            if (v >= static_cast<int>(s.lo)) c.*s.whole = v;
-            break;
-        }
-        case Kind::WholeOr: {
-            const int v = std::atoi(value);
-            c.*s.whole = v < static_cast<int>(s.lo) || v > static_cast<int>(s.hi) ? s.otherwise : v;
-            break;
-        }
-        case Kind::Real:
-            c.*s.real = clamp_real(static_cast<float>(std::atof(value)), s);
-            break;
-        case Kind::RealPositive: {
-            const float v = static_cast<float>(std::atof(value));
-            if (v > 0.0f) c.*s.real = clamp_real(v, s);
-            break;
-        }
-        case Kind::Word: {
-            const sh::config::Word* hit = nullptr;
-            for (const sh::config::Word& w : s.words) {
-                if (w.text == value) {
-                    hit = &w;
-                    break;
-                }
-            }
-            if (hit) {
-                c.*s.whole = hit->value;
-            } else if (!s.keep_unknown) {
-                c.*s.whole = s.otherwise;
-            }
-            break;
-        }
-        case Kind::Text:
-            // The renderer was copied with its tail cleared, the other texts with only a terminator.
-            copy_text(s.text(c), value, s.text == &sh::config::text_field<&s_PcConfig::renderer>);
-            break;
-        case Kind::TextFit: {
-            const std::span<char> field = s.text(c);
-            const std::size_t n = std::strlen(value);
-            if (n > 0 && n < field.size()) copy_text(field, value, true);
-            break;
-        }
-        case Kind::Custom:
-            run_custom(s, value);
-            return;
-        case Kind::Elsewhere:
-            return;
+    if (s.kind == Kind::Custom) {
+        run_custom(s, value);
+        return;
     }
+    if (!sh::config::store_value(s, value, sh::config::settings())) return;
     run_after(s.hook);
 }
 
-const Setting* find_setting(std::string_view key) {
+const Setting* setting_of(std::string_view key) {
     for (const Setting& s : sh::config::kSettings) {
         if (s.key == key) return &s;
     }
     return nullptr;
 }
 
-char* scheme_slot(s_PcConfig& c, std::string_view key, int scheme) {
+char* scheme_slot(sh::config::Settings& c, std::string_view key, int scheme) {
     for (const sh::config::SchemeBind& b : sh::config::kSchemeBinds) {
         if (b.key == key) {
             ControlScheme& s = scheme != 0 ? c.altcam : c.classic;
@@ -261,7 +194,7 @@ char* scheme_slot(s_PcConfig& c, std::string_view key, int scheme) {
     return nullptr;
 }
 
-char* global_slot(s_PcConfig& c, std::string_view key) {
+char* global_slot(sh::config::Settings& c, std::string_view key) {
     for (const sh::config::GlobalBind& b : sh::config::kGlobalBinds) {
         if (b.key == key) return c.*b.slot;
     }
@@ -277,6 +210,7 @@ void store_bind(char* slot, const char* value) {
 // bind, or a setting of the modding tools, kept by name.
 void apply_unnamed(const std::string& key, const char* value) {
     if (PcActions_ParseConfigLine(key.c_str(), value)) return;
+    if (sh::input::dev_bindings().load_config_line(key, value)) return;
     constexpr std::string_view kAltcam = "_altcam";
     std::string_view base = key;
     int scheme = 0;
@@ -284,8 +218,8 @@ void apply_unnamed(const std::string& key, const char* value) {
         base.remove_suffix(kAltcam.size());
         scheme = 1;
     }
-    char* slot = scheme_slot(g_PcConfig, base, scheme);
-    if (!slot) slot = global_slot(g_PcConfig, key);
+    char* slot = scheme_slot(sh::config::settings(), base, scheme);
+    if (!slot) slot = global_slot(sh::config::settings(), key);
     if (slot) {
         store_bind(slot, value);
         return;
@@ -313,7 +247,7 @@ void read_line(const char* line) {
         SH_LOG_DEBUG(CONFIG, "%s is retired and ignored", key.c_str());
         return;
     }
-    if (const Setting* s = find_setting(key)) {
+    if (const Setting* s = setting_of(key)) {
         apply(*s, value.c_str());
         return;
     }
@@ -329,7 +263,7 @@ void read_line(const char* line) {
 
 // The settings the file implies together, once every line is read.
 void settle_combined_keys() {
-    s_PcConfig& c = g_PcConfig;
+    sh::config::Settings& c = sh::config::settings();
     // Without flashlight_mode, the legacy per-pixel pair says it: with shadows Modern + Shadows, else Modern.
     if (!s_seen.flashlight_mode && c.perPixelFlashlight) c.flashlightMode = c.flashlightShadows ? 3 : 2;
 
@@ -337,8 +271,8 @@ void settle_combined_keys() {
         // psx_dither 0..7: off, dither, bilinear, trilinear, anisotropic 2x..16x.
         c.dithering = c.legacyDitherFilter == 1;
         c.textureFilter = c.legacyDitherFilter >= 2 ? c.legacyDitherFilter - 1 : 0;
-        SH_LOG("[CFG] psx_dither = %d migrated to dithering = %d, texture_filter = %d", c.legacyDitherFilter,
-               c.dithering, c.textureFilter);
+        SH_LOG_INFO(CONFIG, "the old psx_dither = %d stands for dithering = %d and texture_filter = %d",
+                    c.legacyDitherFilter, c.dithering, c.textureFilter);
     } else {
         c.legacyDitherFilter = c.dithering ? 1 : c.textureFilter == 0 ? 0 : c.textureFilter + 1;
     }
@@ -347,7 +281,7 @@ void settle_combined_keys() {
 void save_real(const char* key, float value) {
     char text[24];
     std::snprintf(text, sizeof text, "%.2f", value);
-    PcConfig_SaveKeyValue(key, text);
+    sh::config::save_value(key, text);
 }
 
 bool unbound(const char* slot) { return slot[0] == '\0' || std::strcmp(slot, "NONE") == 0; }
@@ -355,7 +289,7 @@ bool unbound(const char* slot) { return slot[0] == '\0' || std::strcmp(slot, "NO
 // Moves a changed default to its new value where the file still holds the old one, then stamps the version. Each
 // step writes its line at once: the action migration in between reads and writes the same file.
 void migrate(int from) {
-    s_PcConfig& c = g_PcConfig;
+    sh::config::Settings& c = sh::config::settings();
     if (from < 1 && c.worldVScale > 0.999f && c.worldVScale < 1.001f) {
         c.worldVScale = 1.08f;
         sh::render::picture().world_v_scale = 1.08f;
@@ -368,20 +302,20 @@ void migrate(int from) {
     }
     if (from < 3 && c.menuFpsUnlock == 1) {
         c.menuFpsUnlock = 0;
-        PcConfig_SaveKeyValue("menu_fps_unlock", "0");
+        sh::config::save_value("menu_fps_unlock", "0");
     }
     if (from < 9 && c.fpsCap == 30) {
         c.fpsCap = 60;
-        PcConfig_SaveKeyValue("fps_cap", "60");
+        sh::config::save_value("fps_cap", "60");
     }
     // The key's range already clamped 8 and 16 to 4 in memory; the file still holds them.
-    if (from < 10 && c.textureUpscale == 4) PcConfig_SaveKeyValue("texture_upscale", "4");
+    if (from < 10 && c.textureUpscale == 4) sh::config::save_value("texture_upscale", "4");
     if (from < 11 && c.msgVoiceTailMs == 1000) {
         c.msgVoiceTailMs = 500;
-        PcConfig_SaveKeyValue("msg_voice_tail_ms", "500");
+        sh::config::save_value("msg_voice_tail_ms", "500");
     }
     // The over-the-shoulder camera is gone: its name reads as third person, and the file says so.
-    if (from < 13 && c.controlStyle == 1) PcConfig_SaveKeyValue("control_style", "tps");
+    if (from < 13 && c.controlStyle == 1) sh::config::save_value("control_style", "tps");
     // The crosshair of the free cameras is on by default, shown while a gun is aimed.
     if (from < 13) {
         for (const auto& [key, field] : {std::pair{"crosshair", &c.crosshair},
@@ -389,13 +323,13 @@ void migrate(int from) {
                                          std::pair{"crosshair_hide_melee", &c.crosshairHideMelee}}) {
             if (*field != 0) continue;
             *field = 1;
-            PcConfig_SaveKeyValue(key, "1");
+            sh::config::save_value(key, "1");
         }
     }
     ControlScheme* const schemes[2] = {&c.classic, &c.altcam};
     const auto save_slot = [](const char* key, int scheme, const char* value) {
         const std::string full = std::string(key) + (scheme ? "_altcam" : "");
-        PcConfig_SaveKeyValue(full.c_str(), value);
+        sh::config::save_value(full.c_str(), value);
     };
     if (from < 6) {
         struct Fill {
@@ -451,7 +385,7 @@ void migrate(int from) {
         // Escape and then P were earlier defaults of the exit key.
         if (std::strcmp(c.keyExitGame, "Escape") == 0 || std::strcmp(c.keyExitGame, "P") == 0) {
             std::snprintf(c.keyExitGame, sizeof c.keyExitGame, "NONE");
-            PcConfig_SaveKeyValue("key_exit_game", "NONE");
+            sh::config::save_value("key_exit_game", "NONE");
         }
     }
     for (const sh::config::BindMigration& m : sh::config::kBindMigrations) {
@@ -461,8 +395,8 @@ void migrate(int from) {
         save_slot(m.key.data(), m.altcam ? 1 : 0, slot);
     }
     PcActions_FinishLoad(from < 8);
-    c.configVersion = PC_CONFIG_VERSION;
-    PcConfig_SaveKeyValue("config_version", std::to_string(PC_CONFIG_VERSION).c_str());
+    c.configVersion = sh::config::kConfigVersion;
+    sh::config::save_value("config_version", std::to_string(sh::config::kConfigVersion).c_str());
 }
 
 // The file as lines, each with its line end; nothing when it cannot be opened.
@@ -492,12 +426,12 @@ void write_lines(const std::vector<std::string>& lines, const std::string& tail 
 
 }  // namespace
 
-void Pc_FlashlightModeApply(int mode, int persist) {
+void ShFlashlight_ApplyMode(int mode, int persist) {
     if (mode < 0 || mode > 3) mode = 0;
     const int per_pixel = mode != 0;
     const int classic_style = mode == 1;  // per pixel, calibrated to the console's look
     const int shadows = mode == 1 || mode == 3;
-    s_PcConfig& c = g_PcConfig;
+    sh::config::Settings& c = sh::config::settings();
 
     bool swapped = false;
     if (per_pixel) {
@@ -531,24 +465,24 @@ void Pc_FlashlightModeApply(int mode, int persist) {
     const char* keys[] = {"flashlight_mode", "per_pixel_flashlight", "flashlight_shadows", "flashlight_intensity",
                           "flashlight_size"};
     const char* values[] = {mode_text, per_pixel ? "1" : "0", shadows ? "1" : "0", intensity_text, size_text};
-    PcConfig_SaveKeyValues(keys, values, swapped ? 5 : 3);
+    sh::config::save_values(keys, values, swapped ? 5 : 3);
 }
 
-const char* Pc_FlashlightModeLabel(int mode) {
+const char* ShFlashlight_ModeLabel(int mode) {
     static const char* const kLabels[] = {"Classic", "Classic + Shadows", "Modern", "Modern + Shadows"};
     return kLabels[mode >= 0 && mode <= 3 ? mode : 0];
 }
 
-const s_PcConfig* PcConfig_Defaults(void) {
+const sh::config::Settings* sh::config::defaults(void) {
     take_defaults();
     return &s_defaults;
 }
 
-int PcConfig_GraphicsChosen(void) {
-    return s_preset_named || !RenderPreset_Matches(RENDER_PRESET_DEFAULT, &g_PcConfig) ? 1 : 0;
+int sh::config::graphics_chosen(void) {
+    return s_preset_named || !RenderPreset_Matches(RENDER_PRESET_DEFAULT, &sh::config::settings()) ? 1 : 0;
 }
 
-void PcConfig_Load(const char* path) {
+void sh::config::load(const char* path) {
     take_defaults();
     PcActions_ResetDefaults();
     s_seen = {};
@@ -560,11 +494,12 @@ void PcConfig_Load(const char* path) {
     int named = 0;
     const int preset = RenderPreset_Scan(f, &named);
     s_preset_named = named != 0;
-    RenderPreset_Apply(preset, &g_PcConfig);
+    RenderPreset_Apply(preset, &sh::config::settings());
     RenderPreset_Apply(preset, &s_defaults);
     if (!f) {
-        SH_LOG_INFO(CONFIG, "%s not found, using defaults (%dx%d, fullscreen=%d, map=%s)", path, g_PcConfig.windowWidth,
-                    g_PcConfig.windowHeight, g_PcConfig.fullscreen, g_PcConfig.mapName);
+        SH_LOG_INFO(CONFIG, "%s not found, using defaults (%dx%d, fullscreen=%d, map=%s)", path,
+                    sh::config::settings().windowWidth, sh::config::settings().windowHeight,
+                    sh::config::settings().fullscreen, sh::config::settings().mapName);
         PcActions_FinishLoad(0);
         return;
     }
@@ -575,38 +510,38 @@ void PcConfig_Load(const char* path) {
     std::fclose(f);
 
     settle_combined_keys();
-    if (g_PcConfig.configVersion < PC_CONFIG_VERSION) {
-        migrate(g_PcConfig.configVersion);
+    if (sh::config::settings().configVersion < sh::config::kConfigVersion) {
+        migrate(sh::config::settings().configVersion);
     } else {
         PcActions_FinishLoad(0);
     }
-    SH_LOG_INFO(CONFIG, "resolution %dx%d, fullscreen %d, culling %s, map %s", g_PcConfig.windowWidth,
-                g_PcConfig.windowHeight, g_PcConfig.fullscreen, g_PcConfig.culling ? "modern" : "original",
-                g_PcConfig.mapName);
+    SH_LOG_INFO(CONFIG, "resolution %dx%d, fullscreen %d, culling %s, map %s", sh::config::settings().windowWidth,
+                sh::config::settings().windowHeight, sh::config::settings().fullscreen,
+                sh::config::settings().culling ? "modern" : "original", sh::config::settings().mapName);
 }
 
 // The raw lines rather than the parsed values: a key the game does not read shows up too, which is how a typo
 // becomes visible. Retired keys stay out, since an old file may carry an account token and logs are posted.
-void PcConfig_LogEffective(const char* path) {
+void sh::config::log_effective(const char* path) {
     FILE* f = std::fopen(path, "r");
     if (!f) {
-        SH_DBG("[CFG] %s not found -- every setting is at its compiled-in default", path);
+        SH_LOG_DEBUG(CONFIG, "no %s: every setting keeps its built-in value", path);
         return;
     }
-    SH_DBG("[CFG] ---- %s ----", path);
+    SH_LOG_DEBUG(CONFIG, "settings in %s:", path);
     int count = 0;
     char line[512];
     while (std::fgets(line, sizeof line, f)) {
         const std::string_view text = trim(line);
         if (text.empty() || text.front() == '#' || text.front() == ';' || sh::config::is_retired_line(text)) continue;
-        SH_DBG("[CFG] %.*s", static_cast<int>(text.size()), text.data());
+        SH_LOG_DEBUG(CONFIG, "  %.*s", static_cast<int>(text.size()), text.data());
         ++count;
     }
     std::fclose(f);
-    SH_DBG("[CFG] ---- %d setting(s) ----", count);
+    SH_LOG_DEBUG(CONFIG, "%d settings in the file", count);
 }
 
-void PcConfig_SaveKeyValues(const char* const* keys, const char* const* values, int count) {
+void sh::config::save_values(const char* const* keys, const char* const* values, int count) {
     if (!keys || !values || count <= 0) return;
     if (count > 256) count = 256;
     std::vector<std::string> lines;
@@ -639,16 +574,16 @@ void PcConfig_SaveKeyValues(const char* const* keys, const char* const* values, 
     write_lines(lines, tail);
 }
 
-void PcConfig_SaveKeyValue(const char* key, const char* value) {
+void sh::config::save_value(const char* key, const char* value) {
     if (!key || key[0] == '\0' || !value) return;
-    PcConfig_SaveKeyValues(&key, &value, 1);
+    sh::config::save_values(&key, &value, 1);
 }
 
-void PcConfig_SaveMapName(const char* mapName) {
-    if (mapName && mapName[0] != '\0') PcConfig_SaveKeyValue("map", mapName);
+void sh::config::save_map_name(const char* mapName) {
+    if (mapName && mapName[0] != '\0') sh::config::save_value("map", mapName);
 }
 
-int PcConfig_ReadKeyValue(const char* key, char* value, int size) {
+int sh::config::read_value(const char* key, char* value, int size) {
     if (!key || !value || size <= 0) return 0;
     std::vector<std::string> lines;
     if (!read_lines(lines)) return 0;
@@ -664,7 +599,7 @@ int PcConfig_ReadKeyValue(const char* key, char* value, int size) {
     return found;
 }
 
-void PcConfig_RemoveKeys(const char* const* keys, int count) {
+void sh::config::remove_keys(const char* const* keys, int count) {
     if (!keys || count <= 0) return;
     std::vector<std::string> lines;
     if (!read_lines(lines)) return;
@@ -683,20 +618,25 @@ void PcConfig_RemoveKeys(const char* const* keys, int count) {
     if (changed) write_lines(lines);
 }
 
-void PcConfig_SaveBindLines(const char* const* binds, int count) {
+void sh::config::save_bind_lines(const char* const* binds, int count) {
     std::vector<std::string> lines;
     if (!read_lines(lines)) return;
-    constexpr std::string_view kHeader = "# --- Custom key binds";
+    constexpr std::string_view kHeader = "# Console key binds:";
+    // Files written before the header got its present wording carry the older one; it goes the same way.
+    const auto older_header = [](std::string_view p) {
+        return p.starts_with("# ---") && p.find("key binds") != std::string_view::npos;
+    };
     std::erase_if(lines, [&](const std::string& line) {
         const std::string_view p = skip_blanks(line);
-        return p.starts_with("bind ") || p.starts_with("BIND ") || p.starts_with(kHeader);
+        return p.starts_with("bind ") || p.starts_with("BIND ") || p.starts_with(kHeader) || older_header(p);
     });
     // Trailing blank lines go, so the section does not move down the file on every write.
     while (!lines.empty() && lines.back().find_first_not_of(" \t\r\n") == std::string::npos) lines.pop_back();
 
     std::string tail;
     if (count > 0) {
-        tail = "\n# --- Custom key binds (console: bind / unbind / unbindall) ---\n";
+        tail = "\n" + std::string(kHeader) +
+               " a key runs these commands (the game writes this list; change it with bind)\n";
         for (int i = 0; i < count; ++i) {
             if (binds[i] && binds[i][0] != '\0') tail += std::string(binds[i]) + "\n";
         }
@@ -704,18 +644,18 @@ void PcConfig_SaveBindLines(const char* const* binds, int count) {
     write_lines(lines, tail);
 }
 
-void PcConfig_ApplyXaVolume(float norm) {
+void sh::config::apply_xa_volume(float norm) {
     norm = norm < 0.0f ? 0.0f : norm > 1.0f ? 1.0f : norm;
-    g_PcConfig.xaVolume = norm;
+    sh::config::settings().xaVolume = norm;
     sh::audio::voice_lines().set_volume(norm);
     char text[16];
     std::snprintf(text, sizeof text, "%.3f", norm);
-    PcConfig_SaveKeyValue("xa_volume", text);
+    sh::config::save_value("xa_volume", text);
 }
 
 namespace {
 
-char* bind_slot(s_PcConfig& c, const char* key, int scheme, int* out_per_scheme) {
+char* bind_slot(sh::config::Settings& c, const char* key, int scheme, int* out_per_scheme) {
     if (out_per_scheme) *out_per_scheme = 0;
     if (!key) return nullptr;
     if (char* slot = scheme_slot(c, key, scheme)) {
@@ -727,14 +667,68 @@ char* bind_slot(s_PcConfig& c, const char* key, int scheme, int* out_per_scheme)
 
 }  // namespace
 
-char* PcConfig_BindField(const char* key, int scheme, int* outPerScheme) {
+char* sh::config::bind_field(const char* key, int scheme, int* outPerScheme) {
     if (key && std::strncmp(key, "action_", 7) == 0) return PcActions_BindField(key, scheme, outPerScheme);
-    return bind_slot(g_PcConfig, key, scheme, outPerScheme);
+    return bind_slot(sh::config::settings(), key, scheme, outPerScheme);
 }
 
-const char* PcConfig_BindDefault(const char* key, int scheme) {
+const char* sh::config::bind_default(const char* key, int scheme) {
     if (key && std::strncmp(key, "action_", 7) == 0) return PcActions_BindDefault(key, scheme);
     take_defaults();
     const char* slot = bind_slot(s_defaults, key, scheme, nullptr);
     return slot ? slot : "";
 }
+
+namespace sh::config {
+
+namespace {
+
+LiveApply s_live_apply = nullptr;
+
+}  // namespace
+
+const Setting* find_setting(std::string_view key) { return setting_of(key); }
+
+void store_setting(const Setting& setting, const char* value) { apply(setting, value != nullptr ? value : ""); }
+
+std::string setting_text(const Setting& setting, bool of_defaults) {
+    const sh::config::Settings& c = of_defaults ? *sh::config::defaults() : sh::config::settings();
+    if (setting.kind != Kind::Custom) return value_text(setting, c);
+    switch (setting.hook) {
+        case Hook::Culling:
+            return c.culling != 0 ? "modern" : "original";
+        case Hook::GraphicsPreset:
+            return RenderPreset_Name(c.graphicsPreset);
+        case Hook::NewGameDifficulty:
+            if (of_defaults) return {};
+            return g_newGameDifficulty == -1  ? "easy"
+                   : g_newGameDifficulty == 0 ? "normal"
+                   : g_newGameDifficulty == 1 ? "hard"
+                                              : std::string();
+        case Hook::QuickWeapons:
+            return g_quickWeaponsOn ? "1" : "0";
+        default:
+            return value_text(setting, c);
+    }
+}
+
+bool setting_is_writable(const Setting& setting) {
+    // config_version is the migration's own stamp; graphics_preset is applied before the file is read.
+    return setting.kind != Kind::Elsewhere && setting.key != "config_version" && setting.hook != Hook::GraphicsPreset;
+}
+
+std::vector<const Setting*> settings_matching(std::string_view part) {
+    std::vector<const Setting*> out;
+    for (const Setting& s : kSettings) {
+        if (part.empty() || s.key.find(part) != std::string_view::npos) out.push_back(&s);
+    }
+    return out;
+}
+
+void set_live_apply(LiveApply apply) { s_live_apply = apply; }
+
+void apply_live(std::string_view key) {
+    if (s_live_apply != nullptr) s_live_apply(key);
+}
+
+}  // namespace sh::config

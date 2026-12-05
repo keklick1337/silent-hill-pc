@@ -67,23 +67,25 @@ SH_TEST(console_binds_set_saves_the_typed_line) {
     binds.command_bind("k kill");
     SH_CHECK(host.saves == 1);
     SH_CHECK(host.saved == std::vector<std::string>{"bind k kill"});
-    SH_CHECK(host.printed.back() == "bound k to kill");
+    SH_CHECK(host.printed.back() == "k runs: kill");
 
-    binds.command_bind("f   give shotgun;give shotgunammo;spawn groaner  ");
-    SH_CHECK((host.saved == std::vector<std::string>{"bind k kill", "bind f give shotgun;give shotgunammo;spawn groaner"}));
+    binds.command_bind("f   give Shotgun;give ShotgunShells;spawn groaner  ");
+    SH_CHECK((host.saved ==
+              std::vector<std::string>{"bind k kill", "bind f give Shotgun;give ShotgunShells;spawn groaner"}));
     // The echo shows what was typed after the key, spaces included.
-    SH_CHECK(host.printed.back() == "bound f to give shotgun;give shotgunammo;spawn groaner  ");
+    SH_CHECK(host.printed.back() == "f runs: give Shotgun;give ShotgunShells;spawn groaner  ");
 
     // The same key again replaces its bind in place.
     binds.command_bind("K god");
-    SH_CHECK((host.saved == std::vector<std::string>{"bind K god", "bind f give shotgun;give shotgunammo;spawn groaner"}));
+    SH_CHECK(
+        (host.saved == std::vector<std::string>{"bind K god", "bind f give Shotgun;give ShotgunShells;spawn groaner"}));
     SH_CHECK(binds.entries().size() == 2);
 }
 
 SH_TEST(console_binds_config_lines_round_trip) {
     Host host;
     ConsoleBinds loaded(host);
-    const std::vector<std::string> file = {"bind k kill", "bind f give shotgun;spawn groaner", "bind a noclip"};
+    const std::vector<std::string> file = {"bind k kill", "bind f give Shotgun;spawn groaner", "bind a noclip"};
     for (const std::string& line : file) {
         loaded.load_config_line(std::string_view(line).substr(5));
     }
@@ -117,22 +119,22 @@ SH_TEST(console_binds_refused_keys_and_commands) {
     Host host;
     ConsoleBinds binds(host);
     binds.command_bind("zz kill");
-    SH_CHECK(host.printed.back() == "bind: unknown key (zz)");
+    SH_CHECK(host.printed.back() == "cannot bind zz: no key is called that");
     binds.command_bind("` kill");
-    SH_CHECK(host.printed.back() == "bind: that is the console key (`)");
+    SH_CHECK(host.printed.back() == "cannot bind `: the console opens with it");
     host.console_key = kKeyA;
     binds.command_bind("a kill");
-    SH_CHECK(host.printed.back() == "bind: that is the console key (a)");
+    SH_CHECK(host.printed.back() == "cannot bind a: the console opens with it");
     binds.command_bind("return kill");
-    SH_CHECK(host.printed.back() == "bind: that key is part of the console (return)");
+    SH_CHECK(host.printed.back() == "cannot bind return: the console needs it for typing");
     binds.command_bind("backspace kill");
-    SH_CHECK(host.printed.back() == "bind: that key is part of the console (backspace)");
+    SH_CHECK(host.printed.back() == "cannot bind backspace: the console needs it for typing");
     binds.command_bind("k kill;unbind f");
-    SH_CHECK(host.printed.back() == "bind: a bind cannot contain bind/unbind");
+    SH_CHECK(host.printed.back() == "cannot bind a key to bind or unbind");
     binds.command_bind("k god ; BIND f kill");
-    SH_CHECK(host.printed.back() == "bind: a bind cannot contain bind/unbind");
+    SH_CHECK(host.printed.back() == "cannot bind a key to bind or unbind");
     binds.command_bind("k");
-    SH_CHECK(host.printed[host.printed.size() - 9] == "bind: no commands given for k");
+    SH_CHECK(host.printed[host.printed.size() - 7] == "bind k: what should the key run?");
     SH_CHECK(binds.entries().empty() && host.saves == 0);
 }
 
@@ -154,23 +156,24 @@ SH_TEST(console_binds_modifiers_cannot_be_bound) {
     } shift;
     ConsoleBinds other(shift);
     other.command_bind("shift kill");
-    SH_CHECK(shift.last == "bind: modifier keys cannot be bound (shift)");
+    SH_CHECK(shift.last == "cannot bind shift: Shift, Ctrl, Alt and the system keys only go with other keys");
 }
 
 SH_TEST(console_binds_usage_and_list) {
     Host host;
     ConsoleBinds binds(host);
     binds.command_bind("");
-    SH_CHECK(host.printed.size() == 8);
-    SH_CHECK(host.printed[0] == "bind <key> <command>[;<command>...]  bind console commands to a key");
+    SH_CHECK(host.printed.size() == 6);
+    SH_CHECK(host.printed[0] == "bind <key> <command>[; <command>...]  a key that runs console commands");
     host.printed.clear();
     binds.command_bind("list");
-    SH_CHECK(host.printed == std::vector<std::string>{"no binds set (type 'bind' for usage)"});
+    SH_CHECK(host.printed == std::vector<std::string>{"no key is bound; 'bind' alone explains how"});
     binds.command_bind("k kill");
     host.printed.clear();
     host.allowed = false;
     binds.command_bind("LIST");
-    SH_CHECK((host.printed == std::vector<std::string>{"bind k kill", "(binds are idle: allow_debug_controls is off)"}));
+    SH_CHECK((host.printed ==
+              std::vector<std::string>{"bind k kill", "(these keys do nothing while allow_debug_controls is 0)"}));
 }
 
 SH_TEST(console_binds_unbind) {
@@ -179,17 +182,17 @@ SH_TEST(console_binds_unbind) {
     binds.command_bind("k kill");
     binds.command_bind("f god");
     binds.command_unbind("");
-    SH_CHECK(host.printed.back() == "unbind <key>   (unbindall clears every bind)");
+    SH_CHECK(host.printed.back() == "unbind <key> frees a key; unbindall frees every one");
     binds.command_unbind("a");
-    SH_CHECK(host.printed.back() == "unbind: nothing bound to a");
+    SH_CHECK(host.printed.back() == "a runs nothing");
     binds.command_unbind("K");
-    SH_CHECK(host.printed.back() == "unbound k (was kill)");
+    SH_CHECK(host.printed.back() == "k is free again (it ran: kill)");
     SH_CHECK(host.saved == std::vector<std::string>{"bind f god"});
     binds.command_unbind_all();
-    SH_CHECK(host.printed.back() == "cleared 1 bind");
+    SH_CHECK(host.printed.back() == "1 key freed");
     SH_CHECK(host.saved.empty());
     binds.command_unbind_all();
-    SH_CHECK(host.printed.back() == "cleared 0 binds");
+    SH_CHECK(host.printed.back() == "0 keys freed");
 }
 
 SH_TEST(console_binds_fire_on_the_press_only) {
@@ -252,7 +255,7 @@ SH_TEST(console_binds_limits) {
     }
     SH_CHECK(full.entries().size() == 48);
     full.command_bind("48 kill");
-    SH_CHECK(many.last == "bind: full (48 binds)");
+    SH_CHECK(many.last == "cannot bind more than 48 keys");
     SH_CHECK(full.entries().size() == 48);
     full.command_bind("7 god");  // a bound key can still be changed
     SH_CHECK(full.entries()[7].commands == "god");

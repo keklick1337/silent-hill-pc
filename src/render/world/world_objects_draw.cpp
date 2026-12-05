@@ -29,7 +29,7 @@
 #include "render/world/world_scene_source.h"
 #include "engine/mods/data_reload.h"
 
-extern "C" const char* PcPort_GetGameDataPath(void);
+extern "C" const char* ShGameData_Path(void);
 // The console's prop picker: may scale the object's frame (src/input/object_pick_host.cpp).
 #include "input/object_pick.h"
 
@@ -134,7 +134,7 @@ const world::HeldItems& held_table() {
             std::vector<std::string> warnings;
             std::string source;
             const Result<std::string> text =
-                gameflow::read_config_file(PcPort_GetGameDataPath(), mods, "held_items.json", &source, warnings);
+                gameflow::read_config_file(ShGameData_Path(), mods, "held_items.json", &source, warnings);
             for (const std::string& w : warnings) SH_WARN("[HELD] %s", w.c_str());
             if (!text) {
                 SH_ERR("[HELD] config/held_items.json: %s", text.error().c_str());

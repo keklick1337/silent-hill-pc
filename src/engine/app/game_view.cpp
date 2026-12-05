@@ -101,7 +101,7 @@ void GameState_StaffRoll_Update(void);
 
 // The flashlight's world position before the first-person eye takes over: the shadow-map light uses it, so first
 // person shadows match third person.
-Vec3 g_PcFlashlightShadowWorld = {0, 0, 0};
+Vec3 g_flashlightShadowsWorld = {0, 0, 0};
 
 void Demo_DemoRandSeedBackup(void) { sh::gameflow::demo_player().back_up_seed(sh::gameflow::demo_host()); }
 void Demo_DemoRandSeedRestore(void) { sh::gameflow::demo_player().restore_seed(sh::gameflow::demo_host()); }

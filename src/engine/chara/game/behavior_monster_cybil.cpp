@@ -86,7 +86,7 @@ int s_step_slot = 0;
 // The record holding the fight fields of the boss in `slot`: the first NPC for the map's boss (as the game does), its
 // own record for an engine spawn (the script's fight_record fallback).
 const ent::CharacterRecord& fight_record(int slot) {
-    if (slot >= 1 && slot <= static_cast<int>(ent::kNpcSlotCount) && g_PcNpcDebugSpawned[slot - 1] != 0) {
+    if (slot >= 1 && slot <= static_cast<int>(ent::kNpcSlotCount) && g_spawnedFromConsole[slot - 1] != 0) {
         if (const ent::CharacterRecord* own = cg::record(slot)) {
             return *own;
         }

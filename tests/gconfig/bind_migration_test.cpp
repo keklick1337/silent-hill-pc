@@ -32,7 +32,7 @@ SH_TEST(bind_migration_quick_turn_becomes_both_shoulders) {
         const sh::config::SchemeBind* b = scheme_bind(m.key);
         SH_CHECK(b != nullptr && b->slot == m.slot);
         SH_CHECK((m.altcam ? b->altcam : b->classic) == m.now);
-        SH_CHECK(m.version <= PC_CONFIG_VERSION);
+        SH_CHECK(m.version <= sh::config::kConfigVersion);
         SH_CHECK(m.now.size() < sizeof(sh::config::BindSlot));
         if (m.key != "pad_quick_turn") continue;
         found = true;

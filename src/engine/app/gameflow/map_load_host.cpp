@@ -2,8 +2,8 @@
 //
 // The map load machine on the session (sh::gameflow::MapLoad; numbers in
 // gamedata/config/map_load.json): its host over the file queue, the demo player, the fade and the systems the
-// game view reaches. The load screen's tunables (console TXNHOLD, LOADPACE, LOADMIN; config load_screen_min) and its
-// clock are read by name across the engine.
+// game view reaches. The load screen's tunables (console `tune load.hold`, `tune load.pace`, `set load_screen_min`) and
+// its clock are read by name across the engine.
 
 #include <cstdint>
 #include <string>
@@ -27,11 +27,11 @@
 #include "engine/mods/data_reload.h"
 #include "input/object_pick.h"
 
-extern int g_PcFastBlockingLoads;
+extern int g_fastBlockingLoads;
 
 extern "C" {
-const char* PcPort_GetGameDataPath(void);
-void Pc_3dAudio_SustainReset(void);
+const char* ShGameData_Path(void);
+void ShSound3d_SustainReset(void);
 }
 
 namespace {
@@ -50,7 +50,7 @@ public:
     void queue_update() override { sh::loader::queue_update(); }
     void queue_drain_now() override
     {
-        if (g_PcFastBlockingLoads) sh::loader::queue_drain_now();
+        if (g_fastBlockingLoads) sh::loader::queue_drain_now();
     }
     bool audio_streaming() const override { return sh::app::view::audio_streaming(); }
     int vsync_count() override { return sh::timing::vblank_count(); }
@@ -88,7 +88,7 @@ public:
         // Console scale is per NPC slot and prop placement and positional sounds belong to the old map: neither
         // survives a map change.
         sh::input::object_pick().reset();
-        Pc_3dAudio_SustainReset();
+        ShSound3d_SustainReset();
     }
     void world_clear() override { sh::app::view::world_clear(); }
     void player_chunk_init() override { sh::app::view::player_chunk_init(); }
@@ -138,7 +138,7 @@ gf::MapLoad& machine()
         std::vector<std::string> warnings;
         std::string source;
         const sh::Result<std::string> text =
-            gf::read_config_file(PcPort_GetGameDataPath(), mods, "map_load.json", &source, warnings);
+            gf::read_config_file(ShGameData_Path(), mods, "map_load.json", &source, warnings);
         for (const std::string& w : warnings) SH_WARN("[MAPLOAD] %s", w.c_str());
         if (!text) {
             SH_ERR("[MAPLOAD] config/map_load.json: %s (built-in numbers)", text.error().c_str());

@@ -13,7 +13,7 @@
 #include "i18n/text_bridge.h"
 #include "engine/mods/data_reload.h"
 
-extern "C" const char* PcPort_GetGameDataPath(void);
+extern "C" const char* ShGameData_Path(void);
 
 namespace sh::inventory {
 
@@ -43,7 +43,7 @@ const screens::ItemScreenStyle& item_screen_style()
         char mods[1024];
         PcPaths_ExeFile(mods, sizeof(mods), "mods");
         std::string source;
-        Result<screens::ItemScreenStyle> style = screens::load_item_screen_style(PcPort_GetGameDataPath(), mods, &source);
+        Result<screens::ItemScreenStyle> style = screens::load_item_screen_style(ShGameData_Path(), mods, &source);
         if (style)
         {
             s_style = std::move(style.value());

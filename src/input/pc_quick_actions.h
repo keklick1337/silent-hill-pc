@@ -13,9 +13,9 @@ extern "C" {
 #endif
 
 /* One frame of the action binds; called from the main loop before the combat machine. */
-void Pc_ExtraActionsUpdate(void);
+void ShActions_UpdateExtra(void);
 /* Rear Look: held in the TPS camera during gameplay. */
-void Pc_RearLookUpdate(void);
+void ShRearLook_Update(void);
 
 /* Frame-stable rising edge of a physical controller button (SDL gamepad index); < 0 never fires. */
 unsigned int PC_RawControllerButtonClicked(int sdlButton);
@@ -24,15 +24,15 @@ unsigned int PC_RawControllerButtonClicked(int sdlButton);
 int  Pc_ReloadRequestGet(void);
 void Pc_ReloadRequestSet(int onOff);
 /* 1 = a dry fire on an empty clip starts a reload (auto_reload, or a touchscreen). */
-int  Pc_AutoReloadEnabled(void);
+int ShWeapons_AutoReloadOn(void);
 /* Console EQUIP: 1 when Harry holds the owned weapon now. */
 int  Pc_EquipOwnedWeapon(int invItemId);
 
 /* One-frame quick turn request (consumed by the player's state machine), rear look held,
  * and the number keys / wheel switch (config quick_weapons). */
-extern int g_PcQuickTurnRequest;
-extern int g_PcRearLookActive;
-extern int g_PcQuickWeaponsEnabled;
+extern int g_quickTurnRequested;
+extern int g_rearLookOn;
+extern int g_quickWeaponsOn;
 
 #ifdef __cplusplus
 }

@@ -40,7 +40,7 @@ public:
         if (!whole) return std::nullopt;
         return content;
     }
-    void note(const std::string& line) override { SH_DBG("%s", line.c_str()); }
+    void note(const std::string& line) override { SH_NOTE("%s", line.c_str()); }
 };
 
 }  // namespace

@@ -96,7 +96,7 @@ void Vc_UpdateLookAtPointSetAlt(void);
 void Game_FlashlightAttributesFix(void);
 void Game_TurnFlashlightOn(void);
 void Game_TurnFlashlightOff(void);
-void Pc_FogFloorRequest(void);
+void ShFogFloor_Request(void);
 void Water_EffectEnable(void);
 void Water_EffectDisable(void);
 void Gfx_MapInitMapEffectsUpdate(std::int32_t index0, std::int32_t index1);

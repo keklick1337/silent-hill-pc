@@ -13,7 +13,7 @@
  *   SH_LOG_INFO(SPAWN, "chara %d spawned", id);
  *   SH_LOG_TRACE(TEXTURE, "uploaded %s", name);
  *
- * The legacy macros (SH_LOG, SH_WARN, SH_ERR, SH_DBG, SH_DBG_ECHO) stay: their
+ * The legacy macros (SH_LOG, SH_WARN, SH_ERR, SH_NOTE, SH_ECHO) stay: their
  * category comes from the message's leading "[TAG]" ("[POOL] ..." -> spawn),
  * resolved once per call site.
  */
@@ -156,6 +156,5 @@ void ShLog_SetListener(ShLogListenerFn fn);
 #define SH_LOG(...)  SH_LOG_TAGGED_(SH_LOGLV_INFO, __VA_ARGS__)
 #define SH_WARN(...) SH_LOG_TAGGED_(SH_LOGLV_WARN, __VA_ARGS__)
 #define SH_ERR(...)  SH_LOG_TAGGED_(SH_LOGLV_ERROR, __VA_ARGS__)
-#define SH_DBG(...)  SH_LOG_TAGGED_(SH_LOGLV_DEBUG, __VA_ARGS__)
-#define SH_DBG_ECHO(...) ShLog_Echo(__VA_ARGS__)
-
+#define SH_NOTE(...) SH_LOG_TAGGED_(SH_LOGLV_DEBUG, __VA_ARGS__)
+#define SH_ECHO(...) ShLog_Echo(__VA_ARGS__)

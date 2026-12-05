@@ -12,7 +12,7 @@
 #include "render/frame/frame.h"
 #include "render/game_view.h"
 
-extern "C" const char* PcPort_GetGameDataPath(void);
+extern "C" const char* ShGameData_Path(void);
 
 namespace sh::effects::named {
 
@@ -33,7 +33,7 @@ void* frame_of(const void* skeleton, int bone) {
 
 }  // namespace
 
-std::string gamedata_dir() { return PcPort_GetGameDataPath(); }
+std::string gamedata_dir() { return ShGameData_Path(); }
 
 std::string mods_dir() {
     char mods[1024];

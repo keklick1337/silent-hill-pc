@@ -32,7 +32,7 @@ void bullet_decal_add(const DecalPoint& hit, const DecalPoint& direction, const 
 // Entry points the world drawer calls (C linkage).
 extern "C" {
 // Projects and links every live decal into world ordering table `ot`, once per frame.
-void Pc_DecalsDraw(void* ot);
+void ShDecals_Draw(void* ot);
 // Clears the decals and marks the sheet for putting again.
-void Pc_DecalsReset(void);
+void ShDecals_Reset(void);
 }

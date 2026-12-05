@@ -490,7 +490,7 @@ void SplitRenderer::trace_frame(rhi::CommandList& cmd, const scene::View& view) 
         if (s_frames == 1) {
             SH_RT_STATS_LINE(SH_LOG);
         } else {
-            SH_RT_STATS_LINE(SH_DBG);
+            SH_RT_STATS_LINE(SH_NOTE);
         }
 #undef SH_RT_STATS_LINE
     }

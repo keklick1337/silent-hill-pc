@@ -16,7 +16,7 @@ typedef struct PcFirstRunArgs
 {
     const char* exe_dir;      /* with a trailing separator */
     const char* config_path;  /* config.cfg: gamedata_dir and the import_* keys */
-    const char* gamedata_arg; /* -data on the command line, or NULL */
+    const char* gamedata_arg; /* --data-dir on the command line, or NULL */
     const char* image_arg;    /* --image on the command line, or NULL */
     int         reimport;     /* --reimport */
     const char* language;     /* config.cfg's language (a text directory's code), "auto" or NULL: the locale's */

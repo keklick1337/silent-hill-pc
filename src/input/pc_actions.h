@@ -28,7 +28,7 @@ int  PcActions_ParseConfigLine(const char* key, const char* value);
 void PcActions_FinishLoad(int migrateLegacy);
 
 /* Bind screens: "action_<name>" = primary slot, "action_<name>_2" = secondary.
- * Same contract as PcConfig_BindField / PcConfig_BindDefault; NULL / "" for a
+ * Same contract as sh::config::bind_field / sh::config::bind_default; NULL / "" for a
  * key that is not an action slot. */
 char*       PcActions_BindField(const char* key, int scheme, int* outPerScheme);
 const char* PcActions_BindDefault(const char* key, int scheme);

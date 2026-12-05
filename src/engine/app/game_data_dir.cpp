@@ -5,12 +5,12 @@
 
 namespace {
 
-// One fixed place: callers keep the pointer PcPort_GetGameDataPath() gave them.
+// One fixed place: callers keep the pointer ShGameData_Path() gave them.
 char g_data_dir[1024] = "./gamedata";
 
 }  // namespace
 
-extern "C" const char* PcPort_GetGameDataPath(void) { return g_data_dir; }
+extern "C" const char* ShGameData_Path(void) { return g_data_dir; }
 
 namespace sh::app {
 

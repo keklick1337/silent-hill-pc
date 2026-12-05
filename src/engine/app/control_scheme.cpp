@@ -8,10 +8,10 @@
 #include "input/pc_actions.h"
 
 // The developer and cheat keys work only with this on (config allow_debug_controls); read all over the engine.
-int g_PcAllowDebugControls = 0;
+int g_devControlsAllowed = 0;
 
 // An alternate camera, not the game's, frames the picture.
-extern int g_DebugThirdPersonCam;
+extern int g_thirdPersonCameraOn;
 
 namespace sh::app {
 
@@ -22,8 +22,8 @@ using sh::input::ControllerBindings;
 // A pad button of the game and the config's two names for what presses it (the second is the spare assignment).
 struct ButtonNames {
     int ControllerBindings::* button;
-    char (ControlScheme::* first)[PC_BIND_SLOT_LEN];
-    char (ControlScheme::* spare)[PC_BIND_SLOT_LEN];
+    char (ControlScheme::*first)[sh::config::kBindSlotLength];
+    char (ControlScheme::*spare)[sh::config::kBindSlotLength];
 };
 
 constexpr ButtonNames kButtons[] = {
@@ -61,18 +61,18 @@ void apply(const ControlScheme& scheme, bool alternate_camera) {
         binds.controllerSecondary.*names.button = button_named(scheme.*names.spare);
     }
 
-    g_PcAllowDebugControls = g_PcConfig.allowDebugControls;
-    binds.movement = static_cast<sh::input::Movement>(g_PcConfig.controllerMovement);
+    g_devControlsAllowed = sh::config::settings().allowDebugControls;
+    binds.movement = static_cast<sh::input::Movement>(sh::config::settings().controllerMovement);
     binds.mouseAndSecondary = true;
 }
 
 }  // namespace
 
 void apply_camera_control_scheme() {
-    const bool alternate = g_DebugThirdPersonCam != 0;
-    apply(alternate ? g_PcConfig.altcam : g_PcConfig.classic, alternate);
+    const bool alternate = g_thirdPersonCameraOn != 0;
+    apply(alternate ? sh::config::settings().altcam : sh::config::settings().classic, alternate);
 }
 
-void apply_classic_control_scheme() { apply(g_PcConfig.classic, false); }
+void apply_classic_control_scheme() { apply(sh::config::settings().classic, false); }
 
 }  // namespace sh::app

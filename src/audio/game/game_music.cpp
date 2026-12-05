@@ -27,7 +27,7 @@
 #include "engine/log/sh_log.h"
 
 extern "C" {
-const char* PcPort_GetGameDataPath(void);
+const char* ShGameData_Path(void);
 
 // Defined below; the mix and the step machines call back into them.
 void Bgm_TrackUpdate(unsigned int first);
@@ -128,7 +128,7 @@ const ld::BootAudio* boot_tables() {
     static bool ok = false;
     if (!tried) {
         tried = true;
-        const std::string path = std::string(PcPort_GetGameDataPath()) + "/config/boot_audio.json";
+        const std::string path = std::string(ShGameData_Path()) + "/config/boot_audio.json";
         std::ifstream in(path, std::ios::binary);
         const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         auto parsed = ld::BootAudio::parse(text);
@@ -263,7 +263,7 @@ void Bgm_ChannelSet(void) {
     }
     const ld::BootAudio* t = boot_tables();
     const std::optional<std::uint16_t> cmd = t != nullptr ? t->bgm_channels(track) : std::nullopt;
-    SH_DBG("[BGM] ChannelSet bgmIdx=%d cmd=%d", track, cmd ? static_cast<int>(*cmd) : -1);
+    SH_LOG_DEBUG(AUDIO, "music: track %d, channel command %d", track, cmd ? static_cast<int>(*cmd) : -1);
     if (cmd) {
         driver().call(*cmd);
     }
@@ -273,7 +273,7 @@ void Sd_AmbientSfxSet(std::int32_t idx) {
     sa::set_ambient_bank(idx);
     const ld::BootAudio* t = boot_tables();
     const std::optional<std::uint16_t> cmd = t != nullptr ? t->ambient_load(idx) : std::nullopt;
-    SH_DBG("[SH_AMB] Sd_AmbientSfxSet idx=%d -> loadCmd=%d", static_cast<int>(idx), cmd ? static_cast<int>(*cmd) : -1);
+    SH_LOG_DEBUG(AUDIO, "ambience %d: load command %d", static_cast<int>(idx), cmd ? static_cast<int>(*cmd) : -1);
     if (cmd) {
         driver().call(*cmd);
     }

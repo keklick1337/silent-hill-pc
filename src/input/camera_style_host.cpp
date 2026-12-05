@@ -22,8 +22,8 @@
 
 
 // An alternate camera, not the game's, frames the picture (read all over the engine); the free camera flies.
-extern int g_DebugThirdPersonCam;
-extern int g_DebugCamEnabled;
+extern int g_thirdPersonCameraOn;
+extern int g_freeCameraOn;
 
 namespace sh::input {
 namespace {
@@ -46,33 +46,33 @@ int pad_bind(const char* name) {
 
 bool free_movement() {
     return gs::game_state() == gs::GameState::InGame && gs::sys_state() == gs::SysState::Gameplay &&
-           Pc_ConsoleIsOpen() == 0 && g_PcDebugMenuActive == 0;
+           ShConsole_IsOpen() == 0 && g_PcDebugMenuActive == 0;
 }
 
 }  // namespace
 
 void CameraStyles::adopt(CameraStyle style) {
     style_ = style;
-    g_DebugThirdPersonCam = is_alternate_camera(style) ? 1 : 0;
+    g_thirdPersonCameraOn = is_alternate_camera(style) ? 1 : 0;
     // The binds follow the camera; the input layer has them from the next frame.
     sh::app::apply_camera_control_scheme();
 }
 
 void CameraStyles::init() {
-    adopt(camera_style_from(g_PcConfig.controlStyle));
-    PcConfig_SaveKeyValue("control_styles", camera_style_list().c_str());
-    SH_DBG("[CTRLSTYLE] active=%s, %d styles published", camera_style_id(style_), kCameraStyles);
+    adopt(camera_style_from(sh::config::settings().controlStyle));
+    sh::config::save_value("control_styles", camera_style_list().c_str());
+    SH_LOG_DEBUG(INPUT, "camera %s of %d", camera_style_id(style_), kCameraStyles);
 }
 
 void CameraStyles::set(CameraStyle style) {
-    const bool was_alternate = g_DebugThirdPersonCam != 0;
+    const bool was_alternate = g_thirdPersonCameraOn != 0;
     adopt(camera_style_from(static_cast<int>(style)));
     // Coming from the original camera the alternate one starts behind the player; between two alternate cameras
     // the view carries over.
     if (!was_alternate && is_alternate_camera(style_)) {
         camera_reset_ = true;
     }
-    PcConfig_SaveKeyValue("control_style", camera_style_id(style_));
+    sh::config::save_value("control_style", camera_style_id(style_));
 }
 
 bool CameraStyles::take_camera_reset() {
@@ -90,16 +90,17 @@ void CameraStyles::reapply_binds() {
 }
 
 void CameraStyles::frame_update() {
-    if (resolved_at_ != g_PcBindsGen) {
-        resolved_at_ = g_PcBindsGen;
-        const ControlScheme* schemes[2] = {&g_PcConfig.classic, &g_PcConfig.altcam};
+    if (resolved_at_ != g_bindsGeneration) {
+        resolved_at_ = g_bindsGeneration;
+        const ControlScheme* schemes[2] = {&sh::config::settings().classic, &sh::config::settings().altcam};
         for (int i = 0; i < 2; ++i) {
             change_key_[i] = SDL_GetScancodeFromName(schemes[i]->keyChangeCam);
             change_pad_[i] = pad_bind(schemes[i]->padChangeCam);
         }
-        swap_mouse_ = mouse_button_of_bind(g_PcConfig.keySwapShoulder);
-        swap_key_ = swap_mouse_ == 0 ? SDL_GetScancodeFromName(g_PcConfig.keySwapShoulder) : SDL_SCANCODE_UNKNOWN;
-        swap_pad_ = pad_bind(g_PcConfig.padSwapShoulder);
+        swap_mouse_ = mouse_button_of_bind(sh::config::settings().keySwapShoulder);
+        swap_key_ =
+            swap_mouse_ == 0 ? SDL_GetScancodeFromName(sh::config::settings().keySwapShoulder) : SDL_SCANCODE_UNKNOWN;
+        swap_pad_ = pad_bind(sh::config::settings().padSwapShoulder);
     }
 
     const bool playing = free_movement();
@@ -108,13 +109,13 @@ void CameraStyles::frame_update() {
     // Change Camera. The controller's bind is read from the controller itself, not from the pad buttons the
     // keyboard also presses: a key bound to the same pad button must not switch the camera.
     {
-        const int binds = g_DebugThirdPersonCam != 0 ? 1 : 0;
+        const int binds = g_thirdPersonCameraOn != 0 ? 1 : 0;
         const bool key = key_down(keys, change_key_[binds]);
         const bool pad = controller_bind_held(change_pad_[binds]);
         if (playing && ((key && !change_key_was_down_) || (pad && !change_pad_was_down_))) {
             const CameraStyle next = next_camera_style(style_, 1);
             set(next);
-            SH_DBG_ECHO("[CTRLSTYLE] Change Camera -> %s", camera_style_id(next));
+            SH_ECHO("Camera: %s", camera_style_id(next));
         }
         change_key_was_down_ = key;
         change_pad_was_down_ = pad;
@@ -130,7 +131,7 @@ void CameraStyles::frame_update() {
     // is not a menu - the world only stands still - so the player's own confirm and cancel dismiss it.
     {
         const bool reading = gs::sys_state() == gs::SysState::ReadMessage;
-        const bool menu_binds = !playing && !reading && g_DebugThirdPersonCam != 0;
+        const bool menu_binds = !playing && !reading && g_thirdPersonCameraOn != 0;
         if (menu_binds != menu_binds_) {
             menu_binds_ = menu_binds;
             reapply_binds();
@@ -149,7 +150,7 @@ void CameraStyles::frame_update() {
         const bool sided = style_ == CameraStyle::ThirdPerson;
         if (playing && held && !swap_was_down_ && sided) {
             shoulder_side_ = -shoulder_side_;
-            SH_DBG("[CTRLSTYLE] shoulder: %s", shoulder_side_ > 0 ? "right" : "left");
+            SH_LOG_DEBUG(INPUT, "camera over the %s shoulder", shoulder_side_ > 0 ? "right" : "left");
         }
         swap_was_down_ = held;
     }
@@ -157,7 +158,7 @@ void CameraStyles::frame_update() {
     // The mouse is captured only while the player moves about with an alternate camera or the free camera flies.
     // Menus, the pause and the console get the pointer, and so does a puzzle with a free cursor whatever the
     // camera: there the mouse moves the puzzle's cursor.
-    bool capture = (g_DebugThirdPersonCam != 0 || g_DebugCamEnabled != 0) && playing && !mouse_pointer().puzzle_active();
+    bool capture = (g_thirdPersonCameraOn != 0 || g_freeCameraOn != 0) && playing && !mouse_pointer().puzzle_active();
     // The editor keeps the pointer for its own windows and captures it only while its look button is held.
     if (sh::devtools::tool_mode().active) {
         capture = sh::devtools::tool_mode().mouse_look;

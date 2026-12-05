@@ -238,7 +238,7 @@ adb -s emulator-5554 logcat -s SilentHillPC
 adb -s emulator-5554 exec-out screencap -p > shot.png
 ```
 
-`--es args "<words>"` passes any other options; through `adb shell` the words are quoted once more so the device's shell keeps them together, e.g. `--es args "'-skiptogame'"` (straight into play, to reach the pause menu) or `--es args "'-consolecmd /sdcard/Android/data/io.github.keklick1337.silenthillpc/files/t.cmd'"` with a line `@4 options interface` in that file (an Options page from the title). The emulator needs a host GPU with Vulkan (`emulator -avd <name> -gpu host -feature Vulkan`).
+`--es args "<words>"` passes any other options; through `adb shell` the words are quoted once more so the device's shell keeps them together, e.g. `--es args "'--skip-title'"` (straight into play, to reach the pause menu) or `--es args "'--console-script /sdcard/Android/data/io.github.keklick1337.silenthillpc/files/t.cmd'"` with a line `@4 options interface` in that file (an Options page from the title). The emulator needs a host GPU with Vulkan (`emulator -avd <name> -gpu host -feature Vulkan`).
 
 ### 5.4 Profiling on a phone
 

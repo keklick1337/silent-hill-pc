@@ -30,8 +30,10 @@ class Renderer;
 // Config knobs and game state of the feedback logic. The bridge fills them.
 struct FeedbackSettings {
     bool dream_feedback = true;     // render::graphics().dream_feedback (dream_blur)
-    bool screen = true;             // render::feedback_control().screen (console FBSCREEN): render-resolution capture
-    bool exact = true;              // render::feedback_control().exact (console FBEXACT): exact PS1 loop for opaque readers
+    bool screen =
+        true;  // render::feedback_control().screen (console `tune feedback.full_size`): render-resolution capture
+    bool exact =
+        true;  // render::feedback_control().exact (console `tune feedback.exact`): exact PS1 loop for opaque readers
     float damp = 1.f;               // render::feedback_control().damp: loop gain of an opaque reader
     float damp_blend = 1.f;         // render::feedback_control().damp_blend: loop gain of a blending reader
     bool freeze_capture_hold = false;  // render::feedback_control().freeze_capture_hold: keep the frozen frame (pause sub-screens)

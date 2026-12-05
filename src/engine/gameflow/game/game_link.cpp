@@ -50,19 +50,19 @@ using CBool = sh::script::named_calls::CBool;
 
 extern "C" {
 // Flags the frame loop and the PC renderer read (src/engine/app/loop, src/render).
-extern int g_PcFreezeReleasePending;
-extern int g_PcWorldDrawnThisFrame;
-extern int g_PcMapScreenActive;
-extern int g_PcWorldHorPlus;
-extern int g_PcPickupItemActive;
-extern int g_PcTxnStartMs;
-extern std::int32_t g_Pc2dBackgroundActive;
-extern int g_DebugThirdPersonCam;
+extern int g_freezeReleasePending;
+extern int g_worldDrawnThisFrame;
+extern int g_mapScreenOpen;
+extern int g_worldWidePicture;
+extern int g_pickupShowing;
+extern int g_doorFadeStartMs;
+extern std::int32_t g_flatBackgroundActive;
+extern int g_thirdPersonCameraOn;
 extern std::int32_t g_TpsCamYaw;
 extern std::int32_t g_TpsCamPitch;
-extern int g_DebugAnimKfView;
-extern int g_DebugViewNpcSlot;
-extern std::uint8_t g_PcNpcDebugSpawned[];
+extern int g_animInspectOn;
+extern int g_animInspectSlot;
+extern std::uint8_t g_spawnedFromConsole[];
 
 // The camera and view (src/engine/camera).
 void vwGetViewPosition(sh::camera::Vec3* position);
@@ -92,7 +92,7 @@ CBool Ipd_ChunkInitCheck(void);
 using NpcBehaviourFn = void (*)(void* chara, void* anim_header, void* bones);
 NpcBehaviourFn Pc_CharaBehavior_ForSlot(int slot);
 int Pc_CharaBehavior_Run(void* chara, void* anim_header, void* bones, NpcBehaviourFn behaviour);
-void Pc_KeyframeViewerPoseNpc(void* anim_header, void* bones);
+void ShAnimInspect_PoseCharacter(void* anim_header, void* bones);
 void WorldGfx_CharaModelDraw(std::int32_t chara, void* bones, std::int32_t visible, std::int16_t timer,
                              std::int32_t palette);
 void PcCombat_AttackTickReset(void* chara);
@@ -106,12 +106,12 @@ void Anim_BoneInit(void* anim_header, void* bones);
 std::uint16_t Collision_FlagsGet(void);
 void Collision_FlagsSet(std::uint16_t flags);
 CBool Demo_SpawnPositionCheck(std::int32_t x, std::int32_t z);
-int Pc_LongViewActive(void);
-int Pc_WorldPointInView(int x, int z);
+int ShView_LongViewOn(void);
+int ShView_WorldPointSeen(int x, int z);
 void Game_FlashlightToggle(void);
 void Gfx_FlashlightUpdate(void);
 void Gfx_2dEffectsUpdate(void);
-void Pc_3dAudio_SustainPositionalLoops(void);
+void ShSound3d_SustainLoops(void);
 void Gfx_InGameDraw(CBool draw);
 
 // Frame, random, boot.
@@ -202,7 +202,7 @@ void* picture_buffer(Picture p) { return sh::script::links::file_buffer(p == Pic
 }  // namespace
 
 // --- Data, names and files ---
-const char* gamedata_path() { return PcPort_GetGameDataPath(); }
+const char* gamedata_path() { return ShGameData_Path(); }
 int sound_number(const char* name) { return sh::ids::sound_number(name); }
 int flag_number(const char* name) { return sh::ids::flag_number(name); }
 int item_number(const char* name) { return sh::ids::item_number(name); }
@@ -370,7 +370,7 @@ void npc_fill(int slot, const NpcSlotFill& fill) {
     ent::CharacterRecord& c = npc(slot);
     std::memset(static_cast<void*>(&c), 0, sizeof(c));
     // A spawn from the map's own table again: the savegame bookkeeping applies to the slot.
-    g_PcNpcDebugSpawned[slot] = 0;
+    g_spawnedFromConsole[slot] = 0;
     c.model.chara_id = fill.chara_id;
     c.partner = fill.spawn_group;
     set_npc_flag(slot, true);
@@ -385,7 +385,7 @@ void npc_spawn_at(int slot, int chara_id, int row, int state_step, std::int32_t 
     ent::CharacterRecord& c = npc(slot);
     std::memset(static_cast<void*>(&c), 0, sizeof(c));
     // A stale debug-spawn flag would make the kill record skip this enemy.
-    g_PcNpcDebugSpawned[slot] = 0;
+    g_spawnedFromConsole[slot] = 0;
     c.model.chara_id = chara_id;
     c.partner = row;
     c.model.control_state = 0;
@@ -412,7 +412,7 @@ void npc_free(int slot) {
         auto& groups = reinterpret_cast<std::uint32_t&>(session().system.scene.spawned_groups);
         groups &= ~(1u << c.partner);
     }
-    g_PcNpcDebugSpawned[slot] = 0;  // its kill record was written when it died
+    g_spawnedFromConsole[slot] = 0;  // its kill record was written when it died
 }
 bool npc_visible(int slot) { return (npc(slot).model.anim.flags & kAnimVisible) != 0; }
 void npc_set_visible(int slot, bool on) {
@@ -432,7 +432,7 @@ void npc_restart_state(int slot) { npc(slot).model.control_step = 0; }
 void npc_behaviour_run(int slot, int anim) {
     Pc_CharaBehavior_Run(&npc(slot), anim_header(anim), anim_bones(anim), Pc_CharaBehavior_ForSlot(slot));
 }
-bool npc_debug_spawned(int slot) { return g_PcNpcDebugSpawned[slot] != 0; }
+bool npc_debug_spawned(int slot) { return g_spawnedFromConsole[slot] != 0; }
 bool anim_data_ready(int anim) { return anim_header(anim) != nullptr; }
 int chara_anim_data_index(int chara_id) { return sh::gameflow::anim_slot_table().chara_slot_of(chara_id); }
 int chara_record_id(const void* c) { return record(c)->model.chara_id; }
@@ -493,8 +493,8 @@ void view_position_xz(std::int32_t& x, std::int32_t& z) {
     x = cam.x;
     z = cam.z;
 }
-bool long_view_active() { return Pc_LongViewActive() != 0; }
-bool world_point_in_view(std::int32_t x, std::int32_t z) { return Pc_WorldPointInView(x, z) != 0; }
+bool long_view_active() { return ShView_LongViewOn() != 0; }
+bool world_point_in_view(std::int32_t x, std::int32_t z) { return ShView_WorldPointSeen(x, z) != 0; }
 std::int32_t stereo_balance(std::int32_t x, std::int32_t z) {
     const sh::camera::Vec3 pos{x, 0, z};
     return Vc_StereoBalanceGet(&pos);
@@ -502,7 +502,7 @@ std::int32_t stereo_balance(std::int32_t x, std::int32_t z) {
 std::int32_t square_root_q12(std::int32_t v) { return sh::combat::sqrt_q12(v); }
 bool fps_camera() { return sh::input::camera_styles().first_person(); }
 void reseat_third_person_camera(std::int32_t yaw) {
-    if (g_DebugThirdPersonCam) {
+    if (g_thirdPersonCameraOn) {
         g_TpsCamYaw = yaw;
         g_TpsCamPitch = 0;
         sh::input::camera_styles().request_camera_reset();
@@ -532,17 +532,17 @@ void camera_watch(const Waypoint& target, const CameraParams& p, bool warp) {
 void flashlight_toggle() { Game_FlashlightToggle(); }
 void flashlight_update() { Gfx_FlashlightUpdate(); }
 void effects_2d_update() { Gfx_2dEffectsUpdate(); }
-void sustain_positional_loops() { Pc_3dAudio_SustainPositionalLoops(); }
+void sustain_positional_loops() { ShSound3d_SustainLoops(); }
 void draw_world() {
     Gfx_InGameDraw(1);
     // The world is in this frame's OT, so the fog-coloured clear behind it is right.
-    g_PcWorldDrawnThisFrame = 1;
+    g_worldDrawnThisFrame = 1;
 }
 void frame_world_widescreen(bool cutscene_live) {
-    if (!g_PcMapScreenActive && !(sh::render::feedback_control().skip_store && !cutscene_live)) {
+    if (!g_mapScreenOpen && !(sh::render::feedback_control().skip_store && !cutscene_live)) {
         sh::render::picture().hor_plus = 1;
     }
-    g_PcWorldHorPlus = sh::render::picture().hor_plus;
+    g_worldWidePicture = sh::render::picture().hor_plus;
 }
 void crosshair_draw() { sh::ui::draw_crosshair(); }
 
@@ -555,7 +555,7 @@ void demo_random_backup() { Demo_DemoRandSeedBackup(); }
 void demo_random_restore() { Demo_DemoRandSeedRestore(); }
 void demo_random_advance() { Demo_DemoRandSeedAdvance(); }
 void game_timer_update() { Game_TimerUpdate(); }
-void set_transition_start_ms(int ms) { g_PcTxnStartMs = ms; }
+void set_transition_start_ms(int ms) { g_doorFadeStartMs = ms; }
 void warm_boot() { Game_WarmBoot(); }
 void flush_debug_log() {
     if (g_ShDebugLog) {
@@ -576,16 +576,16 @@ void cutscene_borders_out() {
 void screen_init(bool interlaced) { Screen_Init(kScreenWidth, interlaced ? 1 : 0); }
 void screen_refresh() { Screen_Refresh(kScreenWidth, 0); }
 void clear_interlaced_screen() { Screen_RectInterlacedClear(0, 32, kScreenWidth, kInterlacedHeight, 0, 0, 0); }
-void keep_black_clear() { g_Pc2dBackgroundActive = 2; }
+void keep_black_clear() { g_flatBackgroundActive = 2; }
 std::int32_t background_gamma() { return sh::screens::fade_control().background_gamma; }
 void set_background_gamma(std::int32_t gamma) { sh::screens::fade_control().background_gamma = static_cast<std::uint8_t>(gamma); }
 void background_motion_blur_now() { Screen_BackgroundMotionBlur(kBlurNow); }
 void background_motion_blur_wait() { Screen_BackgroundMotionBlur(kBlurWait); }
 void hold_last_frame() { sh::render::feedback_control().present_last_frame = 1; }
-void release_frozen_frame() { g_PcFreezeReleasePending = 1; }
-void cancel_frozen_frame_release() { g_PcFreezeReleasePending = 0; }
+void release_frozen_frame() { g_freezeReleasePending = 1; }
+void cancel_frozen_frame_release() { g_freezeReleasePending = 0; }
 void arm_feedback_store() { sh::render::feedback_control().store_allowed = 2; }
-void set_map_screen_active(bool on) { g_PcMapScreenActive = on ? 1 : 0; }
+void set_map_screen_active(bool on) { g_mapScreenOpen = on ? 1 : 0; }
 ImagePlace picture_place(Picture p) {
     ImagePlace place;
     std::memcpy(static_cast<void*>(&place), picture_record(p), sizeof(place));
@@ -633,7 +633,7 @@ void set_message_game_voiced(bool on) { sh::audio::message_voice().set_game_voic
 void stop_message_voice() { sh::audio::message_voice().box_closed(); }
 void start_item_pickup(int item) { Gfx_Items_PickupInit(item); }
 bool animate_pickup_item(int item) { return Gfx_PickupItemAnimate(item) != 0; }
-void set_pickup_item_active(bool on) { g_PcPickupItemActive = on ? 1 : 0; }
+void set_pickup_item_active(bool on) { g_pickupShowing = on ? 1 : 0; }
 int ammo_pickup_count(int item) {
     return sh::inventory::item_catalog().ammo_pickup_count(item);
 }
@@ -695,8 +695,8 @@ bool runtime_pickups_try_start(std::int32_t x, std::int32_t y, std::int32_t z,
     return sh::world::runtime_pickups_try_start({x, y, z}, facing);
 }
 bool pick_npc_tick(int slot) { return sh::input::pick_npc_tick(&npc(slot), slot); }
-bool keyframe_viewer_on(int slot) { return g_DebugAnimKfView && g_DebugViewNpcSlot == slot; }
-void keyframe_viewer_pose(int anim) { Pc_KeyframeViewerPoseNpc(anim_header(anim), anim_bones(anim)); }
+bool keyframe_viewer_on(int slot) { return g_animInspectOn && g_animInspectSlot == slot; }
+void keyframe_viewer_pose(int anim) { ShAnimInspect_PoseCharacter(anim_header(anim), anim_bones(anim)); }
 int difficulty_count() { return Difficulty_Count(); }
 const char* difficulty_label(int index) { return Difficulty_Label(index); }
 int difficulty_default() { return Difficulty_DefaultIndex(); }

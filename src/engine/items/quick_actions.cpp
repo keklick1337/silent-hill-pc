@@ -155,7 +155,7 @@ void QuickActions::quick_heal(QuickActionsHost& host) {
         return;
     }
 
-    // One line per use: which slot paid and the whole live inventory, to trace a heal "with no healing items".
+    // One line per use: which slot paid and the whole live inventory, to trace a heal that found nothing to use.
     {
         std::string inv;
         const int count = host.slot_count();
@@ -165,7 +165,7 @@ void QuickActions::quick_heal(QuickActionsHost& host) {
             inv += piece;
         }
         char line[400];
-        std::snprintf(line, sizeof(line), "[QUICKHEAL] hp=%d chose item %d (slot %d) | slots=%d:%s", hp, chosen,
+        std::snprintf(line, sizeof(line), "quick heal at health %d uses item %d (slot %d); %d slots:%s", hp, chosen,
                       find_item_slot(host, chosen), count, inv.c_str());
         host.log(line);
     }
@@ -178,8 +178,7 @@ void QuickActions::quick_heal(QuickActionsHost& host) {
     // Spend first and heal only when the item really left the inventory.
     if (!host.spend_item(chosen)) {
         char line[128];
-        std::snprintf(line, sizeof(line),
-                      "[QUICKHEAL] item %d looked owned but Player_ItemRemove found none -- no heal", chosen);
+        std::snprintf(line, sizeof(line), "quick heal: item %d seemed held, yet none could be spent; no heal", chosen);
         host.log(line);
         return;
     }

@@ -40,7 +40,7 @@
 #include <fstream>
 #include <sstream>
 
-extern int g_DebugCamEnabled;
+extern int g_freeCameraOn;
 
 #ifndef SH_GIT_REVISION
 #define SH_GIT_REVISION ""
@@ -160,7 +160,7 @@ void fill_camera(dt::StateDump& d) {
     d.camera_flags = state.flags;
     d.script_camera = (state.flags & sh::camera::camera_flags::user_camera) != 0;
     d.script_look_at = (state.flags & sh::camera::camera_flags::user_watch) != 0;
-    d.free_camera = g_DebugCamEnabled != 0;
+    d.free_camera = g_freeCameraOn != 0;
     d.camera_zone = state.current_road.road;
     std::int16_t rotation[9];
     gs::camera_rotation(rotation);
@@ -284,19 +284,19 @@ void fill_world(dt::StateDump& d) {
 }
 
 void fill_config(dt::StateDump& d) {
-    const int preset = g_PcConfig.graphicsPreset;
+    const int preset = sh::config::settings().graphicsPreset;
     d.graphics_preset =
         preset >= 0 && preset < RENDER_PRESET_COUNT ? RenderPreset_Name(preset) : std::to_string(preset);
-    d.renderer = g_PcConfig.renderer;
+    d.renderer = sh::config::settings().renderer;
     if (sh::gpu::Renderer* renderer = sh::gpu::renderer(); renderer != nullptr) {
         d.renderer = std::string(sh::gpu::backend_name(renderer->host().backend()));
         renderer->frame_size(&d.frame_width, &d.frame_height);
     }
-    d.window_width = g_PcConfig.windowWidth;
-    d.window_height = g_PcConfig.windowHeight;
-    d.widescreen_mode = g_PcConfig.widescreenMode;
-    d.render_scale = g_PcConfig.renderScale;
-    d.native_resolution = g_PcConfig.nativeResolution != 0;
+    d.window_width = sh::config::settings().windowWidth;
+    d.window_height = sh::config::settings().windowHeight;
+    d.widescreen_mode = sh::config::settings().widescreenMode;
+    d.render_scale = sh::config::settings().renderScale;
+    d.native_resolution = sh::config::settings().nativeResolution != 0;
     d.graphics = graphics_settings();
 }
 
@@ -357,7 +357,7 @@ PendingLoad s_load;
 
 void load_failed(const char* why) {
     SH_LOG_ERROR(SAVE, "dump load %s: %s", s_load.id.c_str(), why);
-    SH_DBG_ECHO("dump load %s: %s", s_load.id.c_str(), why);
+    SH_ECHO("dump load %s: %s", s_load.id.c_str(), why);
     s_load = PendingLoad{};
 }
 
@@ -368,7 +368,7 @@ void apply_pose() {
     SH_LOG_INFO(SAVE, "dump %s restored: map %s, Harry at %.2f %.2f %.2f, yaw %d deg", s_load.id.c_str(),
                 s_load.restore.map.c_str(), p.x / 4096.0, p.y / 4096.0, p.z / 4096.0,
                 ((s_load.restore.yaw & 0xFFF) * 360) >> 12);
-    SH_DBG_ECHO("dump %s restored", s_load.id.c_str());
+    SH_ECHO("dump %s restored", s_load.id.c_str());
     s_load = PendingLoad{};
 }
 
@@ -468,8 +468,8 @@ Result<std::string> load(std::string_view id) {
         std::string keys;
         for (const std::string& line : restore.value().graphics) keys += (keys.empty() ? "" : "; ") + line;
         SH_LOG_INFO(SAVE, "dump load %s: taken with %s", std::string(id).c_str(), keys.c_str());
-        SH_DBG_ECHO("dump %s was taken with these graphics keys:", std::string(id).c_str());
-        for (const std::string& line : restore.value().graphics) SH_DBG_ECHO("  %s", line.c_str());
+        SH_ECHO("dump %s was taken with these graphics keys:", std::string(id).c_str());
+        for (const std::string& line : restore.value().graphics) SH_ECHO("  %s", line.c_str());
     }
     s_load = PendingLoad{LoadStep::WaitStart, std::string(id), folder, std::move(restore.value())};
     SH_LOG_INFO(SAVE, "dump load %s: queued (%s)", s_load.id.c_str(), folder.string().c_str());

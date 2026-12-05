@@ -25,8 +25,7 @@
 #include <cstring>
 #include <memory>
 
-extern int g_DebugCamEnabled;
-
+extern int g_freeCameraOn;
 
 namespace sh::world::stream {
 
@@ -85,26 +84,26 @@ public:
     }
     void pool_reset() override {
         // The decals of the map that is left go; their sheet is put again on the next draw.
-        Pc_DecalsReset();
+        ShDecals_Reset();
     }
-    void log(const std::string& message) override { SH_DBG("%s", message.c_str()); }
+    void log(const std::string& message) override { SH_NOTE("%s", message.c_str()); }
 
-    bool preload_exteriors() override { return g_PcConfig.preloadChunks != 0; }
-    bool resident_textures() override { return g_PcConfig.residentTextures != 0; }
-    int draw_distance_pct() override { return g_PcConfig.drawDistancePct; }
-    bool free_camera() override { return g_DebugCamEnabled != 0; }
-    bool modern_culling() override { return g_PcConfig.culling != 0; }
+    bool preload_exteriors() override { return sh::config::settings().preloadChunks != 0; }
+    bool resident_textures() override { return sh::config::settings().residentTextures != 0; }
+    int draw_distance_pct() override { return sh::config::settings().drawDistancePct; }
+    bool free_camera() override { return g_freeCameraOn != 0; }
+    bool modern_culling() override { return sh::config::settings().culling != 0; }
     bool whole_map_enabled() override {
         // The far band sorts on precise per-vertex depth: without it the mode stays off. Setting 2 also skips the
         // dark exteriors (black fog), where nothing far off is lit enough to see.
         if (!sh::render::precise().enabled) {
             return false;
         }
-        if (g_PcConfig.wholeMapExteriors == 2) {
+        if (sh::config::settings().wholeMapExteriors == 2) {
             const Color8 fog = atmosphere().state().fog.color;
             return sh::render::fog().strength < 1.0f && (fog.r >= 40 || fog.g >= 40 || fog.b >= 40);
         }
-        return g_PcConfig.wholeMapExteriors != 0;
+        return sh::config::settings().wholeMapExteriors != 0;
     }
     CellCoord player_cell() override {
         const sh::entities::Vec3 p = sh::game_state::chara_position(0);
@@ -236,8 +235,8 @@ std::int32_t collision_slot(std::int32_t x, std::int32_t z) {
     if (sh::game_state::tick_count() - s_last > 30) {
         s_last = sh::game_state::tick_count();
         const CellCoord cell = cell_of(x, z);
-        SH_DBG("[COLL-MISS] cell(%d,%d) pos(%.1f,%.1f) slots=%d", cell.x, cell.z, x / 4096.0, z / 4096.0,
-               cell_stream().slot_count());
+        SH_NOTE("[COLL-MISS] cell(%d,%d) pos(%.1f,%.1f) slots=%d", cell.x, cell.z, x / 4096.0, z / 4096.0,
+                cell_stream().slot_count());
     }
     return kMissing;
 }
@@ -246,13 +245,13 @@ std::int32_t collision_slot(std::int32_t x, std::int32_t z) {
 
 // Console `COLLSCOPE 0/1`: with the whole exterior preloaded, only the 3 x 3 cells around the window centre collide
 // (default 1), as on the console.
-int g_PcChunkCollisionLocalScope = 1;
+int g_collisionNearCellsOnly = 1;
 
 namespace sh::world::stream {
 
 int collision_slots(std::int32_t* slots, int capacity) {
     CellStream& s = cell_stream();
-    const bool whole = g_PcChunkCollisionLocalScope && g_PcConfig.preloadChunks && s.exterior();
+    const bool whole = g_collisionNearCellsOnly && sh::config::settings().preloadChunks && s.exterior();
     const std::vector<ResidentCell>& cells = s.resident_cells(host());
     int count = 0;
     for (std::size_t i = 0; i < cells.size() && count < capacity; ++i) {
@@ -269,15 +268,13 @@ int collision_slots(std::int32_t* slots, int capacity) {
 
 extern "C" {
 
-int Pc_WholeMapDrawActive(void) {
-    return sh::world::cell_stream().whole_map_active(sh::world::stream::host()) ? 1 : 0;
-}
+int ShWholeMap_DrawOn(void) { return sh::world::cell_stream().whole_map_active(sh::world::stream::host()) ? 1 : 0; }
 
 // Outdoors only: thin fog shows the spawn ring on the open streets; interiors keep the console's spawn rules.
-int Pc_LongViewActive(void) { return sh::world::cell_stream().exterior() && sh::render::fog().strength < 1.0f ? 1 : 0; }
+int ShView_LongViewOn(void) { return sh::world::cell_stream().exterior() && sh::render::fog().strength < 1.0f ? 1 : 0; }
 
 // Whether a world point (Q12) is inside the view cone with a 3 m margin: a spawning monster is a body, not a point.
-int Pc_WorldPointInView(int x, int z) {
+int ShView_WorldPointSeen(int x, int z) {
     const sh::world_scene::source::Camera cam = sh::world_scene::source::camera();
     const std::int32_t margin = (3 * 4096) >> 4;
     const std::int32_t px = x >> 4;
@@ -294,9 +291,9 @@ int Pc_WorldPointInView(int x, int z) {
     // The cone's half tangent from the projection (160 / H at 4:3), widened by the window's aspect and 30%: never
     // tighter than what is on screen.
     const float h = cam.h < 1.0f ? 1.0f : cam.h;
-    const float aspect = PcConfig_RenderHeight() > 0
-                             ? static_cast<float>(PcConfig_RenderWidth()) / static_cast<float>(PcConfig_RenderHeight())
-                             : 4.0f / 3.0f;
+    const float aspect = sh::config::render_height() > 0 ? static_cast<float>(sh::config::render_width()) /
+                                                               static_cast<float>(sh::config::render_height())
+                                                         : 4.0f / 3.0f;
     float slope = (160.0f / h) * (aspect / (4.0f / 3.0f)) * 1.3f;
     if (slope < 1.0f) {
         slope = 1.0f;
@@ -331,8 +328,8 @@ void pool_write_probe(int x, int y, int w, int h) {
         if (t->ref_count <= 0 || x >= sx + sw || x + w <= sx || y >= sy + 256 || y + h <= sy) {
             continue;
         }
-        SH_DBG("[POOLSTOMP] upload (%d,%d %dx%d) hits pinned pool page %d '%.8s' (%d,%d)", x, y, w, h,
-               static_cast<int>(i), t->name.data(), sx, sy);
+        SH_NOTE("[POOLSTOMP] upload (%d,%d %dx%d) hits pinned pool page %d '%.8s' (%d,%d)", x, y, w, h,
+                static_cast<int>(i), t->name.data(), sx, sy);
         ++s_logged;
     }
 }
@@ -352,7 +349,7 @@ extern "C" {
 // A scene made for the stock fog (the final map's ending, where thin fog shows what is behind the shot) raises the
 // live fog to at least the default for as long as it asks, every frame; the user's value comes back the first frame
 // nobody asks.
-void Pc_FogFloorRequest(void) {
+void ShFogFloor_Request(void) {
     if (!s_fog_floor_held) {
         s_fog_floor_held = true;
         s_fog_floor_saved = sh::render::fog().strength;
@@ -363,7 +360,7 @@ void Pc_FogFloorRequest(void) {
     s_fog_floor_asked = true;
 }
 
-void Pc_FogFloorFrameEnd(void) {
+void ShFogFloor_FrameEnd(void) {
     if (s_fog_floor_held && !s_fog_floor_asked) {
         sh::render::fog().strength = s_fog_floor_saved;
         s_fog_floor_held = false;

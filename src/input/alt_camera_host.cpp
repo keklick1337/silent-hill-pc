@@ -51,12 +51,12 @@ struct RayTrace {
 
 extern "C" {
 extern const unsigned char* g_sdlKeyboardState;
-extern int g_PcRearLookActive;
-extern int g_PcPickupItemActive;
-extern int g_PcConsoleInputActive;
+extern int g_rearLookOn;
+extern int g_pickupShowing;
+extern int g_consoleTyping;
 extern int g_PcDebugMenuActive;
-const char* PcPort_GetGameDataPath(void);
-int Pc_ScriptOwnsScene(void);
+const char* ShGameData_Path(void);
+int ShScript_OwnsScene(void);
 bool Ray_TraceQuery(RayTrace* trace, const Vec3* from, const Vec3* to);
 
 // The orbit angles (other code turns them too: the body follows them, a style change reseeds them).
@@ -68,20 +68,20 @@ Vec3 g_TpsCamFwd = {0, 0, 4096};
 // First person: the eye baseline in Harry's body frame (config fps_head_x/y/z, the tuner keys), the view forward and
 // eye for the head-mounted flashlight, the head drawn during a melee dolly, and the head sway reference and head
 // position for the tuner log.
-Vec3 g_PcFpsOffset = {-29, -6836, 919};
-Vec3 g_PcFpsViewFwd = {0, 0, 4096};
-Vec3 g_PcFpsEyePos = {0, 0, 0};
-int g_PcFpsSwingHeadShow = 0;
-Vec3 g_PcFpsHeadRefDbg = {0, 0, 0};
-Vec3 g_PcFpsHeadLocalDbg = {0, 0, 0};
+Vec3 g_firstPersonEyeOffset = {-29, -6836, 919};
+Vec3 g_firstPersonViewForward = {0, 0, 4096};
+Vec3 g_firstPersonEye = {0, 0, 0};
+int g_firstPersonSwingShowsHead = 0;
+Vec3 g_firstPersonHeadReference = {0, 0, 0};
+Vec3 g_firstPersonHeadLocal = {0, 0, 0};
 // The device that last turned the view, for the aim assist window: 0 mouse, 1 pad.
-int g_PcAimDevice = 0;
+int g_aimDevice = 0;
 // The alternate camera made the view at its last call (it did not stand down for a scene or the demo).
 int g_PcAltCamApplied = 0;
 // The first person eye applied this frame (the L log reads it).
-Vec3 g_PcCamAppliedPos = {0, 0, 0};
+Vec3 g_cameraAppliedPosition = {0, 0, 0};
 
-int Pc_AltCamStateOk(void);
+int ShAltCamera_StateAllows(void);
 }
 
 namespace {
@@ -151,7 +151,7 @@ cam::AltCamera* camera() {
         char mods[1024];
         PcPaths_ExeFile(mods, sizeof(mods), "mods");
         std::string source;
-        sh::Result<cam::AltCameraTuning> loaded = cam::load_alt_camera_tuning(PcPort_GetGameDataPath(), mods, &source);
+        sh::Result<cam::AltCameraTuning> loaded = cam::load_alt_camera_tuning(ShGameData_Path(), mods, &source);
         if (loaded) {
             s_camera.emplace(loaded.value());
             SH_LOG("[CAMERA] alternate cameras from %s", source.c_str());
@@ -192,26 +192,26 @@ cam::AltBone bone(int index) {
 
 cam::AltCameraOptions options() {
     cam::AltCameraOptions o;
-    o.mouse_sensitivity = g_PcConfig.mouseSensitivity;
-    o.pad_sensitivity = g_PcConfig.controllerSensitivity;
-    o.invert_mouse_y = g_PcConfig.invertMouseY != 0;
-    o.invert_pad_y = g_PcConfig.invertControllerY != 0;
-    o.look_speed = static_cast<float>(g_PcConfig.lookSpeed) / 100.0f;
-    o.aim_zoom_percent = g_PcConfig.tpsAimZoom;
-    o.rest_zoom_percent = g_PcConfig.tpsRestZoom;
-    o.rest_x = g_PcConfig.tpsRestX;
-    o.rest_y = g_PcConfig.tpsRestY;
+    o.mouse_sensitivity = sh::config::settings().mouseSensitivity;
+    o.pad_sensitivity = sh::config::settings().controllerSensitivity;
+    o.invert_mouse_y = sh::config::settings().invertMouseY != 0;
+    o.invert_pad_y = sh::config::settings().invertControllerY != 0;
+    o.look_speed = static_cast<float>(sh::config::settings().lookSpeed) / 100.0f;
+    o.aim_zoom_percent = sh::config::settings().tpsAimZoom;
+    o.rest_zoom_percent = sh::config::settings().tpsRestZoom;
+    o.rest_x = sh::config::settings().tpsRestX;
+    o.rest_y = sh::config::settings().tpsRestY;
     // Aiming moves the camera farther over the shoulder (tps_aim_x) only with tps_ots_aim.
-    o.aim_x = g_PcConfig.tpsOtsAim ? g_PcConfig.tpsAimX : o.rest_x;
-    o.aim_y = g_PcConfig.tpsOtsAim ? g_PcConfig.tpsAimY : o.rest_y;
-    o.wall_collision = g_PcConfig.tpsCameraCollision != 0;
-    o.follow_smoothing = static_cast<float>(g_PcConfig.tpsCameraSmoothing) / 100.0f;
-    o.look_smoothing = static_cast<float>(g_PcConfig.tpsLookSmoothing) / 100.0f;
-    o.recenter = g_PcConfig.tpsCameraRecenter != 0;
-    o.recenter_delay = g_PcConfig.tpsRecenterDelay;
-    o.head_tracking = g_PcConfig.immersiveFpsHeadTracking != 0;
-    o.melee_swing = g_PcConfig.fpsMeleeSwing;
-    o.eye_offset = cam::AltVec3{g_PcFpsOffset.x, g_PcFpsOffset.y, g_PcFpsOffset.z};
+    o.aim_x = sh::config::settings().tpsOtsAim ? sh::config::settings().tpsAimX : o.rest_x;
+    o.aim_y = sh::config::settings().tpsOtsAim ? sh::config::settings().tpsAimY : o.rest_y;
+    o.wall_collision = sh::config::settings().tpsCameraCollision != 0;
+    o.follow_smoothing = static_cast<float>(sh::config::settings().tpsCameraSmoothing) / 100.0f;
+    o.look_smoothing = static_cast<float>(sh::config::settings().tpsLookSmoothing) / 100.0f;
+    o.recenter = sh::config::settings().tpsCameraRecenter != 0;
+    o.recenter_delay = sh::config::settings().tpsRecenterDelay;
+    o.head_tracking = sh::config::settings().immersiveFpsHeadTracking != 0;
+    o.melee_swing = sh::config::settings().fpsMeleeSwing;
+    o.eye_offset = cam::AltVec3{g_firstPersonEyeOffset.x, g_firstPersonEyeOffset.y, g_firstPersonEyeOffset.z};
     return o;
 }
 
@@ -229,15 +229,15 @@ void set_screen_distance(int h) { sh::math::geometry().set_screen_distance(h); }
 void field_of_view(bool stand_down) {
     static bool applied = false;
     // Item pickup draws the item over a frozen backdrop with the projection it was authored for.
-    if (g_PcPickupItemActive) {
+    if (g_pickupShowing) {
         stand_down = true;
     }
     float fov = 0.0f;
-    if (Pc_AltCamStateOk() && !stand_down) {
+    if (ShAltCamera_StateAllows() && !stand_down) {
         if (sh::input::camera_styles().first_person()) {
-            fov = g_PcConfig.fpsFov;
+            fov = sh::config::settings().fpsFov;
         } else if (sh::input::camera_styles().style() == sh::input::CameraStyle::ThirdPerson) {
-            fov = g_PcConfig.tpsFov;
+            fov = sh::config::settings().tpsFov;
         }
     }
     if (fov > 0.0f) {
@@ -252,7 +252,7 @@ void field_of_view(bool stand_down) {
 
 }  // namespace
 
-extern "C" int Pc_AltCamStateOk(void) {
+extern "C" int ShAltCamera_StateAllows(void) {
     // The inventory switches the game state while the world is still drawn behind it.
     using sh::game_state::GameState;
     const auto state = static_cast<GameState>(session().game.game_state);
@@ -275,7 +275,7 @@ bool only_bars_closing(const sh::game::Session& s) {
 
 }  // namespace
 
-extern "C" void Pc_TpsCamera_Apply(void) {
+extern "C" void ShThirdPerson_Apply(void) {
     sh::game::Session& s = session();
     g_PcAltCamApplied = 0;
     // An attract demo is a recording of the stock game: nothing to steer.
@@ -286,7 +286,7 @@ extern "C" void Pc_TpsCamera_Apply(void) {
     }
     // A scripted scene owns the camera, except the fade-in after a load in first person: the eye comes from the
     // already placed head, so it snaps in instead of drifting from a stale camera.
-    if (Pc_ScriptOwnsScene() && !only_bars_closing(s)) {
+    if (ShScript_OwnsScene() && !only_bars_closing(s)) {
         const bool fps_through_load = sh::input::camera_styles().first_person() && (sh::screens::fade_status() & 0x7) >= kFadeInStart &&
                                       !s.sys_flag(sh::game::sys_flag::kCutscene) &&
                                       s.system.flow.cutscene_border == sh::game::kCutsceneBorderNone;
@@ -332,9 +332,9 @@ extern "C" void Pc_TpsCamera_Apply(void) {
     // Aim follows the aim state and the raw aim input (combat churn can drop the state for a frame).
     in.aiming = s.system.combat.aiming || s.player.controls.aim;
     in.melee_attack = s.system.combat.weapon_attack != kNoAttack && s.system.combat.weapon_attack < kFirstRangedAttack;
-    in.rear_look = g_PcRearLookActive != 0;
+    in.rear_look = g_rearLookOn != 0;
     in.shoulder_side = sh::input::camera_styles().shoulder_side();
-    in.frozen = g_PcConsoleInputActive || g_PcDebugMenuActive;
+    in.frozen = g_consoleTyping || g_PcDebugMenuActive;
     // Always drained, also while frozen, so the view does not jump when the console closes. With it come the counts
     // the frames presented since the last update have read and shown already.
     {
@@ -374,15 +374,15 @@ extern "C" void Pc_TpsCamera_Apply(void) {
     g_TpsCamYaw = out.yaw;
     g_TpsCamPitch = out.pitch;
     if (out.aim_device >= 0) {
-        g_PcAimDevice = out.aim_device;
+        g_aimDevice = out.aim_device;
     }
-    g_PcFpsSwingHeadShow = out.head_visible ? 1 : 0;
+    g_firstPersonSwingShowsHead = out.head_visible ? 1 : 0;
     if (out.first_person) {
-        g_PcFpsHeadRefDbg = vec(out.head_reference);
-        g_PcFpsHeadLocalDbg = vec(out.head_local);
-        g_PcCamAppliedPos = vec(out.eye);
-        g_PcFpsViewFwd = vec(out.view_forward);
-        g_PcFpsEyePos = vec(out.eye);
+        g_firstPersonHeadReference = vec(out.head_reference);
+        g_firstPersonHeadLocal = vec(out.head_local);
+        g_cameraAppliedPosition = vec(out.eye);
+        g_firstPersonViewForward = vec(out.view_forward);
+        g_firstPersonEye = vec(out.eye);
     }
     g_TpsCamPos = vec(out.aim_origin);
     g_TpsCamFwd = vec(out.aim_forward);
@@ -441,7 +441,7 @@ void alt_view_for_present(const AltViewMoment& moment, AltCameraView* view) {
     in.mouse_dy = s_mouse_between[1];
     in.touch_yaw = s_touch_between[0];
     in.touch_pitch = s_touch_between[1];
-    in.frozen = g_PcConsoleInputActive || g_PcDebugMenuActive;
+    in.frozen = g_consoleTyping || g_PcDebugMenuActive;
     // An update that stood still (a pause) turns nothing by the stick, so the frames after it do not either. And
     // when the next update is long in coming (a stall), the stick's turn is not carried on past two updates' worth:
     // what the stick did meanwhile is not known.

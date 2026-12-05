@@ -18,7 +18,7 @@
 #include "ui/screens/pc_controls_ref.h"
 
 // Set for the main loop: the frozen frame is let go on the first tick that drew the world again.
-extern int g_PcFreezeReleasePending;
+extern int g_freezeReleasePending;
 
 namespace sh::ui {
 
@@ -88,16 +88,16 @@ PauseMenu& pause_menu() {
 
 void PauseMenu::note_entry() {
     const bool by_back = PcActions_TakePauseFromBack() != 0;
-    entered_by_back_ = g_PcConfig.pauseMenuOnBack != 0 && by_back;
+    entered_by_back_ = sh::config::settings().pauseMenuOnBack != 0 && by_back;
 }
 
 // A screen the menu opened comes back to the menu even if Options turned pause_menu off meanwhile: the blinking
 // PAUSED would leave the menu's return and mute pending.
 bool PauseMenu::replaces_pause() const {
-    return g_PcConfig.pauseMenu != 0 || entered_by_back_ || return_pending_ || debug_menu_wanted();
+    return sh::config::settings().pauseMenu != 0 || entered_by_back_ || return_pending_ || debug_menu_wanted();
 }
 
-bool PauseMenu::stops_clock() const { return g_PcConfig.pauseMenu != 0 || debug_menu_wanted(); }
+bool PauseMenu::stops_clock() const { return sh::config::settings().pauseMenu != 0 || debug_menu_wanted(); }
 
 bool PauseMenu::is_shown() const { return open_ && leaving_ == Leaving::Nowhere && !return_pending_; }
 
@@ -152,7 +152,7 @@ void PauseMenu::away_update() {
 
 void PauseMenu::enter_for_debug() {
     // What the pause press does in the main loop: nothing waiting to be let go, then the pause.
-    g_PcFreezeReleasePending = 0;
+    g_freezeReleasePending = 0;
     entered_by_back_ = false;
     gs::set_sys_state_next(gs::SysState::GamePaused);
 }
@@ -177,13 +177,14 @@ void PauseMenu::register_rows() {
     // A row's `visible` and `enabled` are the predicates named as its native.
     // Debug Options shows once the player turns it on (Options > Interface > Debug Options).
     registry.native_visible("pause.debug", [] {
-        return g_PcConfig.debugOptions != 0 && sh::menu::registry().find("debug") != nullptr;
+        return sh::config::settings().debugOptions != 0 && sh::menu::registry().find("debug") != nullptr;
     });
     registry.native_enabled("pause.save", [] { return save_allowed(pause_menu().block_); });
 }
 
 void PauseMenu::open() {
-    block_ = save_block(sh::quicksave::boss_alive(), g_PcConfig.pauseMenu != 0, g_PcConfig.saveAnywhere != 0);
+    block_ = save_block(sh::quicksave::boss_alive(), sh::config::settings().pauseMenu != 0,
+                        sh::config::settings().saveAnywhere != 0);
     if (sh::menu::registry().find("pause") == nullptr) {
         SH_WARN("[PAUSE] no menu \"pause\" (gamedata/menus/pause.lua): built-in Continue / Exit");
         define_fallback_menu();
@@ -193,7 +194,7 @@ void PauseMenu::open() {
     view().fit(controller());
     first_frame_ = true;
     open_ = true;
-    SH_DBG("[PAUSE] open (block %d)", static_cast<int>(block_));
+    SH_LOG_DEBUG(GAME, "pause menu up (block %d)", static_cast<int>(block_));
 }
 
 void PauseMenu::draw() {
@@ -247,9 +248,9 @@ void PauseMenu::resume(int cue_sound) {
     gs::sound_command(kSoundUnmute);
     // Letting the frozen frame go on this tick shows one bare frame of fog colour: the world is not drawn on a
     // tick the pause ran. The main loop lets it go on a tick that drew.
-    g_PcFreezeReleasePending = 1;
+    g_freezeReleasePending = 1;
     reset();
-    SH_DBG("[PAUSE] resume");
+    SH_NOTE("[PAUSE] resume");
     gs::set_sys_state_next(gs::SysState::Gameplay);
 }
 
@@ -260,7 +261,7 @@ void PauseMenu::leave(Leaving to) {
         gs::sound_command(kSoundUnmute);
         reset();
         gs::request_warm_reset();
-        SH_DBG("[PAUSE] exit to title");
+        SH_LOG_DEBUG(GAME, "pause menu: back to the title");
         return;
     }
 
@@ -268,7 +269,7 @@ void PauseMenu::leave(Leaving to) {
     sh::render::feedback_control().freeze_capture_hold = 1;
     open_ = false;
     nm::keep_text_unfiltered(false);
-    SH_DBG("[PAUSE] -> %s", controller().last_row_id().c_str());
+    SH_NOTE("[PAUSE] -> %s", controller().last_row_id().c_str());
     if (to == Leaving::OptionScreen) {
         gs::set_sys_state_next(gs::SysState::OptionsMenu);
         return;
@@ -387,7 +388,7 @@ void PauseMenu::update() {
                     cue(gs::sfx::kMenuCancel);
                     // Why a greyed row refused, on the console.
                     if (const char* notice = save_block_notice(block_)) {
-                        SH_DBG_ECHO("%s", notice);
+                        SH_ECHO("%s", notice);
                     }
                     break;
                 default:

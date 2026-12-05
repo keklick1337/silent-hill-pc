@@ -30,13 +30,13 @@
 // invaspect / invscale: the vertical correction of the 3D item. (4/3) * (224 / 320) = 224 / 240: a TV shows the
 // 224-line frame letterboxed in its 240 lines, while the engine stretches those rows to the full 4:3 height; 100 % of
 // the factor undoes exactly that, which is what DuckStation shows. Not persisted.
-int g_PcInvAspectSquare = 1;
-int g_PcInvAspectPct = 100;
+int g_inventoryItemsSquare = 1;
+int g_inventoryItemHeightPct = 100;
 // The row a touch down and the item in hand a touch up (view units; + is down), matched against DuckStation.
-int g_PcInvCarouselYOff = 50;
-int g_PcInvEquipYOff = -50;
+int g_inventoryRingShiftY = 50;
+int g_inventoryHeldShiftY = -50;
 // Darkening per slot off the centre of the row, percent (the depth cue the unlit models lack).
-int g_PcInvDimStrength = 30;
+int g_inventorySideDim = 30;
 
 namespace sh::inventory {
 
@@ -168,14 +168,14 @@ void ItemStage::draw(int index, StageDraw mode) {
     fit.stretched      = (sh::render::picture().hor_plus && sh::render::picture().widescreen_mode == 2) ||
                          (!sh::render::picture().hor_plus && !sh::render::picture().menu_pillarbox);
     fit.display_aspect = screen_h > 0 ? static_cast<float>(screen_w) / static_cast<float>(screen_h) : 0.0f;
-    fit.square = g_PcInvAspectSquare != 0;
+    fit.square = g_inventoryItemsSquare != 0;
     fit.frame_width = game::session().game.screen_width;
     fit.frame_height = game::session().game.screen_height;
-    fit.square_percent = g_PcInvAspectPct;
+    fit.square_percent = g_inventoryItemHeightPct;
     // The lock reels draw in the world and keep their place.
     fit.in_menu = game::session().game.game_state != game::game_state::kInGame;
-    fit.row_offset = g_PcInvCarouselYOff;
-    fit.hand_offset = g_PcInvEquipYOff;
+    fit.row_offset = g_inventoryRingShiftY;
+    fit.hand_offset = g_inventoryHeldShiftY;
     // Only the inventory's row spreads; the results screen's awards keep their places.
     if (game::session().game.game_state == game::game_state::kInventoryScreen &&
         game::session().game.game_steps[1] < kResultsStep)
@@ -217,7 +217,7 @@ void ItemStage::draw(int index, StageDraw mode) {
     const scene::ItemProjection projection{static_cast<float>(proj.h), static_cast<float>(proj.ofx) / 65536.0f,
                                            static_cast<float>(proj.ofy) / 65536.0f};
     // Off-centre row models are darker.
-    const std::int32_t dim = carousel_dim(index, p.frame.local.t[2], g_PcInvDimStrength);
+    const std::int32_t dim = carousel_dim(index, p.frame.local.t[2], g_inventorySideDim);
     const bool pickup = mode == StageDraw::Pickup;
     const scene::ItemModelDraw drawn = scene::add_item_model(
         *mesh, pose, projection, dim, 1, static_cast<int>(pickup ? kPickupTableEntries : kSceneTableEntries),

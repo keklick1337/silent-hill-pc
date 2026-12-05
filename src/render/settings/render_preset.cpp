@@ -363,8 +363,7 @@ extern "C" int RenderPreset_Scan(FILE* f, int* named)
     return preset;
 }
 
-extern "C" void RenderPreset_Apply(int preset, s_PcConfig* cfg)
-{
+extern "C" void RenderPreset_Apply(int preset, sh::config::Settings* cfg) {
     if (!cfg)
         return;
 
@@ -420,8 +419,7 @@ extern "C" void RenderPreset_Apply(int preset, s_PcConfig* cfg)
     RenderPreset_PlatformLimits(cfg);
 }
 
-extern "C" void RenderPreset_PlatformLimits(s_PcConfig* cfg)
-{
+extern "C" void RenderPreset_PlatformLimits(sh::config::Settings* cfg) {
 #ifdef __ANDROID__
     // A phone or tablet has no AI upscaling (no sh-upscale beside the game, and the model upscaler's tessellation is
     // too heavy there), no ray tracing (38 ms a frame for the trace alone on an Adreno 750) and no anisotropic
@@ -440,13 +438,12 @@ extern "C" void RenderPreset_PlatformLimits(s_PcConfig* cfg)
 #endif
 }
 
-extern "C" int RenderPreset_Matches(int preset, const s_PcConfig* cfg)
-{
+extern "C" int RenderPreset_Matches(int preset, const sh::config::Settings* cfg) {
     if (!cfg || preset < 0 || preset >= RENDER_PRESET_CUSTOM)
         return 0;
-    s_PcConfig p = *cfg;
+    sh::config::Settings p = *cfg;
     RenderPreset_Apply(preset, &p);
-    const s_PcConfig& c = *cfg;
+    const sh::config::Settings& c = *cfg;
     return c.nativeResolution == p.nativeResolution && c.scaling == p.scaling && c.dithering == p.dithering &&
            c.textureFilter == p.textureFilter && c.msaaSamples == p.msaaSamples &&
            c.flashlightMode == p.flashlightMode && c.shadows == p.shadows && c.deband == p.deband &&
@@ -467,25 +464,27 @@ extern "C" int RenderPreset_Matches(int preset, const s_PcConfig* cfg)
 extern "C" void RenderSettings_Push(void)
 {
     // Whatever config.cfg says.
-    RenderPreset_PlatformLimits(&g_PcConfig);
-    sh::render::picture().render_scale          = g_PcConfig.renderScale;
-    sh::render::graphics().deband             = g_PcConfig.deband ? 1 : 0;
-    sh::render::graphics().soft_highlights     = g_PcConfig.softHighlights ? 1 : 0;
-    sh::render::graphics().flashlight_shadows  = g_PcConfig.shadows ? 1 : 0;
-    sh::render::flashlight().shadow_map_size   = g_PcConfig.shadowMapSize;
-    sh::render::flashlight().shadow_filter     = g_PcConfig.shadowFilter;
-    sh::render::graphics().water_reflections   = g_PcConfig.waterReflections ? 1 : 0;
-    sh::render::graphics().water_glints        = g_PcConfig.waterGlints;
-    sh::render::graphics().water_pattern_size  = g_PcConfig.waterPatternSize;
-    sh::render::graphics().model_upscaling     = g_PcConfig.modelUpscaling;
-    sh::render::precise().smooth_models = g_PcConfig.smoothModels ? 1 : 0;
-    sh::render::graphics().foliage_aa          = g_PcConfig.foliageEdge;
-    sh::render::graphics().load_screen_trail   = g_PcConfig.loadScreenTrail;
+    RenderPreset_PlatformLimits(&sh::config::settings());
+    sh::render::picture().render_scale = sh::config::settings().renderScale;
+    sh::render::graphics().deband = sh::config::settings().deband ? 1 : 0;
+    sh::render::graphics().soft_highlights = sh::config::settings().softHighlights ? 1 : 0;
+    sh::render::graphics().flashlight_shadows = sh::config::settings().shadows ? 1 : 0;
+    sh::render::flashlight().shadow_map_size = sh::config::settings().shadowMapSize;
+    sh::render::flashlight().shadow_filter = sh::config::settings().shadowFilter;
+    sh::render::graphics().water_reflections = sh::config::settings().waterReflections ? 1 : 0;
+    sh::render::graphics().water_glints = sh::config::settings().waterGlints;
+    sh::render::graphics().water_pattern_size = sh::config::settings().waterPatternSize;
+    sh::render::graphics().model_upscaling = sh::config::settings().modelUpscaling;
+    sh::render::precise().smooth_models = sh::config::settings().smoothModels ? 1 : 0;
+    sh::render::graphics().foliage_aa = sh::config::settings().foliageEdge;
+    sh::render::graphics().load_screen_trail = sh::config::settings().loadScreenTrail;
 
-    SH_LOG("Graphics preset: %s (render scale %.2f, deband %d, soft highlights %d, shadows %d at %d, "
-           "shadow filter %d, pgxp %d, smooth models %d; keys in config.cfg override the preset)",
-           RenderPreset_Name(g_PcConfig.graphicsPreset), sh::render::picture().render_scale,
-           sh::render::graphics().deband, sh::render::graphics().soft_highlights,
-           sh::render::graphics().flashlight_shadows, sh::render::flashlight().shadow_map_size,
-           sh::render::flashlight().shadow_filter, g_PcConfig.usePgxp ? 1 : 0, sh::render::precise().smooth_models);
+    SH_LOG(
+        "Graphics preset: %s (render scale %.2f, deband %d, soft highlights %d, shadows %d at %d, "
+        "shadow filter %d, pgxp %d, smooth models %d; keys in config.cfg override the preset)",
+        RenderPreset_Name(sh::config::settings().graphicsPreset), sh::render::picture().render_scale,
+        sh::render::graphics().deband, sh::render::graphics().soft_highlights,
+        sh::render::graphics().flashlight_shadows, sh::render::flashlight().shadow_map_size,
+        sh::render::flashlight().shadow_filter, sh::config::settings().usePgxp ? 1 : 0,
+        sh::render::precise().smooth_models);
 }

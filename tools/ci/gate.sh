@@ -128,7 +128,7 @@ step map-scenarios py tools/replay/handler_diff.py run --build "$build" --out "$
 # The game starts on its own configuration and leaves by the console's quit without an error line.
 start_and_quit() {
     printf '@3 quit\n' >"$work/quit.cmd"
-    (cd -- "$build" && timeout -k 5 60 ./SilentHillPC --dialogs-to-console -consolecmd "$work/quit.cmd") || return 1
+    (cd -- "$build" && timeout -k 5 60 ./SilentHillPC --dialogs-to-console --console-script "$work/quit.cmd") || return 1
 }
 quit_clean() {
     start_and_quit >"$work/quit.out" 2>&1 || { cat "$work/quit.out"; return 1; }

@@ -22,7 +22,7 @@
 #include "engine/screens/screens_view.h"
 #include "engine/text/game_text.h"
 
-extern "C" const char* PcPort_GetGameDataPath(void);
+extern "C" const char* ShGameData_Path(void);
 
 namespace sh::gameflow {
 namespace {
@@ -150,7 +150,7 @@ DemoPlayer& demo_player()
         char mods[1024];
         PcPaths_ExeFile(mods, sizeof(mods), "mods");
         std::string err;
-        DemoRules rules = load_config<DemoRules>(PcPort_GetGameDataPath(), mods, "demos.json", &err);
+        DemoRules rules = load_config<DemoRules>(ShGameData_Path(), mods, "demos.json", &err);
         if (!err.empty()) {
             SH_ERR("[DEMO] config/demos.json: %s (built-in rules)", err.c_str());
         }

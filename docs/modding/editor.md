@@ -83,7 +83,7 @@ Other keys: `flag` and `flag_value` (the condition), `chara` and `ai` (a spawn),
 
 ## The console
 
-The panel's actions have console commands, for scripted runs (`-consolecmd`):
+The panel's actions have console commands, for scripted runs (`--console-script`):
 
 | Command | What it does |
 | --- | --- |
@@ -116,4 +116,4 @@ A script can show a map message the same way: `sh.world.message(key)` ([lua-api.
 
 Look at a placed model from several sides (fly the free camera around it) before you copy it: a model should neither float above the ground nor sink into it.
 
-The console command `placement <x> <y> <z> [model] [rx] [ry] [rz] [scale]` sets the panel's point and try-out from a script (`-consolecmd`) and prints the `world_objects.json` entry; `editorcam` and `editorshot` then frame and capture it.
+The console command `placement <x> <y> <z> [model] [rx] [ry] [rz] [scale]` sets the panel's point and try-out from a script (`--console-script`) and prints the `world_objects.json` entry; `editorcam` and `editorshot` then frame and capture it.

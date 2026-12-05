@@ -41,8 +41,8 @@
 #include "engine/app/game_view.h"
 
 extern "C" {
-extern unsigned char g_PcTrustedBloodColor;
-extern int g_DebugThirdPersonCam;
+extern unsigned char g_chosenBloodColor;
+extern int g_thirdPersonCameraOn;
 void Gfx_Primitive2dTextureSet(std::int32_t x, std::int32_t y, std::int32_t otIdx, std::int32_t abr);
 }
 
@@ -74,7 +74,7 @@ public:
     void remains_loaded(const char* text) override {
         sh::entities::game::remains::load_text(text != nullptr ? text : "");
     }
-    void blood_color_loaded(std::uint8_t color) override { g_PcTrustedBloodColor = color; }
+    void blood_color_loaded(std::uint8_t color) override { g_chosenBloodColor = color; }
 };
 
 GameSavesView s_view;
@@ -144,7 +144,8 @@ constexpr int kGlyphOriginY = 112;
 
 // The config's name of the pad button that is the game's Select ("back"), "" when none is bound.
 std::string select_button_name() {
-    const ControlScheme& scheme = g_DebugThirdPersonCam != 0 ? g_PcConfig.altcam : g_PcConfig.classic;
+    const ControlScheme& scheme =
+        g_thirdPersonCameraOn != 0 ? sh::config::settings().altcam : sh::config::settings().classic;
     for (const char* name : {scheme.padSelect, scheme.padSelect2}) {
         if (!sh::input::is_unbound(name)) return name;
     }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The file of console commands given with -consolecmd (automation: tests/smoke, the replay routes): one command a
+// The file of console commands given with --console-script (automation: tests/smoke, the replay routes): one command a
 // line, run in order once the game is up. A line may begin with a wait:
 //   @<seconds> <command>   not before this many seconds after the start (the wall clock; in a replay the game's
 //                          own clock, so a command lands on the same tick every run);

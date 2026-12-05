@@ -49,6 +49,7 @@
 #include "engine/screens/screens_view.h"
 #include "engine/desktop/desktop_entry.h"
 #include "engine/desktop/video_driver.h"
+#include "engine/config/config_access.h"
 #include "engine/desktop/window_icon.h"
 #include "engine/game_state/game_state_app.h"
 #include "engine/ids/game_numbers.h"
@@ -82,10 +83,11 @@
 #include "render/post/temporal.h"
 #include "render/rhi/shader_overrides.h"
 #include "render/settings/render_preset.h"
+#include "ui/screens/title_style.h"
 
 extern "C" {
 void MainLoop(void);
-void PcPort_InitCharaAnimInfo(void);
+void ShChara_InitAnimInfo(void);
 void ClipTables_Init(void);
 void PuppetNurseVariants_Load(void);
 void Inventory_GamedataInit(const char* gamedataDir, const char* modsDir);
@@ -102,7 +104,7 @@ __declspec(dllimport) int __stdcall AllocConsole(void);
 }
 
 // Loads that block until they are done instead of spreading over frames (config cd_fast_load).
-extern int g_PcFastBlockingLoads;
+extern int g_fastBlockingLoads;
 // The game's window, made by sh::platform::start.
 extern SDL_Window* g_window;
 
@@ -153,15 +155,15 @@ void phone_screen_before_config() {
 // Its frame caps are 30, 60 and 120 (Options offers those the display can show).
 void phone_settings_after_config() {
 #ifdef __ANDROID__
-    g_PcConfig.vsync = 1;
-    g_PcConfig.presentMode = 1;
-    g_PcConfig.refreshRate = 0;
-    g_PcConfig.fullscreen = 2;
-    if (g_PcConfig.fpsCap != 30 && g_PcConfig.fpsCap != 120) g_PcConfig.fpsCap = 60;
+    sh::config::settings().vsync = 1;
+    sh::config::settings().presentMode = 1;
+    sh::config::settings().refreshRate = 0;
+    sh::config::settings().fullscreen = 2;
+    if (sh::config::settings().fpsCap != 30 && sh::config::settings().fpsCap != 120) sh::config::settings().fpsCap = 60;
     // Vulkan native or SDL GPU over Vulkan: there is no OpenGL ES backend, so gl (the desktop default) means vulkan.
-    const std::optional<sh::gpu::BackendKind> backend = sh::gpu::backend_from_name(g_PcConfig.renderer);
-    if (!backend || *backend == sh::gpu::BackendKind::Gl) set_text(g_PcConfig.renderer, "vulkan");
-    RenderPreset_PlatformLimits(&g_PcConfig);
+    const std::optional<sh::gpu::BackendKind> backend = sh::gpu::backend_from_name(sh::config::settings().renderer);
+    if (!backend || *backend == sh::gpu::BackendKind::Gl) set_text(sh::config::settings().renderer, "vulkan");
+    RenderPreset_PlatformLimits(&sh::config::settings());
 #endif
 }
 
@@ -224,7 +226,7 @@ void merge_mods_into_manifest() {
     }
 }
 
-// The map a start leads to. A config without `map` gets the manifest's new_game_map; -skiptogame goes straight
+// The map a start leads to. A config without `map` gets the manifest's new_game_map; --skip-title goes straight
 // into play, and from that default map on to the manifest's start_map, which has a save point.
 void choose_start_map(bool skip_to_game) {
     const char* new_game = MapManifest_String("new_game_map");
@@ -233,18 +235,18 @@ void choose_start_map(bool skip_to_game) {
         SH_LOG_ERROR(GAME, "game.json has no \"new_game_map\"; the first map %s starts a new game",
                      new_game != nullptr ? new_game : "(none)");
     }
-    if (g_PcConfig.mapName[0] == '\0' && new_game != nullptr) {
-        set_text(g_PcConfig.mapName, new_game);
+    if (sh::config::settings().mapName[0] == '\0' && new_game != nullptr) {
+        set_text(sh::config::settings().mapName, new_game);
     }
     if (!skip_to_game) {
         return;
     }
-    g_PcConfig.skipIntros = 2;
+    sh::config::settings().skipIntros = 2;
     const char* start = MapManifest_String("start_map");
     if (start == nullptr) {
-        SH_LOG_ERROR(GAME, "game.json has no \"start_map\"; -skiptogame keeps the configured map");
-    } else if (new_game != nullptr && std::strcmp(g_PcConfig.mapName, new_game) == 0) {
-        set_text(g_PcConfig.mapName, start);
+        SH_LOG_ERROR(GAME, "game.json has no \"start_map\"; --skip-title keeps the configured map");
+    } else if (new_game != nullptr && std::strcmp(sh::config::settings().mapName, new_game) == 0) {
+        set_text(sh::config::settings().mapName, start);
     }
 }
 
@@ -264,7 +266,8 @@ std::optional<int> quick_setup(const sh::app::CommandLine& args, const std::stri
     std::error_code ec;
     const bool exists = fs::is_regular_file(config, ec);
     const bool scripted = args.command_file.has_value() || args.quit_after_import;
-    const qs::StartState state{args.setup || args.setup_script.has_value(), exists, g_PcConfig.quickSetup, scripted};
+    const qs::StartState state{args.setup || args.setup_script.has_value(), exists, sh::config::settings().quickSetup,
+                               scripted};
     if (!qs::should_show(state)) {
         return std::nullopt;
     }
@@ -276,13 +279,13 @@ std::optional<int> quick_setup(const sh::app::CommandLine& args, const std::stri
     if (args.setup_script) {
         request.script = *args.setup_script;
     }
-    request.language = g_PcConfig.languageCode;
-    request.window = {g_PcConfig.windowWidth, g_PcConfig.windowHeight};
+    request.language = sh::config::settings().languageCode;
+    request.window = {sh::config::settings().windowWidth, sh::config::settings().windowHeight};
     for (int preset = 0; preset < RENDER_PRESET_COUNT; ++preset) {
         if (preset == RENDER_PRESET_CUSTOM || preset == RENDER_PRESET_MOBILE) {
             continue;  // the quick setup is a desktop's
         }
-        s_PcConfig values = g_PcConfig;
+        sh::config::Settings values = sh::config::settings();
         RenderPreset_Apply(preset, &values);
         request.presets.push_back({RenderPreset_Name(preset), values.rayTracing != 0});
     }
@@ -307,9 +310,9 @@ std::optional<int> quick_setup(const sh::app::CommandLine& args, const std::stri
             keys.push_back(key.c_str());
             texts.push_back(value.c_str());
         }
-        PcConfig_SaveKeyValues(keys.data(), texts.data(), static_cast<int>(keys.size()));
+        sh::config::save_values(keys.data(), texts.data(), static_cast<int>(keys.size()));
     } else if (FILE* f = std::fopen(config.c_str(), "w")) {
-        const std::string text = qs::new_config_text(values, PC_CONFIG_VERSION);
+        const std::string text = qs::new_config_text(values, sh::config::kConfigVersion);
         std::fwrite(text.data(), 1, text.size(), f);
         std::fclose(f);
     } else {
@@ -318,7 +321,7 @@ std::optional<int> quick_setup(const sh::app::CommandLine& args, const std::stri
     for (const auto& [key, value] : values) {
         SH_LOG_INFO(GAME, "quick setup: %s = %s", key.c_str(), value.c_str());
     }
-    PcConfig_Load(config.c_str());
+    sh::config::load(config.c_str());
     return std::nullopt;
 }
 
@@ -335,7 +338,7 @@ std::optional<int> first_run(const sh::app::CommandLine& args, const std::string
     request.gamedata_arg = args.data_dir ? args.data_dir->c_str() : nullptr;
     request.image_arg = args.image ? args.image->c_str() : nullptr;
     request.reimport = args.reimport ? 1 : 0;
-    request.language = g_PcConfig.languageCode;
+    request.language = sh::config::settings().languageCode;
     request.import_script = args.import_script ? args.import_script->c_str() : nullptr;
     PcFirstRunResult result;
     if (const int code = PcFirstRun_Run(&request, &result); code != 0) {
@@ -413,17 +416,17 @@ void start_scripts(const char* gamedata) {
 // The log file (<exe>/logs/, with log_file = 1 or the older enable_debug_log = 1), and what a report needs first:
 // which build this is and, with the debug log, the settings as the user has them.
 void start_log_file(const std::string& config) {
-    ShLog_SetLegacyDebugLog(g_PcConfig.enableDebugLog);
+    ShLog_SetLegacyDebugLog(sh::config::settings().enableDebugLog);
     if (ShLog_FileWanted() && ShLog_StartFile(PcPaths_ExeDir())) {
         SH_LOG_INFO(GAME, "log file %s", ShLog_FilePath());
     }
     SH_LOG_INFO(GAME, "Silent Hill PC engine %s (build %d, commit %s, %s)", std::string(sh::version::kText).c_str(),
                 sh::version::build_number(), sh::version::commit(), sh::version::build_stamp());
-    if (g_PcConfig.enableDebugLog != 0) {
-        PcConfig_LogEffective(config.c_str());
+    if (sh::config::settings().enableDebugLog != 0) {
+        sh::config::log_effective(config.c_str());
         SH_LOG_DEBUG(CONFIG, "graphics_preset=%s flashlight_mode=%d use_pgxp=%d resident_textures=%d",
-                     RenderPreset_Name(g_PcConfig.graphicsPreset), g_PcConfig.flashlightMode, g_PcConfig.usePgxp,
-                     g_PcConfig.residentTextures);
+                     RenderPreset_Name(sh::config::settings().graphicsPreset), sh::config::settings().flashlightMode,
+                     sh::config::settings().usePgxp, sh::config::settings().residentTextures);
     }
 }
 
@@ -432,15 +435,16 @@ void start_log_file(const std::string& config) {
 // 4:3; display_aspect = raw uses it. The world scales and shifts are the view's field of view settings.
 void apply_picture_settings() {
     auto& picture = sh::render::picture();
-    picture.pixel_aspect = g_PcConfig.pixelAspect;
-    picture.world_h_scale = g_PcConfig.worldHScale;
-    picture.world_v_scale = g_PcConfig.worldVScale;
-    picture.world_v_shift = g_PcConfig.worldVShift;
-    picture.cutscene_v_shift = g_PcConfig.cutsceneVShift;
+    picture.pixel_aspect = sh::config::settings().pixelAspect;
+    picture.world_h_scale = sh::config::settings().worldHScale;
+    picture.world_v_scale = sh::config::settings().worldVScale;
+    picture.world_v_shift = sh::config::settings().worldVShift;
+    picture.cutscene_v_shift = sh::config::settings().cutsceneVShift;
     // The first-person camera's eye position as the player left it.
-    sh::game_state::set_fps_head_offset(g_PcConfig.fpsHeadX, g_PcConfig.fpsHeadY, g_PcConfig.fpsHeadZ);
-    picture.widescreen_mode = g_PcConfig.widescreenMode;
-    picture.menu_pillarbox = g_PcConfig.menuPillarbox;
+    sh::game_state::set_fps_head_offset(sh::config::settings().fpsHeadX, sh::config::settings().fpsHeadY,
+                                        sh::config::settings().fpsHeadZ);
+    picture.widescreen_mode = sh::config::settings().widescreenMode;
+    picture.menu_pillarbox = sh::config::settings().menuPillarbox;
 }
 
 // Points a standard stream at a file or device. One that cannot be reopened is lost: only stray output went there.
@@ -461,7 +465,7 @@ void route_standard_output() {
 #ifdef __ANDROID__
     return;  // both already go to the system log (use_bundle_root)
 #endif
-    const bool terminal = g_PcConfig.showConsole == 1 || g_PcConfig.showConsole == 3;
+    const bool terminal = sh::config::settings().showConsole == 1 || sh::config::settings().showConsole == 3;
     if (terminal) {
 #ifdef _WIN32
         if (!sh::app::take_over_console()) {
@@ -487,7 +491,7 @@ void route_standard_output() {
 void prepare_work_buffers() {
     sh::memory::work_buffers().clear();
     SH_LOG_INFO(GAME, "work buffers: %zu KB", sh::memory::WorkBuffers::total_bytes() / 1024);
-    PcPort_InitCharaAnimInfo();
+    ShChara_InitAnimInfo();
     ClipTables_Init();
     PuppetNurseVariants_Load();
     // The map's data and the demo's recording live in the buffers cleared above.
@@ -501,43 +505,44 @@ int unfiltered_prim(int /*tpage*/, int clut) { return BootScreen_IsLogoPrim(clut
 void apply_settings_before_window() {
     auto& graphics = sh::render::graphics();
     // If the driver refuses the sample count the window is made again without, and this goes back to 0.
-    graphics.msaa_samples = g_PcConfig.msaaSamples;
+    graphics.msaa_samples = sh::config::settings().msaaSamples;
     SH_LOG_INFO(RENDER, "MSAA: %dx", graphics.msaa_samples);
 
     // renderer = vulkan presents through the engine's own Vulkan device, sdlgpu through an SDL3 GPU device
     // (RENDER.md section 2); each falls back towards OpenGL when it cannot start. There is no OpenGL ES path: any
     // other name means gl.
-    const std::optional<sh::gpu::BackendKind> backend = sh::gpu::backend_from_name(g_PcConfig.renderer);
+    const std::optional<sh::gpu::BackendKind> backend = sh::gpu::backend_from_name(sh::config::settings().renderer);
     if (backend) {
         graphics.backend = static_cast<int>(*backend);
-        set_text(g_PcConfig.renderer, std::string(sh::gpu::backend_name(*backend)).c_str());
+        set_text(sh::config::settings().renderer, std::string(sh::gpu::backend_name(*backend)).c_str());
     } else {
-        SH_LOG_WARN(RENDER, "renderer '%s' is not supported (gl, vulkan or sdlgpu); using gl", g_PcConfig.renderer);
-        set_text(g_PcConfig.renderer, "gl");
+        SH_LOG_WARN(RENDER, "renderer '%s' is not supported (gl, vulkan or sdlgpu); using gl",
+                    sh::config::settings().renderer);
+        set_text(sh::config::settings().renderer, "gl");
         graphics.backend = static_cast<int>(sh::gpu::BackendKind::Gl);
     }
-    graphics.vulkan_validation = g_PcConfig.vulkanValidation;
-    graphics.shader_prewarm = g_PcConfig.shaderPrewarm;
-    graphics.software_gl = g_PcConfig.softwareGl;
-    graphics.ray_tracing = g_PcConfig.rayTracing;
-    graphics.rt_shadows = g_PcConfig.rtShadows;
-    graphics.rt_reflections = g_PcConfig.rtReflections;
-    graphics.rt_gi = g_PcConfig.rtGi;
-    graphics.rt_lights = g_PcConfig.rtLights;
-    graphics.extra_lights = g_PcConfig.extraLights;
-    SH_LOG_INFO(RENDER, "renderer: %s", g_PcConfig.renderer);
+    graphics.vulkan_validation = sh::config::settings().vulkanValidation;
+    graphics.shader_prewarm = sh::config::settings().shaderPrewarm;
+    graphics.software_gl = sh::config::settings().softwareGl;
+    graphics.ray_tracing = sh::config::settings().rayTracing;
+    graphics.rt_shadows = sh::config::settings().rtShadows;
+    graphics.rt_reflections = sh::config::settings().rtReflections;
+    graphics.rt_gi = sh::config::settings().rtGi;
+    graphics.rt_lights = sh::config::settings().rtLights;
+    graphics.extra_lights = sh::config::settings().extraLights;
+    SH_LOG_INFO(RENDER, "renderer: %s", sh::config::settings().renderer);
     // The props left in the world pass test against the scene's own depth.
     sh::render::precise().world_far_bias = 0;
 
     // The window is confined from the moment it is created.
-    sh::platform::set_mouse_confinement(g_PcConfig.confineCursor != 0);
+    sh::platform::set_mouse_confinement(sh::config::settings().confineCursor != 0);
     sh::gpu::page_hooks().glyph_test = unfiltered_prim;
 
     // Decides whether the window itself may be multisampled: the native-size picture is scaled onto it.
-    sh::render::picture().native_render = g_PcConfig.nativeResolution;
+    sh::render::picture().native_render = sh::config::settings().nativeResolution;
     if (sh::render::picture().native_render) {
-        SH_LOG_INFO(RENDER, "picture at the console's resolution in a %dx%d window", g_PcConfig.windowWidth,
-                    g_PcConfig.windowHeight);
+        SH_LOG_INFO(RENDER, "picture at the console's resolution in a %dx%d window", sh::config::settings().windowWidth,
+                    sh::config::settings().windowHeight);
     }
     RenderSettings_Push();
 
@@ -551,9 +556,9 @@ void apply_settings_before_window() {
 void on_window_resized(int width, int height, bool settled) {
     // A size Options set arrives here too, already in the config: nothing to save then.
     static bool unsaved = false;
-    if (g_PcConfig.windowWidth != width || g_PcConfig.windowHeight != height) {
-        g_PcConfig.windowWidth = width;
-        g_PcConfig.windowHeight = height;
+    if (sh::config::settings().windowWidth != width || sh::config::settings().windowHeight != height) {
+        sh::config::settings().windowWidth = width;
+        sh::config::settings().windowHeight = height;
         unsaved = true;
     }
     if (settled && unsaved) {
@@ -561,7 +566,7 @@ void on_window_resized(int width, int height, bool settled) {
         const std::string h = std::to_string(height);
         const char* const keys[] = {"width", "height"};
         const char* const values[] = {w.c_str(), h.c_str()};
-        PcConfig_SaveKeyValues(keys, values, 2);
+        sh::config::save_values(keys, values, 2);
         unsaved = false;
         SH_LOG_INFO(RENDER, "window resized to %dx%d (saved as the resolution)", width, height);
     }
@@ -572,15 +577,15 @@ void on_window_resized(int width, int height, bool settled) {
 // native_resolution is left as configured: the scene target took its size when the window opened, and that key
 // applies only at start. Only this run's values change; config.cfg keeps what it has.
 void lighten_for_cpu_renderer(const sh::gpu::HostCaps& caps) {
-    if (!caps.software || g_PcConfig.softwareGl == static_cast<int>(sh::gpu::SoftwareGl::Off)) return;
-    if (PcConfig_GraphicsChosen()) {
+    if (!caps.software || sh::config::settings().softwareGl == static_cast<int>(sh::gpu::SoftwareGl::Off)) return;
+    if (sh::config::graphics_chosen()) {
         SH_LOG_INFO(RENDER, "%s draws on the CPU; the graphics settings of config.cfg are kept", caps.adapter.c_str());
         return;
     }
-    const int native = g_PcConfig.nativeResolution;
-    RenderPreset_Apply(RENDER_PRESET_ORIGINAL, &g_PcConfig);
-    g_PcConfig.nativeResolution = native;
-    sh::render::graphics().msaa_samples = g_PcConfig.msaaSamples;
+    const int native = sh::config::settings().nativeResolution;
+    RenderPreset_Apply(RENDER_PRESET_ORIGINAL, &sh::config::settings());
+    sh::config::settings().nativeResolution = native;
+    sh::render::graphics().msaa_samples = sh::config::settings().msaaSamples;
     RenderSettings_Push();
     SH_LOG_INFO(RENDER, "%s draws on the CPU: graphics_preset %s for this run (set graphics_preset to keep another)",
                 caps.adapter.c_str(), RenderPreset_Name(RENDER_PRESET_ORIGINAL));
@@ -589,8 +594,8 @@ void lighten_for_cpu_renderer(const sh::gpu::HostCaps& caps) {
 // The window and the renderer's device. False when neither could be made.
 bool open_window() {
     static char title[] = "Silent Hill";
-    sh::platform::start(title, g_PcConfig.windowWidth, g_PcConfig.windowHeight,
-                        sh::platform::window_mode_from_config(g_PcConfig.fullscreen));
+    sh::platform::start(title, sh::config::settings().windowWidth, sh::config::settings().windowHeight,
+                        sh::platform::window_mode_from_config(sh::config::settings().fullscreen));
     if (!sh::gpu::renderer()) {
         SH_LOG_ERROR(RENDER, "no renderer: the window or the graphics device could not be created");
 #ifdef __ANDROID__
@@ -602,13 +607,14 @@ bool open_window() {
     }
     sh::platform::set_window_resized_hook(on_window_resized);
     const auto& host = sh::gpu::renderer()->host();
-    if (const auto asked = sh::gpu::backend_from_name(g_PcConfig.renderer); asked && *asked != host.backend()) {
-        SH_LOG_WARN(RENDER, "renderer: %s is not available here; running %s", g_PcConfig.renderer,
+    if (const auto asked = sh::gpu::backend_from_name(sh::config::settings().renderer);
+        asked && *asked != host.backend()) {
+        SH_LOG_WARN(RENDER, "renderer: %s is not available here; running %s", sh::config::settings().renderer,
                     std::string(sh::gpu::backend_name(host.backend())).c_str());
     }
     const sh::gpu::HostCaps& caps = host.caps();
-    SH_LOG_INFO(RENDER, "window %dx%d; GPU %s (%s), driver %s", g_PcConfig.windowWidth, g_PcConfig.windowHeight,
-                caps.adapter.c_str(), caps.vendor.c_str(), caps.version.c_str());
+    SH_LOG_INFO(RENDER, "window %dx%d; GPU %s (%s), driver %s", sh::config::settings().windowWidth,
+                sh::config::settings().windowHeight, caps.adapter.c_str(), caps.vendor.c_str(), caps.version.c_str());
     lighten_for_cpu_renderer(caps);
 
     if (g_window != nullptr) {
@@ -642,29 +648,29 @@ void apply_input_settings() {
 // a fixed list of modes; the one nearest the wish is taken. Vertical sync goes through the platform's own switch,
 // which the frame start reads every frame - the way Options sets it too.
 void apply_display_settings() {
-    if (g_PcConfig.refreshRate > 0 && g_PcConfig.fullscreen == 1 && g_window != nullptr) {
+    if (sh::config::settings().refreshRate > 0 && sh::config::settings().fullscreen == 1 && g_window != nullptr) {
         const SDL_DisplayMode* current = SDL_GetWindowFullscreenMode(g_window);
         SDL_DisplayMode nearest;
-        if (current != nullptr &&
-            SDL_GetClosestFullscreenDisplayMode(current->displayID, current->w, current->h,
-                                                static_cast<float>(g_PcConfig.refreshRate), false, &nearest)) {
+        if (current != nullptr && SDL_GetClosestFullscreenDisplayMode(
+                                      current->displayID, current->w, current->h,
+                                      static_cast<float>(sh::config::settings().refreshRate), false, &nearest)) {
             if (SDL_SetWindowFullscreenMode(g_window, &nearest)) {
-                SH_LOG_INFO(RENDER, "display mode: %d Hz asked, %.2f Hz set", g_PcConfig.refreshRate,
+                SH_LOG_INFO(RENDER, "display mode: %d Hz asked, %.2f Hz set", sh::config::settings().refreshRate,
                             static_cast<double>(nearest.refresh_rate));
             } else {
-                SH_LOG_WARN(RENDER, "display mode: %d Hz could not be set: %s", g_PcConfig.refreshRate,
+                SH_LOG_WARN(RENDER, "display mode: %d Hz could not be set: %s", sh::config::settings().refreshRate,
                             SDL_GetError());
             }
         }
     }
-    sh::platform::set_vsync(g_PcConfig.vsync != 0);
+    sh::platform::set_vsync(sh::config::settings().vsync != 0);
 }
 
 // texture_filter: 0 off, 1 bilinear, 2 trilinear, 3..6 anisotropic with 2, 4, 8, 16 taps.
 void apply_texture_filter() {
     auto& graphics = sh::render::graphics();
     constexpr int kAnisotropic = 3;
-    const int setting = g_PcConfig.textureFilter;
+    const int setting = sh::config::settings().textureFilter;
     if (setting >= kAnisotropic && setting <= 6) {
         graphics.texture_filter = kAnisotropic;
         graphics.aniso_level = 2 << (setting - kAnisotropic);
@@ -673,8 +679,8 @@ void apply_texture_filter() {
     }
     graphics.bilinear_filtering = graphics.texture_filter > 0;
     // Dithering and filtering are separate settings; the menus and other 2D frames have a filter of their own.
-    graphics.dither = g_PcConfig.dithering != 0 ? 1 : 0;
-    graphics.menu_filter = g_PcConfig.menuFilter != 0 ? 1 : 0;
+    graphics.dither = sh::config::settings().dithering != 0 ? 1 : 0;
+    graphics.menu_filter = sh::config::settings().menuFilter != 0 ? 1 : 0;
 }
 
 // The rest of the picture's look, all of it changeable later from Options and the console.
@@ -685,90 +691,114 @@ void apply_graphics_settings() {
     auto& flashlight = sh::render::flashlight();
 
     apply_texture_filter();
-    picture.present_scale = g_PcConfig.scaling;
+    picture.present_scale = sh::config::settings().scaling;
 
     // use_pgxp: vertices keep their fractions and textures are perspective-correct; off is the original's whole
     // pixels and affine textures.
-    precise.enabled = g_PcConfig.usePgxp != 0 ? 1 : 0;
+    precise.enabled = sh::config::settings().usePgxp != 0 ? 1 : 0;
     // The console's GPU never drew a triangle wider than 1023 or taller than 511 pixels; drawing those shows as
     // wedges across the screen when the camera sits inside geometry.
-    precise.poly_size_cull = g_PcConfig.polySizeCull != 0 ? 1 : 0;
-    const float aspect = PcConfig_RenderHeight() > 0
-                             ? static_cast<float>(PcConfig_RenderWidth()) / static_cast<float>(PcConfig_RenderHeight())
-                             : 4.0f / 3.0f;
-    const bool widened = g_PcConfig.wideEdgeFix != 0 && g_PcConfig.widescreenMode == 1 && aspect > 4.0f / 3.0f;
+    precise.poly_size_cull = sh::config::settings().polySizeCull != 0 ? 1 : 0;
+    const float aspect = sh::config::render_height() > 0 ? static_cast<float>(sh::config::render_width()) /
+                                                               static_cast<float>(sh::config::render_height())
+                                                         : 4.0f / 3.0f;
+    const bool widened =
+        sh::config::settings().wideEdgeFix != 0 && sh::config::settings().widescreenMode == 1 && aspect > 4.0f / 3.0f;
     precise.poly_size_wide_scale = widened ? aspect / (4.0f / 3.0f) : 1.0f;
 
-    graphics.post_process = g_PcConfig.postProcess;
-    graphics.fxaa = g_PcConfig.fxaa;
-    graphics.tonemap = g_PcConfig.tonemap;
+    graphics.post_process = sh::config::settings().postProcess;
+    graphics.fxaa = sh::config::settings().fxaa;
+    graphics.tonemap = sh::config::settings().tonemap;
 
     // The flashlight mode sets the per-pixel light, its style, its shadows and the defaults of its strength and
     // size; the settings below then put the player's own values over those.
-    Pc_FlashlightModeApply(g_PcConfig.flashlightMode, 0);
+    ShFlashlight_ApplyMode(sh::config::settings().flashlightMode, 0);
 
-    flashlight.intensity = g_PcConfig.flashlightIntensity;
-    graphics.post_process_intensity = g_PcConfig.postProcessIntensity;
-    graphics.grain_size = g_PcConfig.grainSize;
-    graphics.grain_strength = g_PcConfig.grainStrength;
-    graphics.tonemap_intensity = g_PcConfig.tonemapIntensity;
+    flashlight.intensity = sh::config::settings().flashlightIntensity;
+    graphics.post_process_intensity = sh::config::settings().postProcessIntensity;
+    graphics.grain_size = sh::config::settings().grainSize;
+    graphics.grain_strength = sh::config::settings().grainStrength;
+    graphics.tonemap_intensity = sh::config::settings().tonemapIntensity;
     sh::post::HdrSettings& hdr = sh::post::hdr();
-    hdr.frame = g_PcConfig.hdrFrame != 0;
-    hdr.tonemap = g_PcConfig.hdrTonemap;
-    hdr.bloom = g_PcConfig.bloom;
-    hdr.bloom_threshold = g_PcConfig.bloomThreshold;
-    hdr.output = g_PcConfig.hdrOutput != 0;
-    hdr.paper_white = g_PcConfig.hdrPaperWhite;
-    hdr.peak = g_PcConfig.hdrPeak;
-    sh::render::fog().strength = g_PcConfig.fogStrength;
-    sh::render::fog().soft = g_PcConfig.softFog;
+    hdr.frame = sh::config::settings().hdrFrame != 0;
+    hdr.tonemap = sh::config::settings().hdrTonemap;
+    hdr.bloom = sh::config::settings().bloom;
+    hdr.bloom_threshold = sh::config::settings().bloomThreshold;
+    hdr.output = sh::config::settings().hdrOutput != 0;
+    hdr.paper_white = sh::config::settings().hdrPaperWhite;
+    hdr.peak = sh::config::settings().hdrPeak;
+    sh::render::fog().strength = sh::config::settings().fogStrength;
+    sh::render::fog().soft = sh::config::settings().softFog;
     sh::render::AtmosphereSettings& atmosphere = sh::render::atmosphere();
-    atmosphere.ambient_occlusion = g_PcConfig.ambientOcclusion;
-    atmosphere.ao_strength = g_PcConfig.aoStrength;
-    atmosphere.volumetric_fog = g_PcConfig.volumetricFog;
-    atmosphere.fog_scatter = g_PcConfig.fogScatter;
-    atmosphere.fog_anisotropy = g_PcConfig.fogAnisotropy;
-    atmosphere.map_lights = g_PcConfig.mapLights;
-    atmosphere.sun_shadows = g_PcConfig.sunShadows;
-    atmosphere.god_rays = g_PcConfig.godRays;
-    atmosphere.particle_shadows = g_PcConfig.particleShadows;
+    atmosphere.ambient_occlusion = sh::config::settings().ambientOcclusion;
+    atmosphere.ao_strength = sh::config::settings().aoStrength;
+    atmosphere.volumetric_fog = sh::config::settings().volumetricFog;
+    atmosphere.fog_scatter = sh::config::settings().fogScatter;
+    atmosphere.fog_anisotropy = sh::config::settings().fogAnisotropy;
+    atmosphere.map_lights = sh::config::settings().mapLights;
+    atmosphere.sun_shadows = sh::config::settings().sunShadows;
+    atmosphere.god_rays = sh::config::settings().godRays;
+    atmosphere.particle_shadows = sh::config::settings().particleShadows;
     sh::post::TemporalSettings& temporal = sh::post::temporal();
-    temporal.upscaler = g_PcConfig.upscaler;
-    temporal.quality = g_PcConfig.upscaleQuality;
-    temporal.sharpness = g_PcConfig.upscaleSharpness;
-    temporal.debug = g_PcConfig.temporalDebug;
-    temporal.present_mode = g_PcConfig.presentMode;
-    temporal.frames_in_flight = g_PcConfig.framesInFlight;
-    temporal.present_wait = g_PcConfig.presentWait;
-    graphics.brightness = g_PcConfig.brightness;
-    graphics.contrast = g_PcConfig.contrast;
-    graphics.saturation = g_PcConfig.saturation;
-    graphics.image_adjust_scope = g_PcConfig.imageAdjustScope;
-    flashlight.size = g_PcConfig.flashlightSize;
-    flashlight.shadow_map_size = g_PcConfig.shadowMapSize;
-    flashlight.intensity_fps = g_PcConfig.flashlightIntensityFps;
-    flashlight.size_fps = g_PcConfig.flashlightSizeFps;
+    temporal.upscaler = sh::config::settings().upscaler;
+    temporal.quality = sh::config::settings().upscaleQuality;
+    temporal.sharpness = sh::config::settings().upscaleSharpness;
+    temporal.debug = sh::config::settings().temporalDebug;
+    temporal.present_mode = sh::config::settings().presentMode;
+    temporal.frames_in_flight = sh::config::settings().framesInFlight;
+    temporal.present_wait = sh::config::settings().presentWait;
+    graphics.brightness = sh::config::settings().brightness;
+    graphics.contrast = sh::config::settings().contrast;
+    graphics.saturation = sh::config::settings().saturation;
+    graphics.image_adjust_scope = sh::config::settings().imageAdjustScope;
+    flashlight.size = sh::config::settings().flashlightSize;
+    flashlight.shadow_map_size = sh::config::settings().shadowMapSize;
+    flashlight.intensity_fps = sh::config::settings().flashlightIntensityFps;
+    flashlight.size_fps = sh::config::settings().flashlightSizeFps;
 
     SH_LOG_INFO(RENDER,
                 "vsync %s, dithering %s, texture filter %d, scaling %d, precise vertices %s, oversize cull %s, "
                 "post-process %d, tone map %d, flashlight %s",
-                g_PcConfig.vsync != 0 ? "on" : "off", graphics.dither != 0 ? "on" : "off", g_PcConfig.textureFilter,
-                g_PcConfig.scaling, precise.enabled != 0 ? "on" : "off", precise.poly_size_cull != 0 ? "on" : "off",
-                graphics.post_process, graphics.tonemap, Pc_FlashlightModeLabel(g_PcConfig.flashlightMode));
+                sh::config::settings().vsync != 0 ? "on" : "off", graphics.dither != 0 ? "on" : "off",
+                sh::config::settings().textureFilter, sh::config::settings().scaling,
+                precise.enabled != 0 ? "on" : "off", precise.poly_size_cull != 0 ? "on" : "off", graphics.post_process,
+                graphics.tonemap, ShFlashlight_ModeLabel(sh::config::settings().flashlightMode));
+}
+
+// A key the console's `set` changed: the running game takes it as the start took it. Most keys are read where they
+// are used; these are the ones copied once into the renderer, the window and the sound.
+void apply_live_setting(std::string_view key) {
+    if (key == "width" || key == "height" || key == "fullscreen") {
+        sh::platform::apply_window_mode(sh::config::settings().windowWidth, sh::config::settings().windowHeight,
+                                        sh::platform::window_mode_from_config(sh::config::settings().fullscreen));
+    }
+    if (key == "vsync") sh::platform::set_vsync(sh::config::settings().vsync != 0);
+    if (key == "menu_style") (void)sh::ui::title_art().reload();
+    if (key == "cd_fast_load") g_fastBlockingLoads = sh::config::settings().cdFastLoad;
+    // The picture's shape keys the Options page moves one at a time.
+    if (key == "crt_aspect_trim") sh::render::picture().crt_aspect_trim = sh::config::settings().crtAspectTrim;
+    if (key == "display_aspect") sh::render::picture().aspect_raw = sh::config::settings().aspectRaw;
+    sh::audio::voice_lines().set_volume(sh::config::settings().xaVolume);
+    ShSound_SetLineGain(sh::config::settings().xaVolume);
+    sh::fmv::movie_sound().volume = sh::config::settings().fmvVolume;
+    sh::fmv::movie_sound().console_level = sh::config::settings().fmvOriginalVolume != 0;
+    RenderSettings_Push();
+    apply_picture_settings();
+    apply_graphics_settings();
 }
 
 // Volumes, then the engine's sound system: converted banks, songs and voice streams on one output.
 void start_sound(const char* config_path) {
     sh::fmv::MovieSound& movies = sh::fmv::movie_sound();
-    sh::audio::voice_lines().set_volume(g_PcConfig.xaVolume);
-    movies.volume = g_PcConfig.fmvVolume;
-    movies.console_level = g_PcConfig.fmvOriginalVolume != 0;
+    sh::audio::voice_lines().set_volume(sh::config::settings().xaVolume);
+    movies.volume = sh::config::settings().fmvVolume;
+    movies.console_level = sh::config::settings().fmvOriginalVolume != 0;
     // Nothing is called at the vertical blank until the game asks for it.
     sh::timing::set_vblank_callback(nullptr);
     if (!sh::audio::start_sound_output(sh::audio::load_output_settings(config_path))) {
         SH_LOG_ERROR(AUDIO, "the sound output did not start; the game runs silent");
     }
-    ShSound_SetLineGain(g_PcConfig.xaVolume);
+    ShSound_SetLineGain(sh::config::settings().xaVolume);
 }
 
 // The game's tables, each a file of gamedata/config/ (or a directory of gamedata/) with the mods' files over it.
@@ -800,16 +830,15 @@ int main(int argc, char* argv[]) {
     std::atexit(ShLog_Shutdown);
     sh::crash::install(beside_exe("logs/crash.log"), std::string("Silent Hill PC ") + sh::version::full());
 
-    std::fputs("==============================================\n"
-               "  Silent Hill PC\n"
-               "  Game data is imported from your own disc image\n"
-               "==============================================\n\n",
-               stdout);
+    std::printf("Silent Hill PC %s - plays the game from the player's own disc image\n", sh::version::full());
     const sh::app::CommandLine args = sh::app::parse_command_line(argc, argv);
+    for (const std::string& word : args.unknown) {
+        std::fprintf(stderr, "ignoring '%s': not an option of this program (--help lists them)\n", word.c_str());
+    }
     using Action = sh::app::CommandLine::Action;
     switch (args.action) {
         case Action::ShowHelp:
-            std::printf("Silent Hill PC %s\n%s", sh::version::full(), sh::app::usage_text());
+            std::fputs(sh::app::usage_text(), stdout);
             return 0;
         case Action::ShowVersion:
             std::printf("Silent Hill PC %s\n", sh::version::full());
@@ -831,17 +860,17 @@ int main(int argc, char* argv[]) {
 
     const std::string config = find_config();
     phone_screen_before_config();
-    PcConfig_Load(config.c_str());
+    sh::config::load(config.c_str());
     phone_settings_after_config();
     if (const std::optional<int> exit_code = quick_setup(args, config)) {
         return *exit_code;
     }
-    g_PcFastBlockingLoads = g_PcConfig.cdFastLoad;
-    sh::disc::drive_pacing().console_speed = g_PcConfig.cdConsolePace != 0;
-    // -renderer overrides config.cfg for this run only; the Options row is then locked, and a restart keeps it.
+    g_fastBlockingLoads = sh::config::settings().cdFastLoad;
+    sh::disc::drive_pacing().console_speed = sh::config::settings().cdConsolePace != 0;
+    // --renderer overrides config.cfg for this run only; the Options row is then locked, and a restart keeps it.
     if (args.renderer) {
-        set_text(g_PcConfig.renderer, args.renderer->c_str());
-        g_PcRendererFromCommandLine = 1;
+        set_text(sh::config::settings().renderer, args.renderer->c_str());
+        g_rendererFromCommandLine = 1;
     }
 
     merge_mods_into_manifest();
@@ -852,9 +881,9 @@ int main(int argc, char* argv[]) {
         return *exit_code;
     }
     sh::app::set_game_data_dir(gamedata_dir);
-    const char* const gamedata = PcPort_GetGameDataPath();
+    const char* const gamedata = ShGameData_Path();
     ShVfs_InitGame(gamedata, PcPaths_ExeDir(), config.c_str());
-    sh::app::apply_texture_upscale(g_PcConfig.textureUpscale);
+    sh::app::apply_texture_upscale(sh::config::settings().textureUpscale);
 
     connect_shader_overrides();
     load_names_and_items(gamedata);
@@ -878,6 +907,7 @@ int main(int argc, char* argv[]) {
     apply_display_settings();
     apply_graphics_settings();
     start_sound(config.c_str());
+    sh::config::set_live_apply(apply_live_setting);
 
     // The disc's file table, from the imported game data: every later read names a file through it.
     sh::game_state::init_file_table();

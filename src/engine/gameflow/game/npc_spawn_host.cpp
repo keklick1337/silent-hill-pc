@@ -99,8 +99,8 @@ void Chara_ModelCharaIdClear(void* chara, std::int32_t unused0, std::int32_t unu
 // The map's spawn table has two group rows; characters of other animation slots have none.
 void Chara_SpawnFlagsSet(std::int32_t charaId, std::int32_t spawnIdx, std::int32_t spawnFlags) {
     if (spawn_row_group(charaId) > 1) {
-        SH_DBG("[POOL] Chara_SpawnFlagsSet: chara %d animIdx %d has no spawn-table row - skipped", charaId,
-               link::chara_anim_data_index(charaId));
+        SH_NOTE("[POOL] Chara_SpawnFlagsSet: chara %d animIdx %d has no spawn-table row - skipped", charaId,
+                link::chara_anim_data_index(charaId));
         return;
     }
     sh::maps::map_runtime().spawn(spawn_row_group(charaId), spawnIdx).flags = static_cast<std::int8_t>(spawnFlags);
@@ -108,8 +108,8 @@ void Chara_SpawnFlagsSet(std::int32_t charaId, std::int32_t spawnIdx, std::int32
 
 void Chara_SpawnPositionSet(std::int32_t charaId, std::int32_t spawnIdx, std::int32_t posX, std::int32_t posZ) {
     if (spawn_row_group(charaId) > 1) {
-        SH_DBG("[POOL] Chara_SpawnPositionSet: chara %d animIdx %d has no spawn-table row - skipped", charaId,
-               link::chara_anim_data_index(charaId));
+        SH_NOTE("[POOL] Chara_SpawnPositionSet: chara %d animIdx %d has no spawn-table row - skipped", charaId,
+                link::chara_anim_data_index(charaId));
         return;
     }
     sh::maps::SpawnPoint& info = sh::maps::map_runtime().spawn(spawn_row_group(charaId), spawnIdx);

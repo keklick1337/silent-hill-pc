@@ -81,29 +81,35 @@ struct TagRule
 };
 
 constexpr TagRule kTagRules[] = {
-    {"FSQ", SH_LOGCAT_FS},              {"LOOSE/HIRES", SH_LOGCAT_TEXTURE}, {"LOOSE", SH_LOGCAT_FS},
-    {"VFS", SH_LOGCAT_FS},              {"FS", SH_LOGCAT_FS},               {"CD", SH_LOGCAT_CD},
-    {"XA", SH_LOGCAT_AUDIO},            {"SH_AMB", SH_LOGCAT_AUDIO},        {"BGM", SH_LOGCAT_AUDIO},
-    {"SFX", SH_LOGCAT_AUDIO},           {"MSGVOICE", SH_LOGCAT_AUDIO},      {"AUDIO", SH_LOGCAT_AUDIO},
-    {"TEX", SH_LOGCAT_TEXTURE},         {"HIRES", SH_LOGCAT_TEXTURE},       {"POOLTEX", SH_LOGCAT_TEXTURE},
-    {"DDS", SH_LOGCAT_TEXTURE},         {"CHARA-TEX", SH_LOGCAT_TEXTURE},   {"TIM", SH_LOGCAT_TEXTURE},
-    {"FONT", SH_LOGCAT_TEXTURE},        {"GLYPHS", SH_LOGCAT_TEXTURE},      {"POOLSTOMP", SH_LOGCAT_TEXTURE},
-    {"POOL", SH_LOGCAT_SPAWN},          {"SPAWN", SH_LOGCAT_SPAWN},         {"CHARA", SH_LOGCAT_SPAWN},
-    {"NPC", SH_LOGCAT_SPAWN},           {"BIGTMD", SH_LOGCAT_MODEL},        {"BIGLM", SH_LOGCAT_MODEL},
-    {"LM", SH_LOGCAT_MODEL},            {"MODEL", SH_LOGCAT_MODEL},         {"ANIM", SH_LOGCAT_ANIM},
-    {"RELOAD", SH_LOGCAT_ANIM},         {"KF", SH_LOGCAT_ANIM},             {"MAP", SH_LOGCAT_MAP},
-    {"TRANSITION", SH_LOGCAT_MAP},      {"WHOLEMAP", SH_LOGCAT_MAP},        {"ROOM", SH_LOGCAT_MAP},
-    {"SYSSTATE", SH_LOGCAT_EVENT},      {"GP-STATE", SH_LOGCAT_EVENT},      {"EVENT", SH_LOGCAT_EVENT},
-    {"FLAG", SH_LOGCAT_EVENT},          {"TITLE", SH_LOGCAT_EVENT},         {"CREDITS", SH_LOGCAT_EVENT},
-    {"FMV", SH_LOGCAT_FMV},             {"MDEC", SH_LOGCAT_FMV},            {"BIND", SH_LOGCAT_INPUT},
-    {"CTRLSTYLE", SH_LOGCAT_INPUT},     {"PAD", SH_LOGCAT_INPUT},           {"INPUT", SH_LOGCAT_INPUT},
-    {"GL", SH_LOGCAT_RENDER},           {"DECAL", SH_LOGCAT_RENDER},        {"FX", SH_LOGCAT_RENDER},
-    {"PERF", SH_LOGCAT_RENDER},         {"SLOWFRAME", SH_LOGCAT_RENDER},    {"FLICK", SH_LOGCAT_RENDER},
-    {"GPUBENCH", SH_LOGCAT_RENDER},     {"FPSCAM", SH_LOGCAT_RENDER},       {"FREECAM", SH_LOGCAT_RENDER},
-    {"CAMSNAP", SH_LOGCAT_RENDER},      {"RENDER", SH_LOGCAT_RENDER},       {"PGXP", SH_LOGCAT_RENDER},
-    {"SHADOW", SH_LOGCAT_RENDER},       {"SAVE", SH_LOGCAT_SAVE},           {"WARMRESET", SH_LOGCAT_SAVE},
-    {"CFG", SH_LOGCAT_CONFIG},          {"CONFIG", SH_LOGCAT_CONFIG},       {"CONSOLE", SH_LOGCAT_CONSOLE},
-    {"CHEAT", SH_LOGCAT_CONSOLE},       {"DEBUG", SH_LOGCAT_CONSOLE},       {"IMPORT", SH_LOGCAT_IMPORT},
+    {"FSQ", SH_LOGCAT_FS},          {"LOOSE/HIRES", SH_LOGCAT_TEXTURE},
+    {"LOOSE", SH_LOGCAT_FS},        {"VFS", SH_LOGCAT_FS},
+    {"FS", SH_LOGCAT_FS},           {"CD", SH_LOGCAT_CD},
+    {"XA", SH_LOGCAT_AUDIO},        {"BGM", SH_LOGCAT_AUDIO},
+    {"SFX", SH_LOGCAT_AUDIO},       {"MSGVOICE", SH_LOGCAT_AUDIO},
+    {"AUDIO", SH_LOGCAT_AUDIO},     {"TEX", SH_LOGCAT_TEXTURE},
+    {"HIRES", SH_LOGCAT_TEXTURE},   {"POOLTEX", SH_LOGCAT_TEXTURE},
+    {"DDS", SH_LOGCAT_TEXTURE},     {"CHARA-TEX", SH_LOGCAT_TEXTURE},
+    {"TIM", SH_LOGCAT_TEXTURE},     {"FONT", SH_LOGCAT_TEXTURE},
+    {"GLYPHS", SH_LOGCAT_TEXTURE},  {"POOLSTOMP", SH_LOGCAT_TEXTURE},
+    {"POOL", SH_LOGCAT_SPAWN},      {"SPAWN", SH_LOGCAT_SPAWN},
+    {"CHARA", SH_LOGCAT_SPAWN},     {"NPC", SH_LOGCAT_SPAWN},
+    {"BIGTMD", SH_LOGCAT_MODEL},    {"BIGLM", SH_LOGCAT_MODEL},
+    {"LM", SH_LOGCAT_MODEL},        {"MODEL", SH_LOGCAT_MODEL},
+    {"ANIM", SH_LOGCAT_ANIM},       {"RELOAD", SH_LOGCAT_ANIM},
+    {"KF", SH_LOGCAT_ANIM},         {"MAP", SH_LOGCAT_MAP},
+    {"TRANSITION", SH_LOGCAT_MAP},  {"WHOLEMAP", SH_LOGCAT_MAP},
+    {"ROOM", SH_LOGCAT_MAP},        {"EVENT", SH_LOGCAT_EVENT},
+    {"FLAG", SH_LOGCAT_EVENT},      {"CREDITS", SH_LOGCAT_EVENT},
+    {"FMV", SH_LOGCAT_FMV},         {"MDEC", SH_LOGCAT_FMV},
+    {"BIND", SH_LOGCAT_INPUT},      {"PAD", SH_LOGCAT_INPUT},
+    {"INPUT", SH_LOGCAT_INPUT},     {"GL", SH_LOGCAT_RENDER},
+    {"DECAL", SH_LOGCAT_RENDER},    {"FX", SH_LOGCAT_RENDER},
+    {"PERF", SH_LOGCAT_RENDER},     {"RENDER", SH_LOGCAT_RENDER},
+    {"PGXP", SH_LOGCAT_RENDER},     {"SHADOW", SH_LOGCAT_RENDER},
+    {"SAVE", SH_LOGCAT_SAVE},       {"WARMRESET", SH_LOGCAT_SAVE},
+    {"CFG", SH_LOGCAT_CONFIG},      {"CONFIG", SH_LOGCAT_CONFIG},
+    {"CONSOLE", SH_LOGCAT_CONSOLE}, {"CHEAT", SH_LOGCAT_CONSOLE},
+    {"DEBUG", SH_LOGCAT_CONSOLE},   {"IMPORT", SH_LOGCAT_IMPORT},
 };
 
 constexpr const char* kLevelNames[] = {"off", "error", "warn", "info", "debug", "trace"};
@@ -362,7 +368,7 @@ bool Logger::config_key(std::string_view key, std::string_view value)
 
 void Logger::set_legacy_debug_log(bool on)
 {
-    // enable_debug_log = 1 meant "SilentHill.log with every SH_DBG line": the
+    // enable_debug_log = 1 meant "SilentHill.log with every SH_NOTE line": the
     // file keeps that unless log_file / log_file_level say otherwise.
     if (!on)
         return;

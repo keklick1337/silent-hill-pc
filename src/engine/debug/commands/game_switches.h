@@ -7,33 +7,33 @@
 #pragma once
 
 // engine/app/loop/main_loop.cpp: the cheats and developer views of the running game.
-extern int g_DebugNoWallCollision;
-extern int g_DebugNoTarget;
-extern int g_DebugCamEnabled;
-extern int g_DebugAnimKfView;
-extern int g_DebugAnimKf;
-extern int g_DebugAnimKfMax;
-extern int g_PcGodMode;
-extern int g_PcInfiniteAmmo;
-extern int g_PcFastForward;
-extern int g_PcFmvClockDiscard;
+extern int g_cheatNoclip;
+extern int g_cheatUnseen;
+extern int g_freeCameraOn;
+extern int g_animInspectOn;
+extern int g_animInspectKeyframe;
+extern int g_animInspectKeyframeCount;
+extern int g_cheatGodMode;
+extern int g_cheatEndlessAmmo;
+extern int g_turboOn;
+extern int g_movieClockDiscard;
 
 // engine/app/control_scheme.cpp
-extern int g_PcAllowDebugControls;
+extern int g_devControlsAllowed;
 
 // engine/inventory/game/item_stage.cpp: how the inventory shows its items.
-extern int g_PcInvAspectSquare;
-extern int g_PcInvAspectPct;
-extern int g_PcInvCarouselYOff;
-extern int g_PcInvEquipYOff;
-extern int g_PcInvDimStrength;
+extern int g_inventoryItemsSquare;
+extern int g_inventoryItemHeightPct;
+extern int g_inventoryRingShiftY;
+extern int g_inventoryHeldShiftY;
+extern int g_inventorySideDim;
 
 // engine/runtime/cell_stream_runtime.cpp
-extern int g_PcChunkCollisionLocalScope;
+extern int g_collisionNearCellsOnly;
 
 // The door fade's step, the loads' pace and the third-person orbit.
-extern int g_PcTxnFadeTimestep;
-extern int g_PcFastBlockingLoads;
+extern int g_doorFadeStep;
+extern int g_fastBlockingLoads;
 extern int g_TpsCamYaw;
 
 extern "C" {
@@ -48,10 +48,6 @@ void Pc_LoadScreenMinVblanksSet(int vblanks);
 
 // engine/gameflow/game/title_host.cpp: a New Game on a map, run between frames (0: refused now).
 int Pc_MapWarp_Request(int map);
-
-// engine/app/devtools/free_camera_host.cpp, engine/camera/camera_entry.cpp
-void Pc_FreeCam_Set(int on);
-void Pc_CamSnapDump(void);
 
 }  // extern "C"
 

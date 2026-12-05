@@ -25,11 +25,11 @@
 
 extern "C" {
 // The first-person camera (src/input/camera_style.h) and its melee swing pull-back.
-extern int g_PcFpsSwingHeadShow;
-extern int g_DebugThirdPersonCam;
+extern int g_firstPersonSwingShowsHead;
+extern int g_thirdPersonCameraOn;
 extern int g_PcAltCamApplied;
 // The player's head is left out of the draw (read by the bone code while the draw runs).
-extern int g_PcHideHarryFpsBody;
+extern int g_firstPersonHidesBody;
 }
 
 namespace {
@@ -54,8 +54,8 @@ bool hide_player_head(int chara) {
     const std::int32_t near = sh::input::camera_styles().first_person() ? 2252 : 1843;  // 0.55 m, 0.45 m
     const bool at_eye =
         std::abs(view.x - head.x) < near && std::abs(view.y - head.y) < near && std::abs(view.z - head.z) < near;
-    if (!g_DebugThirdPersonCam || chara != kPlayerChara || !at_eye) return false;
-    if (sh::input::camera_styles().first_person() && g_PcFpsSwingHeadShow) return false;
+    if (!g_thirdPersonCameraOn || chara != kPlayerChara || !at_eye) return false;
+    if (sh::input::camera_styles().first_person() && g_firstPersonSwingShowsHead) return false;
     const sh::game::Session& s = sh::game::session();
     // Only while that camera is the view: a scene's own shot shows all of him.
     return s.game.game_state == sh::game::game_state::kInGame &&
@@ -128,15 +128,15 @@ extern "C" void WorldGfx_CharaModelDraw(std::int32_t chara, void* bones, std::in
     // A character without a loaded model is not drawn, and its fade light stays set as it always did.
     const void* skeleton = sh::world_scene::source::chara_skeleton(chara);
     if (skeleton == nullptr) return;
-    g_PcHideHarryFpsBody = hide_player_head(chara) ? 1 : 0;
+    g_firstPersonHidesBody = hide_player_head(chara) ? 1 : 0;
     // The fade also dims the per-pixel flashlight, which would
     // otherwise relight a character the game has faded out (a Larval Stalker's vanish).
     sh::frame::state().no_shadow_cast = chara == kPlayerChara && sh::render::flashlight().shadow_player == 0;
     sh::frame::state().chara_fade = static_cast<float>(timer) / 4096.0f;
     sh::frame::state().beam_holder = holds_light(bones);
     smooth_root(chara, bones);
-    Pc_GltfChara_Draw(skeleton, bones, nullptr, shift, g_PcHideHarryFpsBody);
-    g_PcHideHarryFpsBody = 0;
+    Pc_GltfChara_Draw(skeleton, bones, nullptr, shift, g_firstPersonHidesBody);
+    g_firstPersonHidesBody = 0;
     sh::frame::state().no_shadow_cast = false;
     sh::frame::state().beam_holder = 0;
     sh::frame::state().chara_fade = 0.0f;

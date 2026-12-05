@@ -286,7 +286,7 @@
     "ui.options.renderer": "レンダラー",
     "ui.options.renderer.help": "ゲームの描画に使うグラフィックスAPI。再起動後に反映されます。",
     "ui.options.renderer.restart": "新しいレンダラーは再起動後に使われます。",
-    "ui.options.renderer.locked": "この起動ではコマンドライン引数 -renderer で指定されています。",
+    "ui.options.renderer.locked": "この起動ではコマンドライン引数 --renderer で指定されています。",
     "ui.options.renderer.fallback": "この環境ではVulkanを開始できなかったため、OpenGLで動作しています。",
     "ui.options.value.opengl": "OpenGL",
     "ui.options.value.vulkan": "Vulkan",

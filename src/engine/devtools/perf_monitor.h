@@ -32,7 +32,7 @@ struct PerfReport {
     double min_ms = 0.0, average_ms = 0.0, max_ms = 0.0, p99_ms = 0.0;
     double low_1pct_ms = 0.0;      // mean of the worst 1% of the history
     int stutter_frames = 0;        // frames longer than twice the average
-    // Frames the console or the quick options held the game for are not recorded: `before_report` since the newest
+    // Frames the console or the debug menu held the game for are not recorded: `before_report` since the newest
     // recorded frame, `total` for the run.
     std::uint64_t held_frames_before_report = 0, held_frames_total = 0;
     std::vector<PerfSeries> sections;  // milliseconds per frame

@@ -807,7 +807,7 @@ int run(const PcFirstRunArgs& args, PcFirstRunResult& result) {
         std::fprintf(stderr, "warning: %s: %s\n", u8(config_path).c_str(), w.c_str());
     }
 
-    // -data (relative to the current directory, like any command line path), then gamedata_dir (relative to the
+    // --data-dir (relative to the current directory, like any command line path), then gamedata_dir (relative to the
     // exe), then <exe>/gamedata.
     fs::path gamedata;
     if (args.gamedata_arg && args.gamedata_arg[0]) {

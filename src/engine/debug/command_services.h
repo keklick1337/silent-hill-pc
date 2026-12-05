@@ -18,8 +18,6 @@ void tick_command_services();
 
 // `fmv`: plays the queued movie once the fade to black has landed, then fades back in.
 void play_queued_movie();
-// `gpubench`: counts this frame into the running benchmark step.
-void gpu_bench_frame();
 
 // `pad`: the buttons a script holds. apply clears their bits in the pad word (0 = pressed).
 bool script_pad_held();
@@ -38,7 +36,7 @@ void stall_test_frame();
 // `shotseq`: called after every present with a note about the frame (its kind, its time).
 void shot_sequence_frame(const char* note);
 
-// `setflag` / `setending`: sets the remembered flags again, after a map warp has cleared the save.
+// `flag set` / `ending`: sets the kept flags again, after a map warp has cleared the save.
 void apply_remembered_flags();
 
 // The name `spawn` uses for a character type (its folder in capitals); null for an unknown type.

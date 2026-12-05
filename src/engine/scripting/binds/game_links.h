@@ -42,7 +42,7 @@ int LakeSurface_TexturesInitIfDeclared(int rebuild);
 void* PcScriptNamed_RefAddr(const char* ref, char* err, int err_cap);
 void SlotFx_SmokeStart(void);
 void* MapTables_DataSymbol(const char* name);
-const char* PcPort_GetGameDataPath(void);
+const char* ShGameData_Path(void);
 
 // The final bosses' effects.
 int EndingFx_Enabled(void);

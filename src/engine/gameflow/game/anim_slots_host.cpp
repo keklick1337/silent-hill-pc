@@ -107,7 +107,7 @@ gf::AnimSlots& gf::anim_slots() { return s_slots; }
 extern "C" {
 
 // The player's slot points at his animation buffer (the buffer's address is known only at run time).
-void PcPort_InitCharaAnimInfo(void) {
+void ShChara_InitAnimInfo(void) {
     s_table.slots[0].alloc_addr = player_anim_buffer();
     s_table.slots[0].active_header = player_anim_buffer();
 }

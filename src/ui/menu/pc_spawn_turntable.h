@@ -7,7 +7,7 @@ extern "C" {
 #endif
 
 /* A slowly rotating preview of the character highlighted in the Spawn browsing dropdown, drawn in a
- * panel on the right of the DEBUG OPTIONS menu, before anything is spawned.
+ * panel on the left of the debug menu, before anything is spawned.
  * The model is the character's glb (character.json "model") in its bind pose, drawn by the scene renderer
  * (render/scene/preview.h) into a panel on the right, under the menu's own prims. */
 

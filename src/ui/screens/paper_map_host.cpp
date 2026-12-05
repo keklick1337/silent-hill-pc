@@ -38,7 +38,7 @@
 extern SDL_Window* g_window;
 
 extern "C" {
-const char* PcPort_GetGameDataPath(void);
+const char* ShGameData_Path(void);
 float GR_Ui2dWideFactor(void);
 void Screen_Init(std::int32_t screenWidth, bool isInterlaced);
 void Screen_Refresh(std::int32_t screenWidth, bool isInterlaced);
@@ -81,7 +81,7 @@ const PaperMapBook& book() {
             char mods[1024];
             PcPaths_ExeFile(mods, sizeof(mods), "mods");
             std::string source;
-            Result<MapScreenData> data = load_map_screen(PcPort_GetGameDataPath(), mods, &source);
+            Result<MapScreenData> data = load_map_screen(ShGameData_Path(), mods, &source);
             MapScreenData d;
             if (data) {
                 d = std::move(data.value());

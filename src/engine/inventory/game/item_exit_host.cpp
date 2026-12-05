@@ -114,8 +114,8 @@ void link_model(std::int32_t display, std::int32_t slot)
         return;
     // Cheat-granted items may be absent from this map's pack list: the slot stays blank.
     inv::item_stage().unlink(display);
-    SH_DBG("[UNIFIEDITEM] carousel fallback source=none slot=%d item=%u", static_cast<int>(display),
-           static_cast<unsigned>(item));
+    SH_LOG_DEBUG(GAME, "inventory ring: slot %d (item %u) had nothing to show from", static_cast<int>(display),
+                 static_cast<unsigned>(item));
 }
 
 }  // namespace
@@ -212,7 +212,7 @@ void Inventory_ExitAnimEquippedItemUpdate(std::uint8_t* /*unused: the original o
     const bool stance_kept = p.is_aiming != 0 && p.lower_body_state >= kLowerBodyAim && p.weapon_attack != -1 &&
                              p.previous_attack == p.weapon_attack;
     sh::game::player().set(sh::game::PlayerVar::AimResume,
-                           g_PcConfig.aimResumeAfterInventory != 0 && stance_kept ? kAimResumeWindow : 0);
+                           sh::config::settings().aimResumeAfterInventory != 0 && stance_kept ? kAimResumeWindow : 0);
 
     upper.state = p.state;
     upper.upper_state = p.upper_body_state;

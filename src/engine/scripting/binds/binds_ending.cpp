@@ -122,9 +122,9 @@ void load_table(CueTable& t, const std::string& map) {
     t.map = map;
     const std::string path = "maps/" + map + "/ending_cues.json";
     // Base and every active mod's patch, in load order.
-    const std::optional<std::string> text = ShVfs_ReadDataJsonText(path.c_str(), PcPort_GetGameDataPath());
+    const std::optional<std::string> text = ShVfs_ReadDataJsonText(path.c_str(), ShGameData_Path());
     if (!text) {
-        SH_ERR("[ENDINGCUES] %s/%s cannot be read", PcPort_GetGameDataPath(), path.c_str());
+        SH_ERR("[ENDINGCUES] %s/%s cannot be read", ShGameData_Path(), path.c_str());
         return;
     }
     auto parsed = sh::json::parse(*text);

@@ -6,7 +6,7 @@
 #include "engine/timing/vblank.h"
 #include "platform/sh_platform.h"
 
-extern "C" int g_PcFastForward;  // sticky quick-options toggle
+extern "C" int g_turboOn;  // sticky quick-options toggle
 
 namespace sh::timing {
 
@@ -49,8 +49,8 @@ long long wall_clock_q12() {
     // one divide per read keeps sub-tick precision.
     if (g_state.last == 0)
         g_state.last = g_state.epoch;
-    g_state.ticks += static_cast<long long>(now - g_state.last) *
-                     ((g_skipSwapInterval || g_PcFastForward) ? kFastForwardScale : 1);
+    g_state.ticks +=
+        static_cast<long long>(now - g_state.last) * ((g_skipSwapInterval || g_turboOn) ? kFastForwardScale : 1);
     g_state.last = now;
 
     return (g_state.ticks * 4096ll) / static_cast<long long>(freq);
