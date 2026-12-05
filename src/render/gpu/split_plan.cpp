@@ -249,9 +249,13 @@ Result<void> issue_split(rhi::RenderPass& pass, rhi::PrimRenderer& prims, const 
         bound.shadow = textures.shadow;
     }
     if (draw.floor) {
+        rhi::PrimPipelineKey cap = draw.key;
+        cap.cap = true;
+        auto r = prims.drawSplit(pass, cap, draw.vs, draw.fs, draw.fog, draw.first, draw.count, draw.damp);
+        if (!r) return r;
         rhi::PrimPipelineKey floor = draw.key;
         floor.floor = true;
-        auto r = prims.drawSplit(pass, floor, draw.vs, draw.fs, draw.fog, draw.first, draw.count, draw.damp);
+        r = prims.drawSplit(pass, floor, draw.vs, draw.fs, draw.fog, draw.first, draw.count, draw.damp);
         if (!r) return r;
     }
     return prims.drawSplit(pass, draw.key, draw.vs, draw.fs, draw.fog, draw.first, draw.count, draw.damp);

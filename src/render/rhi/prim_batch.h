@@ -66,11 +66,15 @@ struct PrimPipelineKey {
     // Subtract on a float target: max(B, F) in place of B - F, drawn before it, so the pair leaves max(B - F, 0) as
     // an 8-bit target does (a negative rest would be taken off whatever is added later: a glow, the fog).
     bool floor = false;
+    // Subtract on a float target, drawn before the floor: min(B, 1) (the fragment writes white), so what is
+    // subtracted from is clipped at white first as on an 8-bit target; a black bar or fade over light above 1.0
+    // (the beam, an additive flash) leaves black instead of the rest above white.
+    bool cap = false;
 
     std::uint32_t pack() const {
         return static_cast<std::uint32_t>(blend) | (depthTest ? 1u << 3 : 0u) | (depthWrite ? 1u << 4 : 0u) |
                (depthAlways ? 1u << 5 : 0u) | (static_cast<std::uint32_t>(stencil) << 6) |
-               (alphaToCoverage ? 1u << 9 : 0u) | (floor ? 1u << 10 : 0u);
+               (alphaToCoverage ? 1u << 9 : 0u) | (floor ? 1u << 10 : 0u) | (cap ? 1u << 11 : 0u);
     }
 };
 

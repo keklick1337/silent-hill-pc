@@ -615,7 +615,7 @@ void SplitRenderer::draw_prims(rhi::CommandList& cmd, const Split& split, const 
             d.first = run.first;
             d.count = run.count;
             r = issue_split(*p.pass, owner_.prims(), d, b, p.bound);
-            stats_.draws += 2;
+            stats_.draws += 3;
             if (!r) break;
         }
     } else {

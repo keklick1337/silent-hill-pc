@@ -370,9 +370,12 @@ SH_TEST(gpu_split_subtract_floor_on_float_target) {
     gpu::BoundTextures bound;
     gpu::SplitBindings tex;
     SH_CHECK(static_cast<bool>(gpu::issue_split(pass, pr, d, tex, bound)));
-    SH_CHECK(pass.draws.size() == 2 && pass.draws[0] == pass.draws[1]);
-    SH_CHECK(dev.pipelines.size() == 2);
-    SH_CHECK(dev.pipelines[0].blend.colorOp == rhi::BlendOp::Max);
+    // min(B, 1) (the cap writes white), max(B, F), then B - F.
+    SH_CHECK(pass.draws.size() == 3 && pass.draws[0] == pass.draws[1] && pass.draws[1] == pass.draws[2]);
+    SH_CHECK(dev.pipelines.size() == 3);
+    SH_CHECK(dev.pipelines[0].blend.colorOp == rhi::BlendOp::Min);
     SH_CHECK(dev.pipelines[0].blend.srcAlpha == rhi::BlendFactor::Zero);
-    SH_CHECK(dev.pipelines[1].blend.colorOp == rhi::BlendOp::ReverseSubtract);
+    SH_CHECK(dev.pipelines[1].blend.colorOp == rhi::BlendOp::Max);
+    SH_CHECK(dev.pipelines[1].blend.srcAlpha == rhi::BlendFactor::Zero);
+    SH_CHECK(dev.pipelines[2].blend.colorOp == rhi::BlendOp::ReverseSubtract);
 }

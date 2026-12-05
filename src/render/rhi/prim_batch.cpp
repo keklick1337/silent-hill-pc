@@ -230,8 +230,8 @@ PipelineDesc PrimRenderer::describe(const PrimPipelineKey& key) const {
     desc.fragmentShader = fs_;
     desc.vertexLayout = {sizeof(PrimVertex), kAttributes};
     desc.blend = primBlendState(key.blend);
-    if (key.floor && key.blend == BlendMode::Subtract) {
-        desc.blend.colorOp = BlendOp::Max;
+    if ((key.floor || key.cap) && key.blend == BlendMode::Subtract) {
+        desc.blend.colorOp = key.cap ? BlendOp::Min : BlendOp::Max;
         desc.blend.srcAlpha = BlendFactor::Zero;
     }
     desc.blend.alphaToCoverage = key.alphaToCoverage;
@@ -290,7 +290,7 @@ Result<void> PrimRenderer::drawSplit(RenderPass& pass, const PrimPipelineKey& ke
         haveFog_ = true;
     }
     PrimFsUniforms f = fs;
-    f.modes[0] = fogsToBlack(key.blend) ? 1.f : 0.f;
+    f.modes[0] = key.cap ? 2.f : fogsToBlack(key.blend) ? 1.f : 0.f;
     if (!haveFs_ || !sameBytes(&f, &fsUniforms_, sizeof f)) {
         fsUniforms_ = f;
         pass.pushUniforms(ShaderStage::Fragment, 0, std::as_bytes(std::span(&fsUniforms_, 1)));

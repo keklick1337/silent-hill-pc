@@ -46,7 +46,7 @@ SH_SAMPLER(3) uniform sampler2D s_fogRamp;
 
 SH_UBO(0) uniform FsFrame {
     vec4 u_fog;      // rgb: fog colour, a: fog strength
-    vec4 u_modes;    // x: fog to black (additive/subtractive split), y: soft fog, z: bilinear gate 0/1/2, w: aniso taps
+    vec4 u_modes;    // x: fog to black (additive/subtractive split; 2: the white of a subtraction's cap pass), y: soft fog, z: bilinear gate 0/1/2, w: aniso taps
     vec4 u_dither;   // x: hardware dither force, y: dither cell, z: deband, w: target height (top-left gl_FragCoord flip)
     vec4 u_flMode;   // x: flashlight on, y: style (1 Classic, 0 Modern), z: soft highlights, w: range
     vec4 u_flPos;    // xyz: light position (view space), w: inner cone cosine
@@ -283,7 +283,7 @@ vec2 fragCoordGL() {
 #endif
 }
 
-void main() {
+void Shade() {
     g_tapCov = 1.0;
     g_tapWt = 1.0;
     u_fogToBlack = (u_modes.x > 0.5) ? 1 : 0;
@@ -551,4 +551,10 @@ void main() {
     // Additive blend is dst * alpha + src. VRAM texels: STP set (0.5) adds, STP clear (1.0) draws solid.
     // Overrides carry no STP and always add.
     if (u_fogToBlack > 0) fragColor.a = rgba ? 1.0 : ((fragColor.a < 0.75) ? 1.0 : 0.0);
+}
+
+void main() {
+    Shade();
+    // The cap pass of a subtraction on a float target (blend min): white clips what it covers at 1.0.
+    if (u_modes.x > 1.5) fragColor.rgb = vec3(1.0);
 }

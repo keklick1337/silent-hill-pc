@@ -109,8 +109,9 @@ struct SplitDraw {
     bool rgba = false;     // the RGBA override program (s_rgba)
     bool shadow = false;   // samples the shadow map (s_shadow)
     float damp = 1.f;      // blend constant of ConstantAlpha
-    // A subtractive split on a float target: drawn as max(B, F) and then B - F, which stops at black like the
-    // console's subtraction. Right only where no two of its triangles share a pixel (exclusive_runs).
+    // A subtractive split on a float target: drawn as min(B, 1), max(B, F) and then B - F, which clips at white and
+    // stops at black like the console's subtraction. Right only where no two of its triangles share a pixel
+    // (exclusive_runs).
     bool floor = false;
     std::uint32_t first = 0, count = 0;
 };
