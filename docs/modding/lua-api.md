@@ -6,7 +6,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 
 **Units.** Positions and lengths are Q12 integers (4096 = 1 m, Y grows downwards), angles Q12 (4096 = a full turn), times Q12 seconds, health Q12 (409600 = 100), unless a line says otherwise. A character is its slot number: 0 the player, 1 and up the others. Items, flags, characters, sounds and messages are given by name.
 
-**Coverage.** 1099 functions are listed, 1099 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
+**Coverage.** 1100 functions are listed, 1100 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
 
 ## Contents
 
@@ -25,7 +25,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 - [`sh.cutscene`](#shcutscene) — 14 of 14 described
 - [`sh.effects`](#sheffects) — 23 of 23 described
 - [`sh.engine`](#shengine) — 1 of 1 described
-- [`sh.entity`](#shentity) — 240 of 240 described
+- [`sh.entity`](#shentity) — 241 of 241 described
 - [`sh.event`](#shevent) — 34 of 34 described
 - [`sh.flag`](#shflag) — 4 of 4 described
 - [`sh.game`](#shgame) — 31 of 31 described
@@ -725,9 +725,9 @@ Characters as the behaviour scripts of `gamedata/chara/` see them: spawning, bon
 | `sh.entity.weapon_effect(attack, rot_y, rot_x[, bone])` | Spawns the shot effect (muzzle flash and light) of a gun attack, aimed by rot_y and rot_x, at entry bone (default 0) of the shared NPC bone buffer; nothing for an attack that is not a gun. Used by Cybil, Kaufmann and Monster Cybil. |
 | `sh.entity.weapon_keyframes(number) -> follow_from, follow_to, hold_first_person, hold_other, like` | The keyframes of the weapon's rig "anims": the melee follow-up window and the aim hold keyframes of the first person and the other alternate camera (-1 none), and the number of the base weapon it is "like" (default the steel pipe or the handgun; -1 when that is no base weapon). -1 everywhere for an unknown weapon. |
 | `sh.entity.weapon_model_set(attack, state)` | Sends an event to the powered weapon's motor and its sounds (chainsaw, rock drill) for weapon attack `attack`: -1 reset (silence, forget), 0 power on, 1 drill bit engages (rock drill only), 2 one frame of running down, 3 drill release, 4 one frame of keeping the motor going. Other values are ignored. |
+| `sh.entity.weapon_muzzle(number) -> found, x, y, z` | The end of the barrel of the weapon numbered `number` (gamedata/weapons/<Name>.json "muzzle") in the hand bone's space, in geometry units (256 = 1 m, the game's model axes): found 1 and the point, or 0 and zeros when the weapon gives none. |
 | `sh.entity.weapon_number(name) -> number` | The number of a weapon by name. |
 | `sh.entity.weapon_reload_on_raise(number) -> 0 or 1` | Whether the weapon numbered `number` is filled from the ammo carried as it comes up (the original's auto_reload 2): 1 unless its gamedata/weapons/<Name>.json says "reload_on_raise": false; 1 for an unknown number. |
-| `sh.entity.weapon_muzzle(number) -> found, x, y, z` | The end of the barrel of the weapon numbered `number` (gamedata/weapons/<Name>.json "muzzle") in the hand bone's space, in geometry units (256 = 1 m, the game's model axes): found 1 and the point, or 0 and zeros when the weapon gives none. Harry's script draws the Hyper Blaster's beam from it. |
 
 ## sh.event
 

@@ -176,7 +176,11 @@ void DebugOverlay::gather_inspector() {
     lines.clear();
     const auto line = [&lines](const char* format, auto... values) {
         char text[kInspectorColumns + 1];
-        std::snprintf(text, sizeof(text), format, values...);
+        if constexpr (sizeof...(values) == 0) {
+            std::snprintf(text, sizeof(text), "%s", format);  // a format with no arguments trips -Wformat-security
+        } else {
+            std::snprintf(text, sizeof(text), format, values...);
+        }
         lines.emplace_back(text);
     };
     const auto key = [](sh::input::DevAction action) { return sh::input::dev_bindings().key_name(action).c_str(); };
