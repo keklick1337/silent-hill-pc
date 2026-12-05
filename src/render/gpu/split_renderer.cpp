@@ -445,6 +445,10 @@ void SplitRenderer::trace_frame(rhi::CommandList& cmd, const scene::View& view) 
                    fs.flMode[0] > 0.5f ? 1.0f : 0.0f};
         rv.beamColor = fs.flColor;
         rv.fog = fs.fog;
+        // The renderer's fog colour is only refreshed while the world's fog is on, so in a place without fog it is
+        // whatever the last foggy map left: a reflection ray that finds nothing would show that colour as a lit
+        // patch in the dark. Without fog nothing lies beyond the geometry.
+        if (view.fog.params[0] < 0.5f) rv.fog[0] = rv.fog[1] = rv.fog[2] = 0.0f;
         rv.fogParams = view.fog.params;
         rv.fogRamp = view.fog.ramp;
         // The shadow map's near plane keeps the hand holding the torch out of its own beam; the rays stop there too.
