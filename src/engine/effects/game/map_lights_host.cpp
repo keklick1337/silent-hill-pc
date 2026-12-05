@@ -57,7 +57,7 @@ constexpr float kHeldShadowTilt = 30.0f * 3.14159265f / 180.0f;
 constexpr int kFireHoldFrames = 4;
 
 struct Fire {
-    fx::FireSample last;
+    std::vector<fx::FireSample> last;  // the groups of its particles (FireLight::cluster)
     int held = 0;
 };
 
@@ -444,33 +444,42 @@ void describe_map_lights() {
     FireData& fd = fires();
     ++fd.frame;
     for (std::size_t i = 0; i < std::size(fx::kFireEffects); ++i) {
-        fx::FireSample s = fx::take_fire_particles(fx::kFireEffects[i]);
-        Fire& state = fd.state[i];
-        if (s.amount > 0.0f) {
-            state.last = s;
-            state.held = 0;
-        } else if (state.last.amount > 0.0f && ++state.held <= kFireHoldFrames) {
-            s = state.last;
-        } else {
-            state.last = {};
-            continue;
-        }
         const fx::FireLight* light = nullptr;
         for (const auto& [name, l] : fd.lights)
             if (name == fx::kFireEffects[i]) light = &l;
-        if (light == nullptr) continue;
-        const float noise = flicker_noise(fd.frame, i);
-        const float level = std::min(s.amount / light->full, 2.0f) * (1.0f - light->flicker * noise) * light->intensity;
-        if (level <= 0.0f) continue;
-        sh::scene::FrameLight out;
-        out.position = {s.position[0], s.position[1] + light->lift * kUnitsPerMetre, s.position[2]};
-        for (std::size_t k = 0; k < 3; ++k) out.color[k] = light->color[k] * level;
-        out.range = light->range * kUnitsPerMetre;
-        out.radius = light->radius * kUnitsPerMetre;
-        out.casts_shadows = light->casts_shadows;
-        out.gi = light->gi;
-        out.extra = true;
-        f.lights.push_back(out);
+        Fire& state = fd.state[i];
+        if (light == nullptr) {
+            fx::take_fire_particles(fx::kFireEffects[i]);
+            state.last.clear();
+            continue;
+        }
+        std::vector<fx::FireSample> groups =
+            fx::take_fire_groups(fx::kFireEffects[i], light->cluster * kUnitsPerMetre, light->lights);
+        if (!groups.empty()) {
+            state.last = groups;
+            state.held = 0;
+        } else if (!state.last.empty() && ++state.held <= kFireHoldFrames) {
+            groups = state.last;
+        } else {
+            state.last.clear();
+            continue;
+        }
+        for (std::size_t g = 0; g < groups.size(); ++g) {
+            const fx::FireSample& s = groups[g];
+            const float noise = flicker_noise(fd.frame, i + g * std::size(fx::kFireEffects));
+            const float level =
+                std::min(s.amount / light->full, 2.0f) * (1.0f - light->flicker * noise) * light->intensity;
+            if (level <= 0.0f) continue;
+            sh::scene::FrameLight out;
+            out.position = {s.position[0], s.position[1] + light->lift * kUnitsPerMetre, s.position[2]};
+            for (std::size_t k = 0; k < 3; ++k) out.color[k] = light->color[k] * level;
+            out.range = light->range * kUnitsPerMetre;
+            out.radius = light->radius * kUnitsPerMetre;
+            out.casts_shadows = light->casts_shadows;
+            out.gi = light->gi;
+            out.extra = true;
+            f.lights.push_back(out);
+        }
     }
     clear_effects_shown();
 }

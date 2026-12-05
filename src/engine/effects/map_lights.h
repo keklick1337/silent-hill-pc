@@ -112,6 +112,11 @@ struct FireLight {
     float radius = 0.3f;                           // metres
     float lift = 0.0f;                             // metres above the particles' middle (y down: positive is lower)
     float flicker = 0.0f;                          // 0..1: share of the intensity a fast render-side noise takes
+    // Metres: a particle farther than this from every group's middle starts a group of its own, and each group is a
+    // light; 0 keeps the whole fire one light. Flames scattered over a floor otherwise put a single light, with the
+    // sum of all of them, at their middle, where nothing burns.
+    float cluster = 0.0f;
+    int lights = 1;  // at most this many groups give light, the strongest
     bool casts_shadows = true;
     bool gi = true;
 };
@@ -133,6 +138,10 @@ struct FireSample {
     std::array<float, 3> position{0, 0, 0};
 };
 FireSample take_fire_particles(std::string_view fire);
+// The same particles in groups (FireLight::cluster, in world units here): each particle joins the first group whose
+// weighted middle is within `cluster` of it, in the order they were reported; the `most` groups of the largest sum,
+// strongest first. One group of everything when `cluster` is 0. Clears them.
+std::vector<FireSample> take_fire_groups(std::string_view fire, float cluster, int most);
 
 // The lens flare of a light a character carries (sh.light.carry "flare"), as the flashlight's: the lamp `key` at
 // `position` (world units) shining along the unit `axis`, `tinted` by the colour the player picked for the flashlight

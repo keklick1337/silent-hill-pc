@@ -191,8 +191,8 @@ int fire_index(std::string_view fire) {
 
 FireLight fire_light_of(const json::Value& v) {
     if (!v.is_object()) parse::fail(v, "a fire light is an object");
-    parse::reject_unknown(
-        v, {"description", "color", "intensity", "full", "range", "radius", "lift", "flicker", "casts_shadows", "gi"});
+    parse::reject_unknown(v, {"description", "color", "intensity", "full", "range", "radius", "lift", "flicker",
+                              "cluster", "lights", "casts_shadows", "gi"});
     FireLight l;
     if (const json::Value* c = v.find("color")) l.color = vec3_of(*c, 0.0, 1.0);
     l.intensity = number_or(v, "intensity", l.intensity, 0.0, 16.0);
@@ -201,14 +201,21 @@ FireLight fire_light_of(const json::Value& v) {
     l.radius = number_or(v, "radius", l.radius, 0.0, 2.0);
     l.lift = number_or(v, "lift", l.lift, -8.0, 8.0);
     l.flicker = number_or(v, "flicker", l.flicker, 0.0, 1.0);
+    l.cluster = number_or(v, "cluster", l.cluster, 0.0, 64.0);
+    l.lights = static_cast<int>(number_or(v, "lights", l.lights, 1.0, 16.0));
     l.casts_shadows = bool_or(v, "casts_shadows", l.casts_shadows);
     l.gi = bool_or(v, "gi", l.gi);
     return l;
 }
 
+struct FireParticle {
+    std::array<float, 3> position;
+    float amount;
+};
 struct FireAccumulator {
     float amount = 0.0f;
     std::array<double, 3> sum{0, 0, 0};
+    std::vector<FireParticle> particles;
 };
 std::array<FireAccumulator, std::size(kFireEffects)> s_fires{};
 
@@ -253,6 +260,7 @@ void fire_particle_shown(std::string_view fire, const std::array<float, 3>& posi
     FireAccumulator& a = s_fires[static_cast<std::size_t>(i)];
     a.amount += amount;
     for (std::size_t k = 0; k < 3; ++k) a.sum[k] += static_cast<double>(position[k]) * amount;
+    a.particles.push_back({position, amount});
 }
 
 FireSample take_fire_particles(std::string_view fire) {
@@ -263,7 +271,54 @@ FireSample take_fire_particles(std::string_view fire) {
     out.amount = a.amount;
     if (a.amount > 0.0f)
         for (std::size_t k = 0; k < 3; ++k) out.position[k] = static_cast<float>(a.sum[k] / a.amount);
-    a = {};
+    a.amount = 0.0f;
+    a.sum = {0, 0, 0};
+    a.particles.clear();
+    return out;
+}
+
+std::vector<FireSample> take_fire_groups(std::string_view fire, float cluster, int most) {
+    std::vector<FireSample> out;
+    const int i = fire_index(fire);
+    if (i < 0) return out;
+    FireAccumulator& a = s_fires[static_cast<std::size_t>(i)];
+    if (!(cluster > 0.0f)) {
+        FireSample whole = take_fire_particles(fire);
+        if (whole.amount > 0.0f) out.push_back(whole);
+        return out;
+    }
+    struct Group {
+        float amount = 0.0f;
+        std::array<double, 3> sum{0, 0, 0};
+        std::array<double, 3> middle() const { return {sum[0] / amount, sum[1] / amount, sum[2] / amount}; }
+    };
+    std::vector<Group> groups;
+    const double reach = static_cast<double>(cluster) * cluster;
+    for (const FireParticle& p : a.particles) {
+        Group* home = nullptr;
+        for (Group& g : groups) {
+            const std::array<double, 3> m = g.middle();
+            double d = 0.0;
+            for (std::size_t k = 0; k < 3; ++k) d += (p.position[k] - m[k]) * (p.position[k] - m[k]);
+            if (d <= reach) {
+                home = &g;
+                break;
+            }
+        }
+        if (home == nullptr) home = &groups.emplace_back();
+        home->amount += p.amount;
+        for (std::size_t k = 0; k < 3; ++k) home->sum[k] += static_cast<double>(p.position[k]) * p.amount;
+    }
+    a.amount = 0.0f;
+    a.sum = {0, 0, 0};
+    a.particles.clear();
+    std::stable_sort(groups.begin(), groups.end(), [](const Group& x, const Group& y) { return x.amount > y.amount; });
+    if (most < 1) most = 1;
+    if (groups.size() > static_cast<std::size_t>(most)) groups.resize(static_cast<std::size_t>(most));
+    for (const Group& g : groups) {
+        const std::array<double, 3> m = g.middle();
+        out.push_back({g.amount, {static_cast<float>(m[0]), static_cast<float>(m[1]), static_cast<float>(m[2])}});
+    }
     return out;
 }
 

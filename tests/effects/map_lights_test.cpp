@@ -11,6 +11,7 @@
 #include <iterator>
 #include <set>
 #include <string>
+#include <vector>
 
 namespace fx = sh::effects;
 
@@ -115,6 +116,22 @@ SH_TEST(map_lights_fire_lights_parse) {
     const fx::FireSample s = fx::take_fire_particles("FirePool");
     SH_CHECK(s.amount == 4.0f && s.position[0] == 192.0f);
     SH_CHECK(fx::take_fire_particles("FirePool").amount == 0.0f);
+    // Groups: flames 4 m apart are two lights, the strongest first; 0 keeps one; `most` keeps the strongest.
+    fx::fire_particle_shown("FirePool", {0, 0, 0}, 1.0f);
+    fx::fire_particle_shown("FirePool", {64, 0, 0}, 1.0f);
+    fx::fire_particle_shown("FirePool", {1024, 0, 0}, 3.0f);
+    std::vector<fx::FireSample> g = fx::take_fire_groups("FirePool", 384.0f, 4);
+    SH_CHECK(g.size() == 2 && g[0].amount == 3.0f && g[0].position[0] == 1024.0f);
+    SH_CHECK(g.size() == 2 && g[1].amount == 2.0f && g[1].position[0] == 32.0f);
+    fx::fire_particle_shown("FirePool", {0, 0, 0}, 1.0f);
+    fx::fire_particle_shown("FirePool", {1024, 0, 0}, 3.0f);
+    g = fx::take_fire_groups("FirePool", 384.0f, 1);
+    SH_CHECK(g.size() == 1 && g[0].amount == 3.0f);
+    fx::fire_particle_shown("FirePool", {0, 0, 0}, 1.0f);
+    fx::fire_particle_shown("FirePool", {1024, 0, 0}, 3.0f);
+    g = fx::take_fire_groups("FirePool", 0.0f, 4);
+    SH_CHECK(g.size() == 1 && g[0].amount == 4.0f && g[0].position[0] == 768.0f);
+    SH_CHECK(fx::take_fire_groups("FirePool", 384.0f, 4).empty());
 }
 
 SH_TEST(map_lights_sun_ceilings) {
