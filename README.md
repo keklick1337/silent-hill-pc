@@ -151,7 +151,7 @@ On a phone or tablet (Android) the game is played by touch; a controller works t
 
 ## Configuration
 
-Most settings are in the in-game *Options* screens. All of them, with explanations, are in `config.cfg` beside the executable (the defaults are [assets/config.cfg](assets/config.cfg)): `graphics_preset`, `renderer`, `fullscreen`, `width` / `height`, `vsync`, `fps_cap`, `language`, key bindings, the import options, and the `GAMEPLAY CHANGE` switches. Deleting `config.cfg` and unpacking it again from the package restores the defaults.
+Most settings are in the in-game *Options* screens. All of them, with explanations, are in `config.cfg` beside the executable (the defaults are [assets/config.cfg](assets/config.cfg)): `graphics_preset`, `renderer`, `fullscreen`, `width` / `height`, `vsync`, `fps_cap`, `language`, key bindings, the import options, and the `GAMEPLAY CHANGE` switches. The package carries them as `config.default.cfg`, which the first start copies to `config.cfg`, so a new release unpacked over an old one keeps your settings; deleting `config.cfg` restores the defaults.
 
 ### Renderers
 

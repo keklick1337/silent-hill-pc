@@ -416,6 +416,35 @@ bool read_lines(std::vector<std::string>& lines) {
     return true;
 }
 
+// The packages carry config.default.cfg, not config.cfg, so that unpacking a new release over an old one keeps the
+// player's settings. The first start makes config.cfg from it: the settings are saved by rewriting that file.
+bool copy_default_config(const char* path) {
+    std::string source(path);
+    const std::size_t slash = source.find_last_of("/\\");
+    source.erase(slash == std::string::npos ? 0 : slash + 1);
+    source += "config.default.cfg";
+    FILE* in = std::fopen(source.c_str(), "rb");
+    if (!in) return false;
+    FILE* out = std::fopen(path, "wb");
+    if (!out) {
+        std::fclose(in);
+        return false;
+    }
+    char chunk[4096];
+    bool ok = true;
+    for (std::size_t n; (n = std::fread(chunk, 1, sizeof chunk, in)) > 0;) {
+        ok = ok && std::fwrite(chunk, 1, n, out) == n;
+    }
+    std::fclose(in);
+    ok = std::fclose(out) == 0 && ok;
+    if (ok) {
+        SH_LOG_INFO(CONFIG, "%s made from %s", path, source.c_str());
+    } else {
+        std::remove(path);
+    }
+    return ok;
+}
+
 void write_lines(const std::vector<std::string>& lines, const std::string& tail = {}) {
     FILE* f = std::fopen(s_path.c_str(), "w");
     if (!f) return;
@@ -488,7 +517,8 @@ void sh::config::load(const char* path) {
     s_seen = {};
     if (path) s_path.assign(path, std::strlen(path) < 511 ? std::strlen(path) : 511);
 
-    FILE* f = std::fopen(path, "r");
+    FILE* f = path ? std::fopen(path, "r") : nullptr;
+    if (!f && path && copy_default_config(path)) f = std::fopen(path, "r");
     // The preset is the default of the render-quality keys: applied before the lines, which still win, and to the
     // defaults, since a reset to defaults means the preset.
     int named = 0;

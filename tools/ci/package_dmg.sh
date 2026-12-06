@@ -4,7 +4,7 @@
 # build folder.
 #
 #   Contents/MacOS/      SilentHillPC, sh-import, sh-upscale, the FFmpeg dylibs, libMoltenVK.dylib
-#   Contents/Resources/  everything else of the package (assets/, gamedata/, fonts/, licenses/, config.cfg, ...)
+#   Contents/Resources/  everything else of the package (assets/, gamedata/, fonts/, licenses/, config.default.cfg, ...)
 #
 # A bundle cannot be written to: started from it, the game keeps its root in ~/Library/Application Support/
 # Silent Hill PC/ (src/engine/app/app_bundle.h) and imports the disc image there.

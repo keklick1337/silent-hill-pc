@@ -208,7 +208,8 @@ cp -a "$BUILD/assets" "$STAGE/assets"
 need "$BUILD/gamecontrollerdb.txt"
 cp "$BUILD/gamecontrollerdb.txt" "$STAGE/"
 [[ -d "$BUILD/fonts" ]] && cp -a "$BUILD/fonts" "$STAGE/fonts"
-cp "$ROOT/assets/config.cfg" "$STAGE/config.cfg"
+# config.default.cfg, not config.cfg: unpacking a new package over an old one keeps the player's settings.
+cp "$ROOT/assets/config.cfg" "$STAGE/config.default.cfg"
 
 # Base game data: exactly the tracked files of gamedata/.
 echo "package: base data"
