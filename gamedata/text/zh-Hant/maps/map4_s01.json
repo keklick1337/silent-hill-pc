@@ -14,7 +14,7 @@
     "map4_s01.i_saw_you_go_in": "{wait1 2.8}我看見你走進這裡，\n就跟了過來。",
     "map4_s01.i_couldnt_get_out": "{wait1 1.8}我沒辦法出去。",
     "map4_s01.all_the_roads_out_of": "{wait1 2.0}離開小鎮的路全都斷了。",
-    "map4_s01.cars_have_completely_stopped": "{wait1 2.2}車子全都拋錨了。。",
+    "map4_s01.cars_have_completely_stopped": "{wait1 2.2}車子全都拋錨了。",
     "map4_s01.the_phones_and_radios_are": "{wait1 2.4}電話和無線電也還是不通。{end}",
     "map4_s01.what_about_my_daughter_did": "{wait1 2.7}我女兒呢？\n妳見到她了嗎？",
     "map4_s01.i_did_see_a_girl": "{wait1 1.9}我確實有看到一個女孩。",

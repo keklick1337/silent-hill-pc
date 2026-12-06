@@ -21,7 +21,7 @@
     "map2_s01.here_the_flauros_a_cage": "{wait 4.0}拿去，這是弗勞洛斯，\n一座和平之籠。",
     "map2_s01.it_can_break_through_the": "{wait 3.3}它能突破黑暗的高牆，",
     "map2_s01.and_counteract_the_wrath_of": "{wait 3.8}並抵消冥界的怒火。",
-    "map2_s01.these_will_help_you": "{wait 3.0}這些東西會對你有幫助的。{end}",
+    "map2_s01.these_will_help_you": "{wait 3.0}這些會對你有幫助的。{end}",
     "map2_s01.make_haste_to_the_hospital": "{wait 4.2}趕快去醫院，\n趁還來得及之前。{end}",
     "map2_s01.wait_dont_go_yet": "{wait 2.4}等等！\n先別走！{end}",
     "map2_s01.there_is_a_flauros_take": "這裡有一個{color 2}「弗勞洛斯」{/color}。\n要拿嗎？{choice 4}",

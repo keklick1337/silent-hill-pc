@@ -8,7 +8,7 @@
     "map0_s00.its_strange": "{wait 1.5}真奇怪……",
     "map0_s00.its_quiet_too_quiet": "{wait 2.0}好安靜。太安靜了。",
     "map0_s00.this_place_is_like_a": "{wait 3.0}這個地方簡直像座鬼城。{end}",
-    "map0_s00.cheryl": "{wait 3.0}雪柔。{end}",
+    "map0_s00.cheryl": "{wait 3.0}雪柔……{end}",
     "map0_s00.footsteps": "{wait 1.5}腳步聲？{end}",
     "map0_s00.cheryl_is_that_cheryl": "{wait 2.8}雪柔？\n是雪柔嗎！？{end}",
     "map0_s00.where_are_you_going": "{wait 1.2}妳要去哪裡？{end}",
