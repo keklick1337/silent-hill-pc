@@ -33,6 +33,11 @@ constexpr std::uint32_t kFroxelPixels = 10;
 constexpr std::uint32_t kPhoneSlices = 64;
 constexpr std::uint32_t kPhoneFroxelPixels = 16;
 constexpr std::int32_t kPhoneAoTaps = 8;
+// A phone's volume has at most 80 x 45 froxels across, whatever the render scale: at render scale 1 on a 2400x1080
+// screen 16 pixels made 150 x 67, and the inject's cost follows the froxels (#26). At render scale 0.5 the grid is
+// as before.
+constexpr std::uint32_t kPhoneMaxGridX = 80;
+constexpr std::uint32_t kPhoneMaxGridY = 45;
 static_assert(kSlices <= 128 && kPhoneSlices <= 128, "integrate.comp's kMaxSlices");
 constexpr std::uint32_t kMaxGridX = 192;
 constexpr std::uint32_t kMaxGridY = 108;
@@ -120,7 +125,9 @@ public:
           ctx_(ctx),
           phone_(phone),
           slices_(phone ? kPhoneSlices : kSlices),
-          froxelPixels_(phone ? kPhoneFroxelPixels : kFroxelPixels) {}
+          froxelPixels_(phone ? kPhoneFroxelPixels : kFroxelPixels),
+          maxGridX_(phone ? kPhoneMaxGridX : kMaxGridX),
+          maxGridY_(phone ? kPhoneMaxGridY : kMaxGridY) {}
     ~VulkanAtmosphere() override;
 
     Result<void> init();
@@ -146,6 +153,7 @@ private:
     bool phone_;
     std::uint32_t slices_;
     std::uint32_t froxelPixels_;
+    std::uint32_t maxGridX_, maxGridY_;
     struct PhoneConstants {
         VkBool32 phone = VK_TRUE;
         std::int32_t aoTaps = kPhoneAoTaps;
@@ -530,13 +538,13 @@ Result<void> VulkanAtmosphere::apply(const AtmosphereInputs& in) {
     VkCommandBuffer cmd = vkn::record(device_);
     if (!cmd) return Result<void>::fail("atmosphere: no frame is being recorded");
     appliedSerial_ = serial;
-    const std::uint32_t aoStep = static_cast<std::uint32_t>(std::clamp(in.ao_step, 1, 4));
+    const std::uint32_t aoStep = static_cast<std::uint32_t>(std::clamp(in.ao_step, 1, 8));
     const auto aoW = in.ao ? (static_cast<std::uint32_t>(vw) + aoStep - 1) / aoStep : 1u;
     const auto aoH = in.ao ? (static_cast<std::uint32_t>(vh) + aoStep - 1) / aoStep : 1u;
     const std::uint32_t gx =
-        in.volumetric ? std::clamp(static_cast<std::uint32_t>(vw) / froxelPixels_, 16u, kMaxGridX) : 1;
+        in.volumetric ? std::clamp(static_cast<std::uint32_t>(vw) / froxelPixels_, 16u, maxGridX_) : 1;
     const std::uint32_t gy =
-        in.volumetric ? std::clamp(static_cast<std::uint32_t>(vh) / froxelPixels_, 9u, kMaxGridY) : 1;
+        in.volumetric ? std::clamp(static_cast<std::uint32_t>(vh) / froxelPixels_, 9u, maxGridY_) : 1;
     if (auto r = ensureImages(cmd, aoW, aoH, gx, gy); !r) return r;
     // The layer has one texel per estimate of the occlusion at kLayerStep (composite.frag LayerStep).
     const bool layered = in.layer && phone_;

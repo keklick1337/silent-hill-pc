@@ -47,13 +47,16 @@ void main() {
     // as the surfaces fade it, so shafts show near Harry and melt into the fog's own colour further out.
     if (u_sunColor.w > 0.5) {
         float z0 = SliceDepth(float(at.z)), z1 = SliceDepth(float(at.z) + 1.0);
+        // Two points on a phone, whose froxels are coarser (vk_atmosphere.cpp).
+        int taps = kPhone ? 2 : 4;
+        float share = kPhone ? 0.5 : 0.25;
         float seen = 0.0;
-        for (int k = 0; k < 4; ++k) {
-            float j = fract(Noise(vec2(at.xy) + float(at.z) * 7.0) + float(k) * 0.25);
+        for (int k = 0; k < taps; ++k) {
+            float j = fract(Noise(vec2(at.xy) + float(at.z) * 7.0) + float(k) * share);
             vec3 q = ViewPos(px, mix(z0, z1, j));
             vec3 c = (u_sunMatrix * vec4(q, 1.0)).xyz * 0.5 + 0.5;
             bool inside = c.x > 0.0 && c.x < 1.0 && c.y > 0.0 && c.y < 1.0 && c.z < 1.0;
-            seen += !inside || c.z - 2.0 / max(u_sunDir.w, 1.0) <= texture(s_sunShadow, c.xy).r ? 0.25 : 0.0;
+            seen += !inside || c.z - 2.0 / max(u_sunDir.w, 1.0) <= texture(s_sunShadow, c.xy).r ? share : 0.0;
         }
         float g = u_scatter.y;
         float cs = dot(normalize(u_sunDir.xyz), normalize(-p));

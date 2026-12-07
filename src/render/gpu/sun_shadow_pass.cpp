@@ -21,6 +21,25 @@ Shader gpu_shadow_caster_frag();
 
 namespace sh::gpu {
 
+namespace {
+#ifdef __ANDROID__
+// A phone's sun map (#26): a sixteenth of the desktop's texels over at most 32 m of fog (64 m on a desktop), drawn
+// every second frame; the frame between takes the last map through its own camera (sun_shadow::follow), so a moving
+// character's shadow is one frame late. The casters, not the texels, are most of the pass's cost: at the cafe of
+// map2_s00 (Mali-G78, the reporter's settings) the pass took 1.27 ms a frame at 1024, 0.89 at 512, 0.43 at 512 drawn
+// every second frame.
+constexpr int kSide = 512;
+constexpr float kReachCap = 8192.0f;
+constexpr std::uint64_t kRebuildEvery = 2;
+#else
+constexpr int kSide = 2048;
+constexpr float kReachCap = 16384.0f;
+constexpr std::uint64_t kRebuildEvery = 1;
+#endif
+// A camera that moved farther than this (1 m) since the map was drawn (a cut, a teleport) draws it again.
+constexpr double kFollowMaxMove = 256.0;
+}  // namespace
+
 namespace sun_shadow {
 
 namespace {
@@ -104,19 +123,38 @@ Fit fit(const std::array<double, 9>& rot, const std::array<double, 3>& trans, co
     return out;
 }
 
+std::array<float, 16> follow(const std::array<float, 16>& receiver, const std::array<double, 9>& from_rot,
+                             const std::array<double, 3>& from_trans, const std::array<double, 9>& to_rot,
+                             const std::array<double, 3>& to_trans) {
+    // view_from = R_from * R_to^T * (view_to - t_to) + t_from, column-major.
+    std::array<double, 16> m{};
+    for (std::size_t r = 0; r < 3; ++r) {
+        double t = from_trans[r];
+        for (std::size_t c = 0; c < 3; ++c) {
+            double v = 0.0;
+            for (std::size_t k = 0; k < 3; ++k) v += from_rot[r * 3 + k] * to_rot[c * 3 + k];
+            m[c * 4 + r] = v;
+            t -= v * to_trans[c];
+        }
+        m[12 + r] = t;
+    }
+    m[15] = 1.0;
+    std::array<float, 16> out{};
+    for (std::size_t c = 0; c < 4; ++c)
+        for (std::size_t r = 0; r < 4; ++r) {
+            double v = 0.0;
+            for (std::size_t k = 0; k < 4; ++k) v += static_cast<double>(receiver[k * 4 + r]) * m[c * 4 + k];
+            out[c * 4 + r] = static_cast<float>(v);
+        }
+    return out;
+}
+
 }  // namespace sun_shadow
 
 namespace {
 constexpr std::string_view kVsBlocks[] = {"ShadowFrame"};
 constexpr rhi::VertexAttribute kAttributes[] = {{0, rhi::VertexFormat::Float3, 0}};
 constexpr std::uint32_t kStride = 3 * sizeof(float);
-#ifdef __ANDROID__
-// A phone's sun map: a quarter of the texels to clear, draw and sample; the fog ends it at 64 m at most.
-constexpr int kSide = 1024;
-#else
-constexpr int kSide = 2048;
-#endif
-constexpr float kReachCap = 16384.0f;
 }  // namespace
 
 SunShadowPass::SunShadowPass(Renderer& owner) : owner_(owner) {}
@@ -254,6 +292,7 @@ void add_ceilings(const scene::Frame& frame, std::vector<float>* positions) {
 void SunShadowPass::build(rhi::CommandList& cmd, const SplitBatch& batch) {
     const scene::Frame& frame = scene::current_frame();
     if (!frame.world || !frame.sun.on || (built_ && serial_ == frame.serial) || !wanted()) return;
+    if (kRebuildEvery > 1 && reuse(frame)) return;
     if (!shadow::collect_casters(batch, 0.0f, &positions_, &scene_items_)) return;
     // Only the batch that draws the world builds it: the map cells are its casters.
     if (std::find(scene_items_.begin(), scene_items_.end(), -1) == scene_items_.end()) return;
@@ -301,6 +340,31 @@ void SunShadowPass::build(rhi::CommandList& cmd, const SplitBatch& batch) {
     cmd.endRenderPass();
     built_ = true;
     serial_ = frame.serial;
+    reused_ = 0;
+    drawn_rot_ = frame.camera.rot;
+    drawn_trans_ = frame.camera.trans;
+    drawn_sun_ = frame.sun.direction;
+    drawn_receiver_ = fit_.receiver;
+}
+
+bool SunShadowPass::reuse(const scene::Frame& frame) {
+    // Only right after a frame that had the map, and not more than kRebuildEvery - 1 frames in a row.
+    if (!built_ || frame.serial - serial_ > 2 || ++reused_ >= kRebuildEvery || frame.sun.direction != drawn_sun_)
+        return false;
+    // The eye in world space is -R^T t.
+    double moved = 0.0;
+    for (std::size_t k = 0; k < 3; ++k) {
+        double from = 0.0, to = 0.0;
+        for (std::size_t r = 0; r < 3; ++r) {
+            from -= drawn_rot_[r * 3 + k] * drawn_trans_[r];
+            to -= frame.camera.rot[r * 3 + k] * frame.camera.trans[r];
+        }
+        moved += (from - to) * (from - to);
+    }
+    if (moved > kFollowMaxMove * kFollowMaxMove) return false;
+    fit_.receiver = sun_shadow::follow(drawn_receiver_, drawn_rot_, drawn_trans_, frame.camera.rot, frame.camera.trans);
+    serial_ = frame.serial;
+    return true;
 }
 
 }  // namespace sh::gpu

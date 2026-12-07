@@ -39,6 +39,11 @@ float fog_reach(const float* params, const float* ramp, float cap);
 // reach. Pure, unit tested.
 Fit fit(const std::array<double, 9>& rot, const std::array<double, 3>& trans, const std::array<float, 3>& dir, float h,
         float reach, int side, bool top_left_targets);
+// `receiver` (a fit's, for the camera `from`) taking the view points of the camera `to`: the same world point lands
+// on the same texel, so a map drawn for `from` serves the frame of `to`. Pure, unit tested.
+std::array<float, 16> follow(const std::array<float, 16>& receiver, const std::array<double, 9>& from_rot,
+                             const std::array<double, 3>& from_trans, const std::array<double, 9>& to_rot,
+                             const std::array<double, 3>& to_trans);
 
 }  // namespace sun_shadow
 
@@ -64,6 +69,8 @@ public:
 private:
     bool ensure_target();
     bool ensure_pipeline();
+    // The last frame's map serves this one (kRebuildEvery), its receivers following the camera.
+    bool reuse(const scene::Frame& frame);
 
     Renderer& owner_;
     rhi::TextureH depth_, color_;
@@ -78,6 +85,12 @@ private:
     sun_shadow::Fit fit_;
     bool built_ = false;
     std::uint64_t serial_ = 0;
+    // The frames since the map was drawn, and the camera, sun and receivers it was drawn for.
+    std::uint64_t reused_ = 0;
+    std::array<double, 9> drawn_rot_{};
+    std::array<double, 3> drawn_trans_{};
+    std::array<float, 3> drawn_sun_{};
+    std::array<float, 16> drawn_receiver_{};
     std::vector<float> positions_;
     std::vector<std::int32_t> scene_items_;
 };

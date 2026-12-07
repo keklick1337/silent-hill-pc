@@ -64,17 +64,19 @@ void AtmospherePass::apply() {
     in.ao = s.ambient_occlusion != 0;
     in.ao_strength = s.ao_strength;
     // A phone's GPU: a sixteenth of the estimates, upsampled by the composite's depth-aware mean of nine (the
-    // estimates of 2 cost 2.6 M GPU cycles a frame at 2400x1080 on a Mali-G78).
-    if (phone_gpu()) in.ao_step = 4;
+    // estimates of 2 cost 2.6 M GPU cycles a frame at 2400x1080 on a Mali-G78). A wide picture spaces them by its
+    // width, at most about 400 across (#26: at 2400 pixels the estimates of 4 took 0.37 M cycles; the occlusion is
+    // as soft as the 3x3 mean either way).
+    if (phone_gpu()) in.ao_step = std::clamp(static_cast<int>(in.viewport_w / 400.0f), 4, 8);
     in.volumetric = s.volumetric_fog != 0;
     in.scatter = s.fog_scatter;
     in.anisotropy = s.fog_anisotropy;
     // A phone's HDR frame: the composite is left to the HDR resolve, which folds it in without a pass that loads
     // and stores the whole scene target. The temporal pass, if it runs, then resolves the picture without it, and
-    // the atmosphere goes over its result.
+    // the atmosphere goes over its result. An 8-bit frame takes the layer too, drawn over the scene by applyLayer: the
+    // terms at a sixteenth of the pixels instead of all of them (#26).
     Targets& targets = owner_.targets();
-    in.layer =
-        phone_gpu() && in.color == targets.scene_color() && targets.scene_format() == rhi::TextureFormat::RGBA16F;
+    in.layer = phone_gpu() && in.color == targets.scene_color();
     if (auto r = impl_->apply(in); !r) {
         if (failures_++ < 4) SH_WARN("[GPU] %s", r.error().c_str());
         return;

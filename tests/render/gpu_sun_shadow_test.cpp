@@ -68,3 +68,29 @@ SH_TEST(gpu_sun_shadow_fit_snaps_to_texels) {
     const float fa = ua * texels - std::floor(ua * texels), fb = ub * texels - std::floor(ub * texels);
     SH_CHECK(std::abs(fa - fb) < 1e-2f);
 }
+
+SH_TEST(gpu_sun_shadow_follow_keeps_world_points) {
+    // A map fitted for one camera, read from another: a world point lands on the same spot of the map.
+    const double c = std::cos(0.3), s = std::sin(0.3);
+    const std::array<double, 9> turned{c, 0, -s, 0, 1, 0, s, 0, c};
+    const std::array<double, 3> from_trans{10, -20, 30}, to_trans{-40, 5, 120};
+    const sun::Fit f = sun::fit(kIdentity, from_trans, {0.3f, 1.0f, 0.2f}, 256.0f, 4000.0f, 512, true);
+    const std::array<float, 16> moved = sun::follow(f.receiver, kIdentity, from_trans, turned, to_trans);
+    const double world[3] = {300, -50, 1500};
+    auto apply = [](const std::array<float, 16>& m, const double* v) {
+        std::array<double, 3> out{};
+        for (int r = 0; r < 3; ++r) out[r] = m[r] * v[0] + m[4 + r] * v[1] + m[8 + r] * v[2] + m[12 + r];
+        return out;
+    };
+    double from_view[3], to_view[3];
+    for (int r = 0; r < 3; ++r) {
+        from_view[r] = world[r] + from_trans[static_cast<std::size_t>(r)];
+        to_view[r] = to_trans[static_cast<std::size_t>(r)];
+        for (int k = 0; k < 3; ++k) to_view[r] += turned[static_cast<std::size_t>(r * 3 + k)] * world[k];
+    }
+    const std::array<double, 3> a = apply(f.receiver, from_view), b = apply(moved, to_view);
+    for (int r = 0; r < 3; ++r) SH_CHECK(std::abs(a[r] - b[r]) < 1e-4);
+    // The same camera changes nothing.
+    const std::array<float, 16> same = sun::follow(f.receiver, kIdentity, from_trans, kIdentity, from_trans);
+    for (std::size_t i = 0; i < 16; ++i) SH_CHECK(std::abs(same[i] - f.receiver[i]) < 1e-6f);
+}
