@@ -4,7 +4,7 @@ All documentation is in English.
 
 ## For players
 
-The root [README.md](../README.md): what you need, download, first start, controls, configuration, differences from the original, troubleshooting. Its screenshots are in [images/](images/).
+The root [README.md](../README.md): what it is, what you need, download, the main controls. [PLAYING.md](PLAYING.md): first start on every platform, updating, the command line, all controls and the touch controls, settings and renderers, differences from the original, troubleshooting. The screenshots of the README are in [images/](images/).
 
 ## For modders
 

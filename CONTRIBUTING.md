@@ -5,7 +5,7 @@ Thank you for wanting to help. Contributions of every size are welcome: a fixed 
 ## Getting started
 
 1. **Build it.** Linux and macOS build natively; Windows and Android are cross-compiled on Linux. Everything is in [docs/BUILDING.md](docs/BUILDING.md).
-2. **Run it** with your own disc image of Silent Hill (NTSC USA v1.1, `SLUS-007.07`): the first start imports it ([README.md](README.md#first-start)). Without an image you can still build, run the unit tests and the static checks.
+2. **Run it** with your own disc image of Silent Hill (NTSC USA v1.1, `SLUS-007.07`): the first start imports it ([docs/PLAYING.md](docs/PLAYING.md#first-start)). Without an image you can still build, run the unit tests and the static checks.
 3. **Read** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (layers, modules, where each subsystem lives) and, for graphics, [docs/RENDER.md](docs/RENDER.md). Mods and data: [docs/modding/](docs/modding/README.md).
 4. **Pick something.** Look at the [issues](https://github.com/keklick1337/silent-hill-pc/issues); a difference from the original game, a crash with its log, or a missing translation are all good first contributions. For a larger change, open an issue first so we can agree on the approach.
 
