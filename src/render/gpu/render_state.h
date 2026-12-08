@@ -185,6 +185,9 @@ struct WholeTownView {
 
 struct RenderDebug {
     int mixed_program = 1;  // one program for every texture format (fewer draw calls)
+    // The console's sky_color: the background behind the world and the fog's colour, 0xRRGGBB; -1 the game's own.
+    // Only the picture: the game's state never sees it.
+    int sky_color = -1;
 };
 
 namespace detail {

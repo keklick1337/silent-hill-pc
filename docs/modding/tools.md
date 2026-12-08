@@ -175,7 +175,8 @@ Switching mods on and off and their order always need a restart.
 | `event` | list or start the events of the current map |
 | `difficulty easy\|normal\|hard` | set the difficulty |
 | `god`, `endless-ammo`, `notarget`, `noclip` | cheats for testing |
-| `freecam [on\|off\|fog\|speed]`, `anim`, `collision` | the free camera, the animation inspector and the collision view |
+| `freecam [on\|off\|fog\|speed]`, `anim`, `collision` | the free camera, the animation inspector and the collision view; `freecam at x y z [heading tilt]` puts the camera at a point (metres as `pos` prints them) looking that way (degrees; tilt 85 looks straight down) |
+| `sky_color <r g b>\|off` | paint the background behind the world in a colour (0-255 each), so holes in the floor, drops and open sides stand out on screenshots; only the picture changes (not the game, its saves or replays), it is off at every start and never kept |
 | `devbind [action] [key]` | the developer keys (free camera, animation inspector, tools); `config.cfg` keeps a moved one as `devkey_<action>` |
 | `fmv [name]` | list or play a movie |
 | `textcheck` | check the text layers of the current language and say which font draws its letters |

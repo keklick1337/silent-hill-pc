@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright 2026 Vladislav Tislenko (keklick1337)
 //
-// Console commands of the cheats and the developer views: god, noclip, notarget, endless-ammo, freecam, turbo, anim
-// and collision. A switch without a word flips; on/off, 1/0, yes/no set it.
+// Console commands of the cheats and the developer views: god, noclip, notarget, endless-ammo, freecam, turbo, anim,
+// collision and sky_color. A switch without a word flips; on/off, 1/0, yes/no set it.
 
 #include "engine/debug/collision_view.h"
 #include "engine/debug/commands/command_groups.h"
 #include "engine/debug/commands/command_kit.h"
 #include "engine/debug/commands/game_switches.h"
 #include "engine/devtools/free_camera_api.h"
+#include "render/gpu/render_state.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -27,6 +29,39 @@ RunFn cheat_switch(Setting<int> flag, const char* told_on, const char* told_off)
         say_text(ctx, flag() != 0 ? told_on : told_off);
         return done();
     };
+}
+
+Result<void> run_sky_color(Context& ctx, const Args& args) {
+    const std::vector<std::string> words = spaced_words(args);
+    if (words.empty() || lower(words[0]) == "off") {
+        if (!words.empty()) {
+            sh::render::debug_state().sky_color = -1;
+        }
+        if (sh::render::debug_state().sky_color < 0) {
+            say_text(ctx, "sky colour: the game's own");
+        } else {
+            say(ctx, "sky colour: %d %d %d", (sh::render::debug_state().sky_color >> 16) & 255,
+                (sh::render::debug_state().sky_color >> 8) & 255, sh::render::debug_state().sky_color & 255);
+        }
+        return done();
+    }
+    if (words.size() != 3) {
+        say_text(ctx, "sky_color takes r g b (0-255 each) or off");
+        return done();
+    }
+    int rgb = 0;
+    for (const std::string& w : words) {
+        char* end = nullptr;
+        const long v = std::strtol(w.c_str(), &end, 10);
+        if (end == w.c_str() || *end != '\0' || v < 0 || v > 255) {
+            say_text(ctx, "a colour part is a whole number from 0 to 255");
+            return done();
+        }
+        rgb = (rgb << 8) | static_cast<int>(v);
+    }
+    sh::render::debug_state().sky_color = rgb;
+    say(ctx, "sky colour: %d %d %d", (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
+    return done();
 }
 
 Result<void> run_freecam(Context& ctx, const Args& args) {
@@ -48,6 +83,27 @@ Result<void> run_freecam(Context& ctx, const Args& args) {
         sh::devtools::set_free_camera_speed(whole(words[1]) - 1);
         say(ctx, "free camera speed: step %d, %.1f m/s", sh::devtools::free_camera().speed_level() + 1,
             static_cast<double>(sh::devtools::free_camera().level_speed()));
+        return done();
+    }
+    if (first == "at") {
+        // A fixed view for screenshots: the point in metres as pos and tp print it, the heading and the tilt in
+        // degrees.
+        if (words.size() < 4) {
+            say_text(ctx, "freecam at takes x y z [heading tilt] (metres, degrees)");
+            return done();
+        }
+        const std::int32_t at[3] = {static_cast<std::int32_t>(real(words[1]) * 4096.0),
+                                    static_cast<std::int32_t>(real(words[2]) * 4096.0),
+                                    static_cast<std::int32_t>(real(words[3]) * 4096.0)};
+        const double heading = words.size() > 4 ? real(words[4]) : 0.0;
+        const double tilt = words.size() > 5 ? real(words[5]) : 0.0;
+        if (!sh::devtools::free_camera_on()) {
+            sh::devtools::set_free_camera(true);
+        }
+        sh::devtools::free_camera_place(at, static_cast<std::int32_t>(heading * 4096.0 / 360.0));
+        sh::devtools::free_camera_aim(heading * 4096.0 / 360.0, tilt * 4096.0 / 360.0);
+        say(ctx, "free camera at %.2f %.2f %.2f, heading %.1f, tilt %.1f", real(words[1]), real(words[2]),
+            real(words[3]), heading, tilt);
         return done();
     }
     const bool on = first.empty() ? !sh::devtools::free_camera_on() : Args({first}).boolean(0, true);
@@ -120,12 +176,14 @@ void register_cheat_commands(Registry& registry) {
                      "endless ammo off"));
 
     add(registry, "freecam", "camera", "fly the camera away from Harry",
-        {arg("what", ArgType::String, true, "on, off, fog [on|off] or speed [step]", {"on", "off", "fog", "speed"}),
-         arg("value", ArgType::String, true, "fog: on or off; speed: a step of 1..9")},
+        {arg("what", ArgType::String, true, "on, off, fog [on|off], speed [step] or at x y z [heading tilt]",
+             {"on", "off", "fog", "speed", "at"}),
+         arg("value", ArgType::Rest, true, "fog: on or off; speed: a step of 1..9; at: the point and the angles")},
         run_freecam, {},
         "freecam              flip it\n"
         "freecam fog [on|off] draw the fog while flying (hidden at first)\n"
-        "freecam speed [n]    the speed step, 1 slowest .. 9 fastest");
+        "freecam speed [n]    the speed step, 1 slowest .. 9 fastest\n"
+        "freecam at x y z [heading tilt]  put it there (metres as pos prints them, degrees)");
 
     add(registry, "turbo", "debug", "run the game faster until it is switched off",
         {arg("state", ArgType::Bool, true, flip)},
@@ -139,6 +197,12 @@ void register_cheat_commands(Registry& registry) {
     add(registry, "collision", "debug", "draw the walls, floors and characters the movement pass meets",
         {arg("what", ArgType::String, true, "on, off, or info for the last movement pass", {"on", "off", "info"})},
         run_collision);
+
+    add(registry, "sky_color", "debug", "paint the background behind the world in a colour, for screenshots",
+        {arg("color", ArgType::Rest, true, "r g b (0-255 each), or off for the game's own")}, run_sky_color, {},
+        "Holes in the floor, drops and the room's open sides stand out against it. Only the picture changes: the game, "
+        "its saves and replays do not see it, and it is never kept.");
+
 }
 
 }  // namespace sh::debug::commands

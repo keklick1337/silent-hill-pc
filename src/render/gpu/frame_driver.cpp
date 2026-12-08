@@ -77,6 +77,9 @@ void fill_shade(ShadeInputs& s, Renderer& r) {
     // The fog volume reproduces soft_fog's ramp, so the surfaces it lies over are fogged by that ramp too.
     s.soft_fog = fog.soft != 0 || r.atmosphere().volumetric();
     s.fog_color = {fog.color[0], fog.color[1], fog.color[2]};
+    if (const int sky = render::debug_state().sky_color; sky >= 0) {
+        s.fog_color = {((sky >> 16) & 255) / 255.0f, ((sky >> 8) & 255) / 255.0f, (sky & 255) / 255.0f};
+    }
     s.fog_strength = fog.strength;
 
     s.native_render = render::picture().native_render != 0;
@@ -275,8 +278,12 @@ void frame_begin() {
     // Clear every frame, not only when the environment asks for it: in state transitions (door fades, pickups,
     // wipes) a frame can draw before its environment is set, and the previous frame would show through.
     const DrawEnv& env = r->draw_env();
-    const std::uint8_t cr = env.clear_bg ? env.bg_r : 0, cg = env.clear_bg ? env.bg_g : 0,
-                       cb = env.clear_bg ? env.bg_b : 0;
+    std::uint8_t cr = env.clear_bg ? env.bg_r : 0, cg = env.clear_bg ? env.bg_g : 0, cb = env.clear_bg ? env.bg_b : 0;
+    if (const int sky = render::debug_state().sky_color; sky >= 0) {
+        cr = static_cast<std::uint8_t>(sky >> 16);
+        cg = static_cast<std::uint8_t>(sky >> 8);
+        cb = static_cast<std::uint8_t>(sky);
+    }
     r->clear(env.clip, cr, cg, cb);
     // While the game is frozen (pause, console, map message) the last captured frame is drawn again, so this
     // frame's UI lands on the frozen world: the PS1 never cleared its framebuffer.
