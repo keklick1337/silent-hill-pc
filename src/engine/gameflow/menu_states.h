@@ -31,7 +31,8 @@ struct MenuStateRules {
 enum class MenuScreen : std::uint8_t { Options, Inventory, PaperMap, Save, InGame };
 
 // Why the paper map cannot open.
-enum class MapBlock : std::uint8_t { None, NoMap, TooDark };
+// DrawnMap: no paper map, but the map screen shows Harry's own drawing (config drawn_map) instead of the message.
+enum class MapBlock : std::uint8_t { None, NoMap, TooDark, DrawnMap };
 
 class MenuStateHost : public StepHost {
 public:
@@ -71,6 +72,8 @@ public:
     virtual MapBlock map_block() const = 0;
     virtual bool map_pressed() const = 0;
     virtual void load_paper_map() = 0;
+    // Harry's drawing as the map screen's sheet (engine/screens/drawn_map_view.h), opened instead of the page files.
+    virtual void open_drawn_map() {}
 
     // Movie.
     virtual void load_movie_stream() = 0;

@@ -27,6 +27,7 @@
 #include "engine/ids/game_numbers.h"
 #include "engine/log/sh_log.h"
 #include "engine/player/player.h"
+#include "engine/screens/drawn_map_view.h"
 #include "engine/screens/paper_map_view.h"
 #include "engine/screens/screens_view.h"
 #include "engine/text/game_text.h"
@@ -212,16 +213,19 @@ public:
     void load_options_screen() override { link::load_options_screen(); }
 
     gf::MapBlock map_block() const override {
-        if (!gs::paper_map_held(gs::save_paper_map())) {
+        const bool paper = gs::paper_map_held(gs::save_paper_map());
+        if (!paper && !sh::screens::drawn_map_available()) {
             return gf::MapBlock::NoMap;
         }
         if (too_dark()) {
             return gf::MapBlock::TooDark;
         }
-        return gf::MapBlock::None;
+        return paper ? gf::MapBlock::None : gf::MapBlock::DrawnMap;
     }
     bool map_pressed() const override { return (pad().clicked & binds().map) != 0; }
+    void open_drawn_map() override { sh::screens::drawn_map_open(); }
     void load_paper_map() override {
+        sh::screens::drawn_map_close();  // a drawing left open by a screen not closed its own way must not show
         const int map = gs::save_paper_map();
         if (sh::screens::paper_map_marking_file(map) >= 0) {
             link::read_image(sh::screens::paper_map_marking_file(map), link::Picture::PaperMapMarkings);

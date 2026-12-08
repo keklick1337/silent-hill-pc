@@ -62,6 +62,7 @@
 #include "engine/loop/frame_view.h"
 #include "engine/loop/vblank_clock.h"
 #include "engine/platform/window.h"
+#include "engine/screens/drawn_map_view.h"
 #include "engine/screens/health_cues.h"
 #include "engine/screens/screens_view.h"
 #include "ui/pause/pause_menu.h"
@@ -497,6 +498,8 @@ const FrameHook kFrameHooks[] = {
     {"freeze_frame", hook_freeze_frame},
     {"demo_update", [] { sh::gameflow::demo_player().update(sh::gameflow::demo_host()); }},
     {"demo_random_seed", [] { sh::gameflow::demo_player().apply_frame_seed(sh::gameflow::demo_host()); }},
+    // Harry's drawn map follows him after the game's update (nothing with the option off).
+    {"drawn_map", [] { sh::screens::drawn_map_frame(); }},
 
     {"screen_fade", [] { sh::screens::run_screen_fade(); }},
     {"heal_flash", [] { sh::screens::run_heal_flash(); }},

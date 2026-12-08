@@ -1,0 +1,53 @@
+{
+  "format": "sh-drawn-map-rules",
+  "version": 1,
+  "description": "How Harry draws a map where the game gives him none (config drawn_map, a GAMEPLAY CHANGE off by default; a map takes part with maps/<map>/drawn_map.json). Lengths are metres. reveal: how far he sees (radius), how often he looks again (step) and the length of the pieces a room's lines are seen in (sample); he sees his room whatever stands in the way: a room no longer than whole_room either way is drawn whole as he steps in (0: never), of a longer one what lies within radius. rooms: the raster that cuts the floor into rooms (grid); a room's outline is straight: a step of it no deeper than notch (a locker along a wall, a pilaster, a pit by the wall) is taken into the room and drawn inside it as a light line, the wall runs on behind (a map's file turns that off for open ground with \"straight\": false); walls lower than furniture_height are furniture (lighter, they cut no room), a border between floors at least drop_height apart (never less than furniture_height) that rises less than furniture_height over the higher one is that floor's broken edge (drawn as a zigzag hatched on the side of the drop), Harry a storey (floor_height) over or under the floor of his room is a floor up or down, a room turned this many degrees or less from a quarter turn is put on the quarter turn (turn_snap), a room going on through an open way that would lie over the rooms already drawn keeps margin from them and moves on in steps of step, a dashed line from where he left; a room placed through a door goes on from it, bar to bar, and only one that would lie over them starts an island of its own in the nearest free space by its door, island_gap from everything on the sheet, its door paired with the other by a dashed curve that goes round the rooms between them. A room at least corridor_length long and corridor_aspect times as long as it is wide is a corridor: a corridor behind a corridor's door starts an island of its own too, so long corridors are not chained end to end (corridor_length 0: no room is a corridor). Rooms that share no floor never show on one sheet and may lie over each other; a pair of doors on different floors gets no line. doors: a jump longer than teleport between two updates went through a door, a door lies on a wall at most snap from where Harry stood, the gap of a door is width wide, and handlers maps the start of a map event handler's name to the mark the door gets once Harry has tried it (door, jammed, locked). style: the paper picture (a path in gamedata or a mod), its size in pixels, the area the plan may fill (left, top, right, bottom), the scale range in paper pixels per metre, colours [r, g, b, a] and line widths in paper pixels: line_width and furniture_width the pencil of walls and of furniture, wobble how far a pencil line wavers, overshoot how far it runs past its ends, passes how many strokes draw a wall (1 to 4), door_bar is the hatched bar across a door's gap (door_hatch apart, door_hatch_width wide), mark is the red pencil of the marks (mark_width wide): door_arrow is the length of the red arrow across a door Harry went through, a head at both ends (door_arrow_width wide), drawn over the walls, a locked door gets red hatching over its bar and a jammed one a red cross, link_width and link_dash the red dashed line between two paired doors, a smooth curve round the rooms between them (no heads: the doors at its ends carry their own arrows), edge_* a floor's broken edge (zigzag length and height, hatching), stairs_size and sign_width the signs of stairs (hatched steps and an arrow), lifts (a box with a cross) and electric power (a bolt of lightning), flight_tread how far apart the steps of a flight of stairs are drawn (a flight is where the ground of a room slopes: its steps across it and an arrow along it, the way it leads), label_size the words written in rooms (labels, in the colour text), floor_label_size the floor's name in the top left corner of the area when the sheet has several floors, written by floor_above (floor 0 and up, {n} from 1) and floor_below (floor -1 and down, {n} from 1). A mod changes it with a file of the same path in its own folder.",
+  "reveal": {"radius": 14.0, "step": 0.5, "sample": 0.5, "whole_room": 40.0},
+  "rooms": {"grid": 0.25, "notch": 1.5, "furniture_height": 1.2, "drop_height": 1.0, "floor_height": 2.5, "turn_snap": 15.0, "margin": 0.5, "step": 1.0,
+            "island_gap": 2.0, "corridor_length": 12.0, "corridor_aspect": 2.0},
+  "doors": {
+    "teleport": 2.5,
+    "snap": 2.0,
+    "width": 1.2,
+    "handlers": {
+      "MapEvent_DoorJammed": "jammed",
+      "MapEvent_DoorLocked": "locked",
+      "MapEvent_DoorUnlocked": "door"
+    }
+  },
+  "style": {
+    "paper": "ui/drawn_map/paper.png",
+    "paper_size": [640, 480],
+    "area": [56, 64, 584, 448],
+    "min_scale": 2.5,
+    "max_scale": 16.0,
+    "pencil": [46, 44, 43, 245],
+    "furniture": [46, 44, 43, 140],
+    "mark": [178, 26, 18, 255],
+    "text": [58, 56, 54, 220],
+    "line_width": 2.2,
+    "furniture_width": 1.2,
+    "mark_width": 1.8,
+    "wobble": 0.7,
+    "overshoot": 1.6,
+    "passes": 2,
+    "door_bar": 6.0,
+    "door_hatch": 2.6,
+    "door_hatch_width": 0.9,
+    "link_width": 2.0,
+    "link_dash": [8, 5],
+    "edge_width": 1.4,
+    "edge_zigzag": [4, 1.4],
+    "edge_hatch": 3.5,
+    "edge_hatch_length": 4.0,
+    "stairs_size": 10.0,
+    "sign_width": 1.1,
+    "door_arrow": 17.0,
+    "door_arrow_width": 2.2,
+    "flight_tread": 5.0,
+    "floor_label_size": 14.0,
+    "floor_above": "{n}F",
+    "floor_below": "B{n}",
+    "label_size": 12.0
+  }
+}

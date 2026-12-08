@@ -73,6 +73,7 @@ public:
     gf::MapBlock map_block() const override { return block; }
     bool map_pressed() const override { return map; }
     void load_paper_map() override { log.push_back("paper map"); }
+    void open_drawn_map() override { log.push_back("drawn open"); }
     void load_movie_stream() override { log.push_back("stream"); }
     void play_movie(int p) override { log.push_back("movie " + std::to_string(p)); }
     void resume_game_at_step(int st) override { log.push_back("resume " + std::to_string(st)); }
@@ -205,6 +206,16 @@ SH_TEST(menu_map_without_map_shows_message) {
     o.ready = true;
     m.map_screen(o);
     SH_CHECK((o.log == Log{"paper map", "fade out", "instant", "screen 2"}));
+}
+
+// Harry's drawing opens the paper map screen as a page does, with the drawing in place of the page files.
+SH_TEST(menu_map_drawn_opens_the_map_screen) {
+    gf::MenuStates m = make();
+    MenuHost h;
+    h.block = gf::MapBlock::DrawnMap;
+    h.ready = true;
+    m.map_screen(h);
+    SH_CHECK((h.log == Log{"drawn open", "fade out", "instant", "screen 2"}));
 }
 
 SH_TEST(menu_movie_plays_then_returns) {

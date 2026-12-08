@@ -33,6 +33,7 @@ struct MapEventRecord {
     constexpr void set_sys_state(int state) { set_bits(0, 5, static_cast<std::uint32_t>(state)); }
     constexpr int param() const { return static_cast<int>((packed >> 5) & 0xFF); }
     constexpr void set_param(std::uint32_t param) { set_bits(5, 8, param); }
+    constexpr int sound_pair() const { return static_cast<int>((packed >> 19) & 0x1F); }
     constexpr int map() const { return static_cast<int>((packed >> 25) & 0x3F); }
     constexpr void set_map(int map) { set_bits(25, 6, static_cast<std::uint32_t>(map)); }
 

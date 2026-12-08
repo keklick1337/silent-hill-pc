@@ -3,8 +3,10 @@
 // arrow placement on a few known spots, the page picture tiles, the marks, the widescreen view and the game state
 // steps against a recording host.
 
+#include <algorithm>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -109,7 +111,18 @@ public:
     PaperMapPlayer player() override { return {kCell * 2 + kCell / 2, kCell / 2, 0, "map1_s01"}; }
     std::int32_t sin(std::int32_t) override { return 0; }
     std::int32_t cos(std::int32_t) override { return 4096; }
+    bool drawn_sheet() override { return sheet; }
+    std::optional<PaperMapPoint> drawn_sheet_player() override { return sheet_player; }
+    void draw_drawn_sheet(const PaperMapSheetPlace& p, const std::optional<PaperMapArrow>& a) override {
+        places.push_back(p);
+        arrows.push_back(a);
+    }
+    void close_drawn_sheet() override { calls.push_back("sheet closed"); }
     int dims = 0;
+    bool sheet = false;
+    std::optional<PaperMapPoint> sheet_player;
+    std::vector<PaperMapSheetPlace> places;
+    std::vector<std::optional<PaperMapArrow>> arrows;
 };
 
 bool has(const std::vector<std::string>& calls, const std::string& c) {
@@ -241,4 +254,44 @@ SH_TEST(paper_map_screen_steps) {
     inv.pressed.cancel = true;
     s2.update(inv, book);
     SH_CHECK(inv.step_ == 4 && inv.dims == 2 * kPaperMapCloseDimFrames && has(inv.calls, "reset_fade"));
+}
+
+// Harry's drawn map in place of the page: no page files or page draws, the same open and close, sound and fades,
+// and the pad's zoom closes in on his arrow on the sheet as on a page.
+SH_TEST(paper_map_screen_drawn_sheet) {
+    const PaperMapBook book = shipped_book();
+    PaperMapScreen screen;
+    RecordingHost host;
+    host.sheet = true;
+    host.sheet_player = PaperMapPoint{40, -20, 0};
+    screen.update(host, book);  // open
+    SH_CHECK(host.step_ == 2 && has(host.calls, "sound") && has(host.calls, "fade_in") &&
+             !has(host.calls, "image 1906"));
+    host.calls.clear();
+    host.pressed.up = true;  // no page to turn to
+    screen.update(host, book);
+    SH_CHECK(host.step_ == 2 && host.drawn.empty() && host.places.size() == 1);
+    SH_CHECK(host.places[0].x == -160.0f && host.places[0].y == -240.0f && host.places[0].per_texel == 1.0f);
+    // The arrow is the map screen's own, at the player's point: the tip straight up from it.
+    SH_CHECK(host.arrows[0].has_value() && host.arrows[0]->fill.xy[0].x == 40 &&
+             host.arrows[0]->fill.xy[0].y == (-20 - book.data().player_arrow.tip) * 2);
+    // Confirm zooms in about the arrow until the view is half the sheet.
+    host.pressed = {};
+    host.pressed.enter = true;
+    screen.update(host, book);
+    host.pressed = {};
+    for (int i = 0; i < 64; i++) screen.update(host, book);
+    const PaperMapSheetPlace& z = host.places.back();
+    SH_CHECK(z.per_texel == 2.0f);
+    const int focus_x = std::clamp(40 + book.data().focus_offset[0], 0, book.data().pan_max[0]);
+    SH_CHECK(z.x == -160.0f - static_cast<float>(focus_x) * 2.0f);
+    // Closing: the sound, the fade, then the sheet is put away.
+    host.pressed.map = true;
+    screen.update(host, book);
+    SH_CHECK(host.step_ == 4);
+    host.pressed = {};
+    host.fade_finished = true;
+    host.calls.clear();
+    screen.update(host, book);
+    SH_CHECK(has(host.calls, "sheet closed") && has(host.calls, "previous"));
 }

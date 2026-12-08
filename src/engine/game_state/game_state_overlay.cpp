@@ -61,6 +61,7 @@ MapEvent map_event(int idx) {
     m.sys_state = e.sys_state();
     m.param = e.param();
     m.point = e.point;
+    m.sound_pair = e.sound_pair();
     m.required_flag = e.required_flag;
     m.disabled_flag = e.disabled_flag;
     return m;

@@ -25,6 +25,7 @@
 #include "engine/log/sh_log.h"
 #include "engine/player/player.h"
 #include "engine/runtime/game_hooks.h"
+#include "engine/screens/drawn_map_view.h"
 #include "engine/screens/paper_map_view.h"
 #include "input/inventory_pointer.h"
 #include "engine/app/loader/game_files.h"
@@ -171,7 +172,9 @@ public:
                (!(env.transition[0].preset.flags & kEnvironmentLit) && !(env.transition[1].preset.flags & kEnvironmentLit));
     }
 
-    bool has_map() override { return sh::game_state::paper_map_held(save_record().paper_map); }
+    bool has_map() override {
+        return sh::game_state::paper_map_held(save_record().paper_map) || sh::screens::drawn_map_available();
+    }
 
     void scroll(int direction, int index) override
     {
@@ -204,9 +207,15 @@ public:
                 case inv::MenuExit::Map:
                 {
                     const int page = save_record().paper_map;
-                    if (sh::screens::paper_map_marking_file(page) >= 0)
-                        link::read_image(sh::screens::paper_map_marking_file(page), link::Picture::PaperMapMarkings);
-                    link::seek_file(sh::screens::paper_map_image_file(page));
+                    if (!sh::game_state::paper_map_held(page)) {
+                        sh::screens::drawn_map_open();  // the map screen shows Harry's drawing in place of a page
+                    } else {
+                        sh::screens::drawn_map_close();  // the real page, never a drawing left open
+                        if (sh::screens::paper_map_marking_file(page) >= 0)
+                            link::read_image(sh::screens::paper_map_marking_file(page),
+                                             link::Picture::PaperMapMarkings);
+                    }
+                    if (sh::game_state::paper_map_held(page)) link::seek_file(sh::screens::paper_map_image_file(page));
                     sh::game_state::screen_fade_start(true, false, false);
                     session().game.game_steps[1] = kStepLeaveToMap;
                     session().game.game_steps[2] = 0;

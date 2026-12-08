@@ -273,6 +273,8 @@
     "ui.options.language.locked": "Język zmienia się tylko w opcjach na ekranie tytułowym.",
     "ui.options.persistent_remains": "Ciała zostają",
     "ui.options.persistent_remains.help": "Zabici wrogowie i ich krew zostają na stałe tam, gdzie padli. Oryginał: wył.",
+    "ui.options.drawn_map": "Harry rysuje mapę",
+    "ui.options.drawn_map.help": "Tam, gdzie Harry nie ma mapy (Nigdzie, lunapark), sam rysuje ją ołówkiem podczas zwiedzania. Oryginał: wył.",
     "ui.options.pause_menu": "Menu pauzy",
     "ui.options.pause_menu.help": "Przycisk pauzy otwiera menu (zapis, wczytanie, opcje, wyjście), a zegar przejścia staje. Oryginał: wył.",
     "ui.options.pause_menu_on_back": "Menu pauzy pod Wstecz",

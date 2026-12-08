@@ -148,6 +148,14 @@ std::vector<draw2d::Polygon> paper_map_page_arrows(const MapPageArrows& style, b
 std::array<draw2d::Command, 2> paper_map_close_dim();
 inline constexpr int kPaperMapCloseDimFrames = 63;
 
+// Harry's drawn map (config drawn_map) in place of the page: where the 320x240 sheet lies this frame in the screen's
+// draw coordinates, texel (0, 0) at (x, y), a texel per_texel across and twice that in the interlaced lines.
+struct PaperMapSheetPlace {
+    float x = -160.0f;
+    float y = -240.0f;
+    float per_texel = 1.0f;
+};
+
 // The 2D layers the screen draws into, front to back.
 enum class PaperMapLayer { Arrows, Marks, Page };
 
@@ -217,6 +225,17 @@ public:
     virtual std::int32_t sin(std::int32_t angle) = 0;
     virtual std::int32_t cos(std::int32_t angle) = 0;
 
+    // Harry's drawn map, shown by the screen in place of a page: the host draws the sheet; there are no page files,
+    // marks, page arrows or page turns. The player point is as on a page (texels from the sheet's centre).
+    virtual bool drawn_sheet() { return false; }
+    virtual std::optional<PaperMapPoint> drawn_sheet_player() { return std::nullopt; }
+    virtual void draw_drawn_sheet(const PaperMapSheetPlace& /*place*/, const std::optional<PaperMapArrow>& /*arrow*/) {}
+    virtual void close_drawn_sheet() {}
+    // Its floors: Up shows the floor above, Down the one below, as the pages of a paper map turn. True when there is
+    // such a floor; drawn_sheet_turn shows it.
+    virtual bool drawn_sheet_has_floor(int /*step*/) { return false; }
+    virtual void drawn_sheet_turn(int /*step*/) {}
+
     // Touch. A window pixel (the touch layer's: SDL_GetWindowSizeInPixels) in the screen's draw coordinates: x from
     // the centre of the 320-wide frame, y in the interlaced lines from the centre (the page spans -240..240). False
     // while the picture's place in the window is unknown.
@@ -275,6 +294,10 @@ private:
     // Touch: the queued events and the view's motion of this frame; the drawing in touch's view; the hand-overs.
     void touch_frame(PaperMapHost& host);
     std::int32_t draw_touch(PaperMapHost& host, const PaperMapBook& book);
+    // The page of this frame in `view`: the page, its marks and the arrow, or the drawn sheet; the packed point.
+    std::int32_t draw_view(PaperMapHost& host, const PaperMapBook& book, const PaperMapView& view,
+                           const PaperMapWideSpan* wide);
+    void close_sheet(PaperMapHost& host);
     void touch_take_over(PaperMapHost& host);
     void touch_hand_back(const MapScreenData& data);
     void touch_reset();

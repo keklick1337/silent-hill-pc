@@ -273,6 +273,8 @@
     "ui.options.language.locked": "La langue ne se change que dans les options de l'écran titre.",
     "ui.options.persistent_remains": "Cadavres permanents",
     "ui.options.persistent_remains.help": "Les ennemis morts et leur sang restent là où ils sont tombés. Original : non.",
+    "ui.options.drawn_map": "Harry dessine la carte",
+    "ui.options.drawn_map.help": "Là où Harry n'a pas de carte (Nulle part, le luna-park), il en dessine une au crayon en explorant. Original : non.",
     "ui.options.pause_menu": "Menu de pause",
     "ui.options.pause_menu.help": "Le bouton Pause ouvre un menu (sauvegarder, charger, options, quitter) et le chrono de la partie s'arrête. Original : non.",
     "ui.options.pause_menu_on_back": "Menu de pause sur Retour",

@@ -81,6 +81,9 @@ std::string pickup_once_flag_name(std::string_view item_id);
 int paper_map_number(const char* name);
 const char* paper_map_name(int number);
 
+// The text key of message `number` of a map ("map7_s02.the_elevator_doesnt_appear_to"), nullptr for none.
+const char* map_message_key(std::string_view map, int number);
+
 // Installs the numbering into the libraries that load named data (items, characters, sounds, map
 // data import). Done before main() wherever this file is linked; tools call it explicitly.
 void install_game_numbering();

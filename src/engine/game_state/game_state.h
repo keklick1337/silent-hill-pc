@@ -311,6 +311,7 @@ struct MapEvent {
     int sys_state = 0;  // SysState the event switches to
     int param = 0;      // handler slot for SysState::EventCallback
     int point = 0;      // map point it happens at
+    int sound_pair = 0;  // the door sounds of a room load
     int required_flag = 0;
     int disabled_flag = 0;
 };

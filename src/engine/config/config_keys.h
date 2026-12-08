@@ -434,6 +434,7 @@ inline constexpr Setting kSettings[] = {
     keys::flag("save_anywhere", &keys::C::saveAnywhere, 0, "GAMEPLAY CHANGE: the quick save key opens the save screen"),
     keys::flag("quick_save_instant", &keys::C::quickSaveInstant, 0, "GAMEPLAY CHANGE: quick save and load at once"),
     keys::flag("persistent_remains", &keys::C::persistentRemains, 0, "GAMEPLAY CHANGE: dead enemies stay"),
+    keys::flag("drawn_map", &keys::C::drawnMap, 0, "GAMEPLAY CHANGE: Harry draws a map where he has none"),
     keys::flag("force_hold_aim", &keys::C::forceHoldAim, 0, "GAMEPLAY CHANGE: Weapon Control pinned to hold"),
     keys::flag("bullet_fat_hitbox", &keys::C::bulletFatHitbox, 0, "GAMEPLAY CHANGE: bullets hit the whole body"),
     keys::flag("force_enemy_spawn", &keys::C::forceEnemySpawn, 0, "GAMEPLAY CHANGE: enemies regardless of the story"),

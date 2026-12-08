@@ -11,6 +11,7 @@
 #include "engine/save/save_game.h"
 #include "engine/save/save_store.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <random>
@@ -437,4 +438,116 @@ SH_TEST(save_game_old_save_same_state_many) {
     }
     SH_CHECK(same == kSaves);
     fs::remove_all(dir);
+}
+
+// The drawn maps (config `drawn_map`) go through the save by sheet name; a game without any writes no key, so a save
+// made with the option off is as before, and an older save without the key loads with none.
+SH_TEST(save_game_drawn_maps_round_trip) {
+    std::mt19937 rng(7);
+    const NameTable names = test_names();
+    SaveGame game = from_live_state(console::decode_save_record(random_state(rng)), names);
+    const std::string plain = to_json(game);
+    SH_CHECK(plain.find("drawn_maps") == std::string::npos);
+    auto plain_back = from_json(plain);
+    SH_CHECK(plain_back && plain_back.value().drawn_maps.empty());
+
+    sh::game::DrawnMapSheet sheet;
+    sheet.name = "map7_s01";
+    // Keys of cells (x, z) with negative coordinates too, a run of three and single cells.
+    const auto key = [](std::int32_t x, std::int32_t z) {
+        return static_cast<std::int32_t>((static_cast<std::uint32_t>(z) << 16) |
+                                         (static_cast<std::uint32_t>(x) & 0xFFFFu));
+    };
+    sheet.seen = {key(-3, -2), key(-2, -2), key(-1, -2), key(5, -2), key(0, 0), key(7, 300)};
+    std::sort(sheet.seen.begin(), sheet.seen.end());
+    sheet.rooms = {{4096, -8192, 0, 0, 0}, {409600, 204800, -180224, 430080, 3072}};
+    // A room moved off its door keeps the dashed line to it.
+    sheet.rooms.push_back({819200, 8192, 61440, -4096, 1024, true, 24576, 22528, 61440, 22528});
+    sheet.doors = {{24576, 12288, sh::game::DrawnMapMark::Door},
+                   {-4096, 81920, sh::game::DrawnMapMark::Locked},
+                   {0, 0, sh::game::DrawnMapMark::Jammed}};
+    // Floors: a room on two floors with its height, stairs between them, doors Harry went through.
+    sheet.rooms[1].floor = -1;
+    sheet.rooms[1].floor_top = 0;
+    sheet.rooms[1].has_height = true;
+    sheet.rooms[1].height = -5324;
+    sheet.rooms[0].has_height = true;  // height 0 is a height too
+    sheet.stairs = {{-262144, -241664, -1}};
+    sheet.doors[0].went_out = true;
+    sheet.doors.push_back({8192, 8192, sh::game::DrawnMapMark::Door, true, true});
+    // An island of its own with the doors that placed it; a room of the map's file's island.
+    sheet.rooms[2].island = 2;
+    sheet.rooms[2].has_doors = true;
+    sheet.rooms[2].door_ax = 24576;
+    sheet.rooms[2].door_az = -12288;
+    sheet.rooms[2].door_bx = 2457600;
+    sheet.rooms[2].door_bz = 8192;
+    sheet.rooms[0].island = -1;
+    game.drawn_maps = {sheet};
+    game.drawn_maps.push_back({});
+    game.drawn_maps.back().name = "mod:Sheet";
+    const std::string text = to_json(game);
+    SH_CHECK(text.find("\"sheet\": \"map7_s01\"") != std::string::npos && text.find("\"locked\"") != std::string::npos);
+    auto back = from_json(text);
+    SH_CHECK(back && back.value() == game);
+    Warnings warnings;
+    auto live = to_live_state(back.value(), names, warnings);
+    SH_CHECK(live && warnings.empty() && live.value().drawn_maps == game.drawn_maps);
+    SH_CHECK(from_live_state(live.value(), names).drawn_maps == game.drawn_maps);
+    SH_CHECK(to_json(back.value()) == text);
+}
+
+// A damaged drawing does not cost the save: the game loads without it and says why.
+SH_TEST(save_game_drawn_maps_damaged) {
+    std::mt19937 rng(8);
+    const NameTable names = test_names();
+    SaveGame game = from_live_state(console::decode_save_record(random_state(rng)), names);
+    std::string text = to_json(game);
+    const std::size_t at = text.find("\"progress\"");
+    SH_CHECK(at != std::string::npos);
+    text.insert(at, "\"drawn_maps\": [{\"sheet\": \"x\", \"seen\": [1, 2]}],\n  ");
+    auto back = from_json(text);
+    SH_CHECK(back && back.value().drawn_maps.empty() && !back.value().drawn_maps_dropped.empty());
+    Warnings warnings;
+    auto live = to_live_state(back.value(), names, warnings);
+    SH_CHECK(live && warnings.size() == 1 && live.value().drawn_maps.empty());
+}
+
+// Absurd floors and a drawing too large to be real are damage too: dropped, the rest of the save loads.
+SH_TEST(save_game_drawn_maps_absurd) {
+    std::mt19937 rng(9);
+    const NameTable names = test_names();
+    SaveGame game = from_live_state(console::decode_save_record(random_state(rng)), names);
+    const std::string text = to_json(game);
+    const std::size_t at = text.find("\"progress\"");
+    SH_CHECK(at != std::string::npos);
+    const auto load = [&](const std::string& drawn) {
+        std::string t = text;
+        t.insert(at, "\"drawn_maps\": [" + drawn + "],\n  ");
+        return from_json(t);
+    };
+    const std::string room = R"({"seed": [0, 0], "offset": [0, 0], "turn": 0, "floor": [%s]})";
+    const auto with_floor = [&](const char* floors) {
+        std::string r = room;
+        r.replace(r.find("%s"), 2, floors);
+        return R"({"sheet": "x", "rooms": [)" + r + "]}";
+    };
+    const auto ok = load(with_floor("-100, 100"));
+    SH_CHECK(ok && ok.value().drawn_maps.size() == 1 && ok.value().drawn_maps_dropped.empty());
+    for (const char* floors : {"-2147483648, 0", "0, 2147483647", "-101, 0", "0, 101", "-9999999999, 0"}) {
+        const auto back = load(with_floor(floors));
+        SH_CHECK(back && back.value().drawn_maps.empty() && !back.value().drawn_maps_dropped.empty());
+    }
+    const auto stairs = load(R"({"sheet": "x", "stairs": [{"at": [0, 0], "floor": -2147483648}]})");
+    SH_CHECK(stairs && stairs.value().drawn_maps.empty() && !stairs.value().drawn_maps_dropped.empty());
+    // Runs of 65536 samples each, past the limit in all: refused before they are unpacked.
+    std::string runs;
+    for (int z = 0; z < 80; z++) {
+        runs += (z > 0 ? ", " : "") + std::to_string(z) + ", 0, 65536";
+    }
+    const auto huge = load(R"({"sheet": "x", "seen": [)" + runs + "]}");
+    SH_CHECK(huge && huge.value().drawn_maps.empty() && !huge.value().drawn_maps_dropped.empty());
+    Warnings warnings;
+    auto live = to_live_state(huge.value(), names, warnings);
+    SH_CHECK(live && warnings.size() == 1 && live.value().drawn_maps.empty());
 }

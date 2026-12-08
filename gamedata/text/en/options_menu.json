@@ -273,6 +273,8 @@
     "ui.options.language.locked": "The language changes only in Options on the title screen.",
     "ui.options.persistent_remains": "Bodies and Blood Stay",
     "ui.options.persistent_remains.help": "Dead enemies and their blood stay where they fell, for good. Original: off.",
+    "ui.options.drawn_map": "Harry Draws the Map",
+    "ui.options.drawn_map.help": "Where Harry has no map (Nowhere, the theme park) he draws one in pencil as he explores. Original: off.",
     "ui.options.pause_menu": "Pause Menu",
     "ui.options.pause_menu.help": "The Pause button opens a menu (Save, Load, Options, Exit) and the clear-time clock stops. Original: off.",
     "ui.options.pause_menu_on_back": "Pause Menu on Back",

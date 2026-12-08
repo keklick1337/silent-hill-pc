@@ -249,6 +249,7 @@ struct Settings {
     int saveAnywhere;
     int quickSaveInstant;
     int persistentRemains;
+    int drawnMap;
     int forceHoldAim;
     int bulletFatHitbox;
     int forceEnemySpawn;

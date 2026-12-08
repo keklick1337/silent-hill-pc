@@ -599,6 +599,7 @@ void refresh() {
 
 int item_number(const char* name) { return lookup(&Tables::items, name); }
 const char* item_name(int number) { return reverse(&Tables::items, number); }
+const char* map_message_key(std::string_view map, int number) { return message_key(map, number); }
 int common_pickup_number(const char* name) { return lookup(&Tables::pickups, name); }
 int weapon_number(const char* name) { return lookup(&Tables::weapons, name); }
 int mod_attack_weapon(int packed_attack) {

@@ -149,6 +149,10 @@ struct SaveGame {
 
     std::optional<GameOptions> options;  // the options when the game saved; none: loading keeps the current ones
 
+    // The maps Harry drew himself (config `drawn_map`), by sheet name; written only when there are any.
+    std::vector<game::DrawnMapSheet> drawn_maps;
+    std::string drawn_maps_dropped;  // a read save: why its drawn maps were damaged and left out (empty: they were not)
+
     bool operator==(const SaveGame&) const = default;
 };
 

@@ -161,6 +161,7 @@ struct NewHost final : gf::MainFrameHost {
             {"freeze_frame", [](NewHost& n) { n.w.call("freeze_frame"); }},
             {"demo_update", [](NewHost& n) { n.w.call("demo_update"); }},
             {"demo_random_seed", [](NewHost& n) { n.w.call("demo_random_seed"); }},
+            {"drawn_map", [](NewHost&) {}},  // the drawn map follows Harry: no state of the frame
             {"screen_fade", [](NewHost& n) { n.w.call("screen_fade"); }},
             {"heal_flash", [](NewHost& n) { n.w.call("heal_flash"); }},
             {"low_health_glow", [](NewHost& n) { n.w.call("low_health_glow"); }},

@@ -177,6 +177,8 @@ Switching mods on and off and their order always need a restart.
 | `god`, `endless-ammo`, `notarget`, `noclip` | cheats for testing |
 | `freecam [on\|off\|fog\|speed]`, `anim`, `collision` | the free camera, the animation inspector and the collision view; `freecam at x y z [heading tilt]` puts the camera at a point (metres as `pos` prints them) looking that way (degrees; tilt 85 looks straight down) |
 | `sky_color <r g b>\|off` | paint the background behind the world in a colour (0-255 each), so holes in the floor, drops and open sides stand out on screenshots; only the picture changes (not the game, its saves or replays), it is off at every start and never kept |
+| `drawn_map_reveal` | draw every wall of the room Harry stands in on the drawn map at once, as if he had seen it all (to check a layout) |
+| `drawn_map_export [file]` | write the drawn map's layout of the map Harry is on as a ready `maps/<map>/drawn_map.json` to edit (default `drawn_map_<map>.json` beside the executable; a relative path is taken beside the executable too), and beside it a picture of every floor of the sheet, `<file without .json>_<floor>.png` (`drawn_map_map7_s02_1F.png`), see [Harry's drawn map](data.md#harrys-drawn-map) |
 | `devbind [action] [key]` | the developer keys (free camera, animation inspector, tools); `config.cfg` keeps a moved one as `devkey_<action>` |
 | `fmv [name]` | list or play a movie |
 | `textcheck` | check the text layers of the current language and say which font draws its letters |

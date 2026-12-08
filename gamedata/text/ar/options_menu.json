@@ -273,6 +273,8 @@
     "ui.options.language.locked": "لا تتغير اللغة إلا من الخيارات في شاشة العنوان.",
     "ui.options.persistent_remains": "بقاء الجثث والدماء",
     "ui.options.persistent_remains.help": "تبقى جثث الأعداء ودماؤهم حيث سقطوا إلى الأبد. الأصل: مطفأ.",
+    "ui.options.drawn_map": "هاري يرسم الخريطة",
+    "ui.options.drawn_map.help": "حيث لا يملك هاري خريطة (اللامكان، مدينة الملاهي) يرسم واحدة بقلم الرصاص أثناء الاستكشاف. الأصل: مطفأ.",
     "ui.options.pause_menu": "قائمة الإيقاف المؤقت",
     "ui.options.pause_menu.help": "يفتح زر الإيقاف المؤقت قائمة (حفظ، تحميل، خيارات، خروج) وتتوقف ساعة اللعب. الأصل: مطفأ.",
     "ui.options.pause_menu_on_back": "قائمة الإيقاف بزر الرجوع",

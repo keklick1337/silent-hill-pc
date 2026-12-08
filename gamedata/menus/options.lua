@@ -332,6 +332,8 @@ sh.menu.define{
         -- The pause button's menu (a GAMEPLAY CHANGE: the clock stops) and Back's, which the original lacks.
         setting("pause_menu"),
         advanced(setting("pause_menu_on_back")),
+        -- Where Harry has no paper map he draws one himself (a GAMEPLAY CHANGE).
+        setting("drawn_map"),
         game("weapon_control"),
         game("blood_color"),
         game("view_control"),

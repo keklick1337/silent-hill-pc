@@ -1,0 +1,13 @@
+{
+  "description": "The amusement park has no paper map: with the option drawn_map Harry draws it as he explores. The park lies where it lies in the world. The merry-go-round behind its one room load (hidden_rooms) is never drawn, and Harry has no map while he is on it.",
+  "enabled": true,
+  "straight": false,
+  "sheet": "ThemePark",
+  "islands": [
+    {"name": "main", "offset": [0, 0], "turn": 0}
+  ],
+  "rooms": [
+    {"description": "x -77.0 .. 41.8, z -96.3 .. 112.2, ground 0.0 .. 0.0", "at": [6.8, 4], "island": "main", "offset": [0, 0], "turn": 0, "floor": 0}
+  ],
+  "hidden_rooms": [[22.6, 96.9]]
+}

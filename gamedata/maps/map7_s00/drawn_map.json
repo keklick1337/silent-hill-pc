@@ -1,0 +1,14 @@
+{
+  "description": "The way into Nowhere has no paper map: with the option drawn_map Harry draws its two rooms, the second flush against the door of the first. The sheet is the map's own (the default), so the rooms of other maps never mix into it.",
+  "enabled": true,
+  "islands": [
+    {"name": "main", "offset": [0, 0], "turn": 0}
+  ],
+  "rooms": [
+    {"description": "x 14.7 .. 20.9, z -142.1 .. -136.1, ground 0.0 .. 0.0", "at": [17.22, -138.46], "island": "main", "offset": [0, 0], "turn": 0, "floor": 0},
+    {"description": "x 50.7 .. 67.9, z -145.3 .. -133.1, ground 0.0 .. 0.0", "at": [67.7, -139.05], "island": "main", "offset": [-53.6, 0.55], "turn": 0, "floor": 0}
+  ],
+  "links": [
+    {"from": [14.98, -138.5], "to": [67.63, -139.05], "draw": "joined"}
+  ]
+}

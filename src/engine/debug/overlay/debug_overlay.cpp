@@ -14,6 +14,7 @@
 #include "engine/devtools/tool_mode.h"
 #include "engine/game_state/game_state.h"
 #include "engine/log/sh_log.h"
+#include "engine/screens/drawn_map_view.h"
 #include "engine/screens/screens_view.h"
 #include "features/dump/game_dump.h"
 #include "features/freecam/fly_panel.h"
@@ -312,6 +313,7 @@ void DebugOverlay::draw() {
 
     // Bottom to top: the game's own panels, the tools, the pointers, the console.
     sh::screens::draw_veil_credits();
+    sh::screens::draw_drawn_map();
     if (sh::dump::overlay_hidden_for_shot()) return;
     sh::freecam::draw_fly_panel();
     sh::hud::draw_fps_counter();

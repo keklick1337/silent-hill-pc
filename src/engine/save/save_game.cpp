@@ -10,6 +10,9 @@
 #include <array>
 #include <cstring>
 #include <limits>
+#include <optional>
+#include <string_view>
+#include <utility>
 
 namespace sh::save {
 
@@ -358,6 +361,276 @@ constexpr CounterField kCounters[] = {
     {"other_attacks", &SaveGame::other_attacks},
 };
 
+// The drawn maps (config `drawn_map`). The seen wall samples go as runs: z, first x, count; a sample's key is
+// its z cell in the high 16 bits and its x cell in the low ones.
+const char* drawn_mark_name(game::DrawnMapMark mark) {
+    switch (mark) {
+        case game::DrawnMapMark::Jammed:
+            return "jammed";
+        case game::DrawnMapMark::Locked:
+            return "locked";
+        case game::DrawnMapMark::Door:
+            break;
+    }
+    return "door";
+}
+
+std::optional<game::DrawnMapMark> drawn_mark_of(std::string_view name) {
+    if (name == "door") return game::DrawnMapMark::Door;
+    if (name == "jammed") return game::DrawnMapMark::Jammed;
+    if (name == "locked") return game::DrawnMapMark::Locked;
+    return std::nullopt;
+}
+
+void write_drawn_maps(json::Writer& w, const std::vector<game::DrawnMapSheet>& sheets) {
+    w.key("drawn_maps").begin_array();
+    for (const game::DrawnMapSheet& sheet : sheets) {
+        w.begin_object();
+        w.member("sheet", sheet.name);
+        std::vector<std::pair<std::int32_t, std::int32_t>> cells;  // z, x
+        cells.reserve(sheet.seen.size());
+        for (const std::int32_t key : sheet.seen) {
+            cells.emplace_back(key >> 16, static_cast<std::int16_t>(key & 0xFFFF));
+        }
+        std::sort(cells.begin(), cells.end());
+        w.key("seen").inline_next().begin_array();
+        for (std::size_t i = 0; i < cells.size();) {
+            std::size_t j = i + 1;
+            while (j < cells.size() && cells[j].first == cells[i].first && cells[j].second == cells[j - 1].second + 1) {
+                j++;
+            }
+            w.value(static_cast<std::int64_t>(cells[i].first))
+                .value(static_cast<std::int64_t>(cells[i].second))
+                .value(static_cast<std::int64_t>(j - i));
+            i = j;
+        }
+        w.end_array();
+        w.key("rooms").begin_array();
+        for (const game::DrawnMapRoom& r : sheet.rooms) {
+            w.inline_next().begin_object();
+            w.key("seed").inline_next().begin_array().value(r.seed_x).value(r.seed_z).end_array();
+            w.key("offset").inline_next().begin_array().value(r.offset_x).value(r.offset_z).end_array();
+            w.member("turn", r.turn);
+            if (r.linked) {
+                w.key("link")
+                    .inline_next()
+                    .begin_array()
+                    .value(r.link_ax)
+                    .value(r.link_az)
+                    .value(r.link_bx)
+                    .value(r.link_bz)
+                    .end_array();
+            }
+            if (r.floor != 0 || r.floor_top != 0) {
+                w.key("floor").inline_next().begin_array().value(r.floor).value(r.floor_top).end_array();
+            }
+            if (r.has_height) {
+                w.member("height", r.height);
+            }
+            if (r.island != 0) {
+                w.member("island", r.island);
+            }
+            if (r.has_doors) {
+                w.key("doors")
+                    .inline_next()
+                    .begin_array()
+                    .value(r.door_ax)
+                    .value(r.door_az)
+                    .value(r.door_bx)
+                    .value(r.door_bz)
+                    .end_array();
+            }
+            w.end_object();
+        }
+        w.end_array();
+        w.key("doors").begin_array();
+        for (const game::DrawnMapDoor& d : sheet.doors) {
+            w.inline_next().begin_object();
+            w.key("at").inline_next().begin_array().value(d.x).value(d.z).end_array();
+            w.member("mark", drawn_mark_name(d.mark));
+            if (d.went_out || d.went_in) {
+                w.member("went", d.went_out && d.went_in ? "both" : d.went_out ? "out" : "in");
+            }
+            w.end_object();
+        }
+        w.end_array();
+        if (!sheet.stairs.empty()) {
+            w.key("stairs").begin_array();
+            for (const game::DrawnMapStairs& st : sheet.stairs) {
+                w.inline_next().begin_object();
+                w.key("at").inline_next().begin_array().value(st.x).value(st.z).end_array();
+                w.member("floor", st.floor);
+                w.end_object();
+            }
+            w.end_array();
+        }
+        w.end_object();
+    }
+    w.end_array();
+}
+
+bool read_pair(const json::Value* v, std::int32_t& a, std::int32_t& b) {
+    if (v == nullptr || !v->is_array() || v->array().size() != 2 || !v->array()[0].is_integer() ||
+        !v->array()[1].is_integer()) {
+        return false;
+    }
+    a = static_cast<std::int32_t>(v->array()[0].integer());
+    b = static_cast<std::int32_t>(v->array()[1].integer());
+    return true;
+}
+
+// A damaged drawing is dropped with the reason in `error`; the rest of the save loads.
+std::vector<game::DrawnMapSheet> read_drawn_maps(const json::Value& list, std::string& error) {
+    std::vector<game::DrawnMapSheet> out;
+    if (!list.is_array()) {
+        error = "\"drawn_maps\" is not a list";
+        return out;
+    }
+    std::size_t seen_total = 0;
+    const auto floor_ok = [](std::int64_t f) {
+        return f >= -game::kDrawnMapFloorLimit && f <= game::kDrawnMapFloorLimit;
+    };
+    for (const json::Value& s : list.array()) {
+        const json::Value* name = s.is_object() ? s.find("sheet") : nullptr;
+        if (name == nullptr || !name->is_string() || name->string().empty()) {
+            error = "a drawn map has no \"sheet\" name";
+            return {};
+        }
+        game::DrawnMapSheet sheet;
+        sheet.name = name->string();
+        if (const json::Value* seen = s.find("seen"); seen != nullptr) {
+            if (!seen->is_array() || seen->array().size() % 3 != 0) {
+                error = "the seen walls of drawn map " + sheet.name + " are not runs of three numbers";
+                return {};
+            }
+            const std::vector<json::Value>& runs = seen->array();
+            for (std::size_t i = 0; i < runs.size(); i += 3) {
+                if (!runs[i].is_integer() || !runs[i + 1].is_integer() || !runs[i + 2].is_integer() ||
+                    runs[i + 2].integer() < 0 || runs[i + 2].integer() > 65536) {
+                    error = "the seen walls of drawn map " + sheet.name + " hold a bad run";
+                    return {};
+                }
+                const std::int64_t z = runs[i].integer(), x = runs[i + 1].integer(), n = runs[i + 2].integer();
+                seen_total += static_cast<std::size_t>(n);
+                if (seen_total > game::kDrawnMapSeenLimit) {
+                    error = "the seen walls of drawn map " + sheet.name + " are more than " +
+                            std::to_string(game::kDrawnMapSeenLimit) + " samples";
+                    return {};
+                }
+                for (std::int64_t k = 0; k < n; k++) {
+                    sheet.seen.push_back(static_cast<std::int32_t>((static_cast<std::uint32_t>(z) << 16) |
+                                                                   (static_cast<std::uint32_t>(x + k) & 0xFFFFu)));
+                }
+            }
+            std::sort(sheet.seen.begin(), sheet.seen.end());
+            sheet.seen.erase(std::unique(sheet.seen.begin(), sheet.seen.end()), sheet.seen.end());
+        }
+        if (const json::Value* rooms = s.find("rooms"); rooms != nullptr && rooms->is_array()) {
+            for (const json::Value& r : rooms->array()) {
+                game::DrawnMapRoom room;
+                const json::Value* turn = r.is_object() ? r.find("turn") : nullptr;
+                if (!r.is_object() || !read_pair(r.find("seed"), room.seed_x, room.seed_z) ||
+                    !read_pair(r.find("offset"), room.offset_x, room.offset_z) || turn == nullptr ||
+                    !turn->is_integer()) {
+                    error = "a room of drawn map " + sheet.name + " is not {seed, offset, turn}";
+                    return {};
+                }
+                room.turn = static_cast<std::int32_t>(turn->integer() & 4095);
+                if (const json::Value* link = r.find("link"); link != nullptr) {
+                    std::int32_t* to[4] = {&room.link_ax, &room.link_az, &room.link_bx, &room.link_bz};
+                    if (!link->is_array() || link->array().size() != 4) {
+                        error = "the link of a room of drawn map " + sheet.name + " is not four numbers";
+                        return {};
+                    }
+                    for (std::size_t k = 0; k < 4; k++) {
+                        const json::Value& n = link->array()[k];
+                        if (!n.is_integer()) {
+                            error = "the link of a room of drawn map " + sheet.name + " is not four numbers";
+                            return {};
+                        }
+                        *to[k] = static_cast<std::int32_t>(n.integer());
+                    }
+                    room.linked = true;
+                }
+                if (const json::Value* floor = r.find("floor"); floor != nullptr) {
+                    if (!read_pair(floor, room.floor, room.floor_top) || room.floor_top < room.floor ||
+                        !floor_ok(floor->array()[0].integer()) || !floor_ok(floor->array()[1].integer())) {
+                        error = "the floors of a room of drawn map " + sheet.name + " are not [lowest, highest]";
+                        return {};
+                    }
+                }
+                if (const json::Value* height = r.find("height"); height != nullptr) {
+                    if (!height->is_integer()) {
+                        error = "the height of a room of drawn map " + sheet.name + " is not a number";
+                        return {};
+                    }
+                    room.height = static_cast<std::int32_t>(height->integer());
+                    room.has_height = true;
+                }
+                if (const json::Value* island = r.find("island"); island != nullptr) {
+                    if (!island->is_integer()) {
+                        error = "the island of a room of drawn map " + sheet.name + " is not a number";
+                        return {};
+                    }
+                    room.island = static_cast<std::int32_t>(island->integer());
+                }
+                if (const json::Value* doors = r.find("doors"); doors != nullptr) {
+                    std::int32_t* to[4] = {&room.door_ax, &room.door_az, &room.door_bx, &room.door_bz};
+                    if (!doors->is_array() || doors->array().size() != 4 ||
+                        std::any_of(doors->array().begin(), doors->array().end(),
+                                    [](const json::Value& n) { return !n.is_integer(); })) {
+                        error = "the doors of a room of drawn map " + sheet.name + " are not four numbers";
+                        return {};
+                    }
+                    for (std::size_t k = 0; k < 4; k++) {
+                        *to[k] = static_cast<std::int32_t>(doors->array()[k].integer());
+                    }
+                    room.has_doors = true;
+                }
+                sheet.rooms.push_back(room);
+            }
+        }
+        if (const json::Value* doors = s.find("doors"); doors != nullptr && doors->is_array()) {
+            for (const json::Value& d : doors->array()) {
+                game::DrawnMapDoor door;
+                const json::Value* mark = d.is_object() ? d.find("mark") : nullptr;
+                const std::optional<game::DrawnMapMark> kind =
+                    mark != nullptr && mark->is_string() ? drawn_mark_of(mark->string()) : std::nullopt;
+                if (!d.is_object() || !read_pair(d.find("at"), door.x, door.z) || !kind) {
+                    error = "a door of drawn map " + sheet.name + " is not {at, mark}";
+                    return {};
+                }
+                door.mark = *kind;
+                if (const json::Value* went = d.find("went"); went != nullptr) {
+                    const std::string_view way = went->is_string() ? std::string_view(went->string()) : "";
+                    door.went_out = way == "out" || way == "both";
+                    door.went_in = way == "in" || way == "both";
+                    if (!door.went_out && !door.went_in) {
+                        error = "a door of drawn map " + sheet.name + " went neither out, in nor both";
+                        return {};
+                    }
+                }
+                sheet.doors.push_back(door);
+            }
+        }
+        if (const json::Value* stairs = s.find("stairs"); stairs != nullptr && stairs->is_array()) {
+            for (const json::Value& st : stairs->array()) {
+                game::DrawnMapStairs mark;
+                const json::Value* floor = st.is_object() ? st.find("floor") : nullptr;
+                if (!st.is_object() || !read_pair(st.find("at"), mark.x, mark.z) || floor == nullptr ||
+                    !floor->is_integer() || !floor_ok(floor->integer())) {
+                    error = "stairs of drawn map " + sheet.name + " are not {at, floor}";
+                    return {};
+                }
+                mark.floor = static_cast<std::int32_t>(floor->integer());
+                sheet.stairs.push_back(mark);
+            }
+        }
+        out.push_back(std::move(sheet));
+    }
+    return out;
+}
+
 }  // namespace
 
 std::span<const char* const> location_names() { return kLocationIds; }
@@ -440,6 +713,9 @@ std::string to_json(const SaveGame& g) {
         w.end_object();
     }
     w.end_array();
+    if (!g.drawn_maps.empty()) {
+        write_drawn_maps(w, g.drawn_maps);
+    }
 
     w.key("progress").begin_object();
     w.member("play_time", g.play_time);
@@ -598,6 +874,14 @@ Result<SaveGame> from_json(std::string_view text) {
         }
     }
 
+    if (const json::Value* drawn = v.find("drawn_maps"); drawn != nullptr) {
+        std::string problem;
+        g.drawn_maps = read_drawn_maps(*drawn, problem);
+        if (!problem.empty()) {
+            g.drawn_maps_dropped = problem;
+        }
+    }
+
     if (const json::Value* p = r.object(v, "progress")) {
         r.integer(*p, "play_time", g.play_time);
         r.integer(*p, "run_distance", g.run_distance, false);
@@ -710,6 +994,7 @@ SaveGame from_live_state(const game::SaveRecord& r, const NameTable& names) {
     g.current_ending_flags = r.current_ending;
     g.continue_count = r.continues;
     g.story = r.story;
+    g.drawn_maps = r.drawn_maps;
     return g;
 }
 
@@ -816,6 +1101,10 @@ Result<game::SaveRecord> to_live_state(const SaveGame& g, const NameTable& names
     r.current_ending = g.current_ending_flags;
     r.continues = g.continue_count;
     r.story = g.story;
+    r.drawn_maps = g.drawn_maps;
+    if (!g.drawn_maps_dropped.empty()) {
+        warnings.push_back("the drawn maps of the save are dropped: " + g.drawn_maps_dropped);
+    }
     return R::ok(r);
 }
 

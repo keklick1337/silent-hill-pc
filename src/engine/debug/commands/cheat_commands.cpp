@@ -2,17 +2,21 @@
 // Copyright 2026 Vladislav Tislenko (keklick1337)
 //
 // Console commands of the cheats and the developer views: god, noclip, notarget, endless-ammo, freecam, turbo, anim,
-// collision and sky_color. A switch without a word flips; on/off, 1/0, yes/no set it.
+// collision and sky_color, and drawn_map_export. A switch without a word flips; on/off, 1/0, yes/no set it.
 
 #include "engine/debug/collision_view.h"
 #include "engine/debug/commands/command_groups.h"
 #include "engine/debug/commands/command_kit.h"
 #include "engine/debug/commands/game_switches.h"
+#include "engine/app/pc_paths.h"
 #include "engine/devtools/free_camera_api.h"
+#include "engine/screens/drawn_map_view.h"
 #include "render/gpu/render_state.h"
 
 #include <algorithm>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -61,6 +65,35 @@ Result<void> run_sky_color(Context& ctx, const Args& args) {
     }
     sh::render::debug_state().sky_color = rgb;
     say(ctx, "sky colour: %d %d %d", (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
+    return done();
+}
+
+Result<void> run_drawn_map_export(Context& ctx, const Args& args) {
+    std::string map;
+    const std::optional<std::string> text = sh::screens::drawn_map_export_text(&map);
+    if (!text) {
+        say_text(ctx, "this map has no drawn map (config drawn_map off, or no maps/<map>/drawn_map.json enabled)");
+        return done();
+    }
+    const std::vector<std::string> words = spaced_words(args);
+    std::string path = words.empty() ? "drawn_map_" + map + ".json" : words[0];
+    if (!std::filesystem::path(path).is_absolute()) {
+        char full[1024];
+        PcPaths_ExeFile(full, sizeof(full), path.c_str());
+        path = full;
+    }
+    std::ofstream file(path, std::ios::binary);
+    file << *text;
+    if (!file.flush()) {
+        say(ctx, "drawn_map_export: cannot write %s", path.c_str());
+        return done();
+    }
+    say(ctx, "drawn_map_export: %s", path.c_str());
+    // Pictures of the sheet beside it, to check the layout without the map screen.
+    const std::string stem = path.size() > 5 && path.ends_with(".json") ? path.substr(0, path.size() - 5) : path;
+    for (const std::string& picture : sh::screens::drawn_map_export_pictures(stem)) {
+        say(ctx, "drawn_map_export: %s", picture.c_str());
+    }
     return done();
 }
 
@@ -203,6 +236,19 @@ void register_cheat_commands(Registry& registry) {
         "Holes in the floor, drops and the room's open sides stand out against it. Only the picture changes: the game, "
         "its saves and replays do not see it, and it is never kept.");
 
+    add(registry, "drawn_map_reveal", "debug", "draw every wall of the room Harry stands in on the drawn map", {},
+        [](Context& ctx, const Args&) {
+            say_text(ctx, sh::screens::drawn_map_reveal_room() ? "drawn_map_reveal: the room is drawn whole"
+                                                               : "this map has no drawn map");
+            return done();
+        },
+        {}, "To check a layout without walking every corner: the sheet keeps what it shows, as if Harry had seen it.");
+
+    add(registry, "drawn_map_export", "debug", "write the drawn map's layout of this map as a drawn_map.json to edit",
+        {arg("file", ArgType::String, true, "where to write it; default <exe dir>/drawn_map_<map>.json")},
+        run_drawn_map_export, {},
+        "The islands, rooms, links and stairs as the sheet has them now, with the rest of the map's own file. Copy it "
+        "to maps/<map>/drawn_map.json of a mod (or the game's data) and correct the places.");
 }
 
 }  // namespace sh::debug::commands

@@ -9,7 +9,7 @@
 # screen bridges turn the records into primitives. Data: gamedata/menu/
 # staff_roll.json, menu_style.json, brightness.json, options.json, settings.json,
 # boot_logos.json, movies.json, controls_screen.json, quick_options.json, map_screen.json,
-# item_screens.json.
+# item_screens.json; the drawn map's rules, sheet and strokes (config/drawn_map.json, maps/<map>/drawn_map.json).
 add_library(sh_screens STATIC
     roll_text.cpp
     staff_roll.cpp
@@ -37,6 +37,8 @@ add_library(sh_screens STATIC
     ranking.cpp
     background.cpp
     paper_map.cpp
+    drawn_map.cpp
+    drawn_map_paint.cpp
     map_touch_view.cpp
     health_cues.cpp)
 

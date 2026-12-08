@@ -273,6 +273,8 @@
     "ui.options.language.locked": "语言只能在标题画面的选项中更改。",
     "ui.options.persistent_remains": "保留尸体和血迹",
     "ui.options.persistent_remains.help": "死去的敌人及其血迹会永久留在倒下的地方。原版：关。",
+    "ui.options.drawn_map": "哈利自绘地图",
+    "ui.options.drawn_map.help": "在没有地图的地方（无名之地、游乐园），哈利会在探索时用铅笔自己画地图。原版：关。",
     "ui.options.pause_menu": "暂停菜单",
     "ui.options.pause_menu.help": "暂停键打开菜单（保存、读取、选项、退出），通关计时停止。原版：关。",
     "ui.options.pause_menu_on_back": "返回键打开暂停菜单",

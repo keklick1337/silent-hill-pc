@@ -273,6 +273,8 @@
     "ui.options.language.locked": "La lingua si cambia solo nelle opzioni della schermata iniziale.",
     "ui.options.persistent_remains": "Cadaveri permanenti",
     "ui.options.persistent_remains.help": "I nemici morti e il loro sangue restano dove sono caduti. Originale: no.",
+    "ui.options.drawn_map": "Harry disegna la mappa",
+    "ui.options.drawn_map.help": "Dove Harry non ha una mappa (In nessun luogo, il parco giochi), ne disegna una a matita mentre esplora. Originale: no.",
     "ui.options.pause_menu": "Menu di pausa",
     "ui.options.pause_menu.help": "Il tasto Pausa apre un menu (salva, carica, opzioni, esci) e l'orologio della partita si ferma. Originale: no.",
     "ui.options.pause_menu_on_back": "Menu di pausa con Indietro",

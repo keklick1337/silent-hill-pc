@@ -585,7 +585,7 @@ void PaperMapScreen::update(PaperMapHost& host, const PaperMapBook& book) {
             host.stop_radio();
             host.play_map_sound();
             host.store_frame();
-            host.load_page_image(image_file(book, page_));
+            if (!host.drawn_sheet()) host.load_page_image(image_file(book, page_));
             host.finish_loads();
             host.set_vblank_interval(1);
             host.fade_in();
@@ -598,7 +598,11 @@ void PaperMapScreen::update(PaperMapHost& host, const PaperMapBook& book) {
 
         case Turn: {
             if (host.fade_done()) {
-                page_ = turn_to_;
+                if (host.drawn_sheet()) {
+                    host.drawn_sheet_turn(turn_to_);
+                } else {
+                    page_ = turn_to_;
+                }
                 host.play_map_sound();
                 host.set_step(Load);
                 break;
@@ -606,6 +610,10 @@ void PaperMapScreen::update(PaperMapHost& host, const PaperMapBook& book) {
             const PaperMapWideView wide = paper_map_wide_view(0, kOne, host.wide_factor());
             if (wide.span.on) host.note_wide_frame();
             const PaperMapView view{wide.left, 0, kOne};
+            if (host.drawn_sheet()) {
+                draw_view(host, book, view, &wide.span);
+                break;
+            }
             paper_map_draw_player(host, book, page_, view);
             paper_map_draw_marks(host, book, static_cast<int>(PaperMapMarks::Found), page_, 0, 0, view);
             paper_map_draw_page(host, book, view, &wide.span);
@@ -613,7 +621,7 @@ void PaperMapScreen::update(PaperMapHost& host, const PaperMapBook& book) {
         }
 
         case Load: {
-            host.load_page_image(image_file(book, page_));
+            if (!host.drawn_sheet()) host.load_page_image(image_file(book, page_));
             const int marks = marking_file(book, page_);
             if (marks != loaded_marking_file_ && marks >= 0) {
                 loaded_marking_file_ = marks;
@@ -633,11 +641,10 @@ void PaperMapScreen::update(PaperMapHost& host, const PaperMapBook& book) {
                 const PaperMapWideView wide = paper_map_wide_view(view.left, view.scale, host.wide_factor());
                 if (wide.span.on) host.note_wide_frame();
                 view.left = wide.left;
-                paper_map_draw_player(host, book, page_, view);
-                paper_map_draw_marks(host, book, static_cast<int>(PaperMapMarks::Found), page_, 0, 0, view);
-                paper_map_draw_page(host, book, view, &wide.span);
+                draw_view(host, book, view, &wide.span);
             }
             if (host.fade_done()) {
+                close_sheet(host);
                 if (host.opened_from_game()) {
                     host.restore_frame();
                     host.leave_display();
@@ -856,6 +863,49 @@ void PaperMapScreen::touch_frame(PaperMapHost& host) {
     if (touch_mode_) touch_.update(dt);
 }
 
+namespace {
+
+// The arrow in touch's view. The arrow's own arithmetic divides by the view size in whole texels, which drifts at
+// zooms other than the original's two: place it here and give it a 1:1 view that keeps the place.
+PaperMapArrow touch_arrow(const MapScreenData& d, PaperMapHost& host, const PaperMapPoint& at, int dx, int dy,
+                          float per_texel) {
+    PaperMapPoint place = at;
+    place.x = static_cast<std::int16_t>(
+        std::lround(-160.0f + static_cast<float>(dx) + static_cast<float>(at.x + kScreenW / 2) * per_texel));
+    place.z = static_cast<std::int16_t>(std::lround(
+        (-240.0f + static_cast<float>(dy) + static_cast<float>(at.z + kScreenH / 2) * 2.0f * per_texel) * 0.5f));
+    const std::int16_t heading = paper_map_fold_heading(at.heading);
+    return paper_map_arrow(d.player_arrow, place, PaperMapView{0, 0, kOne}, host.sin(heading), host.cos(heading));
+}
+
+}  // namespace
+
+std::int32_t PaperMapScreen::draw_view(PaperMapHost& host, const PaperMapBook& book, const PaperMapView& view,
+                                       const PaperMapWideSpan* wide) {
+    if (!host.drawn_sheet()) {
+        const std::int32_t packed = paper_map_draw_player(host, book, page_, view);
+        paper_map_draw_marks(host, book, static_cast<int>(PaperMapMarks::Found), page_, 0, 0, view);
+        paper_map_draw_page(host, book, view, wide);
+        return packed;
+    }
+    const std::optional<PaperMapPoint> at = host.drawn_sheet_player();
+    std::optional<PaperMapArrow> arrow;
+    if (at && !host.input().hold_arrow && mul_q12(view.scale, kScreenH) != 0) {
+        const std::int16_t heading = paper_map_fold_heading(at->heading);
+        arrow = paper_map_arrow(book.data().player_arrow, *at, view, host.sin(heading), host.cos(heading));
+    }
+    const float per_texel = static_cast<float>(kOne) / static_cast<float>(std::max<int>(view.scale, 1));
+    host.draw_drawn_sheet({-160.0f - static_cast<float>(view.left) * per_texel,
+                           -240.0f - static_cast<float>(view.top) * 2.0f * per_texel, per_texel},
+                          arrow);
+    host.pause_music();
+    return paper_map_packed_point(at);
+}
+
+void PaperMapScreen::close_sheet(PaperMapHost& host) {
+    if (host.drawn_sheet()) host.close_drawn_sheet();
+}
+
 std::int32_t PaperMapScreen::draw_touch(PaperMapHost& host, const PaperMapBook& book) {
     const MapScreenData& d = book.data();
     float left = 0.f, right = 0.f;
@@ -871,22 +921,23 @@ std::int32_t PaperMapScreen::draw_touch(PaperMapHost& host, const PaperMapBook& 
     const int dy = static_cast<int>(std::lround(o.y * 2.0f));
     const PaperMapView at_corner{0, 0, static_cast<std::uint16_t>(q)};
 
+    if (host.drawn_sheet()) {
+        const std::optional<PaperMapPoint> at = host.drawn_sheet_player();
+        std::optional<PaperMapArrow> arrow;
+        if (at && !host.input().hold_arrow) {
+            arrow = touch_arrow(d, host, *at, dx, dy, per_texel);
+        }
+        host.draw_drawn_sheet({-160.0f + static_cast<float>(dx), -240.0f + static_cast<float>(dy), per_texel}, arrow);
+        host.pause_music();
+        return paper_map_packed_point(at);
+    }
+
     std::int32_t packed = 0;
     if (host.saved_page() == page_) {
         const std::optional<PaperMapPoint> at = paper_map_player_point(book, page_, host.player());
         packed = paper_map_packed_point(at);
         if (at && !host.input().hold_arrow) {
-            // The arrow's own arithmetic divides by the view size in whole texels, which drifts at zooms other
-            // than the original's two: place it here and give it a 1:1 view that keeps the place.
-            PaperMapPoint place = *at;
-            place.x = static_cast<std::int16_t>(
-                std::lround(-160.0f + static_cast<float>(dx) + static_cast<float>(at->x + kScreenW / 2) * per_texel));
-            place.z = static_cast<std::int16_t>(std::lround(
-                (-240.0f + static_cast<float>(dy) + static_cast<float>(at->z + kScreenH / 2) * 2.0f * per_texel) *
-                0.5f));
-            const std::int16_t heading = paper_map_fold_heading(at->heading);
-            const PaperMapArrow arrow =
-                paper_map_arrow(d.player_arrow, place, PaperMapView{0, 0, kOne}, host.sin(heading), host.cos(heading));
+            const PaperMapArrow arrow = touch_arrow(d, host, *at, dx, dy, per_texel);
             host.submit(PaperMapLayer::Arrows, arrow.outline);
             host.submit(PaperMapLayer::Arrows, arrow.fill);
         }
@@ -938,19 +989,23 @@ void PaperMapScreen::show(PaperMapHost& host, const PaperMapBook& book) {
     std::int32_t packed = 0;
     if (touch_mode_) {
         packed = draw_touch(host, book);
-        if (host.fade_idle() && touch_.at_fit()) paper_map_draw_page_arrows(host, book, page_);
+        if (!host.drawn_sheet() && host.fade_idle() && touch_.at_fit()) paper_map_draw_page_arrows(host, book, page_);
     } else {
         PaperMapView view = paper_map_view(pan_x_, pan_y_, zoom_);
         const PaperMapWideView wide = paper_map_wide_view(view.left, view.scale, host.wide_factor());
         if (wide.span.on) host.note_wide_frame();
         view.left = wide.left;
 
-        packed = paper_map_draw_player(host, book, page_, view);
-        paper_map_draw_marks(host, book, static_cast<int>(PaperMapMarks::Found), page_, 0, 0, view);
-        if (host.fade_idle() && !zoomed_ && zoom_ == kOne) {
-            paper_map_draw_page_arrows(host, book, page_);
+        if (host.drawn_sheet()) {
+            packed = draw_view(host, book, view, &wide.span);
+        } else {
+            packed = paper_map_draw_player(host, book, page_, view);
+            paper_map_draw_marks(host, book, static_cast<int>(PaperMapMarks::Found), page_, 0, 0, view);
+            if (host.fade_idle() && !zoomed_ && zoom_ == kOne) {
+                paper_map_draw_page_arrows(host, book, page_);
+            }
+            paper_map_draw_page(host, book, view, &wide.span);
         }
-        paper_map_draw_page(host, book, view, &wide.span);
     }
 
     const PaperMapInput in = host.input();
@@ -960,6 +1015,7 @@ void PaperMapScreen::show(PaperMapHost& host, const PaperMapBook& book) {
         touch_shown(false);
         host.play_map_sound();
         if (host.opened_from_inventory()) {
+            close_sheet(host);
             host.flush_frame_lists();
             host.restore_frame();
             host.reload_map_item_textures();
@@ -1001,6 +1057,21 @@ void PaperMapScreen::show(PaperMapHost& host, const PaperMapBook& book) {
         if (zoom_ == kOne) {
             // As the pad's zoom, touch turns no page while zoomed in.
             if (touch_mode_ && !touch_.at_fit()) return;
+            if (host.drawn_sheet()) {
+                // One sheet a floor: the floors turn as pages do.
+                const int step = in.up ? 1 : in.down ? -1 : 0;
+                if (step != 0 && host.drawn_sheet_has_floor(step)) {
+                    turn_to_ = step;
+                    host.fade_out();
+                    pan_x_ = -1;
+                    touch_.reset();
+                    touch_dragging_ = false;
+                    touch_pinching_ = false;
+                    touch_shown(false);
+                    host.set_step(Turn);
+                }
+                return;
+            }
             const PaperMapPage* p = book.page(page_);
             if (p != nullptr && in.up && host.has_page(p->up)) {
                 begin_page_turn(host, book, p->up);

@@ -23,6 +23,7 @@
 #include "engine/memory/work_buffers.h"
 #include "engine/log/sh_log.h"
 #include "engine/loop/frame_view.h"
+#include "engine/screens/drawn_map_view.h"
 #include "engine/screens/paper_map.h"
 #include "engine/screens/screens_view.h"
 #include "engine/app/loader/picture_places.h"
@@ -220,6 +221,17 @@ public:
     }
     std::int32_t sin(std::int32_t angle) override { return gs::sin_q12(angle); }
     std::int32_t cos(std::int32_t angle) override { return gs::cos_q12(angle); }
+
+    bool drawn_sheet() override { return drawn_map_shown(); }
+    bool drawn_sheet_has_floor(int step) override { return drawn_map_has_floor(step); }
+    void drawn_sheet_turn(int step) override { drawn_map_turn(step); }
+    std::optional<PaperMapPoint> drawn_sheet_player() override { return drawn_map_sheet_player(); }
+    void draw_drawn_sheet(const PaperMapSheetPlace& place, const std::optional<PaperMapArrow>& arrow) override {
+        // The screen's own frame: 320 wide (wider in a wide window), the interlaced 480 lines of the page.
+        const float half = 160.0f * std::max(1.0f, wide_factor());
+        drawn_map_place(place, arrow, {-half, half, -240.0f, 240.0f});
+    }
+    void close_drawn_sheet() override { drawn_map_close(); }
 
     bool window_to_screen(float window_x, float window_y, float* x, float* y) override {
         if (!sh::render::published().world_ortho_valid) return false;

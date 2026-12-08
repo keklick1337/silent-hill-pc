@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -19,6 +20,56 @@ struct SaveItem {
     std::uint8_t command;  // the inventory command of the item
     std::uint8_t extra;
     bool operator==(const SaveItem&) const = default;
+};
+
+// What the drawn map (config `drawn_map`, engine/screens/drawn_map.h) keeps of one sheet. Positions are Q12 metres
+// of the world, angles Q12 turns.
+struct DrawnMapRoom {
+    std::int32_t seed_x = 0, seed_z = 0;      // a point inside the room: where Harry first stood in it
+    std::int32_t offset_x = 0, offset_z = 0;  // where the room lies on the sheet: turned by `turn`, then moved
+    std::int32_t turn = 0;
+    // A room moved off its door so it does not lie over another: the sheet points of the door it came through (a)
+    // and of its own door (b), joined by a dashed line.
+    bool linked = false;
+    std::int32_t link_ax = 0, link_az = 0, link_bx = 0, link_bz = 0;
+    // The floors the room is drawn on (a room with stairs inside spans two or more), and the height (Q12 metres,
+    // up) of its lowest one: a storey above or below it is a floor up or down. No height yet: Harry has not stood
+    // in the room since it got its place.
+    std::int32_t floor = 0, floor_top = 0;
+    bool has_height = false;
+    std::int32_t height = 0;
+    // The island the room belongs to: rooms joined at their doors or by open ways are one; a room whose door would
+    // land on a room already drawn starts a new one, set apart on the sheet.
+    std::int32_t island = 0;
+    // The doors it was placed by, Q12 metres of the world: the one Harry came through (a), its own (b).
+    bool has_doors = false;
+    std::int32_t door_ax = 0, door_az = 0, door_bx = 0, door_bz = 0;
+    bool operator==(const DrawnMapRoom&) const = default;
+};
+enum class DrawnMapMark : std::uint8_t { Door, Jammed, Locked };
+struct DrawnMapDoor {
+    std::int32_t x = 0, z = 0;  // just inside its room
+    DrawnMapMark mark = DrawnMapMark::Door;
+    bool went_out = false, went_in = false;  // Harry went through it out of its room, into it
+    bool operator==(const DrawnMapDoor&) const = default;
+};
+// Where Harry went a floor up or down (from `floor` to the one above, or back): an arrow on both floors.
+struct DrawnMapStairs {
+    std::int32_t x = 0, z = 0;
+    std::int32_t floor = 0;
+    bool operator==(const DrawnMapStairs&) const = default;
+};
+// The floors a sheet may hold (a map's file gives -100..100) and the most wall samples a save may restore: a save
+// outside them is damaged, and a drawing that large would stall the map screen.
+inline constexpr std::int32_t kDrawnMapFloorLimit = 100;
+inline constexpr std::size_t kDrawnMapSeenLimit = std::size_t{1} << 22;
+struct DrawnMapSheet {
+    std::string name;
+    std::vector<std::int32_t> seen;  // the wall samples drawn: sorted keys (drawn_map_sample_key)
+    std::vector<DrawnMapRoom> rooms;
+    std::vector<DrawnMapDoor> doors;
+    std::vector<DrawnMapStairs> stairs;
+    bool operator==(const DrawnMapSheet&) const = default;
 };
 
 struct SaveRecord {
@@ -69,6 +120,8 @@ struct SaveRecord {
     // The story the game belongs to: a mod's ("cybil_story:main", mod.json "stories"), empty for the game's own.
     // Set by the story's new game, kept by every save and load of the record.
     std::string story;
+    // The maps Harry drew himself (config `drawn_map`), by sheet name; empty while the option was never on.
+    std::vector<DrawnMapSheet> drawn_maps;
 
     bool operator==(const SaveRecord&) const = default;
 

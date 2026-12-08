@@ -103,7 +103,7 @@ void MenuStates::status(MenuStateHost& host) {
 
 void MenuStates::map_screen(MenuStateHost& host) {
     const MapBlock block = host.map_block();
-    if (block != MapBlock::None) {
+    if (block != MapBlock::None && block != MapBlock::DrawnMap) {
         // The world stays frozen under the message, so no trigger fires behind it.
         host.hold_world();
         const int message = block == MapBlock::NoMap ? rules_.no_map_message : rules_.too_dark_message;
@@ -114,7 +114,11 @@ void MenuStates::map_screen(MenuStateHost& host) {
         return;
     }
     if (host.step(0) == 0) {
-        host.load_paper_map();
+        if (block == MapBlock::DrawnMap) {
+            host.open_drawn_map();  // the map screen shows the drawing in place of a page
+        } else {
+            host.load_paper_map();
+        }
         host.fade_out(true);
         host.fade_instant();
         next_step(host);

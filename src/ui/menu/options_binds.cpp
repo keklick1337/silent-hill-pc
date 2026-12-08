@@ -904,6 +904,15 @@ void register_interface(sh::menu::Registry& reg)
     remains.text = []() { return on_off(sh::config::settings().persistentRemains != 0); };
     remains.texts = on_off_labels();
     reg.native_setting("setting.persistent_remains", std::move(remains));
+    // GAMEPLAY CHANGE, off by default: where Harry has no paper map he draws one (screens/drawn_map.h).
+    sh::menu::NativeSetting drawn_map;
+    drawn_map.step = [](int) {
+        sh::config::settings().drawnMap = sh::config::settings().drawnMap != 0 ? 0 : 1;
+        save_int("drawn_map", sh::config::settings().drawnMap);
+    };
+    drawn_map.text = []() { return on_off(sh::config::settings().drawnMap != 0); };
+    drawn_map.texts = on_off_labels();
+    reg.native_setting("setting.drawn_map", std::move(drawn_map));
 
     // GAMEPLAY CHANGE, off by default: the pause button opens the pause menu and the clock stops. Read at every
     // pause (pause_menu.cpp), so the next pause follows the row.
@@ -1101,6 +1110,8 @@ extern "C" void Pc_OptionsBinds_Register(void)
         save_int("save_anywhere", sh::config::settings().saveAnywhere);
         sh::config::settings().persistentRemains = sh::config::defaults()->persistentRemains;
         save_int("persistent_remains", sh::config::settings().persistentRemains);
+        sh::config::settings().drawnMap = sh::config::defaults()->drawnMap;
+        save_int("drawn_map", sh::config::settings().drawnMap);
         sh::config::settings().pauseMenu = sh::config::defaults()->pauseMenu;
         save_int("pause_menu", sh::config::settings().pauseMenu);
         sh::config::settings().pauseMenuOnBack = sh::config::defaults()->pauseMenuOnBack;
