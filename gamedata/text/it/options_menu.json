@@ -43,6 +43,8 @@
     "ui.options.debug_options.help": "Strumenti di debug nel menu di pausa e con F10.",
     "ui.options.modding_tools": "Strumenti di modding (F2)",
     "ui.options.modding_tools.help": "F2 apre editor e visualizzatore di mappe per mod.",
+    "ui.options.check_updates": "Cerca aggiornamenti",
+    "ui.options.check_updates.help": "All'avvio chiede una volta a GitHub se c'è una versione più recente e ne propone la pagina. Invia solo la versione del gioco.",
     "ui.options.disable_dpad_movement": "Croce dir. non muove",
     "ui.options.disable_dpad_movement.help": "Libera la croce direzionale per altre azioni.",
     "ui.options.display": "Schermo",

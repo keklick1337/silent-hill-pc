@@ -43,6 +43,8 @@
     "ui.options.debug_options.help": "在暂停菜单中和按 F10 时提供调试工具。",
     "ui.options.modding_tools": "模组工具（F2）",
     "ui.options.modding_tools.help": "按 F2 打开供模组作者使用的地图编辑器和查看器。",
+    "ui.options.check_updates": "检查更新",
+    "ui.options.check_updates.help": "启动时向 GitHub 查询一次是否有新版本，并提供其页面。只发送游戏版本。",
     "ui.options.disable_dpad_movement": "禁用方向键移动",
     "ui.options.disable_dpad_movement.help": "把方向键腾出来用于其他操作。",
     "ui.options.display": "显示",

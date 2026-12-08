@@ -384,6 +384,8 @@ sh.menu.define{
         setting("fps_overlay"),
         setting("debug_options"),
         advanced(setting("modding_tools")),
+        -- Off by default: the game asks GitHub for a newer release only when the player turns this on.
+        setting("check_updates"),
     },
 }
 

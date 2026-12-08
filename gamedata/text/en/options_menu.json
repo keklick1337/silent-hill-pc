@@ -43,6 +43,8 @@
     "ui.options.debug_options.help": "Debug tools in the pause menu and on F10.",
     "ui.options.modding_tools": "Modding Tools (F2)",
     "ui.options.modding_tools.help": "F2 opens the map editor and viewer for modders.",
+    "ui.options.check_updates": "Check for Updates",
+    "ui.options.check_updates.help": "At start, asks GitHub once for a newer version and offers its page. Sends only the game's version.",
     "ui.options.disable_dpad_movement": "Disable D-Pad Movement",
     "ui.options.disable_dpad_movement.help": "Frees the D-pad for other actions.",
     "ui.options.display": "Display",

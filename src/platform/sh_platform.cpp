@@ -109,3 +109,7 @@ extern "C" int Sh_IsMobile(void)
 #endif
 }
 
+extern "C" int Sh_OpenUrl(const char* url)
+{
+    return url != nullptr && SDL_OpenURL(url) ? 1 : 0;
+}

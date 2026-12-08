@@ -43,6 +43,8 @@
     "ui.options.debug_options.help": "Debug-Werkzeuge im Pausenmenü und auf F10.",
     "ui.options.modding_tools": "Modding-Werkzeuge (F2)",
     "ui.options.modding_tools.help": "F2 öffnet Karteneditor und Betrachter für Modder.",
+    "ui.options.check_updates": "Nach Updates suchen",
+    "ui.options.check_updates.help": "Fragt beim Start einmal bei GitHub nach einer neueren Version und bietet ihre Seite an. Gesendet wird nur die Spielversion.",
     "ui.options.disable_dpad_movement": "Steuerkreuz-Bewegung aus",
     "ui.options.disable_dpad_movement.help": "Gibt das Steuerkreuz für andere Aktionen frei.",
     "ui.options.display": "Anzeige",

@@ -43,6 +43,8 @@
     "ui.options.debug_options.help": "Herramientas en el menú de pausa y con F10.",
     "ui.options.modding_tools": "Herramientas de mods (F2)",
     "ui.options.modding_tools.help": "F2 abre el editor y visor de mapas para mods.",
+    "ui.options.check_updates": "Buscar actualizaciones",
+    "ui.options.check_updates.help": "Al iniciar, pregunta una vez a GitHub si hay una versión más reciente y ofrece su página. Solo se envía la versión del juego.",
     "ui.options.disable_dpad_movement": "Sin mover con cruceta",
     "ui.options.disable_dpad_movement.help": "Libera la cruceta para otras acciones.",
     "ui.options.display": "Pantalla",

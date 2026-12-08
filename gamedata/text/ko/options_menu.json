@@ -43,6 +43,8 @@
     "ui.options.debug_options.help": "일시 정지 메뉴와 F10의 디버그 도구.",
     "ui.options.modding_tools": "모드 제작 도구 (F2)",
     "ui.options.modding_tools.help": "F2로 모드 제작자용 지도 편집기와 뷰어를 엽니다.",
+    "ui.options.check_updates": "업데이트 확인",
+    "ui.options.check_updates.help": "시작할 때 GitHub에 새 버전이 있는지 한 번 확인하고 해당 페이지를 안내합니다. 게임 버전만 전송합니다.",
     "ui.options.disable_dpad_movement": "방향 패드 이동 끄기",
     "ui.options.disable_dpad_movement.help": "방향 패드를 다른 동작에 쓸 수 있게 합니다.",
     "ui.options.display": "디스플레이",

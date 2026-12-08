@@ -27,8 +27,11 @@
 #include "engine/log/sh_log.h"
 #include "engine/player/player.h"
 #include "engine/text/game_text.h"
+#include "engine/update/update_check.h"
+#include "engine/version/engine_version.h"
 #include "i18n/localization.h"
 #include "input/mouse_pointer.h"
+#include "platform/http_get.h"
 #include "platform/sh_platform.h"
 #include "render/draw2d/draw2d.h"
 #include "ui/menu/pc_debug_menu.h"
@@ -229,6 +232,41 @@ void title_background_draw() {
 
 sh::game::PadState& pad0() { return sh::game::session().game.pads[0]; }
 
+// The release the title offers (engine/update/update_check.h) and its question in the game font's bytes.
+struct UpdateOffer {
+    std::string url;
+    std::string question;
+};
+std::optional<UpdateOffer> g_update_offer;
+
+// With check_updates on, the one check of the run starts when the title first shows (or first shows after the option
+// was turned on); the answer comes on a thread, and the title asks for it every frame.
+bool take_newer_release() {
+    if (sh::config::settings().checkUpdates == 0 || sh::game::session().sys_flag(sh::game::sys_flag::kDemo)) {
+        return false;
+    }
+    sh::update::UpdateCheck& check = sh::update::update_check();
+    if (!check.started()) {
+        const sh::update::Version current{sh::version::kMajor, sh::version::kMinor, sh::version::kPatch};
+        SH_LOG_INFO(GAME, "[UPDATE] asking for the latest release");
+        check.start(sh::platform::make_http_fetcher(), current);
+        return false;
+    }
+    std::optional<sh::update::Release> release = check.take_newer();
+    if (!release) {
+        return false;
+    }
+    std::string question = sh::i18n::ui_menu_text("ui.title.update_available");
+    const std::string version = sh::update::to_string(release->version);
+    if (const std::size_t at = question.find("{version}"); at != std::string::npos) {
+        question.replace(at, 9, version);
+    } else {
+        question += "_" + version;
+    }
+    g_update_offer = UpdateOffer{release->url, std::move(question)};
+    return true;
+}
+
 // The new game of a mod's story: its map (the request's, the declaration's, else the difficulty's or the game's
 // first), its player point and whether the opening movie plays. `difficulty_index`: the row of the difficulty list,
 // -1 when the story's start chose the difficulty itself.
@@ -418,6 +456,18 @@ public:
         story_new_game(game, difficulty);
     }
     bool skip_opening_movie() const override { return g_story_boot.skip_movie; }
+    bool take_update_offer() override { return take_newer_release(); }
+    const char* update_question() const override { return g_update_offer ? g_update_offer->question.c_str() : ""; }
+    const char* update_answer(int index) const override {
+        return sh::i18n::ui_menu_text(index == 0 ? "ui.title.update_open" : "ui.title.update_later");
+    }
+    void open_update_page() override {
+        if (!g_update_offer) {
+            return;
+        }
+        const bool opened = Sh_OpenUrl(g_update_offer->url.c_str()) != 0;
+        SH_LOG_INFO(GAME, "[UPDATE] %s %s", opened ? "opened" : "could not open", g_update_offer->url.c_str());
+    }
     void load_movie_stream() override { link::load_movie_stream(); }
     int file_queue_length() override { return link::file_queue_length(); }
     void quit() override {

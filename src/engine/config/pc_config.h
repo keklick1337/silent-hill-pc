@@ -171,6 +171,7 @@ struct Settings {
     int invertControllerY;
     int tpsCameraCollision;
     int moddingTools;
+    int checkUpdates;  // ask GitHub for a newer release when the title first shows (engine/update)
     int tpsOtsAim;
     int tpsCameraSmoothing;
     int tpsLookSmoothing;

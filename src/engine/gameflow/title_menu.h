@@ -153,6 +153,12 @@ public:
     virtual void start_story_game(int /*story*/, int difficulty) { start_new_game(difficulty); }
     // The story's new game goes to its map without the opening movie (the entry's next_alt).
     virtual bool skip_opening_movie() const { return false; }
+    // The update check (engine/update/update_check.h): true once, when a newer release is to be offered; then the
+    // question (translated, the version in it), the two answers (open the page, later) and opening the page.
+    virtual bool take_update_offer() { return false; }
+    virtual const char* update_question() const { return ""; }
+    virtual const char* update_answer(int /*index*/) const { return ""; }
+    virtual void open_update_page() {}
     virtual void load_movie_stream() = 0;
     virtual int file_queue_length() = 0;
     virtual void quit() = 0;
@@ -199,6 +205,9 @@ public:
     int skip_step() const { return skip_step_; }
     bool confirm_open() const { return confirm_open_; }
     bool confirm_yes() const { return confirm_yes_; }
+    // The offer of a newer release is up (in place of the rows, as the exit question); its highlight is on Open.
+    bool notice_open() const { return notice_open_; }
+    bool notice_on_open() const { return notice_on_open_; }
 
     // Layout (exposed for tests): the y of the visible row `k` and the confirmation's question row.
     int row_y(int k) const;
@@ -213,6 +222,11 @@ private:
     void update_visible(TitleHost& host);
     void confirm_frame(TitleHost& host);
     int confirm_hover(const TitleHost& host, const TitleMouse& m) const;
+    // The answer under the mouse of a question drawn at `y` with answers at `spread` either side; -1 for none.
+    int answer_hover(const TitleHost& host, const TitleMouse& m, int y, const char* const* answers, int spread) const;
+    void notice_frame(TitleHost& host);
+    int notice_spread(const TitleHost& host) const;
+    void draw_notice(TitleHost& host) const;
     void mouse_rows(TitleHost& host);
     void pick(TitleHost& host);
     void story_frame(TitleHost& host, bool demo);
@@ -246,6 +260,8 @@ private:
     int skip_step_ = 0;
     bool confirm_open_ = false;
     bool confirm_yes_ = false;
+    bool notice_open_ = false;
+    bool notice_on_open_ = false;
     bool quit_ = false;  // the host was asked to close the game
     int pick_request_ = -1;  // request_pick: the entry to pick on the next main frame
 };

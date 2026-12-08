@@ -43,6 +43,8 @@
     "ui.options.debug_options.help": "Средства отладки в меню паузы и на F10.",
     "ui.options.modding_tools": "Моддинг (F2)",
     "ui.options.modding_tools.help": "F2 открывает редактор и просмотр карт для мододелов.",
+    "ui.options.check_updates": "Проверять обновления",
+    "ui.options.check_updates.help": "При запуске один раз спрашивает GitHub о новой версии и предлагает её страницу. Отправляется только версия игры.",
     "ui.options.disable_dpad_movement": "Без ходьбы крестовиной",
     "ui.options.disable_dpad_movement.help": "Освобождает крестовину для других действий.",
     "ui.options.display": "Экран",

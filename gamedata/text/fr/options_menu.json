@@ -43,6 +43,8 @@
     "ui.options.debug_options.help": "Outils de débogage au menu pause et sur F10.",
     "ui.options.modding_tools": "Outils de modding (F2)",
     "ui.options.modding_tools.help": "F2 ouvre l'éditeur et la visionneuse de cartes.",
+    "ui.options.check_updates": "Rechercher les mises à jour",
+    "ui.options.check_updates.help": "Au démarrage, demande une fois à GitHub s'il existe une version plus récente et propose sa page. Seule la version du jeu est envoyée.",
     "ui.options.disable_dpad_movement": "Croix dir. sans dépl.",
     "ui.options.disable_dpad_movement.help": "Libère la croix directionnelle pour d'autres actions.",
     "ui.options.display": "Affichage",

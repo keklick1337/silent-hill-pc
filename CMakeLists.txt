@@ -747,7 +747,8 @@ if(APPLE)
     target_link_libraries(SilentHillPC PRIVATE "-framework IOKit" "-framework CoreFoundation")
 endif()
 if(WIN32)
-    target_link_libraries(SilentHillPC PRIVATE opengl32 winmm m)
+    # winhttp: the update check's request (src/platform/http_get.cpp), a part of Windows.
+    target_link_libraries(SilentHillPC PRIVATE opengl32 winmm winhttp m)
 elseif(ANDROID)
     # The system log (stdout and stderr go there) and the native activity's asset and window calls.
     target_link_libraries(SilentHillPC PRIVATE android log)
@@ -801,7 +802,7 @@ endif()
 set(SH_UPSCALE_NCNN_PREFIX "${_sh_ncnn_default}" CACHE PATH "Prefix holding ncnn for sh-upscale (tools/ncnn/build.sh)")
 foreach(_module IN ITEMS
         src/formats/common src/formats/disc src/formats/iso9660 src/formats/archive
-        src/engine/version src/engine/desktop src/engine/manifest src/engine/vfs src/engine/mods src/engine/hooks src/engine/tables src/engine/log src/engine/crash src/engine/memory
+        src/engine/version src/engine/desktop src/engine/manifest src/engine/vfs src/engine/mods src/engine/hooks src/engine/tables src/engine/log src/engine/crash src/engine/memory src/engine/update
         src/formats/png src/formats/gltf
         src/import src/import/ui
         src/formats/convert/tim src/formats/convert/anim src/formats/convert/cutscene src/formats/convert/archive
@@ -832,6 +833,8 @@ target_link_libraries(SilentHillPC PRIVATE sh_convert_text sh_convert_font sh_mo
 target_link_libraries(SilentHillPC PRIVATE sh_engine_version)
 # The window icon and the Linux menu entry (src/engine/desktop).
 target_link_libraries(SilentHillPC PRIVATE sh_desktop)
+# The opt-in update check (src/engine/update); its HTTP request is src/platform/http_get.cpp.
+target_link_libraries(SilentHillPC PRIVATE sh_update)
 # The file table from gamedata/tables/filetable.json (engine/loader/queue/disc_files.cpp).
 target_link_libraries(SilentHillPC PRIVATE sh_convert_filetable)
 # The game files of an import without raw/ (src/formats/convert/gamefiles/game_files.h): the map overlays' bytes.

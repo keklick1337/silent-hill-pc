@@ -43,6 +43,8 @@
     "ui.options.debug_options.help": "Narzędzia debugowania w pauzie i pod F10.",
     "ui.options.modding_tools": "Narzędzia modów (F2)",
     "ui.options.modding_tools.help": "F2 otwiera edytor i podgląd map dla modderów.",
+    "ui.options.check_updates": "Sprawdzaj aktualizacje",
+    "ui.options.check_updates.help": "Przy starcie raz pyta GitHub o nowszą wersję i proponuje jej stronę. Wysyła tylko wersję gry.",
     "ui.options.disable_dpad_movement": "Wyłącz ruch krzyżakiem",
     "ui.options.disable_dpad_movement.help": "Zwalnia krzyżak dla innych akcji.",
     "ui.options.display": "Ekran",

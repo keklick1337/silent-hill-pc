@@ -43,6 +43,8 @@
     "ui.options.debug_options.help": "Duraklatma menüsünde ve F10'da hata ayıklama araçları.",
     "ui.options.modding_tools": "Mod araçları (F2)",
     "ui.options.modding_tools.help": "F2, mod yapımcıları için harita düzenleyiciyi ve görüntüleyiciyi açar.",
+    "ui.options.check_updates": "Güncellemeleri denetle",
+    "ui.options.check_updates.help": "Başlangıçta GitHub'a bir kez daha yeni bir sürüm olup olmadığını sorar ve sayfasını önerir. Yalnızca oyunun sürümü gönderilir.",
     "ui.options.disable_dpad_movement": "Yön tuşu hareketini kapat",
     "ui.options.disable_dpad_movement.help": "Yön tuşlarını başka eylemlere ayırır.",
     "ui.options.display": "Ekran",

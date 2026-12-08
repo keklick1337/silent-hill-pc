@@ -357,6 +357,7 @@ inline constexpr Setting kSettings[] = {
     keys::whole("console_scale", &keys::C::consoleScale, 0, 0, 8, "console glyph scale, 0 = from the window"),
     keys::flag("script_raw_api", &keys::C::scriptRawApi, 0, "scripts also get the raw bridge"),
     keys::flag("modding_tools", &keys::C::moddingTools, 0, "F2 opens the modding tools"),
+    keys::flag("check_updates", &keys::C::checkUpdates, 1, "ask GitHub for a newer release at start"),
     keys::custom("new_game_difficulty", Hook::NewGameDifficulty, "easy, normal or hard for a started game"),
 
     // Controls and cameras.

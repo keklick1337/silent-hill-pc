@@ -43,6 +43,8 @@
     "ui.options.debug_options.help": "Ferramentas de depuração na pausa e no F10.",
     "ui.options.modding_tools": "Ferramentas de mod (F2)",
     "ui.options.modding_tools.help": "F2 abre o editor e visualizador de mapas.",
+    "ui.options.check_updates": "Procurar atualizações",
+    "ui.options.check_updates.help": "Ao iniciar, pergunta uma vez ao GitHub se há uma versão mais nova e oferece a página dela. Envia apenas a versão do jogo.",
     "ui.options.disable_dpad_movement": "Desativar direcional",
     "ui.options.disable_dpad_movement.help": "Libera o direcional para outras ações.",
     "ui.options.display": "Tela",

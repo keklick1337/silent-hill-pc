@@ -103,6 +103,16 @@ public:
     void text_white() override {}
     void text(const char* t) override { log.push_back(std::string("text ") + t); }
 
+    bool offer = false;  // a newer release waits to be offered
+    bool take_update_offer() override {
+        const bool o = offer;
+        offer = false;
+        return o;
+    }
+    const char* update_question() const override { return "VERSION_9.0.0"; }
+    const char* update_answer(int i) const override { return i == 0 ? "DOWNLOAD" : "LATER"; }
+    void open_update_page() override { log.push_back("open page"); }
+
     void tap(bool gf::TitlePad::*button) {
         p = gf::TitlePad{};
         p.*button = true;
@@ -429,4 +439,50 @@ SH_TEST(title_menu_story_choice_skip_to_game) {
     h.p = gf::TitlePad{};
     t.frame(h);  // NORMAL
     SH_CHECK(has(h.log, "new game 1") && !has(h.log, "start story 1"));
+}
+
+SH_TEST(title_menu_offers_a_newer_release_in_place_of_the_rows) {
+    gf::TitleMenu t = menu();
+    Host h;
+    t.frame(h);
+    SH_CHECK(!t.notice_open());
+    // The offer opens on Later and eats the frame's presses: a button held through it opens nothing.
+    h.offer = true;
+    h.tap(&gf::TitlePad::enter);
+    h.log.clear();
+    t.frame(h);
+    SH_CHECK(t.notice_open() && !t.notice_on_open());
+    SH_CHECK(has(h.log, "text VERSION_9.0.0") && has(h.log, "text LATER") && !has(h.log, "text START"));
+    SH_CHECK(!has(h.log, "fade reset") && !has(h.log, "open page"));
+    // Later closes it, and the menu is back.
+    h.p = gf::TitlePad{};
+    h.ci = gf::ConfirmInput{};
+    h.ci.confirm = true;
+    h.log.clear();
+    t.frame(h);
+    SH_CHECK(!t.notice_open() && has(h.log, "sound menu_cancel") && !has(h.log, "open page"));
+    h.ci = gf::ConfirmInput{};
+    h.log.clear();
+    t.frame(h);
+    SH_CHECK(has(h.log, "text START"));
+}
+
+SH_TEST(title_menu_update_offer_opens_the_page) {
+    gf::TitleMenu t = menu();
+    Host h;
+    t.frame(h);
+    h.offer = true;
+    t.frame(h);
+    h.ci = gf::ConfirmInput{};
+    h.ci.left = true;
+    t.frame(h);
+    SH_CHECK(t.notice_open() && t.notice_on_open());
+    h.ci = gf::ConfirmInput{};
+    h.ci.confirm = true;
+    t.frame(h);
+    SH_CHECK(!t.notice_open() && has(h.log, "open page"));
+    // Cancel is Later; the offer comes once.
+    h.ci = gf::ConfirmInput{};
+    t.frame(h);
+    SH_CHECK(!t.notice_open());
 }

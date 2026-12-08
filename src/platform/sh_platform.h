@@ -35,6 +35,9 @@ void Sh_ReleaseTouchPointer(void);
  * window is always the whole screen. Code that adapts controls or layout asks here instead of testing the platform. */
 int Sh_IsMobile(void);
 
+/* Opens `url` in the system's web browser; 1 when the system took it. */
+int Sh_OpenUrl(const char* url);
+
 #ifdef __cplusplus
 }
 #endif

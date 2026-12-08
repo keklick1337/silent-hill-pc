@@ -153,6 +153,13 @@
       "setting": "modding_tools",
       "values": [0, 1],
       "labels": ["Off", "On"]
+    },
+    {
+      "label": "Check_For_Updates",
+      "kind": "choice",
+      "setting": "check_updates",
+      "values": [0, 1],
+      "labels": ["Off", "On"]
     }
   ],
   "quick": {

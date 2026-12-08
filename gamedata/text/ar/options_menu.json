@@ -43,6 +43,8 @@
     "ui.options.debug_options.help": "أدوات التصحيح في قائمة الإيقاف المؤقت وعلى F10.",
     "ui.options.modding_tools": "أدوات التعديل (F2)",
     "ui.options.modding_tools.help": "F2 يفتح محرر الخرائط والعارض لصانعي التعديلات.",
+    "ui.options.check_updates": "التحقق من التحديثات",
+    "ui.options.check_updates.help": "عند البدء يسأل GitHub مرة واحدة عن إصدار أحدث ويعرض صفحته. لا يُرسل سوى إصدار اللعبة.",
     "ui.options.disable_dpad_movement": "تعطيل الحركة بالأسهم",
     "ui.options.disable_dpad_movement.help": "يحرر الأسهم لأفعال أخرى.",
     "ui.options.display": "العرض",

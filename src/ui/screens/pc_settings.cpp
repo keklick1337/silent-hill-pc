@@ -70,6 +70,7 @@ const IntSetting kInts[] = {
     {"aim_assist", &sh::config::settings().aimAssist, nullptr, false, Apply::None},
     {"tps_ots_aim", &sh::config::settings().tpsOtsAim, nullptr, false, Apply::None},
     {"modding_tools", &sh::config::settings().moddingTools, nullptr, false, Apply::None},
+    {"check_updates", &sh::config::settings().checkUpdates, nullptr, false, Apply::None},
     {"tps_camera_collision", &sh::config::settings().tpsCameraCollision, nullptr, false, Apply::None},
     {"low_health_glow", &sh::config::settings().lowHealthGlow, nullptr, false, Apply::None},
     {"crosshair", &sh::config::settings().crosshair, nullptr, false, Apply::None},

@@ -66,6 +66,7 @@
 #include "engine/runtime/game_hooks.h"
 #include "engine/script/sh_script.h"
 #include "engine/timing/vblank.h"
+#include "engine/update/update_check.h"
 #include "engine/version/engine_version.h"
 #include "engine/vfs/vfs_c.h"
 #include "i18n/localization.h"
@@ -865,6 +866,10 @@ int main(int argc, char* argv[]) {
     if (const std::optional<int> exit_code = quick_setup(args, config)) {
         return *exit_code;
     }
+    // A scripted run (the checks, the map scenarios) never asks GitHub: no network in tests, no offer in their menus.
+    if (args.command_file) {
+        sh::config::settings().checkUpdates = 0;
+    }
     g_fastBlockingLoads = sh::config::settings().cdFastLoad;
     sh::disc::drive_pacing().console_speed = sh::config::settings().cdConsolePace != 0;
     // --renderer overrides config.cfg for this run only; the Options row is then locked, and a restart keeps it.
@@ -922,6 +927,8 @@ int main(int argc, char* argv[]) {
     MainLoop();
 
     SH_LOG_DEBUG(GAME, "the main loop ended; shutting down");
+    // A request still under way is cancelled, not waited out (an exit() elsewhere does the same from its destructor).
+    sh::update::update_check().stop();
     sh::platform::shutdown();
     return 0;
 }

@@ -43,6 +43,8 @@
     "ui.options.debug_options.help": "ポーズメニューとF10でデバッグ機能を使います。",
     "ui.options.modding_tools": "MOD制作ツール (F2)",
     "ui.options.modding_tools.help": "F2でMOD制作者向けのマップエディタとビューアを開きます。",
+    "ui.options.check_updates": "アップデートを確認",
+    "ui.options.check_updates.help": "起動時に一度だけGitHubで新しいバージョンを確認し、そのページを案内します。送信するのはゲームのバージョンだけです。",
     "ui.options.disable_dpad_movement": "方向キー移動の無効化",
     "ui.options.disable_dpad_movement.help": "方向キーをほかの操作に使えるようにします。",
     "ui.options.display": "ディスプレイ",

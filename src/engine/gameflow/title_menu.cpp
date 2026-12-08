@@ -183,7 +183,7 @@ void TitleMenu::select_continue() {
 
 bool TitleMenu::request_pick(TitleEntryKind kind) {
     const int e = data_.find(kind);
-    if (state_ != State::Main || confirm_open_ || e < 0 || !shown(e)) {
+    if (state_ != State::Main || confirm_open_ || notice_open_ || e < 0 || !shown(e)) {
         return false;
     }
     pick_request_ = e;
@@ -247,9 +247,9 @@ void TitleMenu::frame(TitleHost& host) {
     host.poll_saves();
 
     // Every intro_every-th idle timeout plays the intro movie; the others boot the attract demo, which loads in the
-    // background while the menu is up. Not while the player answers the exit question.
-    const bool demo = host.attract_demos() && !confirm_open_ &&
-                      (host.demo_count() + 1) % data_.intro_every != 0;
+    // background while the menu is up. Not while the player answers the exit question or the update offer.
+    const bool demo =
+        host.attract_demos() && !confirm_open_ && !notice_open_ && (host.demo_count() + 1) % data_.intro_every != 0;
 
     if (host.state_step() == 0) {
         state_ = State::Start;
@@ -287,8 +287,8 @@ void TitleMenu::frame(TitleHost& host) {
     if (host.pad().held_any) {
         host.reset_idle();
     }
-    // Reading the exit question is not idling.
-    if (confirm_open_) {
+    // Reading the exit question or the update offer is not idling.
+    if (confirm_open_ || notice_open_) {
         host.reset_idle();
     }
     idle_timer(host, demo);
@@ -355,8 +355,18 @@ void TitleMenu::main_frame(TitleHost& host, bool demo) {
     }
     update_visible(host);
 
-    const bool confirm_active = confirm_open_;
-    if (confirm_active) {
+    // A newer release is offered once the menu is up, never over the exit question or a pick under way.
+    if (!confirm_open_ && !notice_open_ && skip_step_ == 0 && pick_request_ < 0 && host.take_update_offer()) {
+        notice_open_ = true;
+        notice_on_open_ = false;
+        host.play_sound(data_.sounds.open_confirm);
+        host.consume_pad();
+    }
+
+    const bool confirm_active = confirm_open_ || notice_open_;
+    if (notice_open_) {
+        notice_frame(host);
+    } else if (confirm_active) {
         confirm_frame(host);
         if (quit_) {
             return;
@@ -430,14 +440,20 @@ void TitleMenu::main_frame(TitleHost& host, bool demo) {
 }
 
 int TitleMenu::confirm_hover(const TitleHost& host, const TitleMouse& m) const {
+    const char* const answers[2] = {data_.confirm.answers[0].c_str(), data_.confirm.answers[1].c_str()};
+    return answer_hover(host, m, confirm_y(), answers, data_.confirm.answer_spread);
+}
+
+int TitleMenu::answer_hover(const TitleHost& host, const TitleMouse& m, int y, const char* const* answers,
+                            int spread) const {
     const int pitch = this->pitch();
-    const int top = confirm_y() + pitch - lead();
+    const int top = y + pitch - lead();
     if (!m.in_view || m.y < top || m.y >= top + pitch) {
         return -1;
     }
     for (int i = 0; i < 2; ++i) {
-        const char* label = data_.confirm.answers[i].c_str();
-        const int cx = data_.layout.column_x + (i == 0 ? -data_.confirm.answer_spread : data_.confirm.answer_spread);
+        const char* label = answers[i];
+        const int cx = data_.layout.column_x + (i == 0 ? -spread : spread);
         const int x = cx - half_width(host, label);
         const int w = host.text_width("[") + host.text_width(label) + host.text_width("]");
         if (m.x >= x && m.x < x + w) {
@@ -477,6 +493,51 @@ void TitleMenu::confirm_frame(TitleHost& host) {
                 return;
             }
             host.play_sound(data_.sounds.cancel);
+        }
+    }
+    host.consume_pad();
+}
+
+// The offer's answers are longer than Yes and No: they sit at least far enough apart not to touch.
+int TitleMenu::notice_spread(const TitleHost& host) const {
+    int spread = data_.confirm.answer_spread;
+    for (int i = 0; i < 2; ++i) {
+        spread = std::max(spread, half_width(host, host.update_answer(i)) + host.text_width("[") * 2);
+    }
+    return spread;
+}
+
+// As the exit question; it opens on Later, so a button pressed through it opens nothing.
+void TitleMenu::notice_frame(TitleHost& host) {
+    ConfirmInput in = host.confirm_input();
+    const char* const answers[2] = {host.update_answer(0), host.update_answer(1)};
+    const int hover = answer_hover(host, host.mouse(), confirm_y(), answers, notice_spread(host));
+    if (hover == 0 || hover == 1) {
+        if (in.mouse_moved || in.mouse_left) {
+            notice_on_open_ = hover == 0;
+        }
+        if (in.mouse_left) {
+            in.confirm = true;
+        }
+    }
+    if (in.mouse_right) {
+        in.cancel = true;
+    }
+    if (in.cancel) {
+        notice_open_ = false;
+        host.play_sound(data_.sounds.cancel);
+    } else {
+        if (in.left || in.right) {
+            notice_on_open_ = !notice_on_open_;
+        }
+        if (in.confirm) {
+            notice_open_ = false;
+            if (notice_on_open_) {
+                host.play_sound(data_.sounds.open_confirm);
+                host.open_update_page();
+            } else {
+                host.play_sound(data_.sounds.cancel);
+            }
         }
     }
     host.consume_pad();
@@ -745,7 +806,9 @@ void TitleMenu::draw(TitleHost& host) {
     }
     host.draw_background();
     if (state_ == State::Start || state_ == State::Main || state_ == State::LoadGame) {
-        if (confirm_open_) {
+        if (notice_open_) {
+            draw_notice(host);
+        } else if (confirm_open_) {
             draw_confirm(host);
         } else {
             draw_rows(host);
@@ -788,6 +851,26 @@ void TitleMenu::draw_confirm(TitleHost& host) const {
         const bool sel = i == 0 ? confirm_yes_ : !confirm_yes_;
         const char* label = data_.confirm.answers[i].c_str();
         const int cx = data_.layout.column_x + (i == 0 ? -data_.confirm.answer_spread : data_.confirm.answer_spread);
+        host.text_position(cx - half_width(host, label), y + pitch());
+        host.text(sel ? "[" : "_");
+        host.text(label);
+        if (sel) {
+            host.text("]");
+        }
+    }
+}
+
+void TitleMenu::draw_notice(TitleHost& host) const {
+    const int y = confirm_y();
+    const char* question = host.update_question();
+    host.text_white();
+    host.text_position(data_.layout.column_x - (host.text_width(question) >> 1), y);
+    host.text(question);
+    const int spread = notice_spread(host);
+    for (int i = 0; i < 2; ++i) {
+        const bool sel = i == 0 ? notice_on_open_ : !notice_on_open_;
+        const char* label = host.update_answer(i);
+        const int cx = data_.layout.column_x + (i == 0 ? -spread : spread);
         host.text_position(cx - half_width(host, label), y + pitch());
         host.text(sel ? "[" : "_");
         host.text(label);

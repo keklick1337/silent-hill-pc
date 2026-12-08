@@ -96,6 +96,8 @@ Most settings are in the in-game *Options* screens. All of them, with explanatio
 
 Languages: *Options > Language* on the title screen, or `language = <code>` in `config.cfg` (`auto`, the default, is English): `ar de en es fr it ja ko pl pt ru tr zh zh-Hant`. Letters come from the game's own font and the glyph sheets in `gamedata/font/`; a character it lacks is drawn from a bundled or system font. A mod can add a language or replace any line.
 
+Updates: *Options > Interface > Check for Updates* (`check_updates`, on by default) asks GitHub once per start, when the title screen first shows, for the latest release, sending only the game's version; when it is newer, the title offers to open its page in the browser. Without a network nothing is shown, only a line in the log.
+
 ### Renderers
 
 The renderer is chosen in *Options > Graphics* (the change applies after a restart) or with `renderer` in `config.cfg`; `--renderer` on the command line overrides it for one run. If Vulkan cannot start, the game falls back to SDL3 GPU and then to OpenGL.
