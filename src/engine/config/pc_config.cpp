@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "engine/config/pc_config.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -41,6 +42,9 @@ using sh::config::Kind;
 using sh::config::Setting;
 
 std::string s_path = "config.cfg";
+// What the retired AI-upscaled presets added to their preset: textures x2, models by tessellation.
+constexpr int kRetiredPresetTextureUpscale = 2;
+constexpr int kRetiredPresetModelUpscaling = 1;
 sh::config::Settings s_defaults;
 bool s_defaults_taken = false;
 
@@ -116,7 +120,7 @@ void run_custom(const Setting& s, const char* value) {
             break;
         }
         case Hook::GraphicsPreset: {
-            const int preset = RenderPreset_FromName(value);
+            const int preset = RenderPreset_FromNameUpscaled(value, nullptr);
             if (preset >= 0) sh::config::settings().graphicsPreset = preset;
             break;
         }
@@ -522,10 +526,17 @@ void sh::config::load(const char* path) {
     // The preset is the default of the render-quality keys: applied before the lines, which still win, and to the
     // defaults, since a reset to defaults means the preset.
     int named = 0;
-    const int preset = RenderPreset_Scan(f, &named);
+    int upscaled = 0;
+    const int preset = RenderPreset_Scan(f, &named, &upscaled);
     s_preset_named = named != 0;
     RenderPreset_Apply(preset, &sh::config::settings());
     RenderPreset_Apply(preset, &s_defaults);
+    // A retired AI-upscaled preset (ultra_upscaled, ultra_rtx_upscaled): its preset with both upscalings on, which
+    // lines of their own in the file still override; written back below so they stay when the preset changes.
+    if (upscaled != 0) {
+        sh::config::settings().textureUpscale = kRetiredPresetTextureUpscale;
+        sh::config::settings().modelUpscaling = kRetiredPresetModelUpscaling;
+    }
     if (!f) {
         SH_LOG_INFO(CONFIG, "%s not found, using defaults (%dx%d, fullscreen=%d, map=%s)", path,
                     sh::config::settings().windowWidth, sh::config::settings().windowHeight,
@@ -540,6 +551,18 @@ void sh::config::load(const char* path) {
     std::fclose(f);
 
     settle_combined_keys();
+    if (upscaled != 0) {
+        static constexpr const char* kModelNames[] = {"off", "tessellation", "mesh_shaders"};
+        const int model = std::clamp(sh::config::settings().modelUpscaling, 0, 2);
+        const std::string texture = std::to_string(sh::config::settings().textureUpscale);
+        const char* keys[] = {"graphics_preset", "texture_upscale", "model_upscaling"};
+        const char* values[] = {RenderPreset_Name(preset), texture.c_str(), kModelNames[model]};
+        sh::config::save_values(keys, values, 3);
+        SH_LOG_INFO(CONFIG,
+                    "graphics_preset: the AI-upscaled presets are retired; now %s with texture_upscale = %s and "
+                    "model_upscaling = %s",
+                    values[0], values[1], values[2]);
+    }
     if (sh::config::settings().configVersion < sh::config::kConfigVersion) {
         migrate(sh::config::settings().configVersion);
     } else {

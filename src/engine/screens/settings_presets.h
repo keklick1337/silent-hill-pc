@@ -33,11 +33,9 @@ enum Preset : int {
     kEnhanced = 1,
     kHigh = 2,
     kUltra = 3,
-    kUltraUpscaled = 4,
-    kUltraRtx = 5,
-    kUltraRtxUpscaled = 6,
-    kMobile = 7,  // offered on phones and tablets only
-    kPresetCount = 8
+    kUltraRtx = 4,
+    kMobile = 5,  // offered on phones and tablets only
+    kPresetCount = 6
 };
 
 std::span<const KeyValue> flashlight_style(int style);
@@ -55,9 +53,8 @@ std::string_view value_name(std::string_view key, int value);
 // The Flashlight and Lighting look that goes with a graphics preset.
 int style_for_preset(int preset);
 
-// The presets that switch on ray tracing, and those with the experimental model and texture upscaling.
+// The presets that switch on ray tracing.
 bool preset_traces_rays(int preset);
-bool preset_upscales(int preset);
 
 // True when every key of the table has its value (floats within 0.005).
 bool matches(std::span<const KeyValue> table, const Getter& current);

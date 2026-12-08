@@ -8,6 +8,7 @@
     "ui.menu.advanced.help": "Autres réglages, que la plupart ne changent jamais.",
     "ui.menu.off": "Non",
     "ui.menu.on": "Oui",
-    "ui.pause.debug_options": "OPTIONS DE DÉBOGAGE"
+    "ui.pause.debug_options": "OPTIONS DE DÉBOGAGE",
+    "ui.menu.back": "Retour"
   }
 }

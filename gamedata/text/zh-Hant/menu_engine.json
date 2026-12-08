@@ -8,6 +8,7 @@
     "ui.menu.advanced.help": "其他設定：大多數玩家無需更改。",
     "ui.menu.off": "關",
     "ui.menu.on": "開",
-    "ui.pause.debug_options": "除錯選項"
+    "ui.pause.debug_options": "除錯選項",
+    "ui.menu.back": "返回"
   }
 }

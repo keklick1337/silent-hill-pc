@@ -116,20 +116,20 @@ SH_TEST(settings_presets_preset_match)
     SH_CHECK(pr::style_for_preset(pr::kHigh) == pr::kModern);
     SH_CHECK(pr::style_for_preset(pr::kUltra) == pr::kModern);
     SH_CHECK(pr::style_for_preset(pr::kUltraRtx) == pr::kModern);
-    SH_CHECK(pr::style_for_preset(pr::kUltraRtxUpscaled) == pr::kModern);
-    SH_CHECK(!pr::preset_traces_rays(pr::kUltra) && !pr::preset_traces_rays(pr::kUltraUpscaled));
-    SH_CHECK(pr::preset_traces_rays(pr::kUltraRtx) && pr::preset_traces_rays(pr::kUltraRtxUpscaled));
-    SH_CHECK(!pr::preset_upscales(pr::kUltra) && !pr::preset_upscales(pr::kUltraRtx));
-    SH_CHECK(pr::preset_upscales(pr::kUltraUpscaled) && pr::preset_upscales(pr::kUltraRtxUpscaled));
-    SH_CHECK(!pr::preset_traces_rays(pr::kCustom) && !pr::preset_upscales(pr::kCustom));
-    SH_CHECK(pr::preset_keys().size() == 40);
+    SH_CHECK(!pr::preset_traces_rays(pr::kUltra) && pr::preset_traces_rays(pr::kUltraRtx));
+    SH_CHECK(!pr::preset_traces_rays(pr::kCustom));
+    SH_CHECK(pr::preset_keys().size() == 38);
     // Every feature of RENDER.md section 14 is a preset key, so its own row turns the preset row Custom.
     for (std::string_view key : {"render_scale", "shadow_resolution", "shadow_filter", "msaa", "texture_filter", "hdr_frame",
-                                 "bloom", "upscaler", "map_lights", "volumetric_fog", "model_upscaling",
-                                 "texture_upscale", "ray_tracing", "rt_lights", "bullet_decals", "water_reflections"}) {
+                                 "bloom", "upscaler", "map_lights", "volumetric_fog", "ray_tracing", "rt_lights",
+                                 "bullet_decals", "water_reflections"}) {
         bool found = false;
         for (std::string_view k : pr::preset_keys()) found = found || k == key;
         SH_CHECK(found);
+    }
+    // The AI upscalings are the player's own settings: no preset sets them, and they never make the preset Custom.
+    for (std::string_view key : {"model_upscaling", "texture_upscale"}) {
+        for (std::string_view k : pr::preset_keys()) SH_CHECK(k != key);
     }
     SH_CHECK(pr::value_name("load_screen_trail", 0) == "off");
     SH_CHECK(pr::value_name("load_screen_trail", 1) == "original");
@@ -145,15 +145,13 @@ SH_TEST(settings_presets_preset_match)
     SH_CHECK(pr::detect_preset(preset_value, current) == pr::kEnhanced);
     odd = "msaa";
     SH_CHECK(pr::detect_preset(preset_value, current) == pr::kCustom);
-    // Every key at the value 6 is the ultra_rtx_upscaled preset, the last choice: stepping on wraps to original.
-    const pr::Getter all6 = [](std::string_view) { return 6.0f; };
-    SH_CHECK(pr::detect_preset(preset_value, all6) == pr::kUltraRtxUpscaled);
+    // Every key at the value 5 is the mobile preset, the last choice (the menu offers it on phones only): stepping on
+    // wraps to original.
+    const pr::Getter all5 = [](std::string_view) { return 5.0f; };
+    SH_CHECK(pr::detect_preset(preset_value, all5) == pr::kMobile);
     SH_CHECK(pr::step_choice(pr::kHigh, pr::kPresetCount, 1) == pr::kUltra);
-    SH_CHECK(pr::step_choice(pr::kUltra, pr::kPresetCount, 1) == pr::kUltraUpscaled);
-    SH_CHECK(pr::step_choice(pr::kUltraUpscaled, pr::kPresetCount, 1) == pr::kUltraRtx);
-    SH_CHECK(pr::step_choice(pr::kUltraRtx, pr::kPresetCount, 1) == pr::kUltraRtxUpscaled);
-    // The mobile preset is the last choice (the menu offers it on phones only): stepping on wraps to original.
-    SH_CHECK(pr::step_choice(pr::kUltraRtxUpscaled, pr::kPresetCount, 1) == pr::kMobile);
+    SH_CHECK(pr::step_choice(pr::kUltra, pr::kPresetCount, 1) == pr::kUltraRtx);
+    SH_CHECK(pr::step_choice(pr::kUltraRtx, pr::kPresetCount, 1) == pr::kMobile);
     SH_CHECK(pr::step_choice(pr::kMobile, pr::kPresetCount, 1) == pr::kOriginal);
     SH_CHECK(pr::step_choice(pr::kCustom, pr::kPresetCount, -1) == pr::kMobile);
 }

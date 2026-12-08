@@ -2746,12 +2746,20 @@
       "description": "Menu scripts: closes the open menu."
     },
     "sh.menu.define": {
-      "signature": "sh.menu.define{ id, title, rows[, on_open, on_update, leave_confirm, on_leave] }",
-      "description": "Menu scripts: describes a menu; a second define with the same id replaces it. on_update runs every frame while the menu is the current one."
+      "signature": "sh.menu.define{ id, title, rows[, background, tabs, buttons, dialog, dense, on_open, on_update, leave_confirm, on_leave] }",
+      "description": "Menu scripts: describes a menu; a second define with the same id replaces it. on_update runs every frame while the menu is the current one. background: \"black\", \"none\", a picture's path, or a table { image = path | movie = name, frame | time, align, offset_x, offset_y, scale, crop = { l, t, r, b }, fade, fade_y, brightness } that places the picture with a fade to black at its sides; without it the menu is drawn over the screen it opened on. tabs = { { id, label, menu, visible_if }, ... } is a tab bar at the top (shoulder buttons, Q / E, a tap), buttons = { row, ... } a bar of buttons at the bottom (a row with back = true is Back), dialog = true draws the page as a box over its background, dense = true draws a table's rows at a smaller even size so many fit (modding guide, scripting.md)."
     },
     "sh.menu.focus": {
       "signature": "sh.menu.focus(menu_id, row_id)",
       "description": "Menu scripts: brings the row row_id of the menu menu_id to the top of the window once that menu is the current one, and selects the first row from there that can be selected (a page that defined itself again shows its new start)."
+    },
+    "sh.menu.enter": {
+      "signature": "sh.menu.enter(id)",
+      "description": "Menu scripts: from a row's function, goes into the page id over the current one (Back returns); it happens after the function returns."
+    },
+    "sh.menu.back": {
+      "signature": "sh.menu.back()",
+      "description": "Menu scripts: from a row's function, leaves the current page as Back does, after the function returns."
     },
     "sh.menu.is_open": {
       "signature": "sh.menu.is_open() -> bool",
@@ -2776,6 +2784,10 @@
     "sh.menu.run": {
       "signature": "sh.menu.run(name) -> bool",
       "description": "Menu scripts: runs the engine's menu action `name`; false when there is none."
+    },
+    "sh.menu.set_background": {
+      "signature": "sh.menu.set_background(id, background) -> bool",
+      "description": "Menu scripts: gives the menu id another background (the values of sh.menu.define's background: \"black\", \"none\", a picture's path or a placing table with an image or a movie frame); false when there is no such menu."
     },
     "sh.menu.value": {
       "signature": "sh.menu.value(name, get[, set])",

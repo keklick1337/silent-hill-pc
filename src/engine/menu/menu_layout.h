@@ -77,11 +77,14 @@ struct Span {
 };
 Span visible_span(int width, float wide);
 
+// The byte offsets inside a word where a line may break: text written without spaces (Chinese, Japanese).
+using WordBreaks = std::function<std::vector<std::size_t>(std::string_view word)>;
+
 // Word-wraps `text` into lines no wider than `max_w`, breaking at spaces and at '_' (the game font's
-// space); the break is dropped at a line end. A word wider than `max_w` keeps a line of its own (the
-// caller pans it). An empty text gives no lines.
-std::vector<std::string> wrap_words(std::string_view text, int max_w,
-                                    const std::function<int(std::string_view)>& width);
+// space); the break is dropped at a line end. A word wider than `max_w` is broken where `breaks` allows,
+// else keeps a line of its own (the caller pans it). An empty text gives no lines.
+std::vector<std::string> wrap_words(std::string_view text, int max_w, const std::function<int(std::string_view)>& width,
+                                    const WordBreaks& breaks = {});
 
 // Where a help of `lines` lines at `line_pitch` goes: a single line stays at help_y, more lines grow up
 // from help_bottom, and the row window gives up the rows (and its scroll arrow) that would overlap.
@@ -121,6 +124,13 @@ struct ColumnLayout {
 // which comes and goes as the player changes things) shrinks alone, so the page's text does not jump. A row
 // too long to sit beside any column even at min_scale does not size the page either: it shrinks alone.
 ColumnLayout options_columns(const ColumnInput& in);
+
+// The column of a page whose text has one size (in.max_scale): every value whole at the column when the values
+// allow it (a value wider than half the row pans and does not move the column), the column right of every label that
+// fits beside it, never
+// left of min_value_x when there is room; a label longer than the room left of the column goes on over more lines
+// (the view wraps it), so it does not push the column. `fits` is false when a value is wider than its room.
+ColumnLayout fixed_columns(const ColumnInput& in);
 
 // One row of that page: its value starts at the column whatever its label or value. A row whose label runs
 // into the column or whose value runs past the right edge takes a smaller size of its own, down to

@@ -22,8 +22,12 @@ void Pc_DebugMenu_Request(void);
 /* Opens a menu as the player-facing screen. 1 when it was opened or will open on the next pause tick,
  * 0 when there is no such menu or the game is not in a state that can host one. */
 int  Pc_DebugMenu_OpenById(const char* id);
+/* Opens the menu `id` over the open one, as its submenu row would (Back returns); 0 when nothing is open. */
+int  Pc_DebugMenu_Enter(const char* id);
 void Pc_DebugMenu_Close(void);
 int  Pc_DebugMenu_IsOpen(void);
+/* 1 while the open menu draws its own background (MenuDef::background): the screen under it need not be drawn. */
+int  Pc_DebugMenu_HasBackground(void);
 
 /* One tick while open: input, then the draw (the primitives go into this frame). */
 void Pc_DebugMenu_Update(void);

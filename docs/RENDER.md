@@ -346,7 +346,7 @@ Keys marked `(preset)` in `assets/config.cfg` are commented out and follow the p
 | Key | Values | What |
 | --- | --- | --- |
 | `renderer` | `gl`, `vulkan`, `sdlgpu` | RHI backend (2.2); not written in the shipped `config.cfg`; Options > Graphics > Renderer, applies at the next start |
-| `graphics_preset` | `original`, `enhanced` (default), `high`, `ultra`, `ultra_upscaled`, `ultra_rtx`, `ultra_rtx_upscaled`, `mobile` (default on Android), `custom` | 7.2 |
+| `graphics_preset` | `original`, `enhanced` (default), `high`, `ultra`, `ultra_rtx`, `mobile` (default on Android), `custom`; the retired `ultra_upscaled` and `ultra_rtx_upscaled` read as `ultra` and `ultra_rtx` with both AI upscalings on | 7.2 |
 | `width`, `height`, `fullscreen` | 0 window, 1 exclusive, 2 borderless | window size; a window later stretched or maximised by the window manager is drawn at its own size and shape. Borderless draws the scene at `height` rows and takes the width from the desktop shape (1920x1080 on a 3:2 desktop gives 1620x1080), so the picture is not stretched and menus lay out for the visible shape |
 | `render_scale` | 0.25…2.0 | scene target size relative to the window; above the window it is downscaled linearly (supersampling; the target is at most 5120×2880 pixels by area and the device texture limit, `cap_supersampled_size`); preset key (`ultra` = 2.0); changes live (Options > Graphics > Render Scale, 50…200 %: `Renderer::begin_frame` recreates the target); ignored with `native_resolution` |
 | `native_resolution` | 0/1 | the game's own resolution: 320×224 in game, 640×448 on the Konami screens, 320×448 in menus; 4:3 output through `scaling`; widescreen has no effect; PC menu panels stay at window resolution |
@@ -374,8 +374,8 @@ Keys marked `(preset)` in `assets/config.cfg` are commented out and follow the p
 | `shadow_filter` | 0 / 1 / 2 | soft flashlight shadow quality: blocker search + penumbra filter samples 6 + 8 / 12 + 20 (default) / 16 + 32 (7.9; for effect primitives PCF 2×2 / 3×3 / 5×5), and the sun shadow map's taps (6 at 0, else 12, 7.14); only penumbra smoothness changes, not shadow position or density; preset key (`ultra` = 2); console `set shadow_filter`; passed to the shader as `u_prog.w = 1 + shadow_filter` (0 — no shadows) |
 | `water_reflections` | `0` / `1` | the characters mirrored faintly under the water's surface (6.7); preset key (`enhanced` and above = 1, `original` and `mobile` = 0) |
 | `water_glints`, `water_pattern_size` | −1…2; −5…5 | the dashes of light on the console's water (Fewer, Default, More, Most) and the size of its moving picture in steps of 15 %, both 0 = `gamedata/effects/water.json` as it is (6.7); not preset keys; Options > Graphics |
-| `model_upscaling` | `off` / `tessellation` / `mesh_shaders` | experimental: rounder silhouettes of characters, world objects and the map's curved surfaces (7.11); `renderer = vulkan` only; preset key (`ultra_upscaled`, `ultra_rtx_upscaled` = `tessellation`); a mesh a mod supplies is never upscaled; Options > Graphics > Models and Textures (experimental) > Model Upscaling; console `set model_upscaling` |
-| `texture_upscale` | 0 / 2 / 4 | experimental AI texture upscaling (section 12); preset key (`ultra_upscaled`, `ultra_rtx_upscaled` = 2); more than 2 is not recommended (4 tends to look smeared, the row's help says so); a mod's picture is never upscaled; Options > Graphics > Models and Textures (experimental) > AI Texture Upscaling |
+| `model_upscaling` | `off` / `tessellation` / `mesh_shaders` | experimental: rounder silhouettes of characters, world objects and the map's curved surfaces (7.11); `renderer = vulkan` only; no preset sets it; a mesh a mod supplies is never upscaled; Options > Graphics > Textures and Upscaling > Model Upscaling; console `set model_upscaling` |
+| `texture_upscale` | 0 / 2 / 4 | experimental AI texture upscaling (section 12); no preset sets it; more than 2 is not recommended (4 tends to look smeared, the row's help says so); a mod's picture is never upscaled; Options > Graphics > Textures and Upscaling > AI Texture Upscaling, with a warning in red under it while it is on |
 | `post_process`, `post_process_intensity` | 0–8; 0…1 | 0 off, 1 CRT, 2 scanlines, 3 vignette, 4 color grade, 5 film grain, 6 sharpen, 7 PSX retro, 8 cinematic; Options > Graphics, console `set post_process` |
 | `grain_size`, `grain_strength` | 1…8; 0…4 | the grain of the film grain and cinematic filters: its cells in pixels of a 1080-line picture (default 2; `post_plan.cpp` scales them by the post target's lines / 1080, at least one pixel, so a setting looks alike at 1080p, 1440p and 4K and at any render scale) and its amplitude against the filter's own (default 1.5); the grain still changes every frame. Options > Graphics, shown with those two filters: Grain Size Fine / Small / Medium / Large / Coarse = 1 / 1.5 / 2 / 3 / 4, Grain Strength Low / Medium / High / Very High = 0.5 / 1 / 1.5 / 2; not preset keys |
 | `tonemap`, `tonemap_intensity` | 0–3 | Reinhard, ACES, Filmic; console `set tonemap`. The frame is RGBA8 and the operators see clipped values (Reinhard maps white to 0.5, Filmic lifts 0.1 to 0.38), so no preset enables it |
@@ -398,43 +398,41 @@ Retired keys (`src/engine/config/retired_keys.cpp`) in a user's old `config.cfg`
 
 The preset is written into the config before the file is parsed (`RenderPreset_Scan`, `RenderPreset_Apply`; table in `src/render/settings/render_preset.cpp`), so a table key written in the file overrides the preset only for itself. The same preset becomes the snapshot of defaults for "reset" in the menu. Choosing a preset in the menu (Options > Graphics > Quality Preset) comments out the preset keys in the file and sets Options > Lighting to Classic (`original`) or Modern first, then the preset's own keys over it (so `mobile` keeps deband off and reads back as `mobile`, which picking it from the row's list needs). No table key changes logic, timing, fog distance or frame composition.
 
-Above `enhanced` (the default, unchanged) each step adds the next most visible feature (section 14): `high` the HDR frame with the soft tonemapper and a faint bloom, TAA, ambient occlusion and the map lights; `ultra` every other feature without ray tracing at its best; `ultra_rtx` ray tracing with all its effects (no other preset but `ultra_rtx_upscaled` has it). `ultra_upscaled` and `ultra_rtx_upscaled` (menu: "Ultra+AI", "Ultra RTX+AI", the help line marks them experimental) are the same two with the experimental model and texture upscaling, which not every player likes, so the plain ones leave it off. Every feature keeps its own row, and the preset row reads Custom once one differs. The features of the native Vulkan renderer are written by every preset alike; under GL and SDL3 GPU they do nothing (their rows are hidden, the preset row's help says so), and a GPU without ray tracing skips the `rt_*` keys (the menu steps over both Ultra RTX presets there). MSAA and TAA never meet: the native backend has no multisampled targets, so `msaa` serves GL and SDL3 GPU, `upscaler` the native backend. Both upscalings are experimental: their Options group is "Models and Textures (experimental)" and their help says so. The two `_upscaled` presets take `texture_upscale` x2, not x4: x4 tends to look smeared, so the row's help does not recommend it. They take `model_upscaling` = `tessellation`, not `mesh_shaders`: both draw the same surface (they differ only in the inner triangulation, 7.11), the map's curved surfaces go through the tessellation stages in either mode, and far more GPUs have tessellation than `VK_EXT_mesh_shader`, so the preset reads the same everywhere. While texture upscaling runs the preset row and the AI Texture Upscaling row show the progress (without the `sh-upscale` tool beside the game the originals stay).
+Above `enhanced` (the default, unchanged) each step adds the next most visible feature (section 14): `high` the HDR frame with the soft tonemapper and a faint bloom, TAA, ambient occlusion and the map lights; `ultra` every other feature without ray tracing at its best; `ultra_rtx` ray tracing with all its effects (no other preset has it). Every feature keeps its own row, and the preset row reads Custom once one differs. The features of the native Vulkan renderer are written by every preset alike; under GL and SDL3 GPU they do nothing (their rows are hidden, the preset row's help says so), and a GPU without ray tracing skips the `rt_*` keys (the menu steps over Ultra RTX there). MSAA and TAA never meet: the native backend has no multisampled targets, so `msaa` serves GL and SDL3 GPU, `upscaler` the native backend. The two AI upscalings (`texture_upscale`, `model_upscaling`) are no part of any preset: they are experimental, not every player likes them, and they stay as the player set them whatever preset is chosen (rows in Textures and Upscaling; while texture upscaling is on a red line under its row says that textures may break and how long the first conversion takes). The presets `ultra_upscaled` and `ultra_rtx_upscaled` (menu: "Ultra+AI", "Ultra RTX+AI") were retired: a `config.cfg` that names one reads as `ultra` or `ultra_rtx` with `texture_upscale` = 2 and `model_upscaling` = `tessellation`, what they took, and the file is rewritten so (`src/engine/config/pc_config.cpp`). x2 and not x4: x4 tends to look smeared, so the row's help does not recommend it; `tessellation` and not `mesh_shaders`: both draw the same surface (7.11) and far more GPUs have tessellation. While texture upscaling runs the AI Texture Upscaling row shows the progress (without the `sh-upscale` tool beside the game the originals stay).
 
-| Key | original | enhanced | high | ultra | ultra_upscaled | ultra_rtx | ultra_rtx_upscaled | mobile | custom (value in code) |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `native_resolution` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| `scaling` | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
-| `render_scale` | 1.0 | 1.0 | 1.0 | 2.0 | 2.0 | 2.0 | 2.0 | from the screen | 1.0 |
-| `dithering` | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
-| `deband` | 0 | 1 | 1 | 1 | 1 | 1 | 1 | 0 | 0 |
-| `texture_filter` | 0 | 2 | 5 | 6 | 6 | 6 | 6 | 2 | 0 |
-| `msaa` | 0 | 4 | 4 | 8 | 8 | 8 | 8 | 0 | 0 |
-| `flashlight_mode` | 0 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 0 |
-| `shadows` | 0 | 0 | 1 | 1 | 1 | 1 | 1 | 1 | 1 (as the mode says) |
-| `shadow_resolution` | 1024 | 1024 | 1024 | 4096 | 4096 | 4096 | 4096 | 512 | 1024 |
-| `shadow_filter` | 1 | 1 | 1 | 2 | 2 | 2 | 2 | 0 | 1 |
-| `soft_highlights` | 0 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 0 |
-| `soft_fog` | 0 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 0 |
-| `post_process` / `post_process_intensity` | 0 / 1.0 | 0 / 1.0 | 5 / 0.35 | 5 / 0.35 | 5 / 0.35 | 5 / 0.35 | 5 / 0.35 | 0 / 1.0 | 0 / 1.0 |
-| `tonemap` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| `use_pgxp`, `smooth_models` | 0 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 1 |
-| `foliage_edge` | 0 | 1 | 1 | 2 | 2 | 2 | 2 | 1 | 0 |
-| `load_screen_trail` | original | smooth | smooth | smooth | smooth | smooth | smooth | smooth | smooth |
-| `hdr_frame` | 0 | 0 | 1 | 1 | 1 | 1 | 1 | 0 | 0 |
-| `hdr_tonemap` | 0 | 0 | 1 (soft) | 1 (soft) | 1 (soft) | 1 (soft) | 1 (soft) | 0 | 0 |
-| `bloom` | 0 | 0 | 0.3 | 0.3 | 0.3 | 0.3 | 0.3 | 0 | 0 |
-| `upscaler` | 0 | 0 | 1 (TAA) | 1 (TAA) | 1 (TAA) | 1 (TAA) | 1 (TAA) | 0 | 0 |
-| `ambient_occlusion` | 0 | 0 | 1 | 1 | 1 | 1 | 1 | 0 | 0 |
-| `map_lights` | 0 | 0 | 1 | 1 | 1 | 1 | 1 | 0 | 0 |
-| `sun_shadows` | 0 | 0 | 0 | 1 | 1 | 1 | 1 | 0 | 0 |
-| `volumetric_fog`, `god_rays` | 0 | 0 | 0 | 1 | 1 | 1 | 1 | 0 | 0 |
-| `particle_shadows` | 0 | 0 | 0 | 1 | 1 | 1 | 1 | 0 | 0 |
-| `extra_lights` | 0 | 0 | 0 | 1 | 1 | 1 | 1 | 0 | 0 |
-| `bullet_decals` | 0 | 1 | 1 | 1 | 1 | 1 | 1 | 1 | 0 |
-| `water_reflections` | 0 | 1 | 1 | 1 | 1 | 1 | 1 | 0 | 0 |
-| `model_upscaling` | off | off | off | off | tessellation | off | tessellation | off | off |
-| `texture_upscale` | 0 | 0 | 0 | 0 | 2 | 0 | 2 | 0 | 0 |
-| `ray_tracing`, `rt_shadows`, `rt_reflections`, `rt_gi`, `rt_lights` | 0 | 0 | 0 | 0 | 0 | 1 | 1 | 0 | 0 |
+| Key | original | enhanced | high | ultra | ultra_rtx | mobile | custom (value in code) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `native_resolution` | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `scaling` | 2 | 2 | 2 | 2 | 2 | 2 | 2 |
+| `render_scale` | 1.0 | 1.0 | 1.0 | 2.0 | 2.0 | from the screen | 1.0 |
+| `dithering` | 1 | 0 | 0 | 0 | 0 | 0 | 1 |
+| `deband` | 0 | 1 | 1 | 1 | 1 | 0 | 0 |
+| `texture_filter` | 0 | 2 | 5 | 6 | 6 | 2 | 0 |
+| `msaa` | 0 | 4 | 4 | 8 | 8 | 0 | 0 |
+| `flashlight_mode` | 0 | 1 | 1 | 1 | 1 | 1 | 0 |
+| `shadows` | 0 | 0 | 1 | 1 | 1 | 1 | 1 (as the mode says) |
+| `shadow_resolution` | 1024 | 1024 | 1024 | 4096 | 4096 | 512 | 1024 |
+| `shadow_filter` | 1 | 1 | 1 | 2 | 2 | 0 | 1 |
+| `soft_highlights` | 0 | 1 | 1 | 1 | 1 | 1 | 0 |
+| `soft_fog` | 0 | 1 | 1 | 1 | 1 | 1 | 0 |
+| `post_process` / `post_process_intensity` | 0 / 1.0 | 0 / 1.0 | 5 / 0.35 | 5 / 0.35 | 5 / 0.35 | 0 / 1.0 | 0 / 1.0 |
+| `tonemap` | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `use_pgxp`, `smooth_models` | 0 | 1 | 1 | 1 | 1 | 1 | 1 |
+| `foliage_edge` | 0 | 1 | 1 | 2 | 2 | 1 | 0 |
+| `load_screen_trail` | original | smooth | smooth | smooth | smooth | smooth | smooth |
+| `hdr_frame` | 0 | 0 | 1 | 1 | 1 | 0 | 0 |
+| `hdr_tonemap` | 0 | 0 | 1 (soft) | 1 (soft) | 1 (soft) | 0 | 0 |
+| `bloom` | 0 | 0 | 0.3 | 0.3 | 0.3 | 0 | 0 |
+| `upscaler` | 0 | 0 | 1 (TAA) | 1 (TAA) | 1 (TAA) | 0 | 0 |
+| `ambient_occlusion` | 0 | 0 | 1 | 1 | 1 | 0 | 0 |
+| `map_lights` | 0 | 0 | 1 | 1 | 1 | 0 | 0 |
+| `sun_shadows` | 0 | 0 | 0 | 1 | 1 | 0 | 0 |
+| `volumetric_fog`, `god_rays` | 0 | 0 | 0 | 1 | 1 | 0 | 0 |
+| `particle_shadows` | 0 | 0 | 0 | 1 | 1 | 0 | 0 |
+| `extra_lights` | 0 | 0 | 0 | 1 | 1 | 0 | 0 |
+| `bullet_decals` | 0 | 1 | 1 | 1 | 1 | 1 | 0 |
+| `water_reflections` | 0 | 1 | 1 | 1 | 1 | 0 | 0 |
+| `ray_tracing`, `rt_shadows`, `rt_reflections`, `rt_gi`, `rt_lights` | 0 | 0 | 0 | 0 | 1 | 0 | 0 |
 
 `mobile` is the default on phones and tablets (Android) and is offered in Options there only: `enhanced` without MSAA, deband and the water's reflection pass, the flashlight's shadow at a 512 map with the 2x2 filter, and none of the frame effects. On a desktop `mobile` keeps a scale of 0.75.
 
@@ -549,7 +547,7 @@ Native Vulkan only (`Caps::floatTargets`); under GL and SDL3 GPU the Options row
 
 ### 7.11 Model upscaling (`model_upscaling`)
 
-**Experimental** (the Options group and the row's help say so). Characters, enemies, world objects (props, items in the world, the held item) and the curved surfaces of the map (barrels, pipes, pillars, pots, terrain) drawn as PN triangles (curved point-normal triangles), cut finer the larger they are on screen (section 13). Native Vulkan only (2.2a); `off` (the default) draws the plain path unchanged, and under GL or SDL3 GPU the Options row is locked with the reason. Flat walls and floors of the map stay exactly flat (below). Item previews of the inventory and pickup screens are not upscaled. Nor is a mesh a mod supplies: a character glb (`convert/models/...`, also one a `character.json` patch points at), a library of world objects or an area file found in a mod (`ShVfs_FindModConverted`, `ShVfs_FindModDataFile`; `CellMesh::from_mod`, `gltf_chara` `Model::from_mod`) is drawn as the mod made it, since an HD model has its own shape and PN triangles would round it a second time ([modding/assets.md](modding/assets.md#character-models); `tests/render/scene_test.cpp`).
+**Experimental** (the row's help says so). Characters, enemies, world objects (props, items in the world, the held item) and the curved surfaces of the map (barrels, pipes, pillars, pots, terrain) drawn as PN triangles (curved point-normal triangles), cut finer the larger they are on screen (section 13). Native Vulkan only (2.2a); `off` (the default) draws the plain path unchanged, and under GL or SDL3 GPU the Options row is locked with the reason. Flat walls and floors of the map stay exactly flat (below). Item previews of the inventory and pickup screens are not upscaled. Nor is a mesh a mod supplies: a character glb (`convert/models/...`, also one a `character.json` patch points at), a library of world objects or an area file found in a mod (`ShVfs_FindModConverted`, `ShVfs_FindModDataFile`; `CellMesh::from_mod`, `gltf_chara` `Model::from_mod`) is drawn as the mod made it, since an HD model has its own shape and PN triangles would round it a second time ([modding/assets.md](modding/assets.md#character-models); `tests/render/scene_test.cpp`).
 
 - **Files**: `src/render/scene/model_upscale.{h,cpp}` (welding, patch normals, levels, the GPU side `ModelUpscaler`), `src/render/scene/shaders/scene_pn.glsl` (the surface), `scene_pn.tesc` / `scene_pn.tese` (tessellation), `scene_pn.task` / `scene_pn.mesh` with `scene_pn_data.glsl` (mesh shaders). The later stages include `scene.vert` as a library (`SH_SCENE_LIB`, generated as `scene_lib.glsl` without its `#version` line), so light and projection are one code.
 - **Patch normals.** Vertices are welded where they are the same point of the model: characters by their skin influences (`gltf_chara.cpp`, so the weld holds in every pose), world objects by position. The patch normal of a position is the mean of the file's normals there (characters, turned by the dominant bone each frame) or of the faces around it (world objects: their file normals are set for the PS1 light, not for the shape). A position is a **crease** where the file's normals split or where a face around it turns more than 40° from that mean; an edge between two creases stays straight, so hard edges and box-like props stay hard. Every edge depends only on its two corners, and the evaluation adds an edge's terms in an order both triangles share: no cracks.
@@ -663,7 +661,7 @@ Native Vulkan only, standard KHR extensions (`VK_KHR_acceleration_structure`, `V
 
 ## 12. Texture upscaling at import
 
-**Experimental**, off by default (`texture_upscale` 0/2/4; Options > Graphics; the `_upscaled` presets take x2). Textures are upscaled by Real-ESRGAN (`realesrgan-x4plus`) on ncnn's Vulkan compute, in the background, never per frame; the original textures return with the option off. The output is derived from the disc and lives only in the player's `gamedata/cache`.
+**Experimental**, off by default (`texture_upscale` 0/2/4; Options > Graphics > Textures and Upscaling; no preset sets it). Textures are upscaled by Real-ESRGAN (`realesrgan-x4plus`) on ncnn's Vulkan compute, in the background, never per frame; the original textures return with the option off. The output is derived from the disc and lives only in the player's `gamedata/cache`.
 
 - **Tool**: `tools/sh-upscale`, its own executable beside the game (the game does not link ncnn). Built when CMake finds ncnn in `SH_UPSCALE_NCNN_PREFIX` (`tools/ncnn/build.sh` builds ncnn and fetches the model, pinned by tag, commit and SHA-256; the dependency scripts of [BUILDING.md](BUILDING.md) call it); the model is copied beside the tool (`upscale-models/`). On Windows `sh-upscale.exe` opens the Vulkan loader at run time.
 - **Input**: the PNGs the import writes (`convert/textures/**/*.png`, palette variants as their own files); fonts, `.subtract`/`.add` layers and `TEST/` are skipped. Tiles are sized by the device's memory budget (`--tile`), the colour of transparent texels is bled from their solid neighbours first; the alpha is scaled nearest, so the three alpha classes and the cut-out edges stay exactly the original's. x2 is the x4 result averaged down; no side above 2048. x4 tends to look smeared, which is why the presets take x2.
@@ -675,7 +673,7 @@ Native Vulkan only, standard KHR extensions (`VK_KHR_acceleration_structure`, `V
 
 ## 13. Tessellation and mesh shaders
 
-One setting, **Model upscaling: Off / Tessellation / Mesh shaders** (`model_upscaling`, experimental, off by default; the `_upscaled` presets take Tessellation). Both paths give the same shape (PN triangles, 7.11); the choice is about speed on the player's GPU. Tessellation uses the core `tessellationShader` feature; mesh shaders need `VK_EXT_mesh_shader` and are skipped by the Options row (with the reason in its help) where it is missing, falling back to tessellation. The game has no height maps, so there is no displacement: tessellation only rounds silhouettes. UVs, skinning, vertex colours, transparency classes and collision are untouched; the ray-tracing structures keep the plain triangles; a mesh a mod supplies is never upscaled. GPU time of both paths is in the profiler overlay (`upscale tess`, `upscale mesh`, `upscale map`).
+One setting, **Model upscaling: Off / Tessellation / Mesh shaders** (`model_upscaling`, experimental, off by default; no preset sets it). Both paths give the same shape (PN triangles, 7.11); the choice is about speed on the player's GPU. Tessellation uses the core `tessellationShader` feature; mesh shaders need `VK_EXT_mesh_shader` and are skipped by the Options row (with the reason in its help) where it is missing, falling back to tessellation. The game has no height maps, so there is no displacement: tessellation only rounds silhouettes. UVs, skinning, vertex colours, transparency classes and collision are untouched; the ray-tracing structures keep the plain triangles; a mesh a mod supplies is never upscaled. GPU time of both paths is in the profiler overlay (`upscale tess`, `upscale mesh`, `upscale map`).
 
 - **Limitations**: the inventory and pickup previews are not upscaled.
 

@@ -97,6 +97,21 @@ SH_TEST(menu_layout_wrap_words) {
     }
 }
 
+SH_TEST(menu_layout_wrap_words_breaks_inside_words) {
+    // Text written without spaces breaks where the caller allows; a word that fits stays whole.
+    const WordBreaks every_byte = [](std::string_view word) {
+        std::vector<std::size_t> at;
+        for (std::size_t i = 1; i < word.size(); ++i) at.push_back(i);
+        return at;
+    };
+    auto lines = wrap_words("abcdefghijkl mn", 30, six_px, every_byte);
+    SH_CHECK(lines.size() == 3 && lines[0] == "abcde" && lines[1] == "fghij" && lines[2] == "kl mn");
+    lines = wrap_words("ab cd", 30, six_px, every_byte);
+    SH_CHECK(lines.size() == 1 && lines[0] == "ab cd");
+    lines = wrap_words("abcdefgh", 30, six_px, [](std::string_view) { return std::vector<std::size_t>{}; });
+    SH_CHECK(lines.size() == 1 && lines[0] == "abcdefgh");
+}
+
 SH_TEST(menu_layout_help_grows_upward) {
     Metrics m;
     m.rows_y = 42;
@@ -240,4 +255,35 @@ SH_TEST(menu_layout_page_size_kept_for_the_visit) {
     SH_CHECK(kept.scale == shrunk.scale && all_whole(in, kept));
     in.max_scale = 4096;  // a new visit starts at full size
     SH_CHECK(options_columns(in).scale == 4096);
+}
+
+SH_TEST(menu_layout_fixed_columns_keep_one_size) {
+    ColumnInput in = page_4x3();
+    in.min_scale = 4096;  // the view's: no row is drawn smaller
+    in.rows = {{60, 30, false}, {50, 20, false}};
+    ColumnLayout c = fixed_columns(in);  // short texts: the retail column
+    SH_CHECK(c.fits && c.scale == 4096 && c.value_x == 168);
+
+    in.rows = {{120, 30, false}, {60, 30, false}};  // a longer label moves the column right of it
+    c = fixed_columns(in);
+    SH_CHECK(c.fits && c.value_x == 64 + 120 + 20);
+
+    // A label too long to sit beside the values does not push the column: it wraps left of it.
+    in.rows = {{230, 0, true}, {60, 30, false}};
+    c = fixed_columns(in);
+    SH_CHECK(c.fits && c.scale == 4096 && c.value_x == 168);
+    SH_CHECK(c.value_x + 54 <= in.right && place_row(in, c, in.rows[0]).scale == 4096);
+    SH_CHECK(place_row(in, c, in.rows[0]).label_max == c.value_x - 20 - 64);
+
+    // A label that cannot sit beside the widest value wraps at the retail column.
+    in.rows = {{150, 100, false}, {40, 20, false}};
+    c = fixed_columns(in);
+    SH_CHECK(c.fits && c.value_x == 168 && place_row(in, c, in.rows[0]).label_max == 168 - 20 - 64);
+    // A value wider than half the row (a device's name) pans and leaves the column where the others put it.
+    in.rows = {{60, 200, false}, {100, 30, false}};
+    c = fixed_columns(in);
+    SH_CHECK(!c.fits && c.value_x == 64 + 100 + 20);
+
+    in.rows = {{60, 0, false}};  // no values: the column is the right edge
+    SH_CHECK(fixed_columns(in).value_x == 304);
 }

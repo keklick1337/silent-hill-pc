@@ -233,7 +233,7 @@ bool kind_from(const std::string& s, RowKind& k) {
     } kinds[] = {{"action", RowKind::Action},   {"toggle", RowKind::Toggle},   {"slider", RowKind::Slider},
                  {"number", RowKind::Number},   {"choice", RowKind::Choice},   {"dropdown", RowKind::Dropdown},
                  {"submenu", RowKind::Submenu}, {"setting", RowKind::Setting}, {"info", RowKind::Info},
-                 {"header", RowKind::Header}};
+                 {"header", RowKind::Header},   {"text", RowKind::Text}};
     for (const auto& e : kinds) {
         if (s == e.name) {
             k = e.kind;
@@ -389,6 +389,48 @@ bool parse_row(lua_State* L, int t, RowDef& row, std::string& err) {
     if (Fn f = field_fn(L, t, "set", wrong)) row.set = value_setter(f);
     if (Fn f = field_fn(L, t, "activate", wrong)) row.activate = action_fn(f);
     if (Fn f = field_fn(L, t, "list", wrong)) row.list = list_fn(f);
+    if (Fn f = field_fn(L, t, "on_edit", wrong)) {
+        const std::function<void(const Value&)> set = value_setter(f);
+        row.on_edit = [set](const std::string& line) { set(Value{line}); };
+    }
+    // A table row's columns clicked: on_cell(column), 0 the label's, i the cell i - 1.
+    if (Fn f = field_fn(L, t, "on_cell", wrong)) {
+        const std::function<void(const Value&)> call = value_setter(f);
+        row.on_cell = [call](int column) { call(Value{static_cast<std::int64_t>(column)}); };
+    }
+    // A text row: max_length (characters), secret (shown as dots), placeholder (shown while it is empty).
+    if (double n = 0; field_number(L, t, "max_length", n)) row.max_length = static_cast<int>(n);
+    lua_getfield(L, t, "secret");
+    row.secret = lua_toboolean(L, -1) != 0;
+    lua_pop(L, 1);
+    field_text(L, t, "placeholder", row.placeholder);
+    // A table row: cells (texts) and cell_widths (numbers), in the same order.
+    lua_getfield(L, t, "cells");
+    if (lua_type(L, -1) == LUA_TTABLE) {
+        const lua_Integer n = luaL_len(L, -1);
+        for (lua_Integer i = 1; i <= n; ++i) {
+            lua_rawgeti(L, -1, i);
+            std::string cell;
+            if (!scalar_text(L, -1, cell)) wrong = true;
+            row.cells.push_back(std::move(cell));
+            lua_pop(L, 1);
+        }
+    } else if (lua_type(L, -1) != LUA_TNIL) {
+        wrong = true;
+    }
+    lua_pop(L, 1);
+    lua_getfield(L, t, "cell_widths");
+    if (lua_type(L, -1) == LUA_TTABLE) {
+        const lua_Integer n = luaL_len(L, -1);
+        for (lua_Integer i = 1; i <= n; ++i) {
+            lua_rawgeti(L, -1, i);
+            row.cell_widths.push_back(lua_isnumber(L, -1) ? static_cast<int>(lua_tonumber(L, -1)) : 40);
+            lua_pop(L, 1);
+        }
+    }
+    lua_pop(L, 1);
+    if (double n = 0; field_number(L, t, "cells_before", n)) row.cells_before = static_cast<int>(n);
+    if (!row.cells.empty()) row.cut = sh::menu::Cut::End;
 
     lua_getfield(L, t, "step");  // a number steps a slider, a function steps a setting
     if (lua_type(L, -1) == LUA_TNUMBER) {
@@ -498,6 +540,9 @@ bool parse_row(lua_State* L, int t, RowDef& row, std::string& err) {
     lua_getfield(L, t, "advanced");
     row.advanced = lua_toboolean(L, -1) != 0;
     lua_pop(L, 1);
+    lua_getfield(L, t, "back");
+    row.back = lua_toboolean(L, -1) != 0;
+    lua_pop(L, 1);
     if (!cond_ok) {
         err = "row '" + row.id + "': visible_if needs { key = \"...\", any = {...} / none = {...} / is = v }";
         return false;
@@ -528,6 +573,134 @@ bool parse_rows(lua_State* L, int t, std::vector<RowDef>& rows, std::string& err
     return true;
 }
 
+// A background: "black", "none" (the screen under the menu), a picture's path, or a table { image = path | movie =
+// file, time, frame, align, offset_x, offset_y, scale, fade, fade_y, brightness, crop }. Nil: the page under's.
+bool parse_background(lua_State* L, int t, sh::menu::Background& bg, std::string& err) {
+    using sh::menu::Background;
+    t = lua_absindex(L, t);
+    if (lua_type(L, t) == LUA_TNIL || lua_type(L, t) == LUA_TNONE) return true;
+    if (lua_type(L, t) == LUA_TSTRING) {
+        const std::string v = lua_tostring(L, t);
+        if (v == "black") {
+            bg.kind = Background::Kind::Black;
+        } else if (v == "none") {
+            bg.kind = Background::Kind::None;
+        } else if (!v.empty()) {
+            bg.kind = Background::Kind::Image;
+            bg.image = v;
+        }
+        return true;
+    }
+    if (lua_type(L, t) != LUA_TTABLE) {
+        err = "background must be \"black\", \"none\", a picture's path or a table";
+        return false;
+    }
+    std::string image, movie, align;
+    field_text(L, t, "image", image);
+    field_text(L, t, "movie", movie);
+    if (!image.empty() == !movie.empty()) {
+        err = "background: give one of image and movie";
+        return false;
+    }
+    bg.kind = image.empty() ? Background::Kind::Movie : Background::Kind::Image;
+    bg.image = image;
+    bg.movie = movie;
+    field_number(L, t, "time", bg.time);
+    if (double f = 0; field_number(L, t, "frame", f)) bg.frame = std::max(0, static_cast<int>(f));
+    if (field_text(L, t, "align", align)) {
+        if (align == "left") {
+            bg.align = Background::Align::Left;
+        } else if (align == "right") {
+            bg.align = Background::Align::Right;
+        } else if (align == "centre" || align == "center") {
+            bg.align = Background::Align::Centre;
+        } else {
+            err = "background: align must be \"left\", \"centre\" or \"right\"";
+            return false;
+        }
+    }
+    field_number(L, t, "offset_x", bg.offset_x);
+    field_number(L, t, "offset_y", bg.offset_y);
+    field_number(L, t, "scale", bg.scale);
+    field_number(L, t, "fade", bg.fade);
+    field_number(L, t, "fade_y", bg.fade_y);
+    field_number(L, t, "brightness", bg.brightness);
+    lua_getfield(L, t, "crop");
+    if (lua_type(L, -1) == LUA_TTABLE) {
+        for (int i = 0; i < 4; ++i) {
+            lua_rawgeti(L, -1, i + 1);
+            if (lua_isnumber(L, -1)) bg.crop[i] = std::clamp(lua_tonumber(L, -1), 0.0, 1.0);
+            lua_pop(L, 1);
+        }
+    }
+    lua_pop(L, 1);
+    if (bg.crop[2] <= bg.crop[0] || bg.crop[3] <= bg.crop[1]) {
+        err = "background: crop is { left, top, right, bottom } with left < right and top < bottom";
+        return false;
+    }
+    bg.scale = std::clamp(bg.scale, 0.05, 8.0);
+    bg.fade = std::clamp(bg.fade, 0.0, 0.5);
+    bg.fade_y = std::clamp(bg.fade_y, 0.0, 0.5);
+    bg.brightness = std::clamp(bg.brightness, 0.0, 1.0);
+    bg.time = std::max(0.0, bg.time);
+    return true;
+}
+
+// tabs = { { id =, label =, menu =, visible_if = }, ... }
+bool parse_tabs(lua_State* L, int t, std::vector<sh::menu::TabDef>& tabs, std::string& err) {
+    t = lua_absindex(L, t);
+    if (lua_type(L, t) == LUA_TNIL) return true;
+    if (lua_type(L, t) != LUA_TTABLE) {
+        err = "tabs must be a list";
+        return false;
+    }
+    const lua_Unsigned n = lua_rawlen(L, t);
+    for (lua_Unsigned i = 1; i <= n; ++i) {
+        lua_rawgeti(L, t, static_cast<lua_Integer>(i));
+        sh::menu::TabDef tab;
+        bool ok = lua_type(L, -1) == LUA_TTABLE;
+        if (ok) {
+            field_text(L, -1, "id", tab.id);
+            field_text(L, -1, "label", tab.label);
+            field_text(L, -1, "menu", tab.menu);
+            lua_getfield(L, -1, "visible_if");
+            ok = parse_visible_if(L, -1, tab.visible_if);
+            lua_pop(L, 1);
+            ok = ok && !tab.menu.empty();
+        }
+        lua_pop(L, 1);
+        if (!ok) {
+            err = "tabs: each tab needs { label = ..., menu = ... }";
+            return false;
+        }
+        tabs.push_back(std::move(tab));
+    }
+    return true;
+}
+
+// The parts of a page that sh.menu.define and sh.menu.add_page share besides rows and hooks.
+bool parse_page(lua_State* L, int t, MenuDef& def, std::string& err) {
+    lua_getfield(L, t, "background");
+    bool ok = parse_background(L, -1, def.background, err);
+    lua_pop(L, 1);
+    if (!ok) return false;
+    lua_getfield(L, t, "tabs");
+    ok = parse_tabs(L, -1, def.tabs, err);
+    lua_pop(L, 1);
+    if (!ok) return false;
+    lua_getfield(L, t, "buttons");
+    ok = parse_rows(L, -1, def.buttons, err);
+    lua_pop(L, 1);
+    if (!ok) return false;
+    lua_getfield(L, t, "dialog");
+    def.dialog = lua_toboolean(L, -1) != 0;
+    lua_pop(L, 1);
+    lua_getfield(L, t, "dense");
+    def.dense = lua_toboolean(L, -1) != 0;
+    lua_pop(L, 1);
+    return true;
+}
+
 // Raises `msg` after the caller's C++ objects are gone (longjmp-safe).
 int raise(lua_State* L, const char* msg) { return luaL_error(L, "%s", msg); }
 
@@ -551,6 +724,7 @@ int l_define(lua_State* L) {
             lua_getfield(L, 1, "rows");
             parse_rows(L, -1, def.rows, err);
             lua_pop(L, 1);
+            if (err.empty()) parse_page(L, 1, def, err);
         }
         if (err.empty() && !menu_hooks(L, 1, def)) {
             err = "sh.menu.define: on_open, on_update, leave_confirm and on_leave must be functions";
@@ -608,6 +782,7 @@ int l_add_page(lua_State* L) {
             lua_getfield(L, 1, "rows");
             parse_rows(L, -1, page.rows, err);
             lua_pop(L, 1);
+            if (err.empty()) parse_page(L, 1, page, err);
         }
         if (err.empty() && !menu_hooks(L, 1, page)) {
             err = "sh.menu.add_page: on_open, on_update, leave_confirm and on_leave must be functions";
@@ -651,6 +826,29 @@ int l_native_visible(lua_State* L) {
 int l_run(lua_State* L) {
     const char* name = lua_tostring(L, 1);
     lua_pushboolean(L, name != nullptr && state_of(L)->registry->run_action(name) ? 1 : 0);
+    return 1;
+}
+
+// sh.menu.set_background(id, background): what is drawn under a defined page from now on (nil: as the page under it).
+int l_set_background(lua_State* L) {
+    char msg[256] = {0};
+    if (lua_type(L, 1) != LUA_TSTRING) {
+        return raise(L, "sh.menu.set_background(id, background) expects a page id");
+    }
+    bool found = false;
+    {
+        std::string err;
+        sh::menu::Background bg;
+        if (parse_background(L, 2, bg, err)) {
+            found = state_of(L)->registry->set_background(lua_tostring(L, 1), bg);
+        } else {
+            copy_msg(msg, "sh.menu.set_background: " + err);
+        }
+    }
+    if (msg[0]) {
+        return raise(L, msg);
+    }
+    lua_pushboolean(L, found ? 1 : 0);
     return 1;
 }
 
@@ -710,6 +908,19 @@ int l_close(lua_State*) {
     return 0;
 }
 
+int l_enter(lua_State* L) {
+    auto& hooks = sh::menu::host();
+    const char* id = luaL_checkstring(L, 1);
+    lua_pushboolean(L, hooks.enter && hooks.enter(id) ? 1 : 0);
+    return 1;
+}
+
+int l_back(lua_State*) {
+    auto& hooks = sh::menu::host();
+    if (hooks.back) hooks.back();
+    return 0;
+}
+
 int l_is_open(lua_State* L) {
     auto& hooks = sh::menu::host();
     lua_pushboolean(L, hooks.is_open && hooks.is_open() ? 1 : 0);
@@ -752,7 +963,8 @@ void open_sandbox(lua_State* L) {
                                         {"open", l_open},     {"close", l_close},             {"is_open", l_is_open},
                                         {"after_load", l_after_load}, {"page_count", l_page_count},
                                         {"native_visible", l_native_visible}, {"run", l_run},
-                                        {"focus", l_focus},
+                                        {"focus", l_focus},   {"enter", l_enter},             {"back", l_back},
+                                        {"set_background", l_set_background},
                                         {nullptr, nullptr}};
     lua_newtable(L);  // sh
     lua_pushcfunction(L, l_log);

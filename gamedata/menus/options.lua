@@ -5,7 +5,9 @@
 -- Texts: gamedata/text/<lang>/options_menu.json. Every setting appears on exactly one page (a phone or tablet shows
 -- a few on another page: the rows marked `mobile = true` stand in for those marked `mobile = false`).
 -- A phone or tablet shows the settings most players change; every other row is marked `advanced` and shows there on
--- the page's Advanced page, which the engine links at the page's end (docs/modding/scripting.md).
+-- the page's Advanced page, which the engine links at the page's end (docs/modding/scripting.md). The Graphics page
+-- has tabs of its own instead, the same on every platform, and with its tab bar, buttons and picture it is drawn in
+-- the newer look of those pieces.
 -- A mod adds a page with sh.menu.add_page{ parent = "options", ... }: it is linked
 -- from Mod Options (mods.lua), a root row that shows once a mod has a page;
 -- rows whose id starts with "tail." stay last.
@@ -67,22 +69,6 @@ local function advanced(row)
     return row
 end
 
--- A phone or tablet draws at the size of its screen: it has no window, resolution or aspect to choose (the render
--- scale on the Graphics page is its size control), so it has no Display page; its other rows are on Graphics there.
-sh.menu.define{
-    id = "options.display",
-    title = "ui.options.display",
-    rows = {
-        setting("resolution_aspect"),
-        setting("resolution"),
-        setting("fullscreen"),
-        setting("vsync"),
-        setting("fps_cap"),
-        setting("widescreen_mode"),
-        action("brightness", "options.brightness"),
-    },
-}
-
 -- A caption over a group of rows; it hides itself while no row of its group is shown.
 local function header(key)
     return { kind = "header", id = "group." .. key, label = "ui.options.group." .. key }
@@ -104,133 +90,215 @@ local per_pixel_beam = { key = "flashlight_mode", none = { 0 } }
 -- The screen filters with film grain: 5 Film Grain, 8 Cinematic (post.frag).
 local film_grain = { key = "post_process", any = { 5, 8 } }
 
--- Renderer first, the preset second (it stands for most rows below: settings_presets.cpp, RENDER.md 7.2), then
--- every feature on its own row in groups, so a player can mix them; the preset reads Custom once they differ.
-local renderer_pending_at_open = false
-
-sh.menu.define{
-    id = "options.graphics",
-    title = "ui.options.graphics",
-    rows = {
-        -- The renderer is chosen at start: a change waits for a restart, offered by the row below it.
-        advanced(setting("renderer")),
-        {
-            kind = "action",
-            id = "restart",
-            label = "ui.options.restart",
-            help = "ui.options.restart.help",
-            native = "options.restart",
-            confirm = "ui.options.restart.confirm",
-        },
-        setting("graphics_preset"),
-
-        header("display"),
-        -- A phone presents with the display's own rhythm (FIFO at the rate fps_cap asks of the display).
-        desktop(vulkan(setting("present_mode"))),
-        advanced(vulkan(setting("frames_in_flight"))),
-        advanced(vulkan(setting("present_wait"))),
-        -- HDR10 output shows while the HDR frame (Effects) is in effect, its levels while the output is.
-        advanced(vulkan(setting("hdr_output"))),
-        advanced(vulkan(setting("hdr_paper_white"))),
-        advanced(vulkan(setting("hdr_peak"))),
-        -- The Display page's rows a phone or tablet has (it has no Display page).
-        advanced(phone(setting("widescreen_mode"))),
-        advanced(phone(action("brightness", "options.brightness"))),
-        advanced(setting("load_screen_trail")),
-
-        header("image_quality"),
-        setting("render_scale"),
-        phone(setting("fps_cap")),
-        advanced(vulkan(setting("upscaler"))),
-        advanced(vulkan(setting("upscale_quality"))),
-        advanced(vulkan(setting("upscale_sharpness"))),
-        advanced(setting("texture_filter")),
-        -- The native Vulkan backend has no multisampled targets; TAA is its anti-aliasing.
-        advanced(only(setting("msaa"), { key = "renderer", none = { "vulkan" } })),
-        advanced(setting("use_pgxp")),
-
-        header("lighting"),
-        phone(setting("flashlight_style")),
-        advanced({
-            kind = "submenu",
-            id = "flashlight_lighting",
-            label = "ui.options.flashlight_lighting",
-            help = "ui.options.flashlight_lighting.help",
-            submenu = "options.lighting",
-        }),
-        only(setting("shadow_quality"), per_pixel_beam),
-        advanced(only(setting("shadow_filter"), per_pixel_beam)),
-        vulkan(setting("map_lights")),
-        vulkan(setting("sun_shadows")),
-        advanced(vulkan(setting("particle_shadows"))),
-        setting("extra_lights"),
-
-        -- KHR ray tracing; the effects show while the master row is on. A phone or tablet has none: the trace alone
-        -- took 38 ms a frame on a 2024 flagship (render_preset.cpp switches the keys off there).
-        header("ray_tracing"),
-        desktop(vulkan(setting("ray_tracing"))),
-        desktop(vulkan(setting("rt_shadows"), { key = "ray_tracing" })),
-        desktop(vulkan(setting("rt_reflections"), { key = "ray_tracing" })),
-        desktop(vulkan(setting("rt_gi"), { key = "ray_tracing" })),
-        desktop(vulkan(setting("rt_lights"), { key = "ray_tracing" })),
-
-        -- The AI upscalers are a desktop's: a phone or tablet has neither (src/engine/app/texture_upscale.cpp).
-        header("models_textures"),
-        desktop(vulkan(setting("model_upscaling"))),
-        desktop(setting("texture_upscale")),
-
-        header("effects"),
-        -- The rows after the HDR frame show while it is in effect.
-        advanced(vulkan(setting("hdr_frame"))),
-        advanced(vulkan(setting("hdr_tonemap"))),
-        advanced(vulkan(setting("bloom"))),
-        advanced(vulkan(setting("ambient_occlusion"))),
-        advanced(vulkan(setting("ao_strength"))),
-        advanced(vulkan(setting("volumetric_fog"))),
-        advanced(vulkan(setting("fog_scatter"))),
-        advanced(vulkan(setting("god_rays"))),
-        setting("fog_strength"),
-        -- The characters mirrored under the sewer water's surface, and the look of the surface itself: how many dashes
-        -- of light show through it and how large its moving picture is.
-        advanced(setting("water_reflections")),
-        advanced(setting("water_glints")),
-        advanced(setting("water_pattern_size")),
-        advanced(setting("post_process")),
-        -- The grain's size and strength, for the two screen filters that have grain (Film Grain, Cinematic).
-        advanced(only(setting("grain_size"), film_grain)),
-        advanced(only(setting("grain_strength"), film_grain)),
-        advanced(setting("bullet_decals")),
-        advanced(setting("persistent_remains")),
-    },
-    -- Leaving after a change of the renderer offers the restart, as the Mods screen does; a choice that was
-    -- already pending when the page opened is not asked about again.
-    on_open = function()
-        renderer_pending_at_open = sh.menu.native_visible("options.restart")
-    end,
-    leave_confirm = function()
-        if not renderer_pending_at_open and sh.menu.native_visible("options.restart") then
+-- Leaving a page after a change of the renderer offers the restart, as the Mods screen does; a choice that was
+-- already pending when the page opened (or came back from one of its groups) is not asked about again.
+local function offers_restart(def)
+    local pending_at_open = false
+    def.on_open = function()
+        pending_at_open = sh.menu.native_visible("options.restart")
+    end
+    def.leave_confirm = function()
+        if not pending_at_open and sh.menu.native_visible("options.restart") then
             return "ui.options.restart.confirm"
         end
-    end,
-    on_leave = function(yes)
+    end
+    def.on_leave = function(yes)
         if yes then
             sh.menu.run("options.restart")
         end
-    end,
+    end
+    return def
+end
+
+-- The renderer is chosen at start: a change waits for a restart, offered by this row (shown while one is due).
+local function restart_row()
+    return {
+        kind = "action",
+        id = "restart",
+        label = "ui.options.restart",
+        help = "ui.options.restart.help",
+        native = "options.restart",
+        confirm = "ui.options.restart.confirm",
+    }
+end
+
+-- The Graphics page: one tab per group of settings, so a player can mix the features; General holds the preset (it
+-- stands for most rows of the other tabs: settings_presets.cpp, RENDER.md 7.2) and the picture's size and pace, and
+-- the preset reads Custom once they differ. A tab shows only the rows the platform has (a phone or tablet draws at the
+-- size of its screen, with no window, resolution or AI upscalers, and traces no rays: render_preset.cpp).
+-- Harry, from the intro movie, on the right of the window, fading into the black (sh.menu.define's background).
+local BACKGROUND = {
+    movie = "C1_20670", frame = 926, align = "right", crop = { 0.42, 0.0, 1.0, 1.0 },
+    fade = 0.35, fade_y = 0.12, brightness = 0.55,
 }
 
--- Classic is the original look, Modern the soft one the default preset ships. The beam's shadow rows are on the
--- Graphics page (Lighting and shadows), and so is the Flashlight row on a phone or tablet.
-sh.menu.define{
-    id = "options.lighting",
-    title = "ui.options.lighting",
-    rows = {
-        desktop(setting("flashlight_style")),
-        setting("flashlight_intensity"),
-        setting("flashlight_size"),
-        setting("lighting_style"),
+-- The bar under every tab: Back leaves Graphics, Apply restarts the game for the settings that wait for a restart
+-- (the renderer) and is dimmed while none does.
+local BUTTONS = {
+    { id = "back", label = "ui.menu.back", help = "ui.options.back.help", back = true },
+    {
+        id = "apply", label = "ui.options.apply", help = "ui.options.apply.help", native = "options.restart",
+        confirm = "ui.options.restart.confirm",
+        enabled = function() return sh.menu.native_visible("options.restart") end,
     },
 }
+
+local function gfx_tab(key, ...)
+    local t = { id = key, label = "ui.options.gfx." .. key, menu = "options.graphics." .. key }
+    if select("#", ...) > 0 then
+        t.visible_if = { ... }
+    end
+    return t
+end
+
+-- Six tabs, so their labels read at the rows' size: the groups that belong together share one, each under its caption.
+local TABS = {
+    { id = "general", label = "ui.options.general", menu = "options.graphics" },
+    gfx_tab("lighting"),
+    gfx_tab("atmosphere"),
+    gfx_tab("textures"),
+    gfx_tab("ray_tracing", on_vulkan, { key = "mobile", none = { 1 } }),
+    gfx_tab("expert"),
+}
+
+-- The rows of each group; the tabs' pages are made of them below.
+local GROUP = {}
+
+local function define_group(key, rows)
+    GROUP[key] = rows
+end
+
+-- A group's caption and rows, added to a tab's page.
+local function with_group(rows, key)
+    rows[#rows + 1] = { kind = "header", id = "group." .. key, label = "ui.options.gfx." .. key }
+    for _, r in ipairs(GROUP[key]) do
+        rows[#rows + 1] = r
+    end
+    return rows
+end
+
+local function define_tab(key, rows, more)
+    local def = { id = "options.graphics." .. key, title = "ui.options.gfx." .. key, rows = rows, buttons = BUTTONS }
+    for k, v in pairs(more or {}) do
+        def[k] = v
+    end
+    sh.menu.define(def)
+end
+
+define_group("screen", {
+    desktop(setting("resolution_aspect")),
+    desktop(setting("vsync")),
+    -- A phone presents with the display's own rhythm (FIFO at the rate fps_cap asks of the display).
+    desktop(vulkan(setting("present_mode"))),
+    setting("widescreen_mode"),
+    action("brightness", "options.brightness"),
+    -- HDR10 output shows while the HDR frame (Post-processing) is in effect, its levels while the output is.
+    vulkan(setting("hdr_output")),
+    vulkan(setting("hdr_paper_white")),
+    vulkan(setting("hdr_peak")),
+})
+
+-- Classic is the original look of the beam and the light on Harry, Modern the soft one the default preset ships.
+define_group("lighting", {
+    setting("flashlight_style"),
+    setting("flashlight_intensity"),
+    setting("flashlight_size"),
+    setting("lighting_style"),
+    only(setting("shadow_quality"), per_pixel_beam),
+    only(setting("shadow_filter"), per_pixel_beam),
+    vulkan(setting("map_lights")),
+    vulkan(setting("sun_shadows")),
+    vulkan(setting("particle_shadows")),
+    setting("extra_lights"),
+})
+
+define_group("fog", {
+    setting("fog_strength"),
+    vulkan(setting("volumetric_fog")),
+    vulkan(setting("fog_scatter")),
+    vulkan(setting("god_rays")),
+})
+
+-- The AI upscalers are a desktop's: a phone or tablet has neither (src/engine/app/texture_upscale.cpp). AI Upscaling is
+-- no part of a preset: it stays as the player set it, and while it is on a warning in red says what it costs.
+define_group("textures", {
+    vulkan(setting("upscaler")),
+    vulkan(setting("upscale_quality")),
+    vulkan(setting("upscale_sharpness")),
+    -- The native Vulkan backend has no multisampled targets; TAA is its anti-aliasing.
+    only(setting("msaa"), { key = "renderer", none = { "vulkan" } }),
+    setting("texture_filter"),
+    desktop(vulkan(setting("model_upscaling"))),
+    desktop(setting("texture_upscale")),
+    desktop(only({
+        kind = "info", id = "texture_upscale.warning", small = true, cut = "wrap", value_tone = "warning",
+        label = "ui.options.texture_upscale.warning",
+    }, { key = "texture_upscale", none = { 0 } })),
+})
+
+-- KHR ray tracing; the effects show while the master row is on. A phone or tablet has none: the trace alone took
+-- 38 ms a frame on a 2024 flagship (render_preset.cpp switches the keys off there).
+define_group("ray_tracing", {
+    desktop(vulkan(setting("ray_tracing"))),
+    desktop(vulkan(setting("rt_shadows"), { key = "ray_tracing" })),
+    desktop(vulkan(setting("rt_reflections"), { key = "ray_tracing" })),
+    desktop(vulkan(setting("rt_gi"), { key = "ray_tracing" })),
+    desktop(vulkan(setting("rt_lights"), { key = "ray_tracing" })),
+})
+
+define_group("post", {
+    -- The rows after the HDR frame show while it is in effect.
+    vulkan(setting("hdr_frame")),
+    vulkan(setting("hdr_tonemap")),
+    vulkan(setting("bloom")),
+    vulkan(setting("ambient_occlusion")),
+    vulkan(setting("ao_strength")),
+    setting("post_process"),
+    -- The grain's size and strength, for the two screen filters that have grain (Film Grain, Cinematic).
+    only(setting("grain_size"), film_grain),
+    only(setting("grain_strength"), film_grain),
+})
+
+-- The characters mirrored under the sewer water's surface and the look of the surface itself (how many dashes of
+-- light show through it and how large its moving picture is), and what stays where it fell.
+define_group("details", {
+    setting("water_reflections"),
+    setting("water_glints"),
+    setting("water_pattern_size"),
+    setting("bullet_decals"),
+    setting("persistent_remains"),
+})
+
+define_group("expert", {
+    setting("renderer"),
+    restart_row(),
+    vulkan(setting("frames_in_flight")),
+    vulkan(setting("present_wait")),
+    setting("use_pgxp"),
+    setting("load_screen_trail"),
+})
+
+define_tab("lighting", GROUP.lighting)
+define_tab("atmosphere", with_group(with_group({}, "fog"), "post"))
+define_tab("textures", GROUP.textures)
+define_tab("ray_tracing", GROUP.ray_tracing)
+define_tab("expert", with_group(with_group({}, "details"), "expert"), offers_restart({}))
+
+sh.menu.define(offers_restart({
+    id = "options.graphics",
+    title = "ui.options.graphics",
+    tabs = TABS,
+    buttons = BUTTONS,
+    background = BACKGROUND,
+    rows = with_group({
+        restart_row(),
+        setting("graphics_preset"),
+        desktop(setting("resolution")),
+        desktop(setting("fullscreen")),
+        setting("render_scale"),
+        setting("fps_cap"),
+    }, "screen"),
+}))
 
 sh.menu.define{
     id = "options.audio",
@@ -394,7 +462,6 @@ sh.menu.define{
     title = "ui.options.title",
     rows = {
         action("exit", "options.exit"),
-        desktop(page("display")),
         page("graphics"),
         page("audio"),
         page("controls"),

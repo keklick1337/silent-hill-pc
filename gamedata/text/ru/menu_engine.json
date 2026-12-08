@@ -8,6 +8,7 @@
     "ui.menu.advanced.help": "Остальные настройки: те, что редко меняют.",
     "ui.menu.off": "Выкл",
     "ui.menu.on": "Вкл",
-    "ui.pause.debug_options": "ОТЛАДКА"
+    "ui.pause.debug_options": "ОТЛАДКА",
+    "ui.menu.back": "Назад"
   }
 }

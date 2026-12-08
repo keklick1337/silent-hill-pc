@@ -294,6 +294,8 @@ sh::menu::MenuInput tree_input()
     mi.pointer_moved = in.pointer_moved != 0;
     mi.click = in.click != 0;
     mi.right_click = in.right_click != 0;
+    mi.tab_prev = in.tab_prev;
+    mi.tab_next = in.tab_next;
     tree_view().pointer_input(tree(), in.pointer, in.pointer_x, in.pointer_y, mi);
     return mi;
 }
@@ -1196,6 +1198,20 @@ int Pc_Options_OpenFromConsole(const char* page)
     }
     s_console_page.clear();
     return 0;
+}
+
+/* The screen leaves to where it was opened from, as Cancel on its first page would: 1 when asked, 0 while it cannot
+ * (a fade, the brightness or controller page, the key bindings). A shared game closes it this way for a player who is
+ * dying under it. */
+int Pc_Options_RequestLeave(void)
+{
+    if (game().game.game_state != kGameStateOptions ||
+        game().game.game_steps[0] != static_cast<std::int32_t>(sc::OptionsState::Main) ||
+        sh::ui::bindings_screen().is_open() || Pc_ControlsRef_IsOpen()) {
+        return 0;
+    }
+    s_tree_request = TreeRequest::Leave;
+    return 1;
 }
 
 /* Every listed setting back to its default, except the resolution, window mode and map. */

@@ -15,13 +15,15 @@
 #include "i18n/game_font.h"
 #include "i18n/localization.h"
 #include "input/mouse_pointer.h"
+#include "input/pad.h"
 #include "ui/menu/nm_draw_host.h"
 
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
-
+#include <vector>
 
 namespace {
 
@@ -34,6 +36,9 @@ constexpr int kLayerShade = 9;   // LAYER_36
 constexpr int kLayerText = 8;
 constexpr int kLayerRule = 6;    // LAYER_24
 constexpr int kLayerBack = 15;
+constexpr int kLayerPicture = 14;  // the picture under a menu, over the black of kLayerBack
+constexpr int kLayerDialog = 13;   // a dialog's box, over the picture
+constexpr int kLayerBar = 11;      // the bar buttons' bands, under their labels
 constexpr int kLayerScene = 12;  // between the backing and the arrows: the menu draws over a preview model
 
 // A string longer than the text drawer's per-call budget is drawn in chunks.
@@ -308,6 +313,49 @@ void box(int x0, int y0, int x1, int y1, std::uint8_t grey, bool lighten) {
 
 }  // namespace
 
+void lock_icon(int x, int y, int scale) {
+    constexpr std::uint8_t kGrey = 176;
+    const auto u = [scale](int v) { return (v * scale + 2048) >> 12; };
+    // Sizes have floors and strokes stay one unit, so the shackle does not round away at the table's half scale.
+    const int w = std::max(u(7), 5), arch = std::max(u(5), 3), body = std::max(u(6), 4);
+    const int top = y + u(1);
+    box(x + 1, top, x + w - 1, top + 1, kGrey, false);     // the shackle's top
+    box(x + 1, top + 1, x + 2, top + arch, kGrey, false);  // its sides
+    box(x + w - 2, top + 1, x + w - 1, top + arch, kGrey, false);
+    box(x, top + arch, x + w, top + arch + body, kGrey, false);  // the body
+}
+
+void check_icon(int x, int y, int scale) {
+    const auto u = [scale](int v) { return (v * scale + 2048) >> 12; };
+    // Two strokes as thin quads: down from the left to the bottom, then up to the top right.
+    const auto stroke = [](int ax, int ay, int bx, int by, int w) {
+        d2::Polygon poly;
+        poly.count = 4;
+        poly.color[0] = poly.color[1] = poly.color[2] = poly.color[3] = {72, 200, 72};
+        poly.xy[0] = {nm_px(ax), nm_py(ay)};
+        poly.xy[1] = {nm_px(ax), nm_py(ay + w)};
+        poly.xy[2] = {nm_px(bx), nm_py(by)};
+        poly.xy[3] = {nm_px(bx), nm_py(by + w)};
+        nm_draw_host().submit(kLayerShade, poly);
+        nm_draw_host().reset_texture_page(kLayerShade);
+    };
+    stroke(x, y + u(6), x + u(3), y + u(9), u(2));
+    stroke(x + u(3), y + u(9), x + u(9), y + u(2), u(2));
+}
+
+void sort_mark(int cx, int y, bool up, int scale) {
+    const auto u = [scale](int v) { return (v * scale + 2048) >> 12; };
+    const int mid = y + u(7);
+    d2::Polygon tri;
+    tri.count = 3;
+    tri.color[0] = tri.color[1] = tri.color[2] = {150, 150, 150};
+    tri.xy[0] = {nm_px(cx), nm_py(up ? mid - u(3) : mid + u(3))};
+    tri.xy[1] = {nm_px(cx - u(4)), nm_py(up ? mid + u(3) : mid - u(3))};
+    tri.xy[2] = {nm_px(cx + u(4)), tri.xy[1].y};
+    nm_draw_host().submit(kLayerShade, tri);
+    nm_draw_host().reset_texture_page(kLayerShade);
+}
+
 // Faint: the row stays readable and the gold underline stays the selection's mark.
 void press_band(int x0, int x1, int y_top, int y_bottom) { box(x0, y_top, x1, y_bottom, 22, true); }
 
@@ -422,7 +470,8 @@ void value_arrows(int xLeft, int xRight, int y) {
 
 // The look of the options screen's volume bars (gamedata/menu/options.json, volume_bar): 6 px pitch, 5 x 13
 // notches, a brighter inner part, the notch holding the level part-lit.
-void bar(int x, int y, int notches, int fill) {
+void bar(int x, int y, int notches, int fill, int scale) {
+    const auto at = [scale](int v) { return (v * scale) >> 12; };
     const int lit = 160;
     const int unlit = 64;
     const int inner = 64;
@@ -442,15 +491,237 @@ void bar(int x, int y, int notches, int fill) {
             d2::Polygon q;
             q.count = 4;
             q.color[0] = {cc, cc, cc};
-            const int left = x + (i * 6) + j;
-            const int right = x + (i * 6) - j + 5;
+            const int left = x + at(i * 6) + j;
+            const int right = x + at(i * 6 + 5) - j;
             const int top = y + 1 + j;
-            const int bottom = y + 1 + 13 - j;
+            const int bottom = y + 1 + at(13) - j;
             q.xy[0] = {nm_px(left), nm_py(top)};
             q.xy[1] = {nm_px(right), nm_py(top)};
             q.xy[2] = {nm_px(left), nm_py(bottom)};
             q.xy[3] = {nm_px(right), nm_py(bottom)};
             nm_draw_host().submit(kLayerRule, q);
+        }
+    }
+}
+
+namespace {
+
+d2::Rgb rgb_of(std::uint32_t c) {
+    return {static_cast<std::uint8_t>(c & 0xFF), static_cast<std::uint8_t>((c >> 8) & 0xFF),
+            static_cast<std::uint8_t>((c >> 16) & 0xFF)};
+}
+
+d2::Rgb mix(d2::Rgb a, d2::Rgb b, int share) {  // share 0..64 of b
+    const auto m = [share](int x, int y) { return static_cast<std::uint8_t>(x + ((y - x) * share) / 64); };
+    return {m(a.r, b.r), m(a.g, b.g), m(a.b, b.b)};
+}
+
+const sh::screens::MenuStyle& style() {
+    static const sh::screens::MenuStyle kFallback = [] {
+        sh::screens::MenuStyle s;
+        s.bar = 0xC08000;
+        s.bar_lit = 0x803800;
+        s.bar_pulse = 0xC0BFBD;
+        s.bar_dim = 0x483000;
+        s.bar_frame = 0xFF9060;
+        s.dialog_fill = 0x0E0806;
+        s.dialog_frame = 0xFF9060;
+        return s;
+    }();
+    const sh::screens::MenuStyle* s = nm_draw_host().menu_style();
+    return s != nullptr ? *s : kFallback;
+}
+
+void outline(int x0, int y0, int x1, int y1, d2::Rgb color, int layer) {
+    const int xs[4][2] = {{x0, x1}, {x1, x1}, {x1, x0}, {x0, x0}};
+    const int ys[4][2] = {{y0, y0}, {y0, y1}, {y1, y1}, {y1, y0}};
+    for (int i = 0; i < 4; ++i) {
+        d2::Line line;
+        line.xy[0] = {nm_px(xs[i][0]), nm_py(ys[i][0])};
+        line.xy[1] = {nm_px(xs[i][1]), nm_py(ys[i][1])};
+        line.color[0] = color;
+        nm_draw_host().submit(layer, line);
+    }
+}
+
+}  // namespace
+
+void bar_button(int x0, int x1, int y, BarState state, int scale) {
+    const sh::screens::MenuStyle& st = style();
+    d2::Rgb color = rgb_of(st.bar);
+    if (state == BarState::Disabled) color = rgb_of(st.bar_dim);
+    if (state == BarState::Active) color = rgb_of(st.bar_lit);
+    if (state == BarState::Selected) {
+        // The inventory's highlighted panel: from the button's colour to near white and back over two seconds.
+        const int wave = nm_draw_host().frame_counter() & 0x7F;
+        const int pulse = wave < 64 ? wave : 127 - wave;
+        color = mix(rgb_of(st.bar), rgb_of(st.bar_pulse), pulse);
+    }
+    const auto at = [scale](int v) { return (v * scale) >> 12; };
+    const int top = y + at(st.bar_top);
+    const int bottom = y + at(st.bar_bottom);
+    const int middle = (top + bottom) / 2;
+    const d2::Rgb black{0, 0, 0};
+    // Added to what is under it: black adds nothing, so the band's fading edges also lie well over a picture.
+    for (int half = 0; half < 2; ++half) {
+        d2::Polygon q;
+        q.count = 4;
+        q.gouraud = true;
+        q.shade.translucent = true;
+        quad(q.xy, x0, half == 0 ? top : middle, x1, half == 0 ? middle : bottom);
+        const d2::Rgb outer = black;
+        // quad(): corners 0 and 2 on the top edge, 1 and 3 on the bottom one.
+        q.color[0] = q.color[2] = half == 0 ? outer : color;
+        q.color[1] = q.color[3] = half == 0 ? color : outer;
+        nm_draw_host().submit(kLayerBar, q);
+    }
+    nm_draw_host().texture_page_blend(kLayerBar, kBlendAdd);
+    if (state == BarState::Selected) outline(x0 - 2, top - 1, x1 + 2, bottom + 1, rgb_of(st.bar_frame), kLayerRule);
+}
+
+void row_frame(int x0, int y0, int x1, int y1) {
+    // Half of what is under it shows through: the row stays readable over the picture.
+    d2::Polygon q;
+    q.count = 4;
+    q.shade.translucent = true;
+    q.color[0] = {0, 0, 0};
+    quad(q.xy, x0, y0, x1, y1);
+    nm_draw_host().submit(kLayerDialog, q);
+    nm_draw_host().reset_texture_page(kLayerDialog);
+    outline(x0, y0, x1, y1, rgb_of(style().bar_frame), kLayerRule);
+}
+
+void field_box(int x0, int y0, int x1, int y1, bool active) {
+    d2::Polygon q;
+    q.count = 4;
+    q.color[0] = {6, 8, 12};
+    quad(q.xy, x0, y0, x1, y1);
+    nm_draw_host().submit(kLayerDialog, q);
+    nm_draw_host().reset_texture_page(kLayerDialog);
+    outline(x0, y0, x1, y1, active ? rgb_of(style().bar_frame) : d2::Rgb{112, 112, 112}, kLayerRule);
+}
+
+void value_triangle(int x, int y, bool left, int scale) {
+    const auto at = [scale](int v) { return (v * scale) >> 12; };
+    const int mid = y + at(7);
+    const int back = left ? at(6) : -at(6);
+    d2::Polygon p;
+    p.count = 3;
+    p.color[0] = {200, 200, 200};
+    p.xy[0] = {nm_px(x), nm_py(mid)};
+    p.xy[1] = {nm_px(x + back), nm_py(mid - at(5))};
+    p.xy[2] = {nm_px(x + back), nm_py(mid + at(5))};
+    nm_draw_host().submit(kLayerArrow, p);
+}
+
+void dialog_box(int x0, int y0, int x1, int y1) {
+    const sh::screens::MenuStyle& st = style();
+    d2::Polygon q;
+    q.count = 4;
+    q.color[0] = rgb_of(st.dialog_fill);
+    quad(q.xy, x0, y0, x1, y1);
+    nm_draw_host().submit(kLayerDialog, q);
+    nm_draw_host().reset_texture_page(kLayerDialog);
+    outline(x0, y0, x1, y1, rgb_of(st.dialog_frame), kLayerDialog);
+}
+
+void page_arrow(int x, int y, bool left, int scale) {
+    const auto at = [scale](int v) { return (v * scale) >> 12; };
+    const int back = left ? at(7) : -at(7);
+    d2::Point tri[3];
+    tri[0] = {nm_px(x), nm_py(y + at(7))};
+    tri[1] = {nm_px(x + back), nm_py(y + at(1))};
+    tri[2] = {tri[1].x, nm_py(y + at(13))};
+    d2::Polygon p;
+    p.count = 3;
+    p.color[0] = {200, 200, 200};
+    p.xy[0] = tri[0];
+    p.xy[1] = tri[1];
+    p.xy[2] = tri[2];
+    nm_draw_host().submit(kLayerArrow, p);
+}
+
+constexpr int kShadeRampY = 12;
+
+void picture(const Picture& p) {
+    if (p.x1 <= p.x0 || p.y1 <= p.y0) return;
+    int x0 = p.x0, x1 = p.x1;
+    if (mirrored()) {
+        x0 = kScreenWidth - p.x1;
+        x1 = kScreenWidth - p.x0;
+    }
+    const double w = x1 - x0, h = p.y1 - p.y0;
+    // Stops across and down: the picture's edges, where its fades end, and more between so that no piece is too
+    // large for one polygon. The colour is linear between stops, as the fades are.
+    const auto stops = [](int a, int b, double fade_len) {
+        std::vector<int> out{a};
+        const int fa = a + static_cast<int>(std::lround(fade_len));
+        const int fb = b - static_cast<int>(std::lround(fade_len));
+        std::vector<int> marks;
+        if (fade_len > 0.0 && fa < fb) marks = {fa, fb};
+        marks.push_back(b);
+        for (const int m : marks) {
+            const int from = out.back();
+            const int pieces = std::max(1, (m - from + 159) / 160);
+            for (int i = 1; i <= pieces; ++i) out.push_back(from + (m - from) * i / pieces);
+        }
+        return out;
+    };
+    const double fade_w = w * p.fade, fade_h = h * p.fade_y;
+    std::vector<int> xs = stops(x0, x1, fade_w);
+    // The shade's ends are stops too, so its ramp is linear like the fades.
+    const int shade_a = mirrored() ? kScreenWidth - p.shade_to - p.shade_ramp : p.shade_to;
+    const int shade_b = shade_a + p.shade_ramp;
+    for (const int s : {shade_a, shade_b}) {
+        if (s > x0 && s < x1 && std::find(xs.begin(), xs.end(), s) == xs.end()) xs.push_back(s);
+    }
+    std::sort(xs.begin(), xs.end());
+    const auto shade = [&](int x) {
+        const double t = std::clamp(static_cast<double>(x - shade_a) / std::max(1, p.shade_ramp), 0.0, 1.0);
+        const double lit = mirrored() ? 1.0 - t : t;
+        return p.shade_level + (1.0 - p.shade_level) * lit;
+    };
+    const auto shade_y = [&](int y) {
+        const double t = std::clamp(static_cast<double>(p.shade_below - y) / kShadeRampY, 0.0, 1.0);
+        return p.shade_level + (1.0 - p.shade_level) * t;
+    };
+    std::vector<int> ys = stops(p.y0, p.y1, fade_h);
+    const int below_b = p.shade_below;
+    const int below_a = below_b - kShadeRampY;
+    for (const int s : {below_a, below_b}) {
+        if (s > p.y0 && s < p.y1 && std::find(ys.begin(), ys.end(), s) == ys.end()) ys.push_back(s);
+    }
+    std::sort(ys.begin(), ys.end());
+    const auto share = [](int v, int a, int b, double len) {
+        if (len <= 0.0) return 1.0;
+        return std::clamp(std::min(v - a, b - v) / len, 0.0, 1.0);
+    };
+    const auto grey = [&](int x, int y) {
+        const double g = 128.0 * p.brightness * std::min(shade(x), shade_y(y)) * share(x, x0, x1, fade_w) *
+                         share(y, p.y0, p.y1, fade_h);
+        const auto v = static_cast<std::uint8_t>(std::clamp(std::lround(g), 0L, 255L));
+        return d2::Rgb{v, v, v};
+    };
+    const auto uv = [&](int v, int a, double len, double from, double to) {
+        const double share = from + (to - from) * (v - a) / len;
+        return static_cast<std::uint8_t>(std::clamp(std::lround(share * p.texels), 0L, 255L));
+    };
+    for (std::size_t j = 0; j + 1 < ys.size(); ++j) {
+        for (std::size_t i = 0; i + 1 < xs.size(); ++i) {
+            d2::Polygon q;
+            q.count = 4;
+            q.textured = true;
+            q.gouraud = true;
+            q.palette = d2::Palette::from_word(p.palette);
+            q.page = d2::TexturePage::from_word(0);
+            const int cx[4] = {xs[i], xs[i], xs[i + 1], xs[i + 1]};
+            const int cy[4] = {ys[j], ys[j + 1], ys[j], ys[j + 1]};
+            for (int k = 0; k < 4; ++k) {
+                q.xy[k] = {static_cast<std::int16_t>(cx[k] - 160), nm_py(cy[k])};
+                q.uv[k] = {uv(cx[k], x0, w, p.u0, p.u1), uv(cy[k], p.y0, h, p.v0, p.v1)};
+                q.color[k] = grey(cx[k], cy[k]);
+            }
+            nm_draw_host().submit(kLayerPicture, q);
         }
     }
 }
@@ -515,6 +786,16 @@ Input read_input() {
     in.mirrored = mirrored();
     in.confirm = pad.confirm;
     in.cancel = pad.cancel;
+    // Q and E by their place on the keyboard, whatever they are bound to in play; not while a line is typed.
+    static std::uint32_t s_q = 0, s_e = 0;
+    const std::uint32_t q = sh::input::key_presses(SDL_SCANCODE_Q), e = sh::input::key_presses(SDL_SCANCODE_E);
+    const bool typing = sh::input::keyboard_taken();
+    const bool prev = pad.tab_prev || (!typing && q != s_q);
+    const bool next = pad.tab_next || (!typing && e != s_e);
+    s_q = q;
+    s_e = e;
+    in.tab_prev = mirrored() ? next : prev;
+    in.tab_next = mirrored() ? prev : next;
 
     if (mouse_ok) {
         in.wheel = sh::input::mouse_pointer().wheel_notches();

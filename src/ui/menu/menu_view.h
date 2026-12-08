@@ -17,9 +17,9 @@
 namespace sh::menu {
 
 enum class Tone { Normal, Dim, Info, Header, Group, Warning };
-// Full: the glyphs' own size, whatever the screen mode does to rows. Fit: the size set_fit_scale picked
-// for the page's rows (the Options look shrinks a page a little so its labels and values stay whole). Small: a note
-// row's (RowDef::small), about two thirds of a row.
+// Full: the glyphs' own size, whatever the screen mode does to rows (every row of the Options look, notes included:
+// a long label goes on over more lines instead). Fit: the size set_fit_scale picked. Small: a note row's
+// (RowDef::small) outside the Options look, about two thirds of a row.
 enum class TextSize { Row, Help, Full, Fit, Small };
 // List: a compact list (rows left, value column right). Pause: the pause menu's look (rows centred under a
 // blinking header, no value column, no help line). Options: the game's own Options screen (heading at the
@@ -58,14 +58,43 @@ public:
     // The options look's row marker; x is its left edge, y the row's label y.
     virtual void bullet(int /*x*/, int /*y*/, bool /*selected*/) {}
     // A bar of `notches` filled to `fraction` (0..1) from x, beside a row at y.
-    virtual void bar(int /*x*/, int /*y*/, int /*notches*/, double /*fraction*/) {}
+    // `scale` (Q12) is the row's text size.
+    virtual void bar(int /*x*/, int /*y*/, int /*notches*/, double /*fraction*/, int /*scale*/) {}
     // A darkening veil under the menu (the menu is drawn over the running game).
     virtual void veil() {}
+    // Plain black under the menu, over whatever the screen showed (MenuDef::background).
+    virtual void blackout() {}
     // A touch screen: the faint band of the row a finger presses, x0..x1 by y_top..y_bottom.
     virtual void press_band(int /*x0*/, int /*x1*/, int /*y_top*/, int /*y_bottom*/) {}
+    // A padlock (a table cell "@lock": a room with a password) whose left edge is x, on the text line at y.
+    virtual void lock(int /*x*/, int /*y*/, int /*scale*/) {}
+    // A green check mark (a room with mods), at the rows' text size `scale` (Q12).
+    virtual void check(int /*x*/, int /*y*/, int /*scale*/) {}
+    // The mark of the column a table is sorted by, centred on cx.
+    virtual void sort_mark(int /*cx*/, int /*y*/, bool /*up*/, int /*scale*/) {}
     // A touch screen: the bar beside a list that scrolls, x by y0..y1; the thumb is the shown share of the rows
     // (`first` and `shown` in rows of `total`).
     virtual void scroll_bar(int /*x*/, int /*y0*/, int /*y1*/, int /*first*/, int /*shown*/, int /*total*/) {}
+    // The picture under the menu (MenuDef::background), over the blackout; `span` is the menu space on the window.
+    // Left of `text_right` and under `text_below` the text lies: the picture is kept dark there.
+    virtual void picture(const Background& /*bg*/, const Span& /*span*/, int /*text_right*/, int /*text_below*/) {}
+    // A bar button of a tab or button bar under a label at y, x0..x1 wide: 0 normal, 1 the tab shown, 2 selected,
+    // 3 disabled. `scale` (Q12) is the label's text size.
+    virtual void bar_button(int /*x0*/, int /*x1*/, int /*y*/, int /*state*/, int /*scale*/) {}
+    // The box under a dialog.
+    virtual void dialog_box(int /*x0*/, int /*y0*/, int /*x1*/, int /*y1*/) {}
+    // The arrow of a row that opens a page, its tip at x (pointing left: a tab bar's hidden tabs on that side).
+    virtual void page_arrow(int /*x*/, int /*y*/, bool /*left*/, int /*scale*/) {}
+    // The selected row of a page with chrome: an outlined box over a darkened ground.
+    virtual void row_frame(int /*x0*/, int /*y0*/, int /*x1*/, int /*y1*/) {}
+    // The box of a line to type into (a Text row's value), outlined brighter while it is typed into.
+    virtual void field_box(int /*x0*/, int /*y0*/, int /*x1*/, int /*y1*/, bool /*active*/) {}
+    // A small triangle beside the selected row's value on such a page, its tip at x.
+    virtual void value_triangle(int /*x*/, int /*y*/, bool /*left*/, int /*scale*/) {}
+    // Q12 size of TextSize::Full: a page with the Options look's chrome draws all its text one size smaller.
+    virtual void set_full_scale(int /*q12*/) {}
+    // A thin rule from x0 to x1 at y.
+    virtual void rule(int /*x0*/, int /*x1*/, int /*y*/) {}
     // Geometry for the current screen mode (row pitch and window follow the text scale).
     virtual Metrics metrics() = 0;
 };
@@ -93,17 +122,43 @@ public:
     void set_style(Style s) { style_ = s; }
     // Pause style: the header blinks; the host calls this each frame.
     void set_header_visible(bool v) { header_visible_ = v; }
-    // Options style over the game (the debug menu): a veil goes under it.
+    // Options or Pause style over the running game (the debug menu): a veil goes under it.
     void set_veil(bool v) { veil_ = v; }
     // Which Yes / No answer of the confirm question is under the pointer (0 Yes, 1 No), or -1.
     int hover_answer(const Controller& c, int mouse_x, int mouse_y) const;
     // Where the pointer is along the bar of visible row `hover_row` (0..1, Options look, last draw); < 0 off it.
     double bar_share(int hover_row, int mouse_x, int mouse_y) const;
-    // The pointer's part of `mi` (the hover row and answer; on a touch screen the finger's taps, its bar presses
-    // and drags, and no hover while it only moves), from the pointer as nm::read_input gives it.
+    // The pointer's part of `mi` (the hover row and answer, the tab and the bar button under it; on a touch screen the
+    // finger's taps, its bar presses and drags, and no hover while it only moves), from the pointer as nm::read_input
+    // gives it. The first input after the menu was opened drops its confirm, click and Enter: they are the press that
+    // opened the menu (a title entry, a row of another screen), not a choice in it.
     void pointer_input(const Controller& c, bool pointer, int x, int y, MenuInput& mi) const;
 
 private:
+    // The mouse on the bars and the value arrows: a click or a drag on a bar sets it, the arrows and the wheel over
+    // a bar step it.
+    void mouse_bars(const Controller& c, bool pointer, int x, int y, MenuInput& mi) const;
+    struct Box {
+        int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+        bool contains(int x, int y) const { return x >= x0 && x < x1 && y >= y0 && y < y1; }
+    };
+    // The chrome of the Options look: the tab bar at the top, the bar of buttons at the bottom, a dialog's box.
+    // Read from the controller once a frame (fit, draw) so that metrics() can place the rows around them.
+    void read_chrome(const Controller& c);
+    bool chrome() const { return has_tabs_ || has_buttons_ || dialog_; }
+    // The Options look's sizes at the page's text size (zoom_): a page with chrome has the rows, tabs and buttons
+    // one even size smaller where the window has the lines for it, as the reference screen.
+    int zoomed(int v) const { return (v * zoom_) >> 12; }
+    int line_pitch() const;
+    // The Options look's selection: the bullet and underline, or with chrome a framed bar over the whole row.
+    void mark_row(int y, int label_end, bool selected);
+    void draw_tabs(const Controller& c);
+    void draw_buttons(const Controller& c);
+    // The box of a dialog page for its number of rows; the rows, title and buttons go inside it.
+    Box dialog_place(int rows) const;
+    // A label centred on a bar button x0..x1 at y, cut to fit.
+    void bar_label(int x0, int x1, int y, const Label& label, Tone tone);
+
     Metrics metrics() const;
     void draw_confirm(const Controller& c);
     void draw_marked(int cx, int y, Tone tone, const Label& label, bool selected, TextSize size);
@@ -111,10 +166,33 @@ private:
     void draw_dropdown(const Controller& c, const Metrics& m);
     void draw_row(const RowView& r, int y, bool selected, const Metrics& m);
     void draw_options(const Controller& c, const Metrics& m);
-    void draw_options_row(const RowView& r, int y, bool selected, const RowPlace& place);
-    void report_layout(const Controller& c, const std::vector<RowView>& rows, const ColumnInput& in,
-                       const ColumnLayout& layout);
-    Label value_label(const RowView& r);
+    // Returns the height on the screen of the row's value (y, or the line under the label).
+    int draw_options_row(const RowView& r, int y, bool selected, const RowPlace& place);
+    // A row of a table (RowDef::cells): the label, then the cells in columns from the right.
+    int draw_cells_row(const RowView& r, int y, bool selected);
+    // Where a table's columns lie: the label from label_x to label_end, cell i from x0[i] to x1[i] (x0 = x1 = 0: left
+    // out where the window is too narrow).
+    struct CellPlaces {
+        int label_x = 0, label_end = 0;
+        std::vector<int> x0, x1;
+    };
+    CellPlaces cell_places(const RowDef& d) const;
+    // The column (RowDef::on_cell) under x on a table's row.
+    int cell_at(const RowDef& d, int x) const;
+    // The value column of an Options page and the room of each row's label: computed from the rows before the page
+    // is measured (fit) and drawn, kept in layout_in_ / layout_.
+    void options_layout(const std::vector<RowView>& rows, const std::string& title);
+    // An Options row's label as drawn: one line, or several when it is longer than the room beside its value.
+    std::vector<std::string> label_lines(const RowView& r) const;
+    // The width an Options row's label may take: up to the value column, or the whole row without a value.
+    int label_room(const RowView& r) const;
+    // A label with a word longer than the room beside the value takes the whole row; the value goes on the next line.
+    bool value_below(const RowView& r) const;
+    std::vector<std::string> wrap_label(const std::string& text, int room) const;
+    // Where the scroll arrows of the Options look go: at the right of the list, clear of the heading.
+    int options_arrow_x() const;
+    void report_layout(const Controller& c, const std::vector<RowView>& rows);
+    Label value_label(const RowView& r) const;
     int options_right() const;
     int options_shift() const;  // the rows' move left on a wide window (0 at 4:3)
     int options_bullet_x() const;
@@ -122,6 +200,10 @@ private:
     // The help of the selected row, wrapped to the help area's width (the Options look uses the whole span).
     std::vector<std::string> help_lines(const std::string& help);
     int help_pitch() const;
+    // Under chrome: the help's first line (room for the page's longest help over the bottom bar) and its left edge.
+    int help_top(const Metrics& m) const;
+    int help_left() const;
+    int help_right() const;
     void draw_help(const std::vector<std::string>& lines, const Metrics& m);
     // A touch screen's rows: taller, tapped anywhere across the screen, a pressed band and a scroll bar.
     bool touch_rows() const;
@@ -131,10 +213,14 @@ private:
     Window list_window(const Metrics& m, int count, int top, const std::vector<int>& heights = {}) const;
     void draw_touch_aids(const Window& w, int count, int top, const Metrics& m, const std::vector<int>& heights = {});
 
-    // Rows of their own heights (RowDef::small notes, in the List and Options looks).
+    // Rows of their own heights (RowDef::small notes, in the List and Options looks; labels on several lines, in the
+    // Options look).
     bool row_heights_apply() const { return style_ == Style::List || style_ == Style::Options; }
     int small_pitch(const Metrics& m) const;
-    // The heights of `rows`; empty when every row is one pitch tall (no note on the page).
+    // A note's text: in the Options look as large as every other row (one size for the whole page), else smaller.
+    TextSize note_size() const { return style_ == Style::Options ? TextSize::Full : TextSize::Small; }
+    int note_glyphs() const;
+    // The heights of `rows`; empty when every row is one pitch tall.
     std::vector<int> row_heights(const std::vector<RowView>& rows, const Metrics& m) const;
     int row_height(const RowView& r, const Metrics& m) const;
     // Where a note's text starts and how wide it may be.
@@ -160,7 +246,8 @@ private:
     std::string widths_page_;   // the page visit (title and window shape) the memory below belongs to
     // Widest value seen per row of the page, so the layout does not jump back and forth as values change.
     std::map<std::string, int> value_widths_;
-    int page_scale_ = 4096;  // Q12: the page's text size so far this visit (it only shrinks while the page is open)
+    ColumnInput layout_in_;  // the last options_layout: its rows are the page's visible rows in order
+    ColumnLayout layout_;
     std::map<std::string, std::string> reported_;  // page -> the layout fault last logged for it
     struct BarPlace {
         int slot = 0;  // visible-row index (as hover_row counts)
@@ -176,6 +263,31 @@ private:
     double scroll_clock_ = -1.0;
     bool finger_down_ = false;
     int press_bar_slot_ = -1;  // the finger landed on this visible row's bar: a sideways drag sets it
+
+    bool has_tabs_ = false;
+    bool has_buttons_ = false;
+    int zoom_ = 4096;          // Q12 size of the Options look's text (read_chrome)
+    int bar_zoom_ = 4096;      // the tab bar's and the buttons' (a dense page's rows are smaller than its bars)
+    bool dense_ = false;       // MenuDef::dense
+    int page_rows_ = 0;        // the rows of the page shown (read_chrome): the chrome's pitch spreads them
+    int page_extra_ = 0;       // the lines its taller rows take past one pitch each (fit)
+    bool picture_ = false;     // a picture lies under the page: the rows keep to its left
+    bool on_tab_ = false;      // the page is one of its bar's tabs (no title of its own under the bar)
+    bool dialog_ = false;      // the page is a dialog: drawn in a box
+    int dialog_rows_ = 0;      // its rows (the box's height)
+    int dialog_fit_rows_ = 0;  // the pitches its rows take, as fit measured them (0: not measured)
+    Box dialog_box_;
+    int tab_first_ = 0;           // the first tab shown when the bar does not hold them all
+    std::vector<Box> tab_boxes_;  // the tabs of the last draw (index into Controller::tabs(), -1 none)
+    std::vector<int> tab_index_;
+    std::vector<Box> button_boxes_;
+    Box tab_left_, tab_right_;             // the arrows of a bar that scrolls (empty: none)
+    Box value_left_, value_right_;         // the arrows around the selected row's value (empty: none), a click steps
+    mutable int hover_tab_ = -1;           // the tab under the mouse (index into Controller::tabs()): it pulses
+    mutable int mouse_bar_slot_ = -1;      // the mouse button went down on this visible row's bar: a drag sets it
+    mutable int mouse_arrow_ = 0;          // a value arrow held down: -1 the left one, 1 the right one
+    mutable double arrow_next_ = 0.0;      // when it steps again (seconds_now())
+    mutable std::uint64_t seen_open_ = 0;  // Controller::opened() at the last pointer_input
 };
 
 // Whether `s` is a text key (dotted lower-case identifier like ui.menu.on) rather than a literal.

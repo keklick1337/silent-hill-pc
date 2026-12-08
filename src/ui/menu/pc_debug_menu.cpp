@@ -11,7 +11,9 @@
 #include "engine/game_state/game_state.h"
 #include "engine/log/sh_log.h"
 #include "engine/menu/menu_model.h"
+#include "i18n/localization.h"
 #include "input/mouse_pointer.h"
+#include "input/pad.h"
 #include "ui/menu/menu_view.h"
 #include "ui/menu/nm_draw.h"
 #include "ui/pause/pause_menu.h"
@@ -20,6 +22,7 @@ namespace gs = sh::game_state;
 namespace nm = sh::ui::nm;
 
 extern const unsigned char* g_sdlKeyboardState;
+extern SDL_Window* g_window;
 
 // Registered by other modules (cheats / options); absent in a build that does not have them.
 extern "C" void Pc_DebugBinds_Register(void) __attribute__((weak));
@@ -49,10 +52,80 @@ sh::menu::MenuView& view() {
 bool s_initialised = false;
 bool s_opening = false;       // the first update after open ignores pointer motion and clicks
 bool s_close_request = false;  // F10 pressed while open
+bool s_back_request = false;   // a script asked to go back one page
+std::string s_enter_request;   // a script asked to open this page over the open one
 bool s_resume_on_close = false;
 std::string s_pending_id;
 bool s_prev_pgup = false;
 bool s_prev_pgdn = false;
+
+// A Text row being typed into: the keyboard is the line's (the phone shows its own), the keys drive nothing else.
+struct Typing {
+    bool on = false;
+    std::string typed;
+    int backspaces = 0;
+    std::uint32_t enter = 0, escape = 0;  // key_presses when typing began or was last read
+    sh::input::TextInputHandler previous = nullptr;
+};
+Typing s_typing;
+
+void on_typed(const char* text) {
+    if (text == nullptr) {
+        ++s_typing.backspaces;
+    } else {
+        s_typing.typed += text;
+    }
+}
+
+std::uint32_t enter_presses() {
+    return sh::input::key_presses(SDL_SCANCODE_RETURN) + sh::input::key_presses(SDL_SCANCODE_KP_ENTER);
+}
+std::uint32_t escape_presses() {
+    return sh::input::key_presses(SDL_SCANCODE_ESCAPE) + sh::input::key_presses(SDL_SCANCODE_AC_BACK);
+}
+
+// Enter or Escape that ended the typing is still down: it is no confirm or cancel of the menu until let go.
+bool s_keys_held = false;
+
+void typing(bool on) {
+    if (on == s_typing.on) return;
+    s_typing.on = on;
+    if (!on) s_keys_held = true;
+    s_typing.typed.clear();
+    s_typing.backspaces = 0;
+    if (on) {
+        s_typing.enter = enter_presses();
+        s_typing.escape = escape_presses();
+        s_typing.previous = sh::input::text_input_handler();
+        sh::input::set_text_input_handler(&on_typed);
+        sh::input::set_keyboard_taken(true);
+        if (g_window != nullptr) SDL_StartTextInput(g_window);
+    } else {
+        sh::input::set_text_input_handler(s_typing.previous);
+        s_typing.previous = nullptr;
+        sh::input::set_keyboard_taken(false);
+        if (g_window != nullptr) SDL_StopTextInput(g_window);
+    }
+}
+
+// What was typed since the last frame; Enter keeps the line, Escape (or the phone's Back) drops it.
+void typed_input(sh::menu::MenuInput& mi) {
+    // A pad's confirm and cancel buttons keep and drop the line too (the keyboard's own keys are taken).
+    const bool pad_confirm = mi.confirm, pad_cancel = mi.cancel;
+    mi.up = mi.down = mi.left = mi.right = false;
+    mi.confirm = mi.page_up = mi.page_down = false;
+    mi.typed = std::move(s_typing.typed);
+    s_typing.typed.clear();
+    mi.backspaces = s_typing.backspaces;
+    s_typing.backspaces = 0;
+    const std::uint32_t enter = enter_presses(), escape = escape_presses();
+    mi.enter = enter != s_typing.enter || pad_confirm;
+    mi.cancel = escape != s_typing.escape || pad_cancel;
+    s_typing.enter = enter;
+    s_typing.escape = escape;
+    // A click elsewhere keeps the line; a click on the row being typed into goes on typing.
+    if (mi.click && mi.hover_row >= 0 && mi.hover_row == controller().selection()) mi.click = false;
+}
 
 // The pause menu's cues key on outside the pause's master mute so they still sound.
 void play(int sfx) {
@@ -102,6 +175,8 @@ sh::menu::MenuInput build_input() {
     mi.pointer_moved = in.pointer_moved != 0;
     mi.click = in.click != 0;
     mi.right_click = in.right_click != 0;
+    mi.tab_prev = in.tab_prev;
+    mi.tab_next = in.tab_next;
     view().pointer_input(controller(), in.pointer, in.pointer_x, in.pointer_y, mi);
 
     // A Pause bind that is not also a confirm button closes the menu like Cancel (as in the pause menu).
@@ -131,13 +206,27 @@ extern "C" void Pc_DebugMenu_Init(void) {
     h.open = [](std::string_view id) { return Pc_DebugMenu_OpenById(std::string(id).c_str()) != 0; };
     h.close = [] { Pc_DebugMenu_Close(); };
     h.is_open = [] { return Pc_DebugMenu_IsOpen() != 0; };
+    h.enter = [](std::string_view id) {
+        if (!controller().is_open() || sh::menu::registry().find(id) == nullptr) return false;
+        s_enter_request = std::string(id);
+        return true;
+    };
+    // From a row's own action: the page goes after the update that ran it (the row's frame is still in use).
+    h.back = [] { s_back_request = true; };
     if (Pc_DebugBinds_Register) Pc_DebugBinds_Register();
     if (Pc_OptionsBinds_Register) Pc_OptionsBinds_Register();
 }
 
 extern "C" int Pc_DebugMenu_IsOpen(void) { return controller().is_open() ? 1 : 0; }
 
+extern "C" int Pc_DebugMenu_HasBackground(void) {
+    if (!controller().is_open()) return 0;
+    const sh::menu::Background::Kind kind = controller().background().kind;
+    return kind != sh::menu::Background::Kind::Inherit && kind != sh::menu::Background::Kind::None ? 1 : 0;
+}
+
 extern "C" void Pc_DebugMenu_Close(void) {
+    typing(false);
     controller().close();
     Pc_SpawnTurntable_Hide();
     Pc_SpawnTurntable_SetPage(0);
@@ -174,6 +263,11 @@ extern "C" int Pc_DebugMenu_OpenById(const char* id) {
     s_pending_id = id;
     sh::ui::pause_menu().enter_for_debug();
     return 1;
+}
+
+extern "C" int Pc_DebugMenu_Enter(const char* id) {
+    if (id == nullptr || !controller().is_open()) return 0;
+    return controller().enter(id) ? 1 : 0;
 }
 
 extern "C" void Pc_DebugMenu_Request(void) {
@@ -224,7 +318,15 @@ extern "C" void Pc_DebugMenu_Update(void) {
         return;
     }
     view().fit(c);
+    typing(c.editing());
     sh::menu::MenuInput mi = build_input();
+    if (c.editing()) typed_input(mi);
+    if (s_keys_held) {
+        const bool* keys = SDL_GetKeyboardState(nullptr);
+        s_keys_held = keys != nullptr && (keys[SDL_SCANCODE_RETURN] || keys[SDL_SCANCODE_KP_ENTER] ||
+                                          keys[SDL_SCANCODE_ESCAPE] || keys[SDL_SCANCODE_AC_BACK]);
+        if (s_keys_held && !c.editing()) mi.confirm = mi.cancel = false;
+    }
     if (s_opening) {
         // That tick's motion is the mouse-look release, not a hover.
         s_opening = false;
@@ -239,7 +341,17 @@ extern "C" void Pc_DebugMenu_Update(void) {
     } else {
         ev = c.update(mi);
     }
+    if (s_back_request) {
+        s_back_request = false;
+        if (c.is_open()) ev = c.back();
+    }
+    if (!s_enter_request.empty()) {
+        const std::string id = std::move(s_enter_request);
+        s_enter_request.clear();
+        if (c.is_open() && c.enter(id)) ev = sh::menu::Event::Entered;
+    }
     sound_for(ev);
+    typing(c.is_open() && c.editing());
     if (!c.is_open()) {
         g_PcDebugMenuActive = 0;
         if (gs::game_state() == gs::GameState::MainMenu) nm::keep_text_unfiltered(false);

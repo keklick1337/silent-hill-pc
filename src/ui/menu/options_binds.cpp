@@ -350,26 +350,22 @@ std::string preset_label(int preset)
         case pr::kEnhanced: return value_label("enhanced");
         case pr::kHigh: return value_label("high");
         case pr::kUltra: return value_label("ultra");
-        case pr::kUltraUpscaled: return value_label("ultra_upscaled");
         case pr::kUltraRtx: return value_label("ultra_rtx");
-        case pr::kUltraRtxUpscaled: return value_label("ultra_rtx_upscaled");
         case pr::kMobile: return value_label("mobile");
         default: return value_label("custom");
     }
 }
 
-// The presets the row offers. The Ultra RTX ones need a GPU that traces rays; mobile is a phone's or tablet's. A
-// phone has neither the AI-upscaled presets nor the ray-traced ones (RenderPreset_PlatformLimits): there they would
-// read as plain ultra anyway.
+// The presets the row offers. Ultra RTX needs a GPU that traces rays; mobile is a phone's or tablet's. A phone has
+// no ray tracing (RenderPreset_PlatformLimits): there Ultra RTX would read as plain ultra anyway.
 // The order the preset row shows them in, lightest first; the numbers stay those of render_preset.h.
 constexpr std::array<int, pr::kPresetCount> kPresetMenuOrder = {
-    pr::kOriginal, pr::kMobile, pr::kEnhanced, pr::kHigh, pr::kUltra, pr::kUltraUpscaled, pr::kUltraRtx,
-    pr::kUltraRtxUpscaled,
+    pr::kOriginal, pr::kMobile, pr::kEnhanced, pr::kHigh, pr::kUltra, pr::kUltraRtx,
 };
 
 bool preset_offered(int p)
 {
-    if (Sh_IsMobile() != 0) return !pr::preset_upscales(p) && !pr::preset_traces_rays(p);
+    if (Sh_IsMobile() != 0) return !pr::preset_traces_rays(p);
     return p != pr::kMobile && !(pr::preset_traces_rays(p) && !Pc_OptionsRayTracing_Available());
 }
 
@@ -455,13 +451,9 @@ void register_grouped(sh::menu::Registry& reg)
         out.push_back(value_label("custom"));
         return out;
     };
-    // What a preset could not switch on here, or that its texture upscaling is still running. The "+AI"
-    // captions have no room for an "experimental" tag in the value column, so the help line carries it.
+    // What a preset could not switch on here.
     preset.help = []() -> std::string {
         const int p = detect_preset();
-        if (pr::preset_upscales(p))
-            return *sh::app::texture_upscale_status() != '\0' ? "ui.options.graphics_preset.upscaling"
-                                                              : "ui.options.graphics_preset.experimental";
         if (p < pr::kHigh || p == pr::kMobile) return "";
         sh::gpu::Renderer* r = sh::gpu::renderer();
         if (r == nullptr || r->host().backend() != sh::gpu::BackendKind::Vulkan)
@@ -1046,6 +1038,7 @@ void register_camera(sh::menu::Registry& reg)
         // The renderer the row has chosen, so its rows come and go before the restart that brings it.
         if (key == "renderer") return sh::menu::Value{std::string(sh::gpu::backend_name(chosen_backend()))};
         if (key == "ray_tracing") return sh::menu::Value{static_cast<double>(sh::config::settings().rayTracing)};
+        if (key == "texture_upscale") return sh::menu::Value{static_cast<double>(sh::config::settings().textureUpscale)};
         // A phone or tablet: no window, resolution or aspect of its own to choose.
         if (key == "mobile") return sh::menu::Value{static_cast<double>(Sh_IsMobile())};
         // The touch controls' page shows where they can be used.

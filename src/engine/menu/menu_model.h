@@ -43,6 +43,7 @@ enum class RowKind {
     Setting,   // game-owned stepping: `step(dir)` changes it, `text` shows it (PC options rows)
     Info,      // read-only line; `text` or `get` is its value
     Header,    // a group caption; never selected, hidden while no row of its group is shown
+    Text,      // a line of text the player types: confirm (or a tap) edits it, Enter keeps it, Escape drops it
 };
 
 struct Choice {
@@ -127,6 +128,62 @@ struct RowDef {
     std::optional<Cut> cut;  // unset: Pan, or End on a `small` row
     // Data text put for "{name}" into the label's text (after it is translated), so a translation orders its parts.
     std::vector<std::pair<std::string, std::string>> args;
+    // Text: the most characters it takes (0: no limit), whether it is shown as dots (a password), and the text key or
+    // literal shown dimmed while it is empty.
+    int max_length = 0;
+    bool secret = false;
+    std::string placeholder;
+    // A row of a table (the room browser): texts drawn in columns of `cell_widths` (menu units) from the right
+    // edge, the label in what is left; "@lock" draws a padlock. Its label is cut, never wrapped. A negative width is
+    // an optional column: the optional ones are left out together where they would leave the label too little room.
+    std::vector<std::string> cells;
+    std::vector<int> cell_widths;
+    // How many of the cells stand left of the label (a padlock and the players before a room's name); the rest
+    // follow it at the right edge.
+    int cells_before = 0;
+    // A table's row whose columns are clicked (a caption that sorts by the column): called with 0 for the label's
+    // column and i for cells[i - 1], on a click or a tap of that column; confirm still runs `activate` / steps it.
+    std::function<void(int column)> on_cell;
+    // Text: set while the player types, after each change (`set` only gets the line when he keeps it).
+    std::function<void(const std::string&)> on_edit;
+    // An Action that goes back one page as Back does (the page's leave_confirm is asked first): a bar's Back button.
+    bool back = false;
+};
+
+// A tab of a page's tab bar (MenuDef::tabs): its label and the page it shows. The pages of one bar are siblings: a
+// tab replaces the page shown, and Back leaves the bar.
+struct TabDef {
+    std::string id;
+    std::string label;  // text key or literal
+    std::string menu;   // the page
+    std::vector<VisibleIf> visible_if;
+};
+
+// What is drawn under a menu (MenuDef::background): nothing of its own (the screen it opened over, or the background
+// of the page it was opened from), plain black, a picture (a PNG, DDS or TIM file of gamedata/ or a mod, the imported
+// pictures included) or a frame of one of the game's movies, read from the disc when the page shows. A picture is
+// laid over black: as tall as the screen times `scale`, at the left, the middle or the right of the window, moved by
+// `offset_x` / `offset_y` (menu units, 320 the width of a 4:3 screen), its sides fading to black over `fade` of its
+// width (and its top and bottom over `fade_y` of its height), its colours times `brightness`; `crop` (0..1)
+// shows a part of it.
+struct Background {
+    enum class Kind { Inherit, None, Black, Image, Movie };
+    enum class Align { Left, Centre, Right };
+    Kind kind = Kind::Inherit;
+    std::string image;  // Image: the path under gamedata/ ("menu/backgrounds/harry.png")
+    std::string movie;  // Movie: the disc file ("XA/C1_20670") or its last part ("C1_20670")
+    double time = 0.0;  // Movie: seconds into the movie
+    int frame = -1;     // Movie: the frame (15 a second, from 0); >= 0 wins over `time`
+    Align align = Align::Centre;
+    double offset_x = 0.0, offset_y = 0.0;
+    double scale = 1.0;
+    double fade = 0.0;
+    double fade_y = 0.0;
+    double brightness = 1.0;
+    // The part of the picture shown, in shares of its width and height (left, top, right, bottom).
+    double crop[4] = {0.0, 0.0, 1.0, 1.0};
+    bool picture() const { return kind == Kind::Image || kind == Kind::Movie; }
+    friend bool operator==(const Background&, const Background&) = default;
 };
 
 // The row's Cut, its default filled in.
@@ -135,7 +192,20 @@ Cut cut_of(const RowDef& r);
 struct MenuDef {
     std::string id;     // "debug", "options.graphics", "mymod:cheats"
     std::string title;  // text key or literal
+    // What is drawn under the menu (Background); a page that sets none shows the background of the page it was
+    // opened from, the first page the screen it opened over (the title's picture, the game).
+    Background background;
     std::vector<RowDef> rows;
+    // The tab bar over the rows: every page it names shows the same bar (the page whose `tabs` they came from).
+    std::vector<TabDef> tabs;
+    // The bar of buttons under the rows (Back, Apply, Create...): Actions and Submenus, reached by moving past the
+    // last row, by pointer or by touch.
+    std::vector<RowDef> buttons;
+    // Drawn as a box over the page it was opened from (a question or a short form), not as a screen of its own.
+    bool dialog = false;
+    // A dense table (the room browser): its rows, all of them, at a smaller text size where the window has the lines
+    // for it, so many fit on one screen; the tab bar and the buttons keep their size.
+    bool dense = false;
     std::function<void()> on_open;  // called each time the menu becomes the current one
     // Called every frame while the menu is the current one, before input: a page waiting for something the engine
     // delivers later (a file the system's dialog picked) looks here and may define itself again.
@@ -170,6 +240,8 @@ public:
     // Appends rows to an existing menu (a mod extending the base menu), `advanced` ones as define() places them;
     // false when the menu does not exist.
     bool append_rows(std::string_view menu_id, std::vector<RowDef> rows);
+    // Sets what is drawn under a defined menu; false when there is no such menu.
+    bool set_background(std::string_view menu_id, const Background& background);
     // Defines `page` and links it from `parent` with a submenu row (label = the page's title unless
     // `link` has its own). The row goes before the parent's rows with id "tail" / "tail.*" (Reset
     // stays last), else at the end. False when the parent does not exist yet: the page is defined
@@ -182,6 +254,8 @@ public:
     // Parents named by add_page that no file defined (their pages have no link).
     std::vector<std::string> unlinked_parents() const;
     const MenuDef* find(std::string_view id) const;
+    // The menu whose tab bar has `id` as a tab (not the bar's own page), or empty.
+    std::string tab_owner(std::string_view id) const;
     std::vector<std::string> ids() const;
     void clear();
     // Bumped by every define / append_rows / clear: an open Controller copies its rows again when it changes,
@@ -261,6 +335,18 @@ struct MenuInput {
     bool touch = false;
     // The pointer presses the selected row's bar at this share of its length (0..1); < 0: not on a bar.
     double bar_at = -1.0;
+    // While a Text row is edited (Controller::editing()): what was typed this frame, how many characters to take
+    // back, and Enter (keep) or Escape (drop); `click` elsewhere keeps it too.
+    std::string typed;
+    int backspaces = 0;
+    bool enter = false;
+    // The tab bar: the previous / next tab (the shoulder buttons, Q / E), the tab under the pointer (-1 none; a click
+    // picks it), the button of the bottom bar under the pointer (-1 none).
+    bool tab_prev = false, tab_next = false;
+    int hover_tab = -1;
+    int hover_button = -1;
+    // The column of a table's row under the pointer (RowDef::on_cell: 0 the label's, i the cell i - 1), -1 none.
+    int hover_cell = -1;
 };
 
 enum class Event {
@@ -284,6 +370,13 @@ struct RowView {
     double fraction = -1.0;     // 0..1: draw the value as a bar (sliders, volume settings); < 0 = no bar
     std::vector<std::string> texts;  // every value the row can show (as `value`, keys or literals); may be empty
     ValueTone value_tone = ValueTone::Normal;
+    bool editing = false;  // a Text row being typed into: `value` is the line so far
+};
+
+struct TabView {
+    std::string id;
+    std::string label;
+    bool active = false;
 };
 
 struct DropdownView {
@@ -304,6 +397,8 @@ public:
     // is open or there is no such menu.
     bool enter(std::string_view id);
     void close();
+    // Goes up one page as Back does (the last one closes the menu).
+    Event back();
     bool is_open() const { return !stack_.empty(); }
     int depth() const { return static_cast<int>(stack_.size()); }
 
@@ -311,11 +406,29 @@ public:
 
     // How many rows the view can show at once; the controller keeps the selection inside the window.
     void set_visible_rows(int n);
-    // Rows of a height of their own: a full row is `pitch` tall and the window set_visible_rows(n) * pitch; a `small`
-    // row is as tall as `small_height` says (in the same units). Without it every row is one row of the window.
-    void set_row_heights(int pitch, std::function<int(const RowView&)> small_height);
+    // Rows of a height of their own: the window is set_visible_rows(n) * `pitch` tall and each row as tall as
+    // `row_height` says (in the same units; `pitch` for an ordinary row, more for a note or a label on several lines).
+    // Without it every row is one row of the window.
+    void set_row_heights(int pitch, std::function<int(const RowView&)> row_height);
     const MenuDef* current() const;
+    // The menu under the current one (the page a dialog was opened over), or null.
+    const MenuDef* below() const;
     const std::string& title() const;
+    // The tab bar the current page shows (its own, or that of the page of the bar it was opened from); empty: none.
+    std::vector<TabView> tabs() const;
+    // Whether the current page is one of its bar's tabs (not a page opened from one).
+    bool on_tab() const;
+    // The cursor is on the tab bar (Up from the first row): Left / Right switch tabs, Down goes back to the rows.
+    bool tab_focus() const { return tab_focus_ && on_tab(); }
+    // Counts open(): a view sees from it that the menu was opened since its last input (the press that opened it).
+    std::uint64_t opened() const { return opened_; }
+    // The current page's bottom bar, and the button with the cursor (-1: the cursor is on the rows).
+    std::vector<RowView> buttons() const;
+    int button_selection() const;
+    // The background in effect: the current page's, else that of the nearest page under it that has one.
+    Background background() const;
+    // Shows the tab `index` of the current bar (as a click on it does).
+    Event pick_tab(int index);
     std::vector<RowView> rows() const;  // the visible rows (hidden ones are skipped)
     int selection() const;              // index into rows()
     int scroll_top() const;             // the first row shown (of the open list while dropdown_open())
@@ -331,6 +444,10 @@ public:
     bool confirm_open() const { return confirm_.has_value(); }
     const std::string& confirm_question() const;
     bool confirm_yes() const { return confirm_ && confirm_->yes; }
+    // A Text row is being typed into: the host takes the keyboard (and shows a phone's) and fills MenuInput::typed.
+    bool editing() const { return edit_.has_value(); }
+    // Keeps (true) or drops the line being typed (the host's keyboard went away).
+    void stop_editing(bool keep);
     // Id of the last row that ran (for tests and the host's sounds).
     const std::string& last_row_id() const { return last_row_id_; }
 
@@ -343,6 +460,10 @@ private:
         int sel = 0;               // index into the visible rows
         int top = 0;
         bool free_scroll = false;  // a finger scrolled the page: the top no longer follows the selection
+        std::vector<RowDef> buttons;  // resolved copy of the bottom bar
+        int button = -1;              // the button with the cursor, -1: the rows have it
+        int last_button = 0;          // where the cursor goes when it moves down into the bar
+        std::string tabs_of;          // the menu whose `tabs` this page shows as one of them; empty: none
     };
     struct Dropdown {
         std::vector<Choice> items;
@@ -361,15 +482,24 @@ private:
         std::size_t row = 0;  // index into Frame::rows
         bool yes = false;
         bool leaving = false;  // MenuDef::leave_confirm: answering leaves the menu instead of running a row
+        bool button = false;   // `row` is a button of the bottom bar
         std::string question;  // leaving only
     };
     Event leave_frame();  // Back, or Closed when it was the last menu
 
-    bool push(std::string_view id);
+    bool push(std::string_view id, std::string tabs_of = {});
+    // The index into stack_ of the page whose tab bar the current page shows, or -1.
+    int tab_frame() const;
+    Event switch_tab(int dir);
+    Event press_button(Frame& f, int index);
+    Event cancel_frame(Frame& f);  // Back: the page's leave question first
+    // A page without buttons of its own under a tab bar shows the bar of the page it was opened from.
+    void inherit_buttons(Frame& f, std::size_t below) const;
     Event update_frame(const MenuInput& in);
     void refresh();  // copies the rows of every open menu again when the registry changed
     Event run_action(RowDef& r);
     Event update_confirm(const MenuInput& in);
+    Event update_edit(const MenuInput& in);
     std::vector<std::size_t> visible_indices(const Frame& f) const;
     bool row_enabled(const RowDef& r) const;
     std::vector<Choice> row_choices(const RowDef& r) const;
@@ -392,7 +522,15 @@ private:
     std::vector<Frame> stack_;
     std::optional<Dropdown> dropdown_;
     std::optional<Confirm> confirm_;
+    struct Edit {
+        std::size_t row = 0;  // index into Frame::rows
+        std::string id;       // the row's id: found again when the menu defines itself anew while he types
+        std::string line;
+    };
+    std::optional<Edit> edit_;
     int visible_rows_ = 8;
+    bool tab_focus_ = false;
+    std::uint64_t opened_ = 0;
     int row_pitch_ = 1;
     std::function<int(const RowView&)> small_height_;
     bool touch_ = false;  // MenuInput::touch of the update running
@@ -409,6 +547,9 @@ struct HostHooks {
     std::function<bool(std::string_view id)> open;
     std::function<void()> close;
     std::function<bool()> is_open;
+    // Opens a page over the open one (Back returns), and goes back one page (the last one closes the menu).
+    std::function<bool(std::string_view id)> enter;
+    std::function<void()> back;
 };
 HostHooks& host();
 

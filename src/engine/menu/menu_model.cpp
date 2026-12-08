@@ -137,6 +137,15 @@ void Registry::define(MenuDef def) {
     ++generation_;
 }
 
+bool Registry::set_background(std::string_view menu_id, const Background& background) {
+    const auto it = menus_.find(menu_id);
+    if (it == menus_.end()) return false;
+    if (it->second.background == background) return true;
+    it->second.background = background;
+    ++generation_;
+    return true;
+}
+
 bool Registry::append_rows(std::string_view menu_id, std::vector<RowDef> rows) {
     const auto it = menus_.find(menu_id);
     if (it == menus_.end()) return false;
@@ -161,6 +170,16 @@ bool Registry::add_page(std::string_view parent, MenuDef page, RowDef link) {
     place_link(it->second.rows, link);
     ++generation_;
     return true;
+}
+
+std::string Registry::tab_owner(std::string_view id) const {
+    for (const auto& [owner, def] : menus_) {
+        if (owner == id) continue;
+        for (const TabDef& t : def.tabs) {
+            if (t.menu == id) return owner;
+        }
+    }
+    return {};
 }
 
 std::size_t Registry::page_count(std::string_view parent) const {
@@ -382,15 +401,38 @@ const std::string kEmpty;
 
 }  // namespace
 
-bool Controller::push(std::string_view id) {
+void Controller::inherit_buttons(Frame& f, std::size_t below) const {
+    if (!f.buttons.empty() || !f.tabs_of.empty()) return;
+    for (std::size_t i = std::min(below, stack_.size()); i-- > 0;) {
+        const Frame& under = stack_[i];
+        if (!under.buttons.empty()) {
+            for (std::size_t j = 0; j <= i; ++j) {
+                if (stack_[j].tabs_of.empty()) continue;
+                f.buttons = under.buttons;
+                return;
+            }
+            return;
+        }
+        if (!under.tabs_of.empty()) return;
+    }
+}
+
+bool Controller::push(std::string_view id, std::string tabs_of) {
     const MenuDef* def = registry_->find(id);
     if (def == nullptr) return false;
+    tab_focus_ = false;
     Frame f;
     f.def = def;
     f.rows = def->rows;
     for (RowDef& r : f.rows) registry_->resolve(r);
+    f.buttons = def->buttons;
+    for (RowDef& r : f.buttons) registry_->resolve(r);
     f.generation = registry_->generation();
     f.id = std::string(id);
+    // A tab opened by itself (a script's or the console's jump) still shows under its bar.
+    if (def->tabs.empty() && tabs_of.empty()) tabs_of = registry_->tab_owner(id);
+    f.tabs_of = def->tabs.empty() ? std::move(tabs_of) : f.id;
+    inherit_buttons(f, stack_.size());
     dropdown_.reset();
     confirm_.reset();
     stack_.push_back(std::move(f));
@@ -429,6 +471,8 @@ void Controller::end_dropdown() {
 }
 
 bool Controller::open(std::string_view id) {
+    ++opened_;
+    edit_.reset();
     end_dropdown();
     stack_.clear();
     dropdown_.reset();
@@ -439,10 +483,39 @@ bool Controller::open(std::string_view id) {
 bool Controller::enter(std::string_view id) {
     if (!is_open()) return false;
     end_dropdown();
+    // A page of the tab bar shown is its tab, not a page over it.
+    if (const int k = tab_frame(); k >= 0) {
+        const std::vector<TabView> shown = tabs();
+        for (std::size_t i = 0; i < shown.size(); ++i) {
+            const MenuDef* owner = registry_->find(stack_[static_cast<std::size_t>(k)].tabs_of);
+            for (const TabDef& t : owner->tabs) {
+                if (t.menu == id && (t.id.empty() ? t.menu : t.id) == shown[i].id) {
+                    pick_tab(static_cast<int>(i));
+                    return true;
+                }
+            }
+        }
+        // A page that another tab opens (a script's or the console's jump): that tab first, so the bar marks the
+        // page's own tab and Back returns to it.
+        const MenuDef* owner = registry_->find(stack_[static_cast<std::size_t>(k)].tabs_of);
+        const bool opened_here = std::any_of(stack_.back().rows.begin(), stack_.back().rows.end(),
+                                             [&](const RowDef& r) { return r.submenu == id; });
+        for (std::size_t i = 0; owner != nullptr && !opened_here && i < shown.size(); ++i) {
+            for (const TabDef& t : owner->tabs) {
+                if ((t.id.empty() ? t.menu : t.id) != shown[i].id || shown[i].active) continue;
+                const MenuDef* page = registry_->find(t.menu);
+                if (page == nullptr) continue;
+                const bool links =
+                    std::any_of(page->rows.begin(), page->rows.end(), [&](const RowDef& r) { return r.submenu == id; });
+                if (links && pick_tab(static_cast<int>(i)) == Event::Moved) return push(id);
+            }
+        }
+    }
     return push(id);
 }
 
 void Controller::close() {
+    edit_.reset();
     end_dropdown();
     stack_.clear();
     dropdown_.reset();
@@ -452,6 +525,116 @@ void Controller::close() {
 const MenuDef* Controller::current() const { return stack_.empty() ? nullptr : stack_.back().def; }
 
 const std::string& Controller::title() const { return stack_.empty() ? kEmpty : stack_.back().def->title; }
+
+const MenuDef* Controller::below() const { return stack_.size() < 2 ? nullptr : stack_[stack_.size() - 2].def; }
+
+int Controller::tab_frame() const {
+    for (int i = static_cast<int>(stack_.size()) - 1; i >= 0; --i) {
+        const Frame& f = stack_[static_cast<std::size_t>(i)];
+        if (f.tabs_of.empty()) continue;
+        // A page of a bar whose owner is gone shows no bar.
+        const MenuDef* owner = registry_->find(f.tabs_of);
+        return owner != nullptr && !owner->tabs.empty() ? i : -1;
+    }
+    return -1;
+}
+
+namespace {
+
+bool tab_shown(const Registry& reg, const TabDef& t) {
+    for (const VisibleIf& c : t.visible_if) {
+        if (!visible_if_holds(c, reg.config_value(c.key))) return false;
+    }
+    return reg.find(t.menu) != nullptr;
+}
+
+}  // namespace
+
+std::vector<TabView> Controller::tabs() const {
+    std::vector<TabView> out;
+    const int k = tab_frame();
+    if (k < 0) return out;
+    const Frame& f = stack_[static_cast<std::size_t>(k)];
+    for (const TabDef& t : registry_->find(f.tabs_of)->tabs) {
+        if (!tab_shown(*registry_, t)) continue;
+        out.push_back({t.id.empty() ? t.menu : t.id, t.label, t.menu == f.id});
+    }
+    return out;
+}
+
+bool Controller::on_tab() const { return !stack_.empty() && tab_frame() == static_cast<int>(stack_.size()) - 1; }
+
+std::vector<RowView> Controller::buttons() const {
+    std::vector<RowView> out;
+    if (stack_.empty()) return out;
+    const Frame& f = stack_.back();
+    for (std::size_t i = 0; i < f.buttons.size(); ++i) {
+        RowView v = view_of(f.buttons[i]);
+        v.selected = static_cast<int>(i) == f.button;
+        out.push_back(std::move(v));
+    }
+    return out;
+}
+
+int Controller::button_selection() const { return stack_.empty() ? -1 : stack_.back().button; }
+
+Background Controller::background() const {
+    for (std::size_t i = stack_.size(); i-- > 0;) {
+        // The id finds the def again: a page that defined itself anew carries the new background.
+        const MenuDef* def = registry_->find(stack_[i].id);
+        if (def == nullptr) def = stack_[i].def;
+        if (def->background.kind != Background::Kind::Inherit) return def->background;
+        // A tab without a picture of its own shows its bar's: the owner is not on the stack under it.
+        if (!stack_[i].tabs_of.empty() && stack_[i].tabs_of != stack_[i].id) {
+            const MenuDef* owner = registry_->find(stack_[i].tabs_of);
+            if (owner != nullptr && owner->background.kind != Background::Kind::Inherit) return owner->background;
+        }
+    }
+    return {};
+}
+
+Event Controller::switch_tab(int dir) {
+    const int k = tab_frame();
+    if (k < 0) return Event::None;
+    const std::vector<TabView> shown = tabs();
+    if (shown.empty()) return Event::None;
+    int at = 0;
+    for (std::size_t i = 0; i < shown.size(); ++i) {
+        if (shown[i].active) at = static_cast<int>(i);
+    }
+    const int n = static_cast<int>(shown.size());
+    const int to = ((at + dir) % n + n) % n;
+    if (to == at && stack_.size() == static_cast<std::size_t>(k) + 1) return Event::None;
+    return pick_tab(to);
+}
+
+Event Controller::pick_tab(int index) {
+    const int k = tab_frame();
+    if (k < 0) return Event::None;
+    const std::string owner = stack_[static_cast<std::size_t>(k)].tabs_of;
+    std::vector<const TabDef*> shown;
+    for (const TabDef& t : registry_->find(owner)->tabs) {
+        if (tab_shown(*registry_, t)) shown.push_back(&t);
+    }
+    if (index < 0 || index >= static_cast<int>(shown.size())) return Event::None;
+    const std::string target = shown[static_cast<std::size_t>(index)]->menu;
+    if (target == stack_[static_cast<std::size_t>(k)].id && stack_.size() == static_cast<std::size_t>(k) + 1) {
+        return Event::None;
+    }
+    edit_.reset();
+    end_dropdown();
+    confirm_.reset();
+    // The pages opened from the tab go with it; the new tab takes the old one's place, so Back leaves the bar.
+    std::vector<Frame> kept(stack_.begin(), stack_.begin() + k + 1);
+    stack_.resize(static_cast<std::size_t>(k));
+    const bool focus = tab_focus_;
+    if (!push(target, owner)) {
+        stack_ = std::move(kept);
+        return Event::Refused;
+    }
+    tab_focus_ = focus;
+    return Event::Moved;
+}
 
 void Controller::set_visible_rows(int n) {
     visible_rows_ = std::max(1, n);
@@ -470,13 +653,9 @@ std::vector<int> Controller::heights(const Frame& f, const std::vector<std::size
     bool varied = false;
     out.reserve(vis.size());
     for (const std::size_t i : vis) {
-        const RowDef& r = f.rows[i];
-        if (r.small && r.kind == RowKind::Info) {
-            out.push_back(std::max(1, small_height_(view_of(r))));
-            varied = true;
-        } else {
-            out.push_back(row_pitch_);
-        }
+        const int h = std::max(1, small_height_(view_of(f.rows[i])));
+        varied = varied || h != row_pitch_;
+        out.push_back(h);
     }
     if (!varied) out.clear();
     return out;
@@ -488,14 +667,18 @@ void Controller::apply_focus(Frame& f) {
     const auto vis = visible_indices(f);
     for (std::size_t i = 0; i < vis.size(); ++i) {
         if (f.rows[vis[i]].id != *row) continue;
+        bool selected = false;
         for (std::size_t j = i; j < vis.size(); ++j) {
             if (selectable(f.rows[vis[j]])) {
                 f.sel = static_cast<int>(j);
+                selected = true;
                 break;
             }
         }
         f.top = static_cast<int>(i);
-        f.free_scroll = true;
+        // A row selected below the focused one is kept in sight (tall notes between the two, a help that grows),
+        // the window showing from the focused row as far as that allows; else the window stays where it was put.
+        f.free_scroll = !selected || f.sel == static_cast<int>(i);
         clamp(f);
         return;
     }
@@ -622,6 +805,19 @@ std::string Controller::value_text(const RowDef& r, bool& is_key) const {
             }
             return cur;
         }
+        case RowKind::Text: {
+            std::string line = r.get ? as_string(r.get()) : std::string();
+            if (line.empty() && !r.placeholder.empty()) {
+                is_key = true;
+                return r.placeholder;
+            }
+            if (r.secret) {
+                std::size_t chars = 0;
+                for (const char c : line) chars += (static_cast<unsigned char>(c) & 0xC0) != 0x80 ? 1 : 0;
+                line.assign(std::min<std::size_t>(chars, 24), '*');
+            }
+            return line;
+        }
         case RowKind::Setting:
         case RowKind::Info:
         case RowKind::Submenu:
@@ -641,6 +837,18 @@ std::vector<RowView> Controller::rows() const {
     for (std::size_t i = 0; i < vis.size(); ++i) {
         RowView v = view_of(f.rows[vis[i]]);
         v.selected = static_cast<int>(i) == f.sel;
+        if (edit_ && edit_->row == vis[i]) {
+            v.editing = true;
+            v.value_is_key = false;
+            v.value_tone = ValueTone::Normal;
+            if (f.rows[vis[i]].secret) {
+                std::size_t chars = 0;
+                for (const char c : edit_->line) chars += (static_cast<unsigned char>(c) & 0xC0) != 0x80 ? 1 : 0;
+                v.value.assign(std::min<std::size_t>(chars, 24), '*');
+            } else {
+                v.value = edit_->line;
+            }
+        }
         out.push_back(std::move(v));
     }
     return out;
@@ -652,6 +860,7 @@ RowView Controller::view_of(const RowDef& r) const {
     v.value = value_text(r, v.value_is_key);
     v.enabled = row_enabled(r);
     if (r.value_tone) v.value_tone = r.value_tone();
+    if (r.kind == RowKind::Text && v.value_is_key) v.value_tone = ValueTone::Dim;
     if (r.kind == RowKind::Slider && r.percent && r.get && r.max > r.min) {
         v.fraction = std::clamp((as_double(r.get()) - r.min) / (r.max - r.min), 0.0, 1.0);
     } else if (r.kind == RowKind::Setting && r.fraction) {
@@ -763,7 +972,48 @@ Event Controller::run_action(RowDef& r) {
 const std::string& Controller::confirm_question() const {
     if (!confirm_ || stack_.empty()) return kEmpty;
     if (confirm_->leaving) return confirm_->question;
+    if (confirm_->button) return stack_.back().buttons[confirm_->row].confirm;
     return stack_.back().rows[confirm_->row].confirm;
+}
+
+Event Controller::cancel_frame(Frame& f) {
+    const MenuDef* def = registry_->find(f.id);
+    if (def != nullptr && def->leave_confirm) {
+        std::string question = def->leave_confirm();
+        if (!question.empty()) {
+            Confirm c;
+            c.leaving = true;
+            c.question = std::move(question);
+            confirm_ = std::move(c);
+            return Event::Entered;
+        }
+    }
+    return leave_frame();
+}
+
+Event Controller::press_button(Frame& f, int index) {
+    if (index < 0 || index >= static_cast<int>(f.buttons.size())) return Event::None;
+    RowDef& b = f.buttons[static_cast<std::size_t>(index)];
+    if (!row_enabled(b)) return Event::Refused;
+    last_row_id_ = b.id;
+    if (b.back) return cancel_frame(f);
+    if (b.kind == RowKind::Submenu) return push(b.submenu) ? Event::Entered : Event::Refused;
+    if (!b.confirm.empty()) {
+        Confirm c;
+        c.row = static_cast<std::size_t>(index);
+        c.button = true;
+        confirm_ = std::move(c);
+        return Event::Entered;
+    }
+    return run_action(b);
+}
+
+Event Controller::back() {
+    edit_.reset();
+    end_dropdown();
+    confirm_.reset();
+    if (stack_.empty()) return Event::None;
+    return leave_frame();
 }
 
 Event Controller::leave_frame() {
@@ -807,9 +1057,10 @@ Event Controller::update_confirm(const MenuInput& in) {
     if (in.confirm || (in.click && answer)) {
         const bool yes = c.yes;
         const std::size_t row = c.row;
+        const bool button = c.button;
         confirm_.reset();
         if (!yes) return Event::Back;
-        return run_action(stack_.back().rows[row]);
+        return run_action(button ? stack_.back().buttons[row] : stack_.back().rows[row]);
     }
     return moved ? Event::Moved : Event::None;
 }
@@ -818,6 +1069,7 @@ Event Controller::activate_row(Frame& f, std::size_t ri) {
     RowDef& r = f.rows[ri];
     if (!row_enabled(r)) return Event::Refused;
     last_row_id_ = r.id;
+    if (r.back) return cancel_frame(f);
     switch (r.kind) {
         case RowKind::Action:
             if (!r.confirm.empty()) {
@@ -827,6 +1079,9 @@ Event Controller::activate_row(Frame& f, std::size_t ri) {
             return run_action(r);
         case RowKind::Submenu:
             return push(r.submenu) ? Event::Entered : Event::Refused;
+        case RowKind::Text:
+            edit_ = Edit{ri, r.id, r.get ? as_string(r.get()) : std::string()};
+            return Event::Entered;
         case RowKind::Dropdown: {
             Dropdown d;
             d.items = row_choices(r);
@@ -1006,9 +1261,30 @@ void Controller::refresh() {
         f.generation = registry_->generation();
         const MenuDef* def = registry_->find(f.id);
         if (def == nullptr) continue;  // dropped by a clear(): keep the rows it had
+        // The cursor and the window stay on the same rows when rows come or go above them (a page that builds its
+        // rows again while it is scrolled).
+        const auto row_id_at = [&](int at) {
+            const auto vis = visible_indices(f);
+            return at >= 0 && at < static_cast<int>(vis.size()) ? f.rows[vis[static_cast<std::size_t>(at)]].id
+                                                                : std::string();
+        };
+        const std::string sel_id = row_id_at(f.sel);
+        const std::string top_id = row_id_at(f.top);
         f.def = def;
         f.rows = def->rows;
         for (RowDef& r : f.rows) registry_->resolve(r);
+        const auto vis = visible_indices(f);
+        for (std::size_t i = 0; i < vis.size(); ++i) {
+            const std::string& id = f.rows[vis[i]].id;
+            if (id.empty()) continue;
+            if (id == sel_id) f.sel = static_cast<int>(i);
+            if (id == top_id) f.top = static_cast<int>(i);
+        }
+        f.buttons = def->buttons;
+        for (RowDef& r : f.buttons) registry_->resolve(r);
+        if (!def->tabs.empty()) f.tabs_of = f.id;
+        inherit_buttons(f, static_cast<std::size_t>(&f - stack_.data()));
+        if (f.button >= static_cast<int>(f.buttons.size())) f.button = f.buttons.empty() ? -1 : 0;
         clamp(f);
     }
     if (!stack_.empty()) apply_focus(stack_.back());
@@ -1030,8 +1306,64 @@ Event Controller::update(const MenuInput& in) {
     return e;
 }
 
+void Controller::stop_editing(bool keep) {
+    if (!edit_) return;
+    const Edit e = *edit_;
+    edit_.reset();
+    if (!keep || stack_.empty() || e.row >= stack_.back().rows.size()) return;
+    // A copy: the setter may define the menu again, which replaces the stored rows.
+    const std::function<void(const Value&)> set = stack_.back().rows[e.row].set;
+    if (set) set(Value{e.line});
+}
+
+Event Controller::update_edit(const MenuInput& in) {
+    if (!stack_.empty() && !edit_->id.empty()) {
+        const std::vector<RowDef>& rows = stack_.back().rows;
+        for (std::size_t i = 0; i < rows.size(); ++i) {
+            if (rows[i].id == edit_->id) edit_->row = i;
+        }
+    }
+    if (stack_.empty() || edit_->row >= stack_.back().rows.size()) {
+        edit_.reset();
+        return Event::None;
+    }
+    const RowDef& r = stack_.back().rows[edit_->row];
+    std::string& line = edit_->line;
+    const std::string before = line;
+    for (int i = 0; i < in.backspaces && !line.empty(); ++i) {
+        // One whole UTF-8 character.
+        while (!line.empty() && (static_cast<unsigned char>(line.back()) & 0xC0) == 0x80) line.pop_back();
+        if (!line.empty()) line.pop_back();
+    }
+    for (std::size_t i = 0; i < in.typed.size();) {
+        const unsigned char c = static_cast<unsigned char>(in.typed[i]);
+        const std::size_t len = c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : (c >> 3) == 0x1E ? 4 : 1;
+        const std::string ch = in.typed.substr(i, len);
+        i += len;
+        if (len == 1 && (c < 0x20 || c == 0x7F)) continue;
+        std::size_t chars = 0;
+        for (const char b : line) chars += (static_cast<unsigned char>(b) & 0xC0) != 0x80 ? 1 : 0;
+        if (r.max_length > 0 && static_cast<int>(chars) >= r.max_length) break;
+        line += ch;
+    }
+    if (line != before && r.on_edit) {
+        const std::function<void(const std::string&)> fn = r.on_edit;
+        fn(line);
+    }
+    if (in.enter || in.click) {
+        stop_editing(true);
+        return Event::Changed;
+    }
+    if (in.cancel || in.right_click) {
+        stop_editing(false);
+        return Event::Back;
+    }
+    return line != before ? Event::Changed : Event::None;
+}
+
 Event Controller::update_frame(const MenuInput& in) {
     if (stack_.empty()) return Event::None;
+    if (edit_) return update_edit(in);
     if (dropdown_) return update_dropdown(in);
     if (confirm_) return update_confirm(in);
 
@@ -1040,21 +1372,117 @@ Event Controller::update_frame(const MenuInput& in) {
     const auto vis = visible_indices(f);
     const int n = static_cast<int>(vis.size());
 
-    if (in.cancel || in.right_click) {
-        const MenuDef* def = registry_->find(f.id);
-        if (def != nullptr && def->leave_confirm) {
-            std::string question = def->leave_confirm();
-            if (!question.empty()) {
-                Confirm c;
-                c.leaving = true;
-                c.question = std::move(question);
-                confirm_ = std::move(c);
-                return Event::Entered;
+    if (in.cancel || in.right_click) return cancel_frame(f);
+    if (in.tab_prev || in.tab_next) {
+        const Event e = switch_tab(in.tab_next ? 1 : -1);
+        if (e != Event::None) return e;
+    }
+    if (in.click && in.hover_tab >= 0) {
+        const Event e = pick_tab(in.hover_tab);
+        if (e != Event::None) return e;
+    }
+
+    // The bottom bar: the pointer over a button takes the cursor there, the keys move along the bar and Up goes
+    // back to the rows.
+    const int nb = static_cast<int>(f.buttons.size());
+    const auto selectable_at = [&](int i) {
+        return i >= 0 && i < n && selectable(f.rows[vis[static_cast<std::size_t>(i)]]);
+    };
+    const auto last_selectable = [&]() {
+        for (int i = n - 1; i >= 0; --i) {
+            if (selectable_at(i)) return i;
+        }
+        return -1;
+    };
+    const auto first_selectable = [&]() {
+        for (int i = 0; i < n; ++i) {
+            if (selectable_at(i)) return i;
+        }
+        return -1;
+    };
+    if (!on_tab()) tab_focus_ = false;
+    if (tab_focus_) {
+        const bool pointed = (in.hover_row >= 0 || in.hover_button >= 0) && (in.pointer_moved || in.click);
+        if (!pointed) {
+            const int dir = (in.right ? 1 : 0) - (in.left ? 1 : 0);
+            if (dir != 0) return switch_tab(in.mirrored ? -dir : dir);
+            if (!in.down && !in.confirm && in.wheel >= 0) return Event::None;
+        }
+        // Down (or the pointer on a row or a button) leaves the bar for the page.
+        tab_focus_ = false;
+        if (!pointed) {
+            f.button = -1;
+            f.free_scroll = false;
+            const int first = first_selectable();
+            if (first < 0) {
+                if (nb == 0) return Event::None;
+                f.button = std::clamp(f.last_button, 0, nb - 1);
+                return Event::Moved;
+            }
+            f.sel = first;
+            clamp(f);
+            return Event::Moved;
+        }
+    }
+    if (nb > 0 && in.hover_button >= 0 && in.hover_button < nb && (in.pointer_moved || in.click)) {
+        const bool moved = f.button != in.hover_button;
+        f.button = in.hover_button;
+        f.last_button = f.button;
+        if (in.click) return press_button(f, f.button);
+        if (moved) return Event::Moved;
+    }
+    if (f.button >= 0) {
+        if (nb == 0) {
+            f.button = -1;
+        } else {
+            if (in.hover_row >= 0 && (in.pointer_moved || in.click)) {
+                f.button = -1;
+            } else {
+                if (in.confirm) return press_button(f, f.button);
+                const int dir = (in.right ? 1 : 0) - (in.left ? 1 : 0);
+                const int step = in.mirrored ? -dir : dir;
+                if (step != 0) {
+                    const int to = std::clamp(f.button + step, 0, nb - 1);
+                    if (to == f.button) return Event::None;
+                    f.button = to;
+                    f.last_button = to;
+                    return Event::Moved;
+                }
+                if (in.up || in.wheel > 0) {
+                    const int last = last_selectable();
+                    if (last < 0) return Event::None;
+                    f.button = -1;
+                    f.free_scroll = false;
+                    f.sel = last;
+                    clamp(f);
+                    return Event::Moved;
+                }
+                if (in.down && first_selectable() >= 0) {
+                    f.button = -1;
+                    f.free_scroll = false;
+                    f.sel = first_selectable();
+                    clamp(f);
+                    return Event::Moved;
+                }
+                return Event::None;
             }
         }
-        return leave_frame();
     }
-    if (n == 0) return Event::None;
+    const auto to_bar = [&]() {
+        f.button = std::clamp(f.last_button, 0, nb - 1);
+        return Event::Moved;
+    };
+    // Up from the first row goes to the tab bar.
+    if (in.up && on_tab() && !tabs().empty() && (first_selectable() < 0 || f.sel == first_selectable())) {
+        tab_focus_ = true;
+        return Event::Moved;
+    }
+    if (n == 0 || first_selectable() < 0) {
+        if (nb > 0 && (in.up || in.down || in.left || in.right || in.confirm)) return to_bar();
+        if (n == 0) return Event::None;
+    }
+    // With a bar, the cursor goes into it past the last row (and from the first row up), instead of wrapping.
+    if (nb > 0 && ((in.down && f.sel == last_selectable()) || (in.up && f.sel == first_selectable()))) return to_bar();
 
     auto move_to = [&](int target, int dir) {
         // Skip read-only rows in the travel direction; wrap around.
@@ -1080,6 +1508,12 @@ Event Controller::update_frame(const MenuInput& in) {
     }
     if (in.hover_row >= 0 && (in.pointer_moved || in.click)) {
         const int idx = f.top + in.hover_row;
+        // A table's caption is no stop of the cursor: a click on one of its columns only sorts.
+        if (in.click && in.hover_cell >= 0 && idx >= 0 && idx < n && !selectable(f.rows[vis[idx]]) &&
+            f.rows[vis[idx]].on_cell) {
+            f.rows[vis[idx]].on_cell(in.hover_cell);
+            return Event::Changed;
+        }
         if (idx >= 0 && idx < n && selectable(f.rows[vis[idx]]) && idx != f.sel) {
             f.sel = idx;
             clamp(f);
@@ -1106,6 +1540,11 @@ Event Controller::update_frame(const MenuInput& in) {
     }
     if (in.bar_at >= 0.0) return set_bar(f, vis[f.sel], in.bar_at);
     const bool click = in.click && in.hover_row >= 0 && f.top + in.hover_row < n;
+    if (click && in.hover_cell >= 0 && f.rows[vis[f.sel]].on_cell) {
+        last_row_id_ = f.rows[vis[f.sel]].id;
+        f.rows[vis[f.sel]].on_cell(in.hover_cell);
+        return Event::Changed;
+    }
     if (in.confirm || click) {
         const Event e = activate_row(f, vis[f.sel]);
         if (e != Event::None) return e;

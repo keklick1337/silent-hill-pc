@@ -16,6 +16,21 @@
     "border": [[255, 255, 255], [160, 128, 64], [64, 64, 64]],
     "border_inactive": [[128, 128, 128], [40, 32, 16], [16, 16, 16]]
   },
+  "bar_button": {
+    "description": "The bar buttons of the menus' tab bars and button bars, in the inventory screen's look: a band under the label that fades to black above and below (band_top .. band_bottom: its lines from the label's top, a label 14 lines tall; the label sits in its middle), drawn added to what is under it. color: a button; lit: the tab shown (darker, as the hard difficulty's band); pulse: the colour the band of the button with the cursor pulses to from color and back (near white, as the inventory's highlighted panel); dim: a button that cannot be pressed; frame: the outline of the button with the cursor and of a selected row.",
+    "color": [0, 128, 192],
+    "lit": [0, 56, 128],
+    "pulse": [189, 191, 192],
+    "dim": [0, 48, 72],
+    "frame": [96, 144, 255],
+    "band_top": 1,
+    "band_bottom": 13
+  },
+  "dialog": {
+    "description": "A dialog over a menu page (a page with dialog = true): its box and the box's outline.",
+    "fill": [6, 8, 14],
+    "frame": [96, 144, 255]
+  },
   "vignette": {
     "edge_color": [96, 96, 96],
     "inner_color": [0, 0, 0],

@@ -8,6 +8,7 @@
     "ui.menu.advanced.help": "Diğer ayarlar: çoğu oyuncunun değiştirmediği ayarlar.",
     "ui.menu.off": "Kapalı",
     "ui.menu.on": "Açık",
-    "ui.pause.debug_options": "HATA AYIKLAMA"
+    "ui.pause.debug_options": "HATA AYIKLAMA",
+    "ui.menu.back": "Geri"
   }
 }

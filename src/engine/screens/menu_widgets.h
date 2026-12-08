@@ -67,6 +67,19 @@ struct MenuStyle {
     // Two bands: y of the screen edge and y where the band fades out.
     std::array<std::int32_t, 2> vignette_edge_y{};
     std::array<std::int32_t, 2> vignette_inner_y{};
+    // The bar buttons of the menus' tab and button bars (the inventory screen's look): the band's colour, lit (the
+    // tab shown), the colour the button with the cursor pulses towards, dimmed (a button that cannot be pressed); the
+    // outline of the button with the cursor and a selected row; the band's lines from the label's top;
+    // the box under a dialog and its outline.
+    std::uint32_t bar = 0;
+    std::uint32_t bar_lit = 0;
+    std::uint32_t bar_pulse = 0;
+    std::uint32_t bar_dim = 0;
+    std::uint32_t bar_frame = 0;
+    std::int32_t bar_top = 1;
+    std::int32_t bar_bottom = 13;
+    std::uint32_t dialog_fill = 0;
+    std::uint32_t dialog_frame = 0;
 };
 
 class MenuWidgets {
@@ -84,6 +97,7 @@ public:
     void bullet(const MenuPoint (&v)[4], bool border, bool inactive, MenuSink& sink) const;
     // The dark bands at the top and bottom of the screen and their blend setup.
     void vignette(MenuSink& sink) const;
+    const MenuStyle& style() const { return style_; }
 
 private:
     const MenuStyle& style_;

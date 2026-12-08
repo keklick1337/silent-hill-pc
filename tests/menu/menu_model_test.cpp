@@ -91,6 +91,25 @@ SH_TEST(menu_opens_on_first_selectable_row) {
     SH_CHECK(c.help() == "h.god");
 }
 
+SH_TEST(menu_focus_keeps_the_selection_in_sight) {
+    // A note taller than the window between the focused row and the first selectable one: the window moves on
+    // to the selection instead of leaving it below.
+    Fixture f;
+    MenuDef page;
+    page.id = "tall";
+    page.rows.push_back(RowDef{.kind = RowKind::Info, .id = "state", .label = "State"});
+    page.rows.push_back(RowDef{.kind = RowKind::Info, .label = "A long explanation", .small = true});
+    page.rows.push_back(RowDef{.kind = RowKind::Action, .id = "fire", .label = "Fire", .native = "fire"});
+    f.reg.define(page);
+    Controller c(f.reg);
+    c.set_visible_rows(3);
+    c.set_row_heights(1, [](const RowView& r) { return r.def != nullptr && r.def->small ? 3 : 1; });
+    c.open("tall");
+    f.reg.focus("tall", "state");
+    c.update(MenuInput{});
+    SH_CHECK(c.selection() == 2 && c.scroll_top() == 2);
+}
+
 SH_TEST(menu_toggle_slider_number_choice) {
     Fixture f;
     Controller c(f.reg);
@@ -638,4 +657,32 @@ SH_TEST(menu_on_update_runs_while_current_and_may_redefine) {
     SH_CHECK(calls == 2 && c.current()->id == "other");
     c.update(MenuInput{});
     SH_CHECK(calls == 2);  // not on top
+}
+
+SH_TEST(menu_keys_reach_the_tab_bar) {
+    // Up from a tab's first row puts the cursor on the bar: Left / Right switch tabs there, Down goes back to the rows.
+    Registry reg;
+    MenuDef a;
+    a.id = "a";
+    a.tabs = {TabDef{.id = "a", .label = "A", .menu = "a"}, TabDef{.id = "b", .label = "B", .menu = "b"}};
+    a.rows.push_back(RowDef{.kind = RowKind::Action, .id = "a1", .label = "A1"});
+    a.rows.push_back(RowDef{.kind = RowKind::Action, .id = "a2", .label = "A2"});
+    reg.define(a);
+    MenuDef b;
+    b.id = "b";
+    b.rows.push_back(RowDef{.kind = RowKind::Action, .id = "b1", .label = "B1"});
+    reg.define(b);
+
+    Controller c(reg);
+    SH_CHECK(c.open("a"));
+    MenuInput up;
+    up.up = true;
+    SH_CHECK(c.update(up) == Event::Moved && c.tab_focus());
+    SH_CHECK(c.update(up) == Event::None && c.tab_focus());
+    SH_CHECK(c.update(press_right()) == Event::Moved && c.current()->id == "b" && c.tab_focus());
+    SH_CHECK(c.update(press_down()) == Event::Moved && !c.tab_focus() && c.selection() == 0);
+    SH_CHECK(c.update(up) == Event::Moved && c.tab_focus());
+    SH_CHECK(c.update(press_left()) == Event::Moved && c.current()->id == "a" && c.tab_focus());
+    SH_CHECK(c.update(press_down()) == Event::Moved && !c.tab_focus());
+    SH_CHECK(c.update(press_down()) == Event::Moved && c.selection() == 1);
 }

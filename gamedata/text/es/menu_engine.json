@@ -8,6 +8,7 @@
     "ui.menu.advanced.help": "Más ajustes: los que casi nadie cambia.",
     "ui.menu.off": "No",
     "ui.menu.on": "Sí",
-    "ui.pause.debug_options": "OPCIONES DE DEPURACIÓN"
+    "ui.pause.debug_options": "OPCIONES DE DEPURACIÓN",
+    "ui.menu.back": "Atrás"
   }
 }

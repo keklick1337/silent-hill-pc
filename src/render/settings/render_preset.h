@@ -24,11 +24,9 @@ enum
     RENDER_PRESET_ENHANCED           = 1, /* window resolution, filtering, MSAA, per-pixel flashlight */
     RENDER_PRESET_HIGH               = 2, /* enhanced + flashlight shadows, aniso, grain, HDR, bloom, TAA, AO, lamps */
     RENDER_PRESET_ULTRA              = 3, /* every feature but ray tracing at its best (supersampling, 4096 shadows) */
-    RENDER_PRESET_ULTRA_UPSCALED     = 4, /* ultra plus the experimental model and texture upscaling */
-    RENDER_PRESET_ULTRA_RTX          = 5, /* ultra plus every ray-traced effect */
-    RENDER_PRESET_ULTRA_RTX_UPSCALED = 6, /* ultra_rtx plus the experimental model and texture upscaling */
-    RENDER_PRESET_MOBILE             = 7, /* phones and tablets: enhanced at a render scale from the screen, light */
-    RENDER_PRESET_CUSTOM             = 8, /* no preset: compiled-in defaults plus the file */
+    RENDER_PRESET_ULTRA_RTX          = 4, /* ultra plus every ray-traced effect */
+    RENDER_PRESET_MOBILE             = 5, /* phones and tablets: enhanced at a render scale from the screen, light */
+    RENDER_PRESET_CUSTOM             = 6, /* no preset: compiled-in defaults plus the file */
     RENDER_PRESET_COUNT
 };
 
@@ -47,14 +45,18 @@ enum
 void  RenderPreset_SetScreenHeight(int pixels);
 float RenderPreset_MobileRenderScale(void);
 
-/* -1 for an unknown name. Case-insensitive. */
+/* -1 for an unknown name. Case-insensitive. The retired names of the presets that also turned on the AI upscalings
+ * (ultra_upscaled, ultra_rtx_upscaled) read as the preset they added them to; *upscaled, when not null, becomes 1
+ * for those and 0 otherwise. */
 int         RenderPreset_FromName(const char* name);
+int         RenderPreset_FromNameUpscaled(const char* name, int* upscaled);
 const char* RenderPreset_Name(int preset);
 
 /* The last graphics_preset value in an open config file, or the default when
  * the key is absent or unknown. Rewinds the file before returning. *named, when
- * not null, becomes 1 if the file sets the key and 0 otherwise. */
-int  RenderPreset_Scan(FILE* f, int* named);
+ * not null, becomes 1 if the file sets the key and 0 otherwise; *upscaled, when not
+ * null, 1 if the value is the retired name of an AI-upscaled preset. */
+int  RenderPreset_Scan(FILE* f, int* named, int* upscaled);
 
 /* 1 when every render-quality key of cfg has the preset's value. */
 int RenderPreset_Matches(int preset, const sh::config::Settings* cfg);

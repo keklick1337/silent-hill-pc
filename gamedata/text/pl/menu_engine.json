@@ -8,6 +8,7 @@
     "ui.menu.advanced.help": "Pozostałe ustawienia, rzadko zmieniane.",
     "ui.menu.off": "Wyłączone",
     "ui.menu.on": "Włączone",
-    "ui.pause.debug_options": "OPCJE DEBUG"
+    "ui.pause.debug_options": "OPCJE DEBUG",
+    "ui.menu.back": "Wstecz"
   }
 }

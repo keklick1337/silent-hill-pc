@@ -52,16 +52,25 @@ struct PresetValues
     int   godRays;
     int   particleShadows;
     int   extraLights;  // works on every renderer
-    int   modelUpscaling;
-    int   textureUpscale;
     int   bulletDecals;  // render only: the holes never touch the game state
     int   waterReflections;  // the characters mirrored under the console's water surface
     int   rayTracing;  // the ultra_rtx presets alone: the master switch and every effect under it
 };
 
 constexpr std::array<std::string_view, RENDER_PRESET_COUNT> kNames = {
-    "original", "enhanced", "high", "ultra", "ultra_upscaled", "ultra_rtx", "ultra_rtx_upscaled", "mobile", "custom",
+    "original", "enhanced", "high", "ultra", "ultra_rtx", "mobile", "custom",
 };
+
+// The presets that also turned the AI upscalings on, until those became a setting of their own (texture_upscale,
+// model_upscaling): a config.cfg that names one reads as the preset under it with both upscalings on.
+struct RetiredName {
+    std::string_view name;
+    int preset;
+};
+constexpr std::array<RetiredName, 2> kRetiredNames = {{
+    {"ultra_upscaled", RENDER_PRESET_ULTRA},
+    {"ultra_rtx_upscaled", RENDER_PRESET_ULTRA_RTX},
+}};
 
 // Indexed by preset id; custom has no row. The values are config-key values,
 // so the table reads the same as config.cfg (texture_filter 2 = trilinear,
@@ -85,11 +94,9 @@ constexpr std::array<std::string_view, RENDER_PRESET_COUNT> kNames = {
 // occlusion and the map's lamps; ultra the sun's shadows, the volumetric fog with
 // god rays, flake shadows, the extra lamps; ultra_rtx ray tracing.
 // TAA and MSAA never meet: the native Vulkan backend has no multisampled targets,
-// so MSAA serves GL and SDL3 GPU, TAA the native backend. Both upscalings are
-// experimental and not to everyone's taste, so only the *_upscaled twins of ultra
-// and ultra_rtx have them. Texture upscaling is x2: x4 tends to look smeared. Model upscaling
-// takes tessellation, not mesh shaders: the same surface (the map is tessellated in
-// either mode), and more GPUs have the stage.
+// so MSAA serves GL and SDL3 GPU, TAA the native backend. The AI upscalings of models and
+// textures are experimental and not to everyone's taste: no preset sets them, the player
+// does (texture_upscale, model_upscaling).
 constexpr PresetValues kOriginal = {
     .nativeResolution = 0, .scaling = 2, .dithering = 1, .textureFilter = 0,
     .msaaSamples = 0, .flashlightMode = 0, .shadows = 0, .deband = 0,
@@ -154,13 +161,6 @@ constexpr PresetValues Ultra()
     return v;
 }
 
-constexpr PresetValues Upscaled(PresetValues v)
-{
-    v.modelUpscaling = 1;
-    v.textureUpscale = 2;
-    return v;
-}
-
 constexpr PresetValues UltraRtx()
 {
     PresetValues v = Ultra();
@@ -186,7 +186,7 @@ constexpr PresetValues Mobile()
 }
 
 constexpr std::array<PresetValues, RENDER_PRESET_CUSTOM> kPresets = {
-    kOriginal, Enhanced(), High(), Ultra(), Upscaled(Ultra()), UltraRtx(), Upscaled(UltraRtx()), Mobile(),
+    kOriginal, Enhanced(), High(), Ultra(), UltraRtx(), Mobile(),
 };
 
 float g_mobile_scale = 0.75f;
@@ -203,8 +203,7 @@ int   g_screen_lines = 0;  // a phone's or tablet's screen height (its shorter s
 //             with the soft tonemapper and bloom, and the volumetric fog, still at the screen's own lines;
 //   ultra     high plus TAA and god rays and the flashlight's map at 1024, at the screen's own lines.
 // None has the flakes' shadows (particle_shadows) or film grain; RenderPreset_PlatformLimits takes anisotropic
-// filtering, ray tracing and the AI upscaling away. The ultras' twins (upscaled, ray traced) are not offered on a
-// phone and read as ultra there.
+// filtering, ray tracing and the AI upscaling away. ultra_rtx is not offered on a phone and reads as ultra there.
 //
 // Measured on a 2021 phone (Mali-G78, 2400x1080) in a bar lit by nine lamps, in millions of GPU cycles a frame:
 // see RENDER.md 7.2. Ultra draws the screen's own lines as the other full presets do; a player whose phone cannot
@@ -283,12 +282,22 @@ bool EqualsNoCase(std::string_view a, std::string_view b)
     return true;
 }
 
-int FromName(std::string_view name)
+int FromName(std::string_view name, int* upscaled = nullptr)
 {
+    if (upscaled)
+        *upscaled = 0;
     for (size_t i = 0; i < kNames.size(); i++)
     {
         if (EqualsNoCase(name, kNames[i]))
             return static_cast<int>(i);
+    }
+    for (const RetiredName& r : kRetiredNames)
+    {
+        if (!EqualsNoCase(name, r.name))
+            continue;
+        if (upscaled)
+            *upscaled = 1;
+        return r.preset;
     }
     return -1;
 }
@@ -316,6 +325,13 @@ extern "C" int RenderPreset_FromName(const char* name)
     return name ? FromName(Trim(name)) : -1;
 }
 
+extern "C" int RenderPreset_FromNameUpscaled(const char* name, int* upscaled)
+{
+    if (upscaled)
+        *upscaled = 0;
+    return name ? FromName(Trim(name), upscaled) : -1;
+}
+
 extern "C" const char* RenderPreset_Name(int preset)
 {
     if (preset < 0 || preset >= RENDER_PRESET_COUNT)
@@ -323,13 +339,15 @@ extern "C" const char* RenderPreset_Name(int preset)
     return kNames[static_cast<size_t>(preset)].data();
 }
 
-extern "C" int RenderPreset_Scan(FILE* f, int* named)
+extern "C" int RenderPreset_Scan(FILE* f, int* named, int* upscaled)
 {
     int  preset = RENDER_PRESET_DEFAULT;
     char line[256];
 
     if (named)
         *named = 0;
+    if (upscaled)
+        *upscaled = 0;
     if (!f)
         return preset;
 
@@ -346,7 +364,10 @@ extern "C" int RenderPreset_Scan(FILE* f, int* named)
         if (named)
             *named = 1;
         const std::string_view value = Trim(s.substr(eq + 1));
-        const int              id    = FromName(value);
+        int                    retired = 0;
+        const int              id    = FromName(value, &retired);
+        if (upscaled)
+            *upscaled = id >= 0 ? retired : 0;
         if (id < 0)
         {
             std::fprintf(stderr, "[CONFIG] graphics_preset '%.*s' is unknown; using %s\n",
@@ -407,8 +428,6 @@ extern "C" void RenderPreset_Apply(int preset, sh::config::Settings* cfg) {
     cfg->extraLights          = v.extraLights;
     cfg->bulletDecals         = v.bulletDecals;
     cfg->waterReflections     = v.waterReflections;
-    cfg->modelUpscaling       = v.modelUpscaling;
-    cfg->textureUpscale       = v.textureUpscale;
     cfg->rayTracing           = v.rayTracing;
     cfg->rtShadows            = v.rayTracing;
     cfg->rtReflections        = v.rayTracing;
@@ -456,8 +475,7 @@ extern "C" int RenderPreset_Matches(int preset, const sh::config::Settings* cfg)
            c.ambientOcclusion == p.ambientOcclusion && c.mapLights == p.mapLights && c.sunShadows == p.sunShadows &&
            c.volumetricFog == p.volumetricFog && c.godRays == p.godRays && c.particleShadows == p.particleShadows &&
            c.extraLights == p.extraLights && c.bulletDecals == p.bulletDecals &&
-           c.waterReflections == p.waterReflections && c.modelUpscaling == p.modelUpscaling &&
-           c.textureUpscale == p.textureUpscale && c.rayTracing == p.rayTracing && c.rtShadows == p.rtShadows &&
+           c.waterReflections == p.waterReflections && c.rayTracing == p.rayTracing && c.rtShadows == p.rtShadows &&
            c.rtReflections == p.rtReflections && c.rtGi == p.rtGi && c.rtLights == p.rtLights;
 }
 

@@ -199,7 +199,7 @@ Result<MenuStyle> parse_menu_style(std::string_view json_text) try {
         return Result<MenuStyle>::fail(doc.error());
     }
     const Value& root = doc.value();
-    reject_unknown(root, {"underline", "arrow", "bullet", "vignette"});
+    reject_unknown(root, {"underline", "arrow", "bullet", "vignette", "bar_button", "dialog"});
     MenuStyle s;
 
     const Value& ul = member(root, "underline");
@@ -237,6 +237,22 @@ Result<MenuStyle> parse_menu_style(std::string_view json_text) try {
         s.vignette_edge_y[i] = int_of(b, "edge_y", -1024, 1024);
         s.vignette_inner_y[i] = int_of(b, "inner_y", -1024, 1024);
     }
+
+    const Value& bb = member(root, "bar_button");
+    reject_unknown(bb, {"color", "lit", "pulse", "dim", "frame", "band_top", "band_bottom"});
+    s.bar = color_of(member(bb, "color"));
+    s.bar_lit = color_of(member(bb, "lit"));
+    s.bar_pulse = color_of(member(bb, "pulse"));
+    s.bar_dim = color_of(member(bb, "dim"));
+    s.bar_frame = color_of(member(bb, "frame"));
+    s.bar_top = int_of(bb, "band_top", 0, 16);
+    s.bar_bottom = int_of(bb, "band_bottom", 0, 24);
+    if (s.bar_bottom <= s.bar_top) fail(at(bb, "\"band_bottom\" must be below \"band_top\""));
+
+    const Value& dl = member(root, "dialog");
+    reject_unknown(dl, {"fill", "frame"});
+    s.dialog_fill = color_of(member(dl, "fill"));
+    s.dialog_frame = color_of(member(dl, "frame"));
     return Result<MenuStyle>::ok(s);
 } catch (const std::exception& e) {
     return Result<MenuStyle>::fail(e.what());

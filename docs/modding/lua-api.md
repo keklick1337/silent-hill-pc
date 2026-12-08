@@ -6,7 +6,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 
 **Units.** Positions and lengths are Q12 integers (4096 = 1 m, Y grows downwards), angles Q12 (4096 = a full turn), times Q12 seconds, health Q12 (409600 = 100), unless a line says otherwise. A character is its slot number: 0 the player, 1 and up the others. Items, flags, characters, sounds and messages are given by name.
 
-**Coverage.** 1100 functions are listed, 1100 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
+**Coverage.** 1103 functions are listed, 1103 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
 
 ## Contents
 
@@ -38,7 +38,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 - [`sh.map`](#shmap) — 47 of 47 described
 - [`sh.map6_s02`](#shmap6_s02) — 1 of 1 described
 - [`sh.math`](#shmath) — 10 of 10 described
-- [`sh.menu`](#shmenu) — 14 of 14 described
+- [`sh.menu`](#shmenu) — 17 of 17 described
 - [`sh.mods`](#shmods) — 20 of 20 described
 - [`sh.msg`](#shmsg) — 9 of 9 described
 - [`sh.music`](#shmusic) — 5 of 5 described
@@ -1022,8 +1022,10 @@ Menus ([scripting.md](scripting.md#menus-and-option-pages)); only in menu script
 | `sh.menu.add_page{ parent, id, title, rows[, label, help, link_id, on_open, leave_confirm, on_leave] } -> bool` | Menu scripts: describes a page and puts a link to it into the menu parent; with parent "options" the link goes onto the Mod Options page. |
 | `sh.menu.after_load(fn)` | Menu scripts: fn runs once when all menu files, the base and the mods, have run. |
 | `sh.menu.append_rows(id, rows) -> bool` | Menu scripts: adds rows to an existing menu, before its tail rows; false when there is no such menu. |
+| `sh.menu.back()` | Menu scripts: from a row's function, leaves the current page as Back does, after the function returns. |
 | `sh.menu.close() -> bool` | Menu scripts: closes the open menu. |
-| `sh.menu.define{ id, title, rows[, on_open, on_update, leave_confirm, on_leave] }` | Menu scripts: describes a menu; a second define with the same id replaces it. on_update runs every frame while the menu is the current one. |
+| `sh.menu.define{ id, title, rows[, background, tabs, buttons, dialog, dense, on_open, on_update, leave_confirm, on_leave] }` | Menu scripts: describes a menu; a second define with the same id replaces it. on_update runs every frame while the menu is the current one. background: "black", "none", a picture's path, or a table { image = path \| movie = name, frame \| time, align, offset_x, offset_y, scale, crop = { l, t, r, b }, fade, fade_y, brightness } that places the picture with a fade to black at its sides; without it the menu is drawn over the screen it opened on. tabs = { { id, label, menu, visible_if }, ... } is a tab bar at the top (shoulder buttons, Q / E, a tap), buttons = { row, ... } a bar of buttons at the bottom (a row with back = true is Back), dialog = true draws the page as a box over its background, dense = true draws a table's rows at a smaller even size so many fit (modding guide, scripting.md). |
+| `sh.menu.enter(id)` | Menu scripts: from a row's function, goes into the page id over the current one (Back returns); it happens after the function returns. |
 | `sh.menu.focus(menu_id, row_id)` | Menu scripts: brings the row row_id of the menu menu_id to the top of the window once that menu is the current one, and selects the first row from there that can be selected (a page that defined itself again shows its new start). |
 | `sh.menu.is_open() -> bool` | Menu scripts: whether a menu is open. |
 | `sh.menu.list(name, fn)` | Menu scripts: registers a native list of choices that rows refer to with native = name. |
@@ -1031,6 +1033,7 @@ Menus ([scripting.md](scripting.md#menus-and-option-pages)); only in menu script
 | `sh.menu.open(id) -> bool` | Menu scripts: opens a menu as a screen of the player. |
 | `sh.menu.page_count(parent) -> n` | Menu scripts: how many pages were added to a menu with add_page. |
 | `sh.menu.run(name) -> bool` | Menu scripts: runs the engine's menu action `name`; false when there is none. |
+| `sh.menu.set_background(id, background) -> bool` | Menu scripts: gives the menu id another background (the values of sh.menu.define's background: "black", "none", a picture's path or a placing table with an image or a movie frame); false when there is no such menu. |
 | `sh.menu.value(name, get[, set])` | Menu scripts: registers a native value that rows refer to with native = name. |
 
 ## sh.mods

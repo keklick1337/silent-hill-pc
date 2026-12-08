@@ -162,11 +162,13 @@ Address names (`func_800…`, `sharedFunc_…`, `D_800…`) are refused by the c
 
 | Function | What it does |
 | --- | --- |
-| `sh.menu.define{ id, title, rows, on_open?, on_update?, leave_confirm?, on_leave? }` | describes a menu. A second `define` with the same `id` replaces it. `on_update` runs every frame while the menu is the current one: a page that waits for something (the Import page waits for the file dialog) checks there and may `define` itself again |
+| `sh.menu.define{ id, title, rows, background?, tabs?, buttons?, dialog?, dense?, on_open?, on_update?, leave_confirm?, on_leave? }` | describes a menu. A second `define` with the same `id` replaces it. `on_update` runs every frame while the menu is the current one: a page that waits for something (the Import page waits for the file dialog) checks there and may `define` itself again. `background`, `tabs`, `buttons`, `dialog` and `dense`: [the screen around the rows](#tabs-buttons-dialogs-and-the-background) |
 | `sh.menu.append_rows(id, rows)` | adds rows to an existing menu; `false` when there is no such menu. Rows whose `id` is `tail` or begins with `tail.` stay last |
 | `sh.menu.add_page{ parent, id, title, rows, label?, help? }` | describes a page and puts a link to it into the menu `parent`. With `parent = "options"` the link goes onto the page *Options > Mod Options* |
 | `sh.menu.open(id)`, `sh.menu.close()`, `sh.menu.is_open()` | open a menu as a screen, close it, ask |
+| `sh.menu.enter(id)`, `sh.menu.back()` | from a row's function: go into the page `id` over the current one (Back returns), or leave the current page as Back does; both happen after the row's function returns |
 | `sh.menu.after_load(fn)` | `fn` runs once when all menu files have run |
+| `sh.menu.set_background(id, background)` | gives the menu `id` another background (the same values as `define`'s); `false` when there is no such menu |
 
 A row is a table with `kind`, `id`, `label`, `help`, and optionally `visible` and `enabled` (a function or a boolean):
 
@@ -181,12 +183,15 @@ A row is a table with `kind`, `id`, `label`, `help`, and optionally `visible` an
 | `submenu` | confirm opens another menu | `submenu`, `text` (a state shown in the value column) |
 | `setting` | the game does the step itself and the value is ready text (rows of the engine's own settings) | `step`, `text` |
 | `info` | a read-only line | `text` or `get`, `small` (a note), `cut`, `args` |
+| `text` | confirm starts typing into the value (the system's keyboard on a phone); Enter keeps it, Esc or Back drops it | `get`, `set` (called with the typed line), `on_edit` (called with the line at every key), `max_length` (characters), `secret` (shown as `*`), `placeholder` (shown dim while empty, a text key or a literal) |
 
-A row with a value can colour it with `value_tone`: `"dim"` (a thing that is off), `"accent"` (gold: it waits for something, as a restart), `"warning"` (red: broken) or `"normal"`, a string or a function that returns one; a disabled row is dimmed whole. The Mods page of `gamedata/menus/mods.lua` shows each mod's state that way.
+A row with a value can colour it with `value_tone`: `"dim"` (a thing that is off), `"accent"` (gold: it waits for something, as a restart), `"warning"` (red: broken) or `"normal"`, a string or a function that returns one; a disabled row is dimmed whole. On a note (`small = true`) the tone colours the whole text, as the Multiplayer browser's red line when the master server cannot be reached.
+
+A row can be a line of a table: `cells = { "1/4", "Waiting", "@lock", "35" }` with `cell_widths = { 40, 60, 10, 32 }` (menu units, the screen being 320 wide) draws its label first and the cells in columns from the right edge, each cut with "..." to its width; `cells_before = 2` puts the first two cells left of the label instead (a padlock and the players before a room's name). A cell may be a text key; `"@lock"` draws a padlock, `"@check"` a green check mark, a text that begins with `"@dim:"` is greyed, one that ends in `"@up"` or `"@down"` carries the mark of the column the table is sorted by (also on the label). A negative width makes a column optional: the optional ones are left out together where the window is too narrow. A `header` or `info` row with the same widths and text keys in its cells is the table's caption: a caption longer than its column reaches into an empty neighbour. A row with `on_cell = function(column)` hears which column was clicked or tapped (0 the label's, i the cell i - 1): a `header` row with `on_cell` is a caption whose columns sort when clicked or tapped, without being a stop of the cursor (the room browser's). The room browser of `gamedata/menus/multiplayer.lua` is built that way. The Mods page of `gamedata/menus/mods.lua` shows each mod's state that way.
 
 `choices` is a list of `{ value = "x", label = "key" }` or of plain strings. A row with `config = "<mod>.<key>"` is bound to a [setting](#mod-settings-shconfig) and needs no `get` and `set`. A row can be shown by condition: `visible_if = { key = "<mod>.<key>", is = "value" }` (also `any = {...}`, `none = {...}`).
 
-Read-only lines that explain the rows around them (a version, a path, a count, a long description) are notes: an `info` row with `small = true` is drawn in smaller, dimmer text about two thirds of a row, with a tighter pitch, left-aligned with the labels; its label and its value (`text` or `get`) read as one line, and it takes no part in the value column, so a page of notes neither shrinks nor scrolls more than it must. How a text that is too long for its room is shown is the row's `cut`: `"pan"` scrolls it to its end and back (the default of a full row), `"end"` ends it in "..." (the default of a note), `"middle"` keeps its start and its end with "..." between, `"path"` shows only the last component of a path (a picked file's name rather than where it lies), `"wrap"` breaks a note into as many lines as it needs. `cut` works on any row: a `toggle` or `choice` whose label is data (a mod's name) and has `cut = "end"` ends in "..." where it meets the value column, and a page with such rows moves its value column as far right as the values let it, so the labels get the room. `args = { name = "value" }` puts data text into the label's text where it has `{name}`, after it is translated, so every language orders the parts itself (`gamedata/text/<lang>/*.json`: `"mymod.found": "{count} found in {place}"`). After a page defines itself again, `sh.menu.focus(menu_id, row_id)` brings one of its rows to the top of the window (the first row from there that can be selected is selected): the Import mods page of `gamedata/menus/mods.lua` shows what an import did that way.
+Every row of a page is drawn at one text size, the size of the game's own Options screen: a label longer than the room left of the value column goes on over a second line (the row grows taller), a label with a single word longer than that room takes the whole row and puts its value on the line under it, the column never moves for it and no row is drawn smaller. Read-only lines that explain the rows around them (a version, a path, a count, a long description) are notes: an `info` row with `small = true` is drawn in dimmer text, left-aligned with the labels; its label and its value (`text` or `get`) read as one line, and it takes no part in the value column. How a text that is too long for its room is shown is the row's `cut`: `"pan"` scrolls it to its end and back (the default of a full row, for a single word longer than the whole row), `"end"` ends it in "..." (the default of a note), `"middle"` keeps its start and its end with "..." between, `"path"` shows only the last component of a path (a picked file's name rather than where it lies), `"wrap"` breaks a note into as many lines as it needs. `cut` works on any row: a `toggle` or `choice` whose label is data (a mod's name) and has `cut = "end"` ends in "..." where it meets the value column, and a page with such rows moves its value column as far right as the values let it, so the labels get the room. `args = { name = "value" }` puts data text into the label's text where it has `{name}`, after it is translated, so every language orders the parts itself (`gamedata/text/<lang>/*.json`: `"mymod.found": "{count} found in {place}"`); a value that is itself a `ui.` text key (a character's name from `sh.coop.characters()`) is translated too. After a page defines itself again, `sh.menu.focus(menu_id, row_id)` brings one of its rows to the top of the window (the first row from there that can be selected is selected): the Import mods page of `gamedata/menus/mods.lua` shows what an import did that way.
 
 ```lua
 rows = {
@@ -208,6 +213,48 @@ rows = {
 ```
 
 On a touch screen every row works by the finger without anything more in its definition: the list follows a drag and glides on, a tap picks the row, a tap on a `toggle`, `choice` or `setting` row (one whose `texts` lists its values) opens the list of its values to pick from, a `slider` or a bar of a `setting` is set where it is tapped or dragged sideways.
+
+### Tabs, buttons, dialogs and the background
+
+The Options screen and the Multiplayer screens are built from these pieces; a mod's screens can use them the same way. They are drawn in the look of the inventory screen's blue bar buttons; their colours and sizes are the `bar_button` and `dialog` sections of `gamedata/menu/menu_style.json`.
+
+**The tab bar.** `tabs = { { id, label, menu, visible_if? }, ... }` puts a row of tabs at the top of the page: each tab shows the menu `menu` in place of the one shown (the page that defines the bar is usually its first tab). The shoulder buttons (L1 / R1, L2 / R2), Q and E, a click or a tap switch tabs; Up from the first row puts the cursor on the bar, where Left and Right switch tabs and Down goes back to the rows. The tab shown is a darker blue, the one with the cursor (the keys', or the mouse's over it) pulses towards white like the inventory's highlighted box, and so does the button with the cursor; the labels keep the bar's size (never smaller than the rows'), and when the tabs do not fit the window the bar scrolls, with arrows at its ends. Pages opened from a tab keep the bar over them, with their own title under it in gold. A tab with `visible_if` shows only while its conditions hold, as a row's.
+
+**The button bar.** `buttons = { row, ... }` puts bar buttons at the bottom: one at the left, more spread from edge to edge. A button is a row (`label`, `help`, `native`, `activate`, `submenu`, `confirm`, `enabled`, `visible`); `back = true` makes it Back (it leaves the page, asking the page's `leave_confirm` first). Down at the last row or Up at the first goes into the bar, Left and Right move along it, confirm presses the button, a click or a tap presses it at once; while a button has the cursor, the help line shows its help. A page under a tab bar that has no buttons of its own shows the bar of the page it was opened from, so every page of such a screen has its Back. Any row can also be `back = true`.
+
+**Dialogs.** `dialog = true` draws the page as a box in the middle of the screen over its background: the title, the rows, the help and the buttons inside the box. A `text` row in it is a text field; a row with `cells` makes it a table (see above).
+
+**Rows.** On a page with a tab bar, buttons or a dialog the selected row is a thin blue outline over a darkened box, with small triangles either side of its value; a click on a triangle steps the value as Left and Right do. A bar (a volume, the render scale) is set where it is clicked and follows a drag; the wheel over it steps it. A `text` row's value is a box to type into, with its `placeholder` dim in it while it is empty.
+
+**Text size.** A page with a tab bar, buttons or a dialog draws every row, value, tab and button at one size, smaller than the original Options screen's where the window has the lines for it (480 and more); on a touch screen the rows keep the finger's size. The rows spread over the height between the tab bar and the help (a page a little too long closes its rows up, a long one keeps a narrower pitch and scrolls); the help hangs under a rule and spans the window. `dense = true` on a page (the room browser) draws all its rows at a smaller even size where the window has 600 lines or more, a phone's included, so a table of many rows fits on one screen; its tab bar and buttons keep their size, and its columns narrow with its text. A dialog is as tall as its rows, up to what the screen holds.
+
+**The background.** Without `background` the menu is drawn over the screen it opened on (the title's picture, the game). Otherwise:
+
+| Value | What is drawn |
+| --- | --- |
+| `"black"` | plain black |
+| `"none"` | the screen under the menu, also when a page under it has a background |
+| `"menus/bg.png"` | a picture of `gamedata/` or of a mod (PNG, BC7 DDS, TIM; also a picture of the imported data), over black |
+| `{ image = "...", ... }` | the same, placed |
+| `{ movie = "C1_20670", frame = 926, ... }` or `{ movie = ..., time = 61.75, ... }` | a frame of one of the game's movies, by its frame number (15 a second) or its time in seconds, decoded from the imported disc at run time |
+
+A table places the picture: `align` (`"left"`, `"centre"`, `"right"`), `offset_x`, `offset_y` (menu units: the screen is 320 by 224), `scale` (1 is as tall as the screen), `crop = { left, top, right, bottom }` (the part of the picture, 0..1), `fade` and `fade_y` (the share of the picture's width and height that fades to black at its sides, 0..0.5), `brightness` (0..1). On a page with a tab bar or buttons the rows keep to the left and the picture is kept dark under them and under the help, so text never lies on it. A page without `background` under a tab bar shows the bar's page's background; a page over another one shows the nearest one under it.
+
+```lua
+sh.menu.define{
+    id = "mymod:screen", title = "mymod.title",
+    background = { movie = "C1_20670", frame = 926, align = "right", crop = { 0.42, 0, 1, 1 }, fade = 0.35 },
+    tabs = {
+        { id = "main", label = "mymod.tab.main", menu = "mymod:screen" },
+        { id = "more", label = "mymod.tab.more", menu = "mymod:more" },
+    },
+    buttons = {
+        { id = "back", label = "ui.menu.back", help = "mymod.back.help", back = true },
+        { id = "go", label = "mymod.go", help = "mymod.go.help", activate = function() sh.log("go") end },
+    },
+    rows = { { kind = "toggle", id = "mymod:enabled", label = "mymod.enabled", config = "mymod.enabled" } },
+}
+```
 
 An option page with settings:
 

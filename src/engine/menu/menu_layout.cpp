@@ -123,8 +123,8 @@ constexpr int kArrowRoom = 12;
 
 }  // namespace
 
-std::vector<std::string> wrap_words(std::string_view text, int max_w,
-                                    const std::function<int(std::string_view)>& width) {
+std::vector<std::string> wrap_words(std::string_view text, int max_w, const std::function<int(std::string_view)>& width,
+                                    const WordBreaks& breaks) {
     std::vector<std::string> lines;
     std::string line;
     std::size_t i = 0;
@@ -136,6 +136,26 @@ std::vector<std::string> wrap_words(std::string_view text, int max_w,
         if (word_start == i) break;  // trailing breaks
         const std::string_view sep = text.substr(sep_start, word_start - sep_start);
         const std::string_view word = text.substr(word_start, i - word_start);
+        const std::vector<std::size_t> at = breaks && width(word) > max_w ? breaks(word) : std::vector<std::size_t>{};
+        if (!at.empty()) {
+            if (!line.empty()) lines.push_back(std::move(line));
+            // As many characters on a line as fit; the rest starts the line the next words join.
+            std::size_t from = 0;
+            std::size_t end = 0;
+            for (const std::size_t b : at) {
+                if (end > from && width(word.substr(from, b - from)) > max_w) {
+                    lines.emplace_back(word.substr(from, end - from));
+                    from = end;
+                }
+                end = b;
+            }
+            if (end > from && width(word.substr(from)) > max_w) {
+                lines.emplace_back(word.substr(from, end - from));
+                from = end;
+            }
+            line = word.substr(from);
+            continue;
+        }
         if (line.empty()) {
             line = word;
             continue;
@@ -252,6 +272,42 @@ ColumnLayout options_columns(const ColumnInput& in) {
         const bool whole = valued(r) ? whole_at(in, r, p.scale, out.value_x) : row_fits(in, r, p.scale);
         out.fits = out.fits && whole;
     }
+    return out;
+}
+
+ColumnLayout fixed_columns(const ColumnInput& in) {
+    ColumnLayout out;
+    const int s = std::clamp(in.max_scale, 1, 4096);
+    out.scale = s;
+    const int lowest = in.label_x + in.gap;
+    const int width = std::max(0, in.right - in.label_x);
+    // A value wider than half the row (a device's name) pans right of the column; it does not move it.
+    int values = 0;
+    int widest = 0;
+    bool any = false;
+    for (const ColumnRow& r : in.rows) {
+        if (!valued(r)) continue;
+        any = true;
+        const int v = value_width(in, r, s);
+        widest = std::max(widest, v);
+        if (v <= width / 2) values = std::max(values, v);
+    }
+    if (!any) {
+        out.value_x = in.right;
+        return out;
+    }
+    const int limit = std::max(in.label_x + width / 2, in.right - values);
+    int labels = lowest;
+    for (const ColumnRow& r : in.rows) {
+        if (!valued(r) || r.yields) continue;
+        const int end = in.label_x + scaled_up(r.label, s) + in.gap;
+        if (end <= limit) labels = std::max(labels, end);
+    }
+    int x = std::max(labels, in.min_value_x);
+    // The retail column gives way to the values; the labels it leaves room for keep it.
+    if (x + values > in.right) x = std::max(in.right - values, std::min(labels, in.label_x + width / 2));
+    out.value_x = std::max(lowest, x);
+    out.fits = out.value_x + widest <= in.right;
     return out;
 }
 

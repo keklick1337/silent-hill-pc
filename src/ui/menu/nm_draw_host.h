@@ -5,6 +5,7 @@
 // Implemented on the game's records.
 #pragma once
 
+#include "engine/screens/menu_widgets.h"
 #include "render/draw2d/draw2d.h"
 
 #include <cstdint>
@@ -14,6 +15,7 @@ namespace sh::ui {
 struct NmPad {
     bool up = false, down = false, left = false, right = false;
     bool confirm = false, cancel = false;
+    bool tab_prev = false, tab_next = false;  // the shoulder buttons
 };
 
 class NmDrawHost {
@@ -47,6 +49,8 @@ public:
     virtual void widget_arrow(const draw2d::Point tri[3]) = 0;
     virtual void widget_underline(draw2d::Point a, draw2d::Point b, bool shadow) = 0;
     virtual void widget_bullet(const draw2d::Point quad[4], bool border, bool dim) = 0;
+    // The colours of the bar buttons and dialogs (gamedata/menu/menu_style.json); null before it is read.
+    virtual const sh::screens::MenuStyle* menu_style() = 0;
 };
 
 NmDrawHost& nm_draw_host();

@@ -8,6 +8,7 @@
     "ui.menu.advanced.help": "Mais opções: as que quase ninguém muda.",
     "ui.menu.off": "Desativado",
     "ui.menu.on": "Ativado",
-    "ui.pause.debug_options": "OPÇÕES DE DEBUG"
+    "ui.pause.debug_options": "OPÇÕES DE DEBUG",
+    "ui.menu.back": "Voltar"
   }
 }

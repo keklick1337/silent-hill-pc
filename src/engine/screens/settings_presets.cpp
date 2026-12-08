@@ -39,13 +39,14 @@ constexpr std::array<KeyValue, 2> kShadowMediumTable = {{{"shadows", 1.0f}, {"sh
 constexpr std::array<KeyValue, 2> kShadowHighTable = {{{"shadows", 1.0f}, {"shadow_resolution", 2048.0f}}};
 constexpr std::array<KeyValue, 2> kShadowUltraTable = {{{"shadows", 1.0f}, {"shadow_resolution", 4096.0f}}};
 
-constexpr std::array<std::string_view, 40> kPresetKeys = {
+// The AI upscalings (model_upscaling, texture_upscale) are no preset's: the player sets them.
+constexpr std::array<std::string_view, 38> kPresetKeys = {
     "native_resolution", "scaling", "dithering", "texture_filter", "msaa", "flashlight_mode",
     "shadows", "deband", "soft_highlights", "post_process", "post_process_intensity", "tonemap",
     "use_pgxp", "soft_fog", "smooth_models", "foliage_edge", "load_screen_trail",
     "render_scale", "shadow_resolution", "shadow_filter",
     "hdr_frame", "hdr_tonemap", "bloom", "upscaler", "ambient_occlusion", "map_lights", "sun_shadows",
-    "volumetric_fog", "god_rays", "particle_shadows", "model_upscaling", "texture_upscale",
+    "volumetric_fog", "god_rays", "particle_shadows",
     "ray_tracing", "rt_shadows", "rt_reflections", "rt_gi", "rt_lights", "extra_lights",
     "bullet_decals", "water_reflections",
 };
@@ -125,12 +126,7 @@ int style_for_preset(int preset)
 
 bool preset_traces_rays(int preset)
 {
-    return preset == kUltraRtx || preset == kUltraRtxUpscaled;
-}
-
-bool preset_upscales(int preset)
-{
-    return preset == kUltraUpscaled || preset == kUltraRtxUpscaled;
+    return preset == kUltraRtx;
 }
 
 bool matches(std::span<const KeyValue> table, const Getter& current)
