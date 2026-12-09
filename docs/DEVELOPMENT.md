@@ -111,6 +111,7 @@ python3 -I tools/replay/handler_diff.py run --build $B -j 8 --repeat
 Notes:
 
 - The replay check is the main proof that behaviour did not change: a route is recorded input, and the state of the game is compared tick by tick. When a change alters behaviour on purpose, explain the first diverging tick and field (`sh_replay.py compare`, `handler_diff.py compare`) and update the references in the same commit (`update-ref`).
+- The `menu` reference was updated when MULTIPLAYER came between START and OPTION on the title: the route presses Down twice from START to reach OPTION (t=115) and Up twice back (t=435). First divergence: tick 115, `btn` (the added press) and the title menu's state (`gw`, `c1c`) for 30 ticks around the two added presses; every other tick of the 1550 equals the old reference.
 - The base data is copied to `<build>/gamedata` only when the game is relinked. After editing `gamedata/`, copy the changed files there yourself, and delete there what you deleted in the repository.
 - `map_sweep.sh` refuses to import into a build directory that already has a `gamedata/`; give it one with `-d`.
 - Game runs can go in parallel (`-j 8`); keep them silent and off the screen with the three variables above.

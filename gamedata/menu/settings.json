@@ -160,6 +160,13 @@
       "setting": "check_updates",
       "values": [0, 1],
       "labels": ["Off", "On"]
+    },
+    {
+      "label": "Show_Multiplayer",
+      "kind": "choice",
+      "setting": "show_multiplayer",
+      "values": [0, 1],
+      "labels": ["Off", "On"]
     }
   ],
   "quick": {

@@ -5,10 +5,10 @@
   "hooks": {
     "startup": ["vcount_init", "save_init", "pad_init", "vsync_callback", "geometry_init", "item_screen_init",
                 "audio_init", "vsync_callback", "warning_screen", "replay_init"],
-    "top": ["debug_menu_init", "debug_overlay", "console_command_file", "game_script", "mod_hooks"],
+    "top": ["debug_menu_init", "debug_overlay", "console_command_file", "game_script", "mod_hooks", "coop"],
     "input": ["pad_read", "replay_pad", "demo_pad", "pad_build", "frame_cheats", "input_gate_after_pad",
               "quick_save_load", "control_style", "extra_actions", "rear_look", "dpad_movement_gate", "mouse_cursor", "console_fmv", "console_gpu_bench", "texture_upscale"],
-    "after_update": ["packet_arena_check", "shadow_gate", "freeze_frame", "demo_update", "demo_random_seed", "drawn_map"],
+    "after_update": ["packet_arena_check", "shadow_gate", "freeze_frame", "demo_update", "demo_random_seed", "drawn_map", "coop_screens"],
     "late": ["screen_fade", "heal_flash", "low_health_glow", "log_flush", "audio_tasks", "audio_tasks_drain",
              "xa_player", "message_voice", "fog_floor_frame_end", "fps_counter_preload", "file_queue"],
     "sync": ["vibration", "water", "map_lights", "draw_sync"],

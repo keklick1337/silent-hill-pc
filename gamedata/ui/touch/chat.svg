@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Chat: a speech bubble with three dots (a multiplayer session's text line). -->
+  <path d="M10 14 H54 V42 H30 L19 52 V42 H10 Z" stroke="#fff" stroke-width="3.5" fill="none"/>
+  <circle cx="22" cy="28" r="3" fill="#fff"/>
+  <circle cx="32" cy="28" r="3" fill="#fff"/>
+  <circle cx="42" cy="28" r="3" fill="#fff"/>
+</svg>

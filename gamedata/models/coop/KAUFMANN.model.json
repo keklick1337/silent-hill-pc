@@ -1,0 +1,29 @@
+{
+  "format": "sh-model/1",
+  "description": "Kaufmann as a multiplayer player (gamedata/config/coop.json): the import's CHARA/KAU.glb on the player's skeleton with his own bone lengths; his hands stand in for Harry's hand variants, the bag, the gun and the bottle of his scenes are left out.",
+  "source": {
+    "path": "CHARA/HERO.ILM",
+    "kind": "ilm"
+  },
+  "derive": {
+    "from": "CHARA/KAU.glb",
+    "proportions": "model",
+    "parts": {
+      "06LHAND": [
+        "06LHAND",
+        "06LHAND2"
+      ],
+      "06LHAND2": [],
+      "06LBAG": [],
+      "10RHAND_": [
+        "10RHAND",
+        "10RHAND2",
+        "10RHAND3",
+        "10RHAND4"
+      ],
+      "10RHAND2": [],
+      "10RGUN": [],
+      "10RAGLA": []
+    }
+  }
+}

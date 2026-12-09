@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Talk: a microphone, held to speak to the other players. -->
+  <path d="M25 12 H39 V34 H25 Z" stroke="#fff" stroke-width="3.5" fill="#fff"/>
+  <polyline points="17,28 17,36 22,42 32,45 42,42 47,36 47,28" stroke="#fff" stroke-width="3.5" fill="none"/>
+  <line x1="32" y1="45" x2="32" y2="53" stroke="#fff" stroke-width="3.5"/>
+  <line x1="23" y1="53" x2="41" y2="53" stroke="#fff" stroke-width="3.5"/>
+</svg>

@@ -1,0 +1,32 @@
+{
+  "format": "sh-model/1",
+  "description": "Cybil as a multiplayer partner or a player who picked her (gamedata/config/coop.json): the import's CHARA/SIBYL.glb worn on the player's skeleton (CHARA/HERO.ILM) with her own bone lengths; her meshes stand in for the parts of Harry's model named here (his hand variants show her hand; her drawn pistols are left out, the gun in hand is the player's own). No model of the game is shipped: the engine reads the import's glb.",
+  "source": {
+    "path": "CHARA/HERO.ILM",
+    "kind": "ilm"
+  },
+  "derive": {
+    "from": "CHARA/SIBYL.glb",
+    "proportions": "model",
+    "parts": {
+      "06LHAND": [
+        "06LHAND",
+        "06LHAND2"
+      ],
+      "10RHAND": [
+        "10RHAND",
+        "10RHAND2",
+        "10RHAND3",
+        "10RHAND4"
+      ],
+      "06LGUN": [],
+      "10RGUN": [],
+      "11HIP2_T": [
+        "11HIP2_T"
+      ],
+      "11HOLDER": [
+        "11HIP_TC"
+      ]
+    }
+  }
+}

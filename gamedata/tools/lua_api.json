@@ -4412,6 +4412,178 @@
     "sh.credits.progress": {
       "signature": "sh.credits.progress() -> 0..1",
       "description": "How far the running veil roll is, 0 at its start; 1 when none runs."
+    },
+    "sh.coop.status": {
+      "signature": "sh.coop.status() -> table",
+      "description": "The session: state (off, connecting, lobby, mods, playing, failed), host, code, address, path, error, ping_ms, difficulty, story, max_players, public, cheats, relay, master, sent, received, players (index, name, character, ready, local, alive, ping_ms, map), and for a joiner whose mods differ from the host's (state mods) mods (the host's in load order: id, version, bytes, have), mods_stage (\"\" until the list came, offer, download, restart, manual), mods_bytes and mods_received; session_mods is true when this start runs a session's mods from multiplayer/."
+    },
+    "sh.coop.active": {
+      "signature": "sh.coop.active() -> bool",
+      "description": "True while a multiplayer session is open (connecting, in the lobby or playing)."
+    },
+    "sh.coop.host": {
+      "signature": "sh.coop.host([listed]) -> true | nil, error",
+      "description": "Hosts a game from the title; listed puts it among the master server's public games."
+    },
+    "sh.coop.join": {
+      "signature": "sh.coop.join(target) -> true | nil, error",
+      "description": "Joins a game: \"address[:port] code\", \"lan:<n> code\", \"public:<n>\" or a code alone through the master server."
+    },
+    "sh.coop.leave": {
+      "signature": "sh.coop.leave()",
+      "description": "Leaves the session (a host closes it for everyone)."
+    },
+    "sh.coop.download_mods": {
+      "signature": "sh.coop.download_mods() -> true | nil, error",
+      "description": "State mods, stage offer: downloads the host's mods into multiplayer/ (each file and each mod checked against the host's hashes), then restarts the game with exactly those mods and joins the host again; the player's own mods come back on the next start."
+    },
+    "sh.coop.ready": {
+      "signature": "sh.coop.ready(on) -> true | nil, error",
+      "description": "A joiner says ready or not in the lobby."
+    },
+    "sh.coop.character": {
+      "signature": "sh.coop.character(id) -> true | nil, error",
+      "description": "Picks a character of gamedata/config/coop.json in the lobby."
+    },
+    "sh.coop.difficulty": {
+      "signature": "sh.coop.difficulty(level) -> true | nil, error",
+      "description": "The host's difficulty: -1 easy, 0 normal, 1 hard."
+    },
+    "sh.coop.story": {
+      "signature": "sh.coop.story([id]) -> true | nil, error",
+      "description": "The host's story: a mod's story id, empty for the game's own."
+    },
+    "sh.coop.cheats": {
+      "signature": "sh.coop.cheats(on) -> true | nil, error",
+      "description": "The host allows or forbids the console's cheats and the debug tools in the session."
+    },
+    "sh.coop.start": {
+      "signature": "sh.coop.start() -> true | nil, error",
+      "description": "The host starts the game when every player is ready."
+    },
+    "sh.coop.saves": {
+      "signature": "sh.coop.saves() -> {table}",
+      "description": "The host's saves a session can begin from, quick saves first, then the newest saves: slot (\"q1\" or the save's number), location (a text key), minutes, difficulty, story."
+    },
+    "sh.coop.start_save": {
+      "signature": "sh.coop.start_save(slot) -> true | nil, error",
+      "description": "The host starts the game from one of saves() when every player is ready: he loads it, the joiners get its world with their own inventories (those the save keeps for them by name, else the starting kit)."
+    },
+    "sh.coop.search": {
+      "signature": "sh.coop.search()",
+      "description": "Looks for games on the local network and asks the master server for its list."
+    },
+    "sh.coop.games": {
+      "signature": "sh.coop.games() -> {table}",
+      "description": "The games found (with a browser open, its rooms): where (lan or public), name, target, players, max_players, version, lobby, full, started, locked, map, story, difficulty, relay, relay_name, ping_ms, roster (name, character), mods (id, version, have)."
+    },
+    "sh.coop.host_room": {
+      "signature": "sh.coop.host_room{name, public, password, max_players, relay, story, difficulty, save} -> ok, why",
+      "description": "Hosts as the browser's Create does: the room's name (32 characters), public (listed, an optional password) or private (an invitation code), 2 to 16 players (up to coop.json's max_players), the relay (\"auto\", \"\" for none, or a relay id), the story, the difficulty, and save, a save's number to begin from."
+    },
+    "sh.coop.join_room": {
+      "signature": "sh.coop.join_room(target[, secret]) -> ok, why",
+      "description": "Joins a room of the browser by its target: secret is a locked room's password, or a LAN host's invitation code."
+    },
+    "sh.coop.join_code": {
+      "signature": "sh.coop.join_code(code) -> ok, why",
+      "description": "Joins a private room by its invitation code (ABCD-EFGH) through the master server."
+    },
+    "sh.coop.join_address": {
+      "signature": "sh.coop.join_address(address[, password]) -> ok, why",
+      "description": "Joins a host by its address (host[:port]) directly, without an invitation code or the master server; the password only when the room has one (without it the join fails with ui.coop.error.password_required)."
+    },
+    "sh.coop.browse": {
+      "signature": "sh.coop.browse(source[, query])",
+      "description": "Opens the room browser: source internet (the master's list, refreshed) or lan; query keeps the rooms whose name has it."
+    },
+    "sh.coop.browser": {
+      "signature": "sh.coop.browser() -> {table}",
+      "description": "The browser's state: source, state (off, no_master, connecting, ready, failed), error (why the master could not be reached), lan_ok."
+    },
+    "sh.coop.stop_browsing": {
+      "signature": "sh.coop.stop_browsing()",
+      "description": "Closes the browser's connection to the master and stops listening for LAN hosts."
+    },
+    "sh.coop.relays": {
+      "signature": "sh.coop.relays() -> {table}",
+      "description": "The master's relays: id, name, region, load, ping_ms (the STUN round trip this game measured, -1 before), measuring."
+    },
+    "sh.coop.measure_relays": {
+      "signature": "sh.coop.measure_relays()",
+      "description": "Measures the round trip to every relay of the master again (STUN, in the background)."
+    },
+    "sh.coop.pick_save": {
+      "signature": "sh.coop.pick_save() -> ok, why",
+      "description": "Opens the game's own load screen to pick the save a room begins from; the menu comes back to multiplayer.create."
+    },
+    "sh.coop.picked_save": {
+      "signature": "sh.coop.picked_save() -> string",
+      "description": "The number of the save picked on the load screen, empty for none."
+    },
+    "sh.coop.clear_picked_save": {
+      "signature": "sh.coop.clear_picked_save()",
+      "description": "Forgets the picked save: the room begins from a new game."
+    },
+    "sh.coop.nickname": {
+      "signature": "sh.coop.nickname() -> string",
+      "description": "The name the others see now: the nickname setting, else the character's name."
+    },
+    "sh.coop.setting": {
+      "signature": "sh.coop.setting(key) -> string",
+      "description": "A setting of Multiplayer > Settings: nickname, master_url, relay_only (\"0\" or \"1\") or port."
+    },
+    "sh.coop.set_setting": {
+      "signature": "sh.coop.set_setting(key, value) -> ok, why",
+      "description": "Checks and cleans a setting of Multiplayer > Settings (nickname, master_url, relay_only, port), then saves it to config.cfg."
+    },
+    "sh.coop.voices": {
+      "signature": "sh.coop.voices() -> {table}",
+      "description": "In a game of a session: every other player's voice here (index, name, character, volume in percent 0..200, muted, talking), kept by his name for the next sessions."
+    },
+    "sh.coop.set_voice": {
+      "signature": "sh.coop.set_voice(name, volume, muted) -> ok, why",
+      "description": "Sets a player's voice volume (percent, 0..200) and mute by his name, and keeps it in coop_voices.txt."
+    },
+    "sh.coop.lobby_closed": {
+      "signature": "sh.coop.lobby_closed() -> bool",
+      "description": "Whether the host closed the running game to new players."
+    },
+    "sh.coop.set_lobby_closed": {
+      "signature": "sh.coop.set_lobby_closed(closed) -> ok, why",
+      "description": "The host closes (true) or opens (false) the running game to new players: a closed one is off the lists and refuses joiners."
+    },
+    "sh.coop.characters": {
+      "signature": "sh.coop.characters() -> {table}",
+      "description": "The characters of coop.json: id, label (a text key), taken."
+    },
+    "sh.coop.relay": {
+      "signature": "sh.coop.relay([choice])",
+      "description": "The relay a new session uses: empty for none, \"auto\" for the least loaded, or a region id."
+    },
+    "sh.coop.regions": {
+      "signature": "sh.coop.regions() -> {table}",
+      "description": "The relay regions the master server offers: id, name, online."
+    },
+    "sh.coop.stories": {
+      "signature": "sh.coop.stories() -> {table}",
+      "description": "The stories of the active mods a host can pick: id, title."
+    },
+    "sh.coop.give": {
+      "signature": "sh.coop.give(item[, count]) -> true | nil, error",
+      "description": "Hands an item to the nearest partner within reach."
+    },
+    "sh.coop.can_give": {
+      "signature": "sh.coop.can_give(item) -> bool",
+      "description": "True when the item may be handed over now (a session, a partner near, an item that is not per player)."
+    },
+    "sh.coop.clipboard": {
+      "signature": "sh.coop.clipboard() -> string",
+      "description": "The text of the system clipboard."
+    },
+    "sh.coop.copy": {
+      "signature": "sh.coop.copy(text)",
+      "description": "Puts text on the system clipboard."
     }
   }
 }

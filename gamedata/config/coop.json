@@ -1,0 +1,50 @@
+{
+  "description": "The rules of a multiplayer game (docs/coop/rules.md). max_players: the most players a room may allow, the host included (the host picks the room's own number in Create, 4 unless he changes it). characters: whom a player can be; chara names a folder of chara/ whose as_player model and portrait he wears (Harry's controls, animations and sounds stay); unique: two players may not both pick it; map_hue: the turn of the hue of his arrow on the paper and the drawn map in degrees (absent or 0: the game's own arrow, as Harry's). host_character and joiner_character: what the host and a new joiner start as. starting_kit: what every player holds when the story starts. base_story_map: where the base story starts (the cafe, as after the alley). roles_by_group: what an item of each items/<Name>.json group is in a shared game (an item's own key coop wins): consumable (taken once, lost at death, handed over with a count), weapon (each player takes his own, kept at death), story (taken once, handed over, given to a living player at death), tool (each player has his own). events: how map events play (gather: every player is put into it; door: every living player must stand within radius_m first; local: only the one who started it), by the shape or name of their handler; maps/<map>/coop.json names single events by event id or handler name (never by index). revive: the question a save point asks when a partner is dead. late_join: what a player who joins a game in progress gets: copies of the host's weapons (weapons: guns with one full magazine and no spare ammunition) and tools (tools); no consumables, story items stay with whoever holds them; he appears distance_m beside the host. network: how often the peers tell each other what they see, in logic ticks (30 a second).",
+  "format": 1,
+  "max_players": 16,
+  "characters": [
+    {"id": "Harry", "chara": "Harry", "label": "ui.coop.character.harry", "unique": true},
+    {"id": "Cybil", "chara": "Cybil", "label": "ui.coop.character.cybil", "unique": true, "map_hue": 120},
+    {"id": "Dahlia", "chara": "Dahlia", "label": "ui.coop.character.dahlia", "unique": true, "map_hue": 300},
+    {"id": "Kaufmann", "chara": "Kaufmann", "label": "ui.coop.character.kaufmann", "unique": true, "map_hue": 180}
+  ],
+  "host_character": "Harry",
+  "joiner_character": "Cybil",
+  "starting_kit": [
+    {"item": "KitchenKnife"},
+    {"item": "Flashlight"},
+    {"item": "Handgun"},
+    {"item": "HandgunBullets", "count": 15},
+    {"item": "PocketRadio"}
+  ],
+  "base_story_map": "map0_s01",
+  "roles_by_group": {
+    "ammo": "consumable",
+    "health": "consumable",
+    "guns": "weapon",
+    "melee": "weapon",
+    "keys": "story",
+    "puzzle": "story",
+    "portable": "tool"
+  },
+  "default_role": "story",
+  "hand_over_radius_m": 3.0,
+  "player_radius_m": 0.3,
+  "events": {
+    "by_shape": {"cutscene": "gather", "item": "local", "script": "local"},
+    "by_handler": {},
+    "map_door": {"play": "door", "radius_m": 5.0},
+    "hide_partners_in_scenes": true,
+    "wait_message": "ui.coop.wait_for_partner"
+  },
+  "revive": {"question": "ui.coop.revive_question", "distance_m": 1.0},
+  "late_join": {"weapons": true, "tools": true, "distance_m": 1.0},
+  "network": {
+    "pose_every_ticks": 2,
+    "enemies_every_ticks": 3,
+    "checksum_every_ticks": 150,
+    "interpolation_ms": 100,
+    "enemy_blend": 0.25,
+    "enemy_snap_m": 3.0
+  }
+}

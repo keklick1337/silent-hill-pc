@@ -82,5 +82,6 @@
     "kind": "actor",
     "auto": "fallback",
     "note": "its own AI plays the cutscene state the map sets"
-  }
+  },
+  "as_player": {"model": "models/coop/DAHLIA.glb"}
 }

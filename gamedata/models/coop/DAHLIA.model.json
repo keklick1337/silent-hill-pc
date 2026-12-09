@@ -1,0 +1,27 @@
+{
+  "format": "sh-model/1",
+  "description": "Dahlia as a multiplayer player (gamedata/config/coop.json): the import's CHARA/DARIA.glb on the player's skeleton with her own bone lengths; her hands stand in for Harry's hand variants, the key and the Flauros she holds in scenes are left out.",
+  "source": {
+    "path": "CHARA/HERO.ILM",
+    "kind": "ilm"
+  },
+  "derive": {
+    "from": "CHARA/DARIA.glb",
+    "proportions": "model",
+    "parts": {
+      "06LHAND": [
+        "06LHAND",
+        "06LHAND2"
+      ],
+      "10RHAND": [
+        "10RHAND",
+        "10RHAND2",
+        "10RHAND3",
+        "10RHAND4"
+      ],
+      "10RHAND2": [],
+      "10RKEY": [],
+      "10FLAURO": []
+    }
+  }
+}

@@ -108,7 +108,7 @@ The renderer is chosen in *Options > Graphics* (the change applies after a resta
 | Without a GPU | runs on the CPU through Mesa llvmpipe | no | no |
 | Base picture (fog, flashlight and its shadows, post-processing) | yes | yes | yes |
 | HDR, TAA / TAAU, ambient occlusion, volumetric fog, sun | no | no | yes |
-| Ray tracing (shadows, reflections, bounce light; `ultra_rtx`, `ultra_rtx_upscaled`) | no | no | yes, on a GPU with ray queries |
+| Ray tracing (shadows, reflections, bounce light; `ultra_rtx`) | no | no | yes, on a GPU with ray queries |
 | Model upscaling (experimental) | no | no | yes |
 | Texture upscaling (experimental; the upscaler itself needs a Vulkan GPU) | yes | yes | yes |
 | Map, fire and gun flash lights | without shadows | without shadows | shadows with ray tracing |

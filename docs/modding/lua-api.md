@@ -6,7 +6,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 
 **Units.** Positions and lengths are Q12 integers (4096 = 1 m, Y grows downwards), angles Q12 (4096 = a full turn), times Q12 seconds, health Q12 (409600 = 100), unless a line says otherwise. A character is its slot number: 0 the player, 1 and up the others. Items, flags, characters, sounds and messages are given by name.
 
-**Coverage.** 1103 functions are listed, 1103 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
+**Coverage.** 1146 functions are listed, 1146 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
 
 ## Contents
 
@@ -21,6 +21,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 - [`sh.combat`](#shcombat) — 1 of 1 described
 - [`sh.config`](#shconfig) — 7 of 7 described
 - [`sh.console`](#shconsole) — 4 of 4 described
+- [`sh.coop`](#shcoop) — 43 of 43 described
 - [`sh.credits`](#shcredits) — 4 of 4 described
 - [`sh.cutscene`](#shcutscene) — 14 of 14 described
 - [`sh.effects`](#sheffects) — 23 of 23 described
@@ -412,6 +413,56 @@ Console commands of a mod ([scripting.md](scripting.md#console-commands-shconsol
 | `sh.console.print(text)` | Prints a line in the console. |
 | `sh.console.register{name, aliases, group, help, details, args, run}` | Adds a console command: args are {name, type, optional, values, complete}; run(args) returns the text to print. |
 | `sh.console.unregister(name) -> bool` | Removes a console command this script registered. |
+
+## sh.coop
+
+Multiplayer: hosting, joining, the lobby, handing items over ([../coop/api.md](../coop/api.md)).
+
+| Function | What it does |
+| --- | --- |
+| `sh.coop.active() -> bool` | True while a multiplayer session is open (connecting, in the lobby or playing). |
+| `sh.coop.browse(source[, query])` | Opens the room browser: source internet (the master's list, refreshed) or lan; query keeps the rooms whose name has it. |
+| `sh.coop.browser() -> {table}` | The browser's state: source, state (off, no_master, connecting, ready, failed), error (why the master could not be reached), lan_ok. |
+| `sh.coop.can_give(item) -> bool` | True when the item may be handed over now (a session, a partner near, an item that is not per player). |
+| `sh.coop.character(id) -> true \| nil, error` | Picks a character of gamedata/config/coop.json in the lobby. |
+| `sh.coop.characters() -> {table}` | The characters of coop.json: id, label (a text key), taken. |
+| `sh.coop.cheats(on) -> true \| nil, error` | The host allows or forbids the console's cheats and the debug tools in the session. |
+| `sh.coop.clear_picked_save()` | Forgets the picked save: the room begins from a new game. |
+| `sh.coop.clipboard() -> string` | The text of the system clipboard. |
+| `sh.coop.copy(text)` | Puts text on the system clipboard. |
+| `sh.coop.difficulty(level) -> true \| nil, error` | The host's difficulty: -1 easy, 0 normal, 1 hard. |
+| `sh.coop.download_mods() -> true \| nil, error` | State mods, stage offer: downloads the host's mods into multiplayer/ (each file and each mod checked against the host's hashes), then restarts the game with exactly those mods and joins the host again; the player's own mods come back on the next start. |
+| `sh.coop.games() -> {table}` | The games found (with a browser open, its rooms): where (lan or public), name, target, players, max_players, version, lobby, full, started, locked, map, story, difficulty, relay, relay_name, ping_ms, roster (name, character), mods (id, version, have). |
+| `sh.coop.give(item[, count]) -> true \| nil, error` | Hands an item to the nearest partner within reach. |
+| `sh.coop.host([listed]) -> true \| nil, error` | Hosts a game from the title; listed puts it among the master server's public games. |
+| `sh.coop.host_room{name, public, password, max_players, relay, story, difficulty, save} -> ok, why` | Hosts as the browser's Create does: the room's name (32 characters), public (listed, an optional password) or private (an invitation code), 2 to 16 players (up to coop.json's max_players), the relay ("auto", "" for none, or a relay id), the story, the difficulty, and save, a save's number to begin from. |
+| `sh.coop.join(target) -> true \| nil, error` | Joins a game: "address[:port] code", "lan:<n> code", "public:<n>" or a code alone through the master server. |
+| `sh.coop.join_address(address[, password]) -> ok, why` | Joins a host by its address (host[:port]) directly, without an invitation code or the master server; the password only when the room has one (without it the join fails with ui.coop.error.password_required). |
+| `sh.coop.join_code(code) -> ok, why` | Joins a private room by its invitation code (ABCD-EFGH) through the master server. |
+| `sh.coop.join_room(target[, secret]) -> ok, why` | Joins a room of the browser by its target: secret is a locked room's password, or a LAN host's invitation code. |
+| `sh.coop.leave()` | Leaves the session (a host closes it for everyone). |
+| `sh.coop.lobby_closed() -> bool` | Whether the host closed the running game to new players. |
+| `sh.coop.measure_relays()` | Measures the round trip to every relay of the master again (STUN, in the background). |
+| `sh.coop.nickname() -> string` | The name the others see now: the nickname setting, else the character's name. |
+| `sh.coop.pick_save() -> ok, why` | Opens the game's own load screen to pick the save a room begins from; the menu comes back to multiplayer.create. |
+| `sh.coop.picked_save() -> string` | The number of the save picked on the load screen, empty for none. |
+| `sh.coop.ready(on) -> true \| nil, error` | A joiner says ready or not in the lobby. |
+| `sh.coop.regions() -> {table}` | The relay regions the master server offers: id, name, online. |
+| `sh.coop.relay([choice])` | The relay a new session uses: empty for none, "auto" for the least loaded, or a region id. |
+| `sh.coop.relays() -> {table}` | The master's relays: id, name, region, load, ping_ms (the STUN round trip this game measured, -1 before), measuring. |
+| `sh.coop.saves() -> {table}` | The host's saves a session can begin from, quick saves first, then the newest saves: slot ("q1" or the save's number), location (a text key), minutes, difficulty, story. |
+| `sh.coop.search()` | Looks for games on the local network and asks the master server for its list. |
+| `sh.coop.set_lobby_closed(closed) -> ok, why` | The host closes (true) or opens (false) the running game to new players: a closed one is off the lists and refuses joiners. |
+| `sh.coop.set_setting(key, value) -> ok, why` | Checks and cleans a setting of Multiplayer > Settings (nickname, master_url, relay_only, port), then saves it to config.cfg. |
+| `sh.coop.set_voice(name, volume, muted) -> ok, why` | Sets a player's voice volume (percent, 0..200) and mute by his name, and keeps it in coop_voices.txt. |
+| `sh.coop.setting(key) -> string` | A setting of Multiplayer > Settings: nickname, master_url, relay_only ("0" or "1") or port. |
+| `sh.coop.start() -> true \| nil, error` | The host starts the game when every player is ready. |
+| `sh.coop.start_save(slot) -> true \| nil, error` | The host starts the game from one of saves() when every player is ready: he loads it, the joiners get its world with their own inventories (those the save keeps for them by name, else the starting kit). |
+| `sh.coop.status() -> table` | The session: state (off, connecting, lobby, mods, playing, failed), host, code, address, path, error, ping_ms, difficulty, story, max_players, public, cheats, relay, master, sent, received, players (index, name, character, ready, local, alive, ping_ms, map), and for a joiner whose mods differ from the host's (state mods) mods (the host's in load order: id, version, bytes, have), mods_stage ("" until the list came, offer, download, restart, manual), mods_bytes and mods_received; session_mods is true when this start runs a session's mods from multiplayer/. |
+| `sh.coop.stop_browsing()` | Closes the browser's connection to the master and stops listening for LAN hosts. |
+| `sh.coop.stories() -> {table}` | The stories of the active mods a host can pick: id, title. |
+| `sh.coop.story([id]) -> true \| nil, error` | The host's story: a mod's story id, empty for the game's own. |
+| `sh.coop.voices() -> {table}` | In a game of a session: every other player's voice here (index, name, character, volume in percent 0..200, muted, talking), kept by his name for the next sessions. |
 
 ## sh.credits
 
