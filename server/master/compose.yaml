@@ -1,0 +1,36 @@
+# The master server (docs/coop/deployment.md): in this directory, `docker compose up -d --build`.
+# Plain HTTP on 127.0.0.1:22898 for the nginx on this host (server/deploy/nginx-master.conf); settings in .env
+# (.env.example). Empty secrets are generated into the data volume: `docker compose exec master python -m shmaster
+# secrets` shows them.
+name: shpc-master
+services:
+  master:
+    build: .
+    image: shpc-master:local
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    # The host's network, listening on 127.0.0.1 only: nginx on this host connects from 127.0.0.1, the one address
+    # whose X-Real-IP is believed, and no Docker subnet can collide with the host's networks.
+    network_mode: host
+    environment:
+      SH_MASTER_HOST: ${SH_MASTER_HOST:-127.0.0.1}
+      SH_MASTER_PORT: ${SH_MASTER_PORT:-22898}
+      SH_MASTER_DB: /var/lib/shmaster/master.sqlite3
+      SH_MASTER_SECRETS_FILE: /var/lib/shmaster/secrets.env
+    volumes:
+      - master-data:/var/lib/shmaster
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 256m
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+    # No Docker health check (here or in the Dockerfile): every check is an exec, and containerd leaves files of each
+    # one in /run for the container's lifetime, which filled a small host's /run. Watch /api/v1/health from outside.
+volumes:
+  master-data:

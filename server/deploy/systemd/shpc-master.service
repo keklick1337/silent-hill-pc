@@ -1,0 +1,30 @@
+# The master server without Docker: a venv in /opt/shpc-master (docs/coop/deployment.md, section 1.3).
+[Unit]
+Description=Silent Hill PC master server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=shmaster
+Group=shmaster
+EnvironmentFile=-/etc/shpc/master.env
+Environment=SH_MASTER_DB=/var/lib/shmaster/master.sqlite3
+Environment=SH_MASTER_SECRETS_FILE=/var/lib/shmaster/secrets.env
+WorkingDirectory=/opt/shpc-master
+ExecStart=/opt/shpc-master/venv/bin/python -m shmaster
+Restart=on-failure
+StateDirectory=shmaster
+StateDirectoryMode=0700
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+MemoryMax=256M
+ReadWritePaths=/var/lib/shmaster
+
+[Install]
+WantedBy=multi-user.target

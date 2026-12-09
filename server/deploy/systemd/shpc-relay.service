@@ -1,0 +1,40 @@
+# The relay as one static binary (docs/coop/relay.md, section 2): /usr/local/bin/shpc-relay, settings in
+# /etc/shpc/relay.conf (server/relay/relay.conf.example; root's, mode 0600: systemd hands the unit a copy). Its id,
+# token, TURN secret and GeoIP cache live in /var/lib/shpc-relay. Replaces shpc-relay-agent.service and
+# shpc-relay-coturn.service (systemd 248 or newer).
+[Unit]
+Description=Silent Hill PC relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=shpc-relay
+StateDirectoryMode=0700
+Environment=SH_RELAY_STATE=/var/lib/shpc-relay/relay-state.json
+LoadCredential=relay.conf:/etc/shpc/relay.conf
+ExecStart=/usr/local/bin/shpc-relay --config %d/relay.conf
+Restart=always
+RestartSec=10
+# Ports below 1024 are not needed: TURN listens on 3478 and relays on 49160-49360 by default.
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+LimitNOFILE=8192
+MemoryMax=96M
+CPUQuota=50%
+
+[Install]
+WantedBy=multi-user.target

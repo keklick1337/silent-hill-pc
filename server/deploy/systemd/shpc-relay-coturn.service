@@ -1,0 +1,25 @@
+# coturn of a relay without Docker: the distribution's turnserver, started by coturn-run.sh with the secret the agent
+# writes (docs/coop/relay.md, section 4). Same user as the agent, so it can read the secret file of mode 0600.
+[Unit]
+Description=Silent Hill PC relay (coturn)
+After=network-online.target shpc-relay-agent.service
+Wants=network-online.target shpc-relay-agent.service
+
+[Service]
+User=shrelay
+Group=shrelay
+EnvironmentFile=-/etc/shpc/relay.conf
+Environment=SH_RELAY_SECRET_FILE=/run/shrelay/turn-secret
+Environment=SH_RELAY_TURN_CONF=/opt/shpc-relay/turnserver.conf
+ExecStart=/bin/sh /opt/shpc-relay/coturn-run.sh
+Restart=always
+RestartSec=5
+LimitNOFILE=65536
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+
+[Install]
+WantedBy=multi-user.target

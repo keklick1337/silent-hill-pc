@@ -1,0 +1,31 @@
+# The relay agent without Docker (docs/coop/relay.md, section 4): /opt/shpc-relay/agent.py, settings in
+# /etc/shpc/relay.conf. coturn runs beside it from shpc-relay-coturn.service.
+[Unit]
+Description=Silent Hill PC relay agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=shrelay
+Group=shrelay
+Environment=SH_RELAY_STATE=/var/lib/shrelay/relay-state.json
+Environment=SH_RELAY_SECRET_FILE=/run/shrelay/turn-secret
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 /opt/shpc-relay/agent.py --config /etc/shpc/relay.conf
+Restart=always
+RestartSec=10
+StateDirectory=shrelay
+StateDirectoryMode=0700
+RuntimeDirectory=shrelay
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+MemoryMax=64M
+CPUQuota=25%
+
+[Install]
+WantedBy=multi-user.target

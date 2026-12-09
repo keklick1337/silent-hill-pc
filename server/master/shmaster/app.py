@@ -1,0 +1,476 @@
+"""The master server's HTTP and WebSocket API (docs/coop/api.md, docs/coop/protocol.md section 5)."""
+
+from __future__ import annotations
+
+import hmac
+import ipaddress
+import json
+import logging
+import sys
+import time
+from typing import Annotated
+
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
+from pydantic import BaseModel, Field
+
+from . import __version__
+from .lobbies import Lobbies, Peer, RoomError, clean_text
+from .ratelimit import Lockout, RateLimiter, address_key
+from .settings import DEFAULT_PORT, Settings
+from .store import Store, check_stun, check_turn_url, stun_of, turn_credentials
+
+log = logging.getLogger("shmaster")
+
+MAX_MESSAGE = 32 * 1024  # a WebSocket text: SDP offers with their candidates fit easily
+MAX_SIGNAL = 16 * 1024
+PROTOCOL = 1  # the master's WebSocket protocol (kMasterProtocol in src/features/coop/coop_master.cpp)
+
+
+class RelayRegistration(BaseModel):
+    enroll_key: str = Field(max_length=256, description="the master's relay token (approved at once) or its "
+                            "enrollment key (pending until an admin approves)")
+    name: str = Field(default="", max_length=64, description="what players see, e.g. 'US, New York'; empty: the host")
+    region: str = Field(default="", max_length=32, description="lowercase id shared by relays of one place; empty: "
+                        "the relay is a region of its own")
+    region_name: str = Field(default="", max_length=64, description="what players see of the region; empty: the name")
+    turn_url: str = Field(default="", max_length=300, description="turn:host:port players reach the relay at; empty: "
+                          "turn:<the address the master sees>:<turn_port>")
+    turn_port: int = Field(default=3478, ge=1, le=65535)
+    stun: str = Field(default="", max_length=300, description="host:port the game pings; empty: from turn_url")
+
+
+class RelayRegistered(BaseModel):
+    id: str
+    name: str
+    turn_url: str
+    stun: str
+    public_ip: str = Field(description="the address the master saw the registration come from")
+    token: str = Field(description="the agent's token for its heartbeats; shown once")
+    turn_secret: str = Field(description="coturn's static-auth-secret")
+    state: str
+
+
+class Heartbeat(BaseModel):
+    load: int = Field(default=0, ge=0, description="allocations or another measure of load; lower is preferred")
+    sessions: int = Field(default=0, ge=0)
+    name: str = Field(default="", max_length=64, description="a new display name; empty keeps the current one")
+
+
+class HeartbeatAnswer(BaseModel):
+    id: str
+    name: str
+    state: str
+    turn_secret: str | None = None
+    every_s: int
+
+
+class BlockRequest(BaseModel):
+    ip: str = Field(max_length=64)
+    why: str = Field(default="", max_length=200)
+
+
+def create_app(settings: Settings | None = None, clock=time.time) -> FastAPI:
+    cfg = settings or Settings()
+    store = Store(cfg.database)
+    lobbies = Lobbies(cfg.max_lobbies, cfg.max_players)
+    sockets: dict[str, WebSocket] = {}
+    per_ip: dict[str, int] = {}
+    proxies = cfg.proxy_networks()
+    connect_limit = RateLimiter(cfg.connects_per_minute, 60.0)
+    create_limit = RateLimiter(cfg.creates_per_minute, 60.0)
+    find_limit = RateLimiter(cfg.finds_per_minute, 60.0)
+    http_limit = RateLimiter(cfg.http_per_minute, 60.0)
+    # Failed code lookups and wrong passwords: per address, and lookups of everyone together.
+    lockout = Lockout(cfg.fail_limit, cfg.fail_window_s, cfg.lockout_s, clock=clock)
+    global_fails = RateLimiter(cfg.global_fails_per_minute, 60.0, clock=clock)
+
+    app = FastAPI(
+        title="Silent Hill PC master server",
+        version=__version__,
+        description="Rooms, the room browser, invitation codes, WebRTC signaling and the relay registry of the game's "
+        "multiplayer. Game traffic never passes through it. The WebSocket protocol is in docs/coop/protocol.md.",
+    )
+    app.state.store = store
+    app.state.lobbies = lobbies
+    app.state.settings = cfg
+    app.state.lockout = lockout
+
+    def client_ip(host: str | None, headers) -> str:
+        """The client's address: the peer's, or the proxy's header when the peer is a trusted proxy."""
+        ip = host or "?"
+        try:
+            peer = ipaddress.ip_address(ip)
+        except ValueError:
+            return ip
+        if not any(peer in n for n in proxies):
+            return ip
+        value = headers.get(cfg.client_ip_header) or ""
+        if cfg.client_ip_header == "x-forwarded-for":
+            value = value.split(",")[-1]
+        try:
+            return str(ipaddress.ip_address(value.strip()))
+        except ValueError:
+            return ip
+
+    def http_guard(request: Request) -> str:
+        ip = client_ip(request.client.host if request.client else None, request.headers)
+        if store.ip_blocked(ip):
+            raise HTTPException(403, "blocked")
+        if not http_limit.allow(address_key(ip)):
+            raise HTTPException(429, "too many requests")
+        return ip
+
+    def admin(authorization: Annotated[str | None, Header()] = None) -> None:
+        if not cfg.admin_token or not hmac.compare_digest(authorization or "", f"Bearer {cfg.admin_token}"):
+            raise HTTPException(401, "admin token required")
+
+    def online_relays() -> list:
+        now = clock()
+        relays = [r for r in store.all() if r.online(now, cfg.relay_offline_s)]
+        relays.sort(key=lambda r: (r.load, r.sessions, r.id))
+        return relays
+
+    def relay_list() -> list[dict]:
+        """What the game shows and pings: the online relays, least loaded first."""
+        return [{"id": r.id, "name": r.name, "region": r.region, "stun": r.stun or stun_of(r.turn_url),
+                 "load": r.load} for r in online_relays()]
+
+    def relay_names() -> dict[str, str]:
+        return {r.id: r.name for r in store.all()}
+
+    def ice(peer: Peer) -> dict:
+        turn = []
+        for r in online_relays():
+            username, credential = turn_credentials(r.secret, cfg.turn_ttl_s, clock(), peer.id)
+            turn.append({"url": r.turn_url, "username": username, "credential": credential, "region": r.region,
+                         "relay": r.id})
+        return {"stun": list(cfg.stun), "turn": turn}
+
+    def regions() -> list[dict]:
+        now = clock()
+        seen: dict[str, dict] = {}
+        for r in store.all():
+            if r.state != "approved":
+                continue
+            entry = seen.setdefault(r.region, {"id": r.region, "name": r.region_name or r.region, "online": False})
+            entry["online"] = entry["online"] or r.online(now, cfg.relay_offline_s)
+        return list(seen.values())
+
+    # ---- HTTP ----------------------------------------------------------------------------------------------------
+
+    @app.get("/api/v1/health", tags=["status"])
+    def health() -> dict:
+        return {"ok": True, "version": __version__, "protocol": PROTOCOL, "lobbies": len(lobbies.by_id),
+                "relays": len(online_relays())}
+
+    @app.get("/api/v1/whoami", tags=["status"])
+    def whoami(ip: str = Depends(http_guard)) -> dict:
+        """The address the master takes the caller for: behind Cloudflare and nginx it must be the caller's own."""
+        return {"ip": ip}
+
+    @app.get("/api/v1/lobbies", tags=["lobbies"])
+    def list_lobbies(version: str = "", q: str = "", _ip: str = Depends(http_guard)) -> dict:
+        """The public rooms of a game version ('' any), whose name contains q."""
+        return {"items": lobbies.listed(version[:32], q[:64], relay_names()), "relays": relay_list(),
+                "regions": regions()}
+
+    @app.get("/api/v1/relays", tags=["relays"])
+    def list_relays(_ip: str = Depends(http_guard)) -> dict:
+        """The online relays with the STUN endpoint the game pings to measure each one's round trip."""
+        return {"relays": relay_list()}
+
+    @app.get("/api/v1/regions", tags=["relays"])
+    def list_regions(_ip: str = Depends(http_guard)) -> dict:
+        return {"regions": regions()}
+
+    @app.post("/api/v1/relays/register", tags=["relays"], response_model=RelayRegistered)
+    def register_relay(body: RelayRegistration, ip: str = Depends(http_guard)) -> RelayRegistered:
+        """A relay agent's registration: approved at once with a relay token, else pending until an admin approves.
+        Registering again (a lost token, a master that lost its database) takes over the entry of the same TURN
+        address."""
+        approved = any(hmac.compare_digest(body.enroll_key, t) for t in cfg.relay_tokens)
+        if not approved and not (cfg.enroll_key and hmac.compare_digest(body.enroll_key, cfg.enroll_key)):
+            raise HTTPException(403, "wrong enrollment key")
+        turn_url = body.turn_url
+        if not turn_url:
+            host = f"[{ip}]" if ":" in ip else ip
+            turn_url = f"turn:{host}:{body.turn_port}"
+        why = check_turn_url(turn_url, cfg.allow_private_relays)
+        stun = body.stun or stun_of(turn_url)
+        why = why or check_stun(stun, cfg.allow_private_relays)
+        if why:
+            raise HTTPException(422, why)
+        name = clean_text(body.name, 64) or stun.rsplit(":", 1)[0].strip("[]")
+        try:
+            relay, token = store.register(name, body.region, clean_text(body.region_name, 64), turn_url, stun,
+                                          approved)
+        except PermissionError as e:
+            raise HTTPException(403, str(e)) from None
+        except FileExistsError as e:
+            raise HTTPException(409, str(e)) from None
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        log.info("relay %s registered (%s, %s): %s", relay.id, relay.name, relay.turn_url, relay.state)
+        return RelayRegistered(id=relay.id, name=relay.name, turn_url=relay.turn_url, stun=relay.stun, public_ip=ip,
+                               token=token, turn_secret=relay.secret if relay.state == "approved" else "",
+                               state=relay.state)
+
+    @app.post("/api/v1/relays/heartbeat", tags=["relays"], response_model=HeartbeatAnswer)
+    def relay_heartbeat(
+        body: Heartbeat, authorization: Annotated[str | None, Header()] = None, _ip: str = Depends(http_guard)
+    ) -> HeartbeatAnswer:
+        token = (authorization or "").removeprefix("Bearer ").strip()
+        relay = store.by_token(token) if token else None
+        if relay is None:
+            raise HTTPException(401, "unknown relay token")
+        if relay.state in ("revoked", "blocked"):
+            raise HTTPException(403, relay.state)
+        name = clean_text(body.name, 64)
+        if name and name != relay.name:
+            store.rename(relay.id, name)
+            relay.name = name
+        store.heartbeat(relay.id, body.load, body.sessions, clock())
+        return HeartbeatAnswer(
+            id=relay.id,
+            name=relay.name,
+            state=relay.state,
+            turn_secret=relay.secret if relay.state == "approved" else None,
+            every_s=max(5, cfg.relay_offline_s // 3),
+        )
+
+    @app.get("/api/v1/admin/relays", tags=["admin"], dependencies=[Depends(admin)])
+    def admin_relays() -> dict:
+        now = clock()
+        return {"relays": [r.public(now, cfg.relay_offline_s) for r in store.all()]}
+
+    def set_state(relay_id: str, state: str) -> dict:
+        if not store.set_state(relay_id, state):
+            raise HTTPException(404, "no such relay")
+        log.info("relay %s: %s", relay_id, state)
+        return {"id": relay_id, "state": state}
+
+    @app.post("/api/v1/admin/relays/{relay_id}/approve", tags=["admin"], dependencies=[Depends(admin)])
+    def approve(relay_id: str) -> dict:
+        return set_state(relay_id, "approved")
+
+    @app.post("/api/v1/admin/relays/{relay_id}/revoke", tags=["admin"], dependencies=[Depends(admin)])
+    def revoke(relay_id: str) -> dict:
+        return set_state(relay_id, "revoked")
+
+    @app.post("/api/v1/admin/relays/{relay_id}/block", tags=["admin"], dependencies=[Depends(admin)])
+    def block(relay_id: str) -> dict:
+        return set_state(relay_id, "blocked")
+
+    @app.delete("/api/v1/admin/relays/{relay_id}", tags=["admin"], dependencies=[Depends(admin)])
+    def delete_relay(relay_id: str) -> dict:
+        if not store.delete(relay_id):
+            raise HTTPException(404, "no such relay")
+        return {"id": relay_id, "deleted": True}
+
+    @app.get("/api/v1/admin/blocked", tags=["admin"], dependencies=[Depends(admin)])
+    def admin_blocked() -> dict:
+        return {"blocked": store.blocked_ips()}
+
+    @app.post("/api/v1/admin/blocked", tags=["admin"], dependencies=[Depends(admin)])
+    def admin_block(body: BlockRequest) -> dict:
+        store.block_ip(body.ip, body.why)
+        return {"ip": body.ip, "blocked": True}
+
+    @app.delete("/api/v1/admin/blocked/{ip}", tags=["admin"], dependencies=[Depends(admin)])
+    def admin_unblock(ip: str) -> dict:
+        return {"ip": ip, "blocked": not store.unblock_ip(ip)}
+
+    # ---- WebSocket -----------------------------------------------------------------------------------------------
+
+    def dump(message: dict) -> str:
+        return json.dumps(message, separators=(",", ":"), ensure_ascii=False)
+
+    async def send(peer_id: str, message: dict) -> None:
+        ws = sockets.get(peer_id)
+        if ws is None:
+            return
+        try:
+            await ws.send_text(dump(message))
+        except Exception:  # a socket that just closed: its own task cleans up
+            pass
+
+    async def error(ws: WebSocket, code: str, message: str = "", **extra) -> None:
+        await ws.send_text(dump({"op": "error", "code": code, "message": message, **extra}))
+
+    async def locked_out(ws: WebSocket, peer: Peer) -> bool:
+        left = lockout.locked(peer.key)
+        if left > 0:
+            await error(ws, "locked", "too many wrong codes or passwords", retry_s=int(left) + 1)
+            return True
+        return False
+
+    async def failed(peer: Peer) -> None:
+        if lockout.fail(peer.key):
+            log.warning("address %s locked out for %d s after failed codes or passwords", peer.key, cfg.lockout_s)
+
+    async def handle(peer: Peer, ws: WebSocket, m: dict) -> None:
+        op = m.get("op")
+        if op == "hello":
+            peer.version = str(m.get("version", ""))[:32]
+            peer.protocol = int(m.get("protocol", 0)) if isinstance(m.get("protocol"), int) else 0
+            if peer.protocol != PROTOCOL:
+                await error(ws, "protocol", f"this master speaks protocol {PROTOCOL}")
+                return
+            await ws.send_text(dump({"op": "welcome", "regions": regions(), "relays": relay_list(),
+                                     "ice": {"stun": list(cfg.stun)}, "max_players": cfg.max_players}))
+            return
+        if peer.protocol != PROTOCOL:
+            await error(ws, "hello_first")
+            return
+        if op == "create":
+            if not create_limit.allow(peer.key):
+                await error(ws, "rate_limited")
+                return
+            try:
+                lobby = lobbies.create(peer, m)
+            except RoomError as e:
+                await error(ws, e.code, e.detail)
+                return
+            await ws.send_text(dump({"op": "created", "lobby": lobby.id, "ice": ice(peer), "regions": regions(),
+                                     "relays": relay_list(), "room": lobby.item(relay_names())}))
+        elif op == "update":
+            lobby = lobbies.by_id.get(peer.lobby or "")
+            if lobby is not None and lobby.host == peer.id:
+                try:
+                    lobby.apply(m, cfg.max_players)
+                except RoomError as e:
+                    await error(ws, e.code, e.detail)
+        elif op == "find":
+            if await locked_out(ws, peer):
+                return
+            if not find_limit.allow(peer.key):
+                await error(ws, "rate_limited")
+                return
+            # Under a guessing storm from many addresses every lookup waits: answering the good ones only would tell
+            # the guessers which codes exist.
+            if not global_fails.available("*"):
+                await error(ws, "busy", "too many wrong codes on this server; try again in a minute", retry_s=60)
+                return
+            lobby = lobbies.find(m.get("lookup", ""))
+            if lobby is None:
+                global_fails.allow("*")
+                await failed(peer)
+                await error(ws, "not_found", "no game with this code", left=lockout.left(peer.key))
+                return
+            await ws.send_text(dump({"op": "found", "lobby": lobby.id, "room": lobby.item(relay_names())}))
+        elif op == "join":
+            try:
+                lobby = lobbies.joinable(peer, str(m.get("lobby", "")))
+            except RoomError as e:
+                await error(ws, e.code, e.detail)
+                return
+            if lobby.locked:
+                verifier = m.get("password_verifier")
+                if not verifier:
+                    await error(ws, "password_required", "", password_salt=lobby.password_salt)
+                    return
+                if await locked_out(ws, peer):
+                    return
+                if not lobby.password_ok(verifier):
+                    await failed(peer)
+                    await error(ws, "bad_password", "wrong password", left=lockout.left(peer.key))
+                    return
+            lobbies.join(peer, lobby.id)
+            answer = {"op": "joined", "lobby": lobby.id, "ice": ice(peer), "regions": regions(),
+                      "relays": relay_list(), "peers": [p for p in lobby.members if p != peer.id],
+                      "room": lobby.item(relay_names())}
+            if lobby.listed:
+                answer["code"] = lobby.code
+            await ws.send_text(dump(answer))
+            await send(lobby.host, {"op": "peer", "peer": peer.id})
+        elif op == "signal":
+            data = m.get("data")
+            if not isinstance(data, str) or len(data) > MAX_SIGNAL:
+                await error(ws, "bad_signal")
+                return
+            target = lobbies.route(peer, str(m.get("to", "")))
+            if target is None:
+                await error(ws, "no_route")
+                return
+            await send(target, {"op": "signal", "from": lobbies.name_of(peer, target), "data": data})
+        elif op == "list":
+            q = m.get("q", "")
+            await ws.send_text(dump({"op": "lobbies",
+                                     "items": lobbies.listed(str(m.get("version", ""))[:32],
+                                                             q[:64] if isinstance(q, str) else "", relay_names()),
+                                     "regions": regions(), "relays": relay_list()}))
+        elif op == "relays":
+            await ws.send_text(dump({"op": "relays", "relays": relay_list()}))
+        elif op == "leave":
+            for target, msg in lobbies.leave(peer):
+                await send(target, msg)
+        elif op == "ping":
+            await ws.send_text('{"op":"pong"}')
+        else:
+            await error(ws, "unknown_op")
+
+    @app.websocket("/api/v1/ws")
+    async def websocket(ws: WebSocket) -> None:
+        ip = client_ip(ws.client.host if ws.client else None, ws.headers)
+        key = address_key(ip)
+        if store.ip_blocked(ip) or not connect_limit.allow(key) or per_ip.get(key, 0) >= cfg.max_connections_per_ip:
+            await ws.close(code=1008)
+            return
+        await ws.accept()
+        per_ip[key] = per_ip.get(key, 0) + 1
+        peer = lobbies.new_peer(ip, key)
+        sockets[peer.id] = ws
+        messages = RateLimiter(cfg.messages_per_second, 1.0, burst=cfg.messages_per_second * 2)
+        try:
+            while True:
+                text = await ws.receive_text()
+                if len(text) > MAX_MESSAGE:
+                    await ws.close(code=1009)
+                    break
+                if not messages.allow(peer.id):
+                    await error(ws, "rate_limited")
+                    continue
+                try:
+                    m = json.loads(text)
+                except ValueError:
+                    await error(ws, "bad_json")
+                    continue
+                if not isinstance(m, dict):
+                    await error(ws, "bad_json")
+                    continue
+                await handle(peer, ws, m)
+        except WebSocketDisconnect:
+            pass
+        finally:
+            sockets.pop(peer.id, None)
+            per_ip[key] = max(0, per_ip.get(key, 1) - 1)
+            if per_ip[key] == 0:
+                del per_ip[key]
+            for target, msg in lobbies.drop(peer):
+                await send(target, msg)
+
+    return app
+
+
+def main() -> None:  # pragma: no cover - the uvicorn entry for `python -m shmaster`
+    import os
+
+    import uvicorn
+
+    if sys.argv[1:] == ["secrets"]:
+        # The generated secrets of a Docker setup: docker compose exec master python -m shmaster secrets
+        cfg = Settings()
+        print(f"SH_MASTER_ADMIN_TOKEN={cfg.admin_token}\nSH_MASTER_ENROLL_KEY={cfg.enroll_key}\n"
+              f"SH_MASTER_RELAY_TOKEN={','.join(cfg.relay_tokens)}")
+        return
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    uvicorn.run(
+        create_app(),
+        host=os.environ.get("SH_MASTER_HOST", "127.0.0.1"),
+        port=int(os.environ.get("SH_MASTER_PORT", str(DEFAULT_PORT))),
+        proxy_headers=False,
+        ws_max_size=MAX_MESSAGE,
+        # The server's own pings keep a quiet signaling socket alive through Cloudflare (100 s idle limit) and nginx.
+        ws_ping_interval=20.0,
+        ws_ping_timeout=20.0,
+    )

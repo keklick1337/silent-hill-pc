@@ -1,0 +1,25 @@
+# A relay's settings without Docker (docs/coop/relay.md): copy to relay.conf beside the shpc-relay binary (or
+# agent.py), or to /etc/shpc/relay.conf for the systemd units, or pass --config. The command line and the environment
+# override these lines.
+SH_RELAY_MASTER=https://master.example.org
+SH_RELAY_KEY=
+SH_RELAY_NAME=
+SH_RELAY_TURN_URL=
+SH_RELAY_TURN_PORT=3478
+SH_RELAY_STATE=/var/lib/shrelay/relay-state.json
+# Behind NAT (some clouds): the public address announced; and the addresses to listen on (empty: all).
+SH_RELAY_EXTERNAL_IP=
+SH_RELAY_LISTEN_IP=
+
+# The shpc-relay binary only (the coturn variant has these in turnserver.conf). The defaults are shown.
+# SH_RELAY_MIN_PORT=49160
+# SH_RELAY_MAX_PORT=49360
+# SH_RELAY_USER_QUOTA=12
+# SH_RELAY_TOTAL_QUOTA=1200
+# SH_RELAY_MAX_BPS=262144
+# SH_RELAY_TOTAL_BPS=12500000
+# SH_RELAY_TCP=1
+# SH_RELAY_MEMORY_MB=48
+
+# The Python agent with coturn only: the file the agent writes coturn's secret to (coturn-run.sh reads it).
+SH_RELAY_SECRET_FILE=/run/shrelay/turn-secret

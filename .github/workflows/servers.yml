@@ -1,0 +1,62 @@
+name: Servers
+
+# The multiplayer servers (server/README.md): the master server's and the relay agent's tests, a lint, the relay
+# binary, and the images built (never pushed: the owner publishes them). Runs only when server/ changes.
+on:
+  push:
+    branches: ['**']
+    paths: ['server/**', '.github/workflows/servers.yml']
+  pull_request:
+    paths: ['server/**', '.github/workflows/servers.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: servers-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Install the pinned dependencies
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -r server/master/requirements-test.txt pyflakes==3.4.0
+      - name: Lint
+        run: .venv/bin/python -m pyflakes server
+      - name: Tests
+        run: .venv/bin/python -m pytest -q server
+
+  relay-binary:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      # The pinned Go toolchain and modules, checked by their hashes; vet, the unit tests, both binaries.
+      - name: Build and test the relay binary
+        run: server/relay/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shpc-relay-linux
+          path: server/relay/dist/
+          retention-days: 14
+
+  images:
+    runs-on: ubuntu-24.04
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the master image
+        run: docker build -t shpc-master:ci server/master
+      - name: Build the relay agent image
+        run: docker build -t shpc-relay-agent:ci server/relay
+      - name: Check the compose files
+        run: |
+          (cd server/master && docker compose config -q)
+          (cd server/relay && SH_RELAY_MASTER=https://master.example.org docker compose config -q)

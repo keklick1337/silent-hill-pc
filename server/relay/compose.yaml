@@ -1,0 +1,57 @@
+# A relay (docs/coop/relay.md): coturn and its agent. In this directory:
+#   SH_RELAY_MASTER=https://master.example.org SH_RELAY_KEY=<relay token> docker compose up -d --build
+# or put both into .env (.env.example). Both use the host's network: coturn needs its UDP port range.
+name: shpc-relay
+services:
+  agent:
+    build: .
+    image: shpc-relay-agent:local
+    restart: unless-stopped
+    network_mode: host
+    # The master's URL is the agent's argument; everything else comes from the environment.
+    command: ["${SH_RELAY_MASTER:-}"]
+    environment:
+      SH_RELAY_KEY: ${SH_RELAY_KEY:-}
+      SH_RELAY_NAME: ${SH_RELAY_NAME:-}
+      SH_RELAY_REGION: ${SH_RELAY_REGION:-}
+      SH_RELAY_TURN_URL: ${SH_RELAY_TURN_URL:-}
+      SH_RELAY_TURN_PORT: ${SH_RELAY_TURN_PORT:-3478}
+      SH_RELAY_STUN: ${SH_RELAY_STUN:-}
+      SH_RELAY_GEOIP_URL: ${SH_RELAY_GEOIP_URL:-}
+    volumes:
+      - relay-state:/var/lib/shrelay
+      - relay-secret:/run/shrelay
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 64m
+    cpus: 0.25
+    logging: &logging
+      driver: json-file
+      options: {max-size: 5m, max-file: "3"}
+  coturn:
+    image: coturn/coturn:4.7.0
+    restart: unless-stopped
+    network_mode: host
+    # The agent's image creates the secret volume with the owner both share; it must be mounted there first.
+    depends_on: [agent]
+    entrypoint: ["/bin/sh", "/opt/shrelay/coturn-run.sh"]
+    environment:
+      SH_RELAY_EXTERNAL_IP: ${SH_RELAY_EXTERNAL_IP:-}
+      SH_RELAY_LISTEN_IP: ${SH_RELAY_LISTEN_IP:-}
+      SH_RELAY_TURN_PORT: ${SH_RELAY_TURN_PORT:-3478}
+    volumes:
+      - ./coturn-run.sh:/opt/shrelay/coturn-run.sh:ro
+      - ./turnserver.conf:/etc/coturn/turnserver.conf:ro
+      - relay-secret:/run/shrelay:ro
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    # The image's turnserver carries the file capability to bind low ports; without it in the bounding set the
+    # binary does not start at all.
+    cap_add: [NET_BIND_SERVICE]
+    ulimits:
+      nofile: {soft: 65536, hard: 65536}
+    logging: *logging
+volumes:
+  relay-state:
+  relay-secret:

@@ -1,0 +1,6 @@
+# The master server's dependencies, pinned (server/README.md). Tests also need requirements-test.txt.
+fastapi==0.165.2
+starlette==1.10.0
+pydantic==2.14.4
+uvicorn[standard]==0.56.0
+websockets==17.4
