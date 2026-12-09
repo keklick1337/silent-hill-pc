@@ -1,0 +1,481 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The messages of the multiplayer protocol (docs/coop/protocol.md). Every message is a header (type, sequence,
+// simulation tick) and a body of named fields written by wire.h. decode() checks sizes, ranges and the shape of
+// every field and gives back an error for anything else; what a field names (an item, a flag, a map) is checked by
+// the receiver against its game data.
+//
+// Positions and angles are the game's fixed point (Q12 metres, Q12 turns); nothing on the wire is a float.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string>
+#include <variant>
+#include <vector>
+
+#include "formats/common/status.h"
+
+namespace sh::net {
+
+// Raised on any change of the wire format; peers with another number refuse each other.
+inline constexpr std::uint16_t kProtocolVersion = 4;
+inline constexpr std::array<std::uint8_t, 4> kMagic = {'S', 'H', 'M', 'P'};
+
+// Hard limits of the format. The game's own limit of players (gamedata/config/coop.json max_players) is below
+// kMaxPlayers.
+inline constexpr int kMaxPlayers = 16;
+inline constexpr std::size_t kMaxReliableMessage = 64 * 1024;
+inline constexpr std::size_t kMaxUnreliableMessage = 1200;
+inline constexpr std::size_t kBlobChunk = 16 * 1024;
+inline constexpr std::size_t kMaxBlob = 64u * 1024u * 1024u;
+inline constexpr std::size_t kNameMax = 32;
+inline constexpr std::size_t kIdMax = 96;  // item, character, flag, story and mod names
+inline constexpr std::size_t kTextMax = 240;
+inline constexpr std::size_t kFingerprintMax = 128;
+inline constexpr int kPoseBones = 18;
+inline constexpr int kMaxEnemies = 24;  // per message: the sender splits a longer list
+inline constexpr int kMaxMods = 64;
+inline constexpr std::size_t kChatMax = 120;   // bytes of UTF-8 in one chat line
+inline constexpr std::size_t kVoiceMax = 400;  // bytes of one Opus packet (20 ms at most 24 kbit/s is about 60)
+
+using Nonce = std::array<std::uint8_t, 16>;
+using Digest = std::array<std::uint8_t, 32>;
+
+enum class MessageType : std::uint8_t {
+    HostChallenge = 1,
+    Hello = 2,
+    Welcome = 3,
+    Refuse = 4,
+    Lobby = 5,
+    Ready = 6,
+    PickCharacter = 7,
+    BlobBegin = 8,
+    BlobChunk = 9,
+    Start = 10,
+    PlayerState = 11,
+    Flags = 12,
+    Give = 13,
+    MapChange = 14,
+    EventStart = 15,
+    EventEnd = 16,
+    EnemyStates = 17,
+    EnemyHit = 18,
+    PlayerHit = 19,
+    PlayerDown = 20,
+    Revive = 21,
+    Checksum = 22,
+    RepairRequest = 23,
+    Ping = 24,
+    Pong = 25,
+    Leave = 26,
+    ModRequest = 27,
+    Pickup = 28,
+    Voice = 29,
+    Chat = 30,
+    Inventory = 31,
+    ModList = 32,
+    MeshPeers = 33,
+    MeshLinks = 34,
+};
+
+// Why a host refuses a joiner (Refuse::reason); each has a text key of its own (ui.coop.error.*).
+enum class RefuseReason : std::uint8_t {
+    ProtocolMismatch = 1,
+    VersionMismatch = 2,
+    BadKey = 3,
+    Full = 4,
+    InProgress = 5,
+    DataMismatch = 6,
+    ModsMismatch = 7,
+    CharacterTaken = 8,
+    Malformed = 9,
+    Kicked = 10,
+    Closed = 11,            // the host closed the lobby: no new players
+    PasswordRequired = 12,  // joined by address without the room's password; the text is the password's salt
+};
+
+enum class LeaveReason : std::uint8_t { Quit = 0, HostClosed = 1, Timeout = 2, Error = 3 };
+
+struct ModInfo {
+    std::string id;
+    std::string version;
+    Digest hash{};
+    bool operator==(const ModInfo&) const = default;
+};
+
+// Sent by the host when a joiner's channels opened: its nonce and the fingerprint of its DTLS certificate.
+struct HostChallenge {
+    std::uint16_t protocol = kProtocolVersion;
+    std::string game_version;
+    std::string lobby_id;
+    Nonce host_nonce{};
+    std::string host_fingerprint;
+    bool operator==(const HostChallenge&) const = default;
+};
+
+// The joiner's answer: who it is, what it plays with, and a MAC with the room key over the whole exchange.
+struct Hello {
+    std::uint16_t protocol = kProtocolVersion;
+    std::string game_version;
+    Digest data_hash{};
+    std::string player_name;
+    std::string character;
+    std::string platform;
+    Nonce client_nonce{};
+    std::string client_fingerprint;
+    std::vector<ModInfo> mods;
+    Digest mac{};
+    bool operator==(const Hello&) const = default;
+};
+
+// `mods_only`: the joiner's mods differ from the host's; he is no player (index 0) and may only fetch the host's mods
+// (ModList, ModRequest) before he joins again with them.
+struct Welcome {
+    std::uint8_t player_index = 0;
+    std::uint8_t max_players = 0;
+    std::string character;
+    bool mods_only = false;
+    Digest mac{};
+    bool operator==(const Welcome&) const = default;
+};
+
+struct Refuse {
+    RefuseReason reason = RefuseReason::Malformed;
+    std::string detail;
+    bool operator==(const Refuse&) const = default;
+};
+
+struct LobbyPlayer {
+    std::uint8_t index = 0;
+    std::string name;
+    std::string character;
+    bool ready = false;
+    std::uint16_t ping_ms = 0;
+    bool operator==(const LobbyPlayer&) const = default;
+};
+
+struct Lobby {
+    std::vector<LobbyPlayer> players;
+    std::int8_t difficulty = 0;  // -1 easy, 0 normal, 1 hard
+    std::string story;           // "" the game's own
+    bool started = false;
+    bool allow_cheats = false;   // the console's cheats and the debug options work in this session
+    bool operator==(const Lobby&) const = default;
+};
+
+struct Ready {
+    bool ready = false;
+    bool operator==(const Ready&) const = default;
+};
+
+struct PickCharacter {
+    std::string character;
+    bool operator==(const PickCharacter&) const = default;
+};
+
+// A large payload (a save, a mod file) in chunks of the reliable channel. `kind`: BlobKind.
+enum class BlobKind : std::uint8_t { Snapshot = 1, ModFile = 2 };
+struct BlobBegin {
+    std::uint32_t id = 0;
+    BlobKind kind = BlobKind::Snapshot;
+    std::string name;  // a mod file's path inside the mod
+    std::uint32_t size = 0;
+    Digest hash{};
+    bool operator==(const BlobBegin&) const = default;
+};
+struct BlobChunk {
+    std::uint32_t id = 0;
+    std::uint32_t offset = 0;
+    std::vector<std::uint8_t> bytes;
+    bool operator==(const BlobChunk&) const = default;
+};
+
+// The session begins: the joiners load the snapshot blob (the host's progress as a named save) and the seed.
+// `late`: one player joins a game in progress; he arrives on `map` beside the host (x, z, yaw) with `kit`, what
+// the host's game gives him (coop.json late_join), instead of the starting kit.
+struct KitEntry {
+    std::string item;
+    std::uint16_t count = 0;
+    bool operator==(const KitEntry&) const = default;
+};
+inline constexpr int kMaxKit = 40;
+struct Start {
+    std::uint32_t snapshot_blob = 0;
+    std::uint32_t rng_seed = 0;
+    std::int8_t difficulty = 0;
+    std::string story;
+    bool allow_cheats = false;
+    std::string map;  // "": the story's first map; another only with cheats allowed (tests) or for a late joiner
+    bool late = false;
+    std::int32_t x = 0, z = 0;
+    std::int16_t yaw = 0;
+    std::vector<KitEntry> kit;
+    bool operator==(const Start&) const = default;
+};
+
+// A player's body this tick (unreliable). Pose: the local rotation of each bone as a quaternion (Q14 components)
+// and its local offset (geometry units).
+struct BonePose {
+    std::array<std::int16_t, 4> rotation{};
+    std::array<std::int16_t, 3> offset{};
+    bool operator==(const BonePose&) const = default;
+};
+namespace player_flag {
+inline constexpr std::uint16_t kVisible = 1u << 0;
+inline constexpr std::uint16_t kDown = 1u << 1;
+inline constexpr std::uint16_t kFlashlight = 1u << 2;
+inline constexpr std::uint16_t kAiming = 1u << 3;
+inline constexpr std::uint16_t kInScene = 1u << 4;
+inline constexpr std::uint16_t kInMenu = 1u << 5;
+inline constexpr std::uint16_t kRunning = 1u << 6;
+}  // namespace player_flag
+struct PlayerState {
+    std::uint8_t player = 0;
+    std::string map;
+    std::int32_t x = 0, y = 0, z = 0;
+    std::int16_t yaw = 0;
+    std::int32_t health = 0;
+    std::uint16_t flags = 0;
+    std::uint8_t pose_count = 0;
+    std::array<BonePose, kPoseBones> pose{};
+    bool operator==(const PlayerState&) const = default;
+};
+
+// Event flags by the numbers both sides agreed on (the data hash of the handshake covers the flag registry).
+// `full`: the words from `first_word` on are the whole state (a repair); otherwise single flags changed.
+struct FlagChange {
+    std::uint32_t flag = 0;
+    bool value = false;
+    bool operator==(const FlagChange&) const = default;
+};
+struct Flags {
+    std::vector<FlagChange> changes;
+    bool full = false;
+    std::vector<std::uint32_t> words;
+    bool operator==(const Flags&) const = default;
+};
+
+struct Give {
+    std::uint8_t from = 0;
+    std::uint8_t to = 0;
+    std::string item;
+    std::uint16_t count = 0;
+    bool operator==(const Give&) const = default;
+};
+
+// A player took an item lying on the map: the flag that keeps it taken for everyone (consumables) or for him alone
+// (weapons, gamedata items' "coop" key).
+struct Pickup {
+    std::uint8_t player = 0;
+    std::string item;
+    std::uint32_t flag = 0;
+    bool shared = true;
+    bool operator==(const Pickup&) const = default;
+};
+
+// The host changed maps: everyone follows (the snapshot blob holds the world; each keeps his own inventory).
+struct MapChange {
+    std::string map;
+    std::uint32_t snapshot_blob = 0;
+    std::int32_t x = 0, z = 0;
+    std::int16_t yaw = 0;
+    bool operator==(const MapChange&) const = default;
+};
+
+struct EventStart {
+    std::string map;
+    std::uint16_t event = 0;
+    std::string handler;
+    std::uint8_t by_player = 0;
+    bool operator==(const EventStart&) const = default;
+};
+
+struct EventEnd {
+    std::uint16_t event = 0;
+    std::int32_t x = 0, z = 0;  // where the scene left the host's player
+    std::int16_t yaw = 0;
+    bool operator==(const EventEnd&) const = default;
+};
+
+struct EnemyState {
+    std::uint8_t slot = 0;  // NPC slot, the network id of the character on its map
+    std::string chara;
+    std::int32_t x = 0, y = 0, z = 0;
+    std::int16_t yaw = 0;
+    std::int32_t health = 0;
+    std::uint8_t anim_status = 0;
+    std::int32_t anim_time = 0;
+    std::uint8_t target = 0;  // the player it goes for
+    bool operator==(const EnemyState&) const = default;
+};
+struct EnemyStates {
+    std::string map;
+    std::vector<EnemyState> enemies;
+    bool operator==(const EnemyStates&) const = default;
+};
+
+// A joiner's hit on a character of the host's world; the host applies it (or not).
+struct EnemyHit {
+    std::uint8_t slot = 0;
+    std::string chara;
+    std::int32_t amount = 0;
+    std::int32_t attack = 0;
+    bool operator==(const EnemyHit&) const = default;
+};
+
+struct PlayerHit {
+    std::uint8_t player = 0;
+    std::int32_t amount = 0;
+    std::int32_t attack = 0;
+    std::uint8_t attacker_slot = 0;
+    bool operator==(const PlayerHit&) const = default;
+};
+
+struct PlayerDown {
+    std::uint8_t player = 0;
+    bool operator==(const PlayerDown&) const = default;
+};
+
+struct Revive {
+    std::uint8_t player = 0;
+    std::int32_t x = 0, z = 0;
+    std::int16_t yaw = 0;
+    bool operator==(const Revive&) const = default;
+};
+
+// Periodic digests of the host's state by part (ChecksumPart); a joiner that differs asks for the parts.
+enum class ChecksumPart : std::uint8_t { Flags = 0, Map = 1, Enemies = 2 };
+struct ChecksumEntry {
+    ChecksumPart part = ChecksumPart::Flags;
+    std::uint32_t crc = 0;
+    bool operator==(const ChecksumEntry&) const = default;
+};
+struct Checksum {
+    std::vector<ChecksumEntry> parts;
+    bool operator==(const Checksum&) const = default;
+};
+struct RepairRequest {
+    std::uint8_t parts = 0;  // bit per ChecksumPart
+    bool operator==(const RepairRequest&) const = default;
+};
+
+struct Ping {
+    std::uint32_t sent_ms = 0;
+    bool operator==(const Ping&) const = default;
+};
+struct Pong {
+    std::uint32_t sent_ms = 0;
+    bool operator==(const Pong&) const = default;
+};
+
+struct Leave {
+    LeaveReason reason = LeaveReason::Quit;
+    bool operator==(const Leave&) const = default;
+};
+
+// The host's mods in load order, sent to a joiner admitted for them only (Welcome::mods_only): what a session with this
+// host runs, with the number of files and bytes of each.
+struct ModOffer {
+    ModInfo mod;
+    std::uint32_t files = 0;
+    std::uint64_t bytes = 0;
+    bool operator==(const ModOffer&) const = default;
+};
+struct ModList {
+    std::vector<ModOffer> mods;
+    bool operator==(const ModList&) const = default;
+};
+
+// A joiner asks for the files of one mod of the host's ModList; they come as BlobBegin (BlobKind::ModFile, the path
+// inside the mod) and BlobChunk, one file after the other.
+struct ModRequest {
+    std::string id;
+    bool operator==(const ModRequest&) const = default;
+};
+
+// 20 ms of a player's voice (unreliable): one mono Opus packet. `voice_sequence` counts the speaker's own packets so
+// the listener's jitter buffer orders them and hears what was lost (the message's sequence is the sender's, which
+// for the host's relays is not the speaker's); `last` ends a run of speech and may come without sound.
+struct Voice {
+    std::uint8_t player = 0;
+    std::uint16_t voice_sequence = 0;
+    bool last = false;
+    std::vector<std::uint8_t> opus;
+    bool operator==(const Voice&) const = default;
+};
+
+// A line of the text chat (reliable): plain text, no markup is read from it.
+struct Chat {
+    std::uint8_t player = 0;
+    std::string text;
+    bool operator==(const Chat&) const = default;
+};
+
+// A player's inventory (reliable). A joiner sends his own when it changes, so the host's save keeps it; the host sends
+// one back with `restore` when a loaded save gives the joiner what he carried then (his inventory is replaced).
+struct Inventory {
+    bool restore = false;
+    std::int32_t health = 0;  // Q12
+    std::vector<KitEntry> items;
+    bool operator==(const Inventory&) const = default;
+};
+
+// The mesh of a master session (docs/coop/architecture.md, section 3): the host names each player's id on the master
+// server, so a joiner knows which signaling route leads to which player and links to the other joiners directly.
+inline constexpr std::size_t kPeerIdMax = 32;
+struct MeshPeer {
+    std::uint8_t index = 0;
+    std::string id;
+    bool operator==(const MeshPeer&) const = default;
+};
+struct MeshPeers {
+    std::vector<MeshPeer> peers;
+    bool operator==(const MeshPeers&) const = default;
+};
+
+// A joiner's direct links that carry partners' states now (bit i: player i); the host relays those pairs no more.
+struct MeshLinks {
+    std::uint16_t players = 0;
+    bool operator==(const MeshLinks&) const = default;
+};
+
+using Body = std::variant<HostChallenge, Hello, Welcome, Refuse, Lobby, Ready, PickCharacter, BlobBegin, BlobChunk,
+                          Start, PlayerState, Flags, Give, MapChange, EventStart, EventEnd, EnemyStates, EnemyHit,
+                          PlayerHit, PlayerDown, Revive, Checksum, RepairRequest, Ping, Pong, Leave, ModRequest, Pickup,
+                          Voice, Chat, Inventory, ModList, MeshPeers, MeshLinks>;
+
+struct Message {
+    std::uint16_t sequence = 0;
+    std::uint32_t tick = 0;
+    Body body;
+    bool operator==(const Message&) const = default;
+};
+
+MessageType type_of(const Body& body);
+// Whether the type goes over the unreliable channel.
+bool unreliable(MessageType type);
+const char* type_name(MessageType type);
+
+std::vector<std::uint8_t> encode(const Message& message);
+// `channel_limit`: the largest message the channel it came on may carry.
+Result<Message> decode(std::span<const std::uint8_t> bytes, std::size_t channel_limit = kMaxReliableMessage);
+
+// The bytes a MAC of the handshake covers: everything both sides said that an attacker could want to change.
+std::vector<std::uint8_t> handshake_transcript(const HostChallenge& challenge, const Hello& hello);
+
+// The newest-wins filter of the unreliable channel: a sequence at most half the range behind the newest is old.
+class SequenceWindow {
+public:
+    // True when `sequence` is newer than every one accepted so far (and records it).
+    bool accept(std::uint16_t sequence);
+    void reset() { have_ = false; }
+
+private:
+    bool have_ = false;
+    std::uint16_t newest_ = 0;
+};
+
+}  // namespace sh::net

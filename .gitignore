@@ -56,3 +56,12 @@ Thumbs.db
 # Android: Gradle state and machine-local settings (the build output is under android/app/build/).
 /android/.gradle/
 /android/local.properties
+
+# The servers' settings and secrets (the committed examples are .env.example and relay.conf.example)
+/server/master/.env
+/server/relay/.env
+/server/relay/relay.conf
+.pytest_cache/
+
+# The relay binary built by server/relay/build.sh (its Go toolchain and modules go into third_party/deps/go/)
+/server/relay/dist/

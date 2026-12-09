@@ -31,6 +31,10 @@ DEPS=(
     "ncnn|https://github.com/Tencent/ncnn.git|20250916|c4193aadbbb56582aa87b1850dd3d98fb8fd936d|BSD-3-Clause|glslang"
     # Opus audio in mods and the opus music export (Ogg Opus; the Ogg layer is the engine's own, formats/ogg_opus).
     "opus|https://github.com/xiph/opus.git|v1.6.1|22244de5a79bd1d6d623c32e72bf1954b56235be|BSD-3-Clause"
+    # Multiplayer (docs/coop/architecture.md): WebRTC data channels without media, and the TLS/crypto library they
+    # and the room key use. libdatachannel builds its own libjuice (ICE), usrsctp (SCTP) and plog.
+    "mbedtls|https://github.com/Mbed-TLS/mbedtls.git|v3.6.8|82e69999f91126589a28b70dd75b69fbcabe2711|Apache-2.0 OR GPL-2.0-or-later|framework"
+    "libdatachannel|https://github.com/paullouisageneau/libdatachannel.git|v0.25.0|af4d275e6a61ba3da7ed83dec8d2edb63f51a2bc|MPL-2.0|deps/plog deps/usrsctp deps/libjuice"
 )
 
 mkdir -p "$SRC_DIR"
