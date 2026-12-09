@@ -8,8 +8,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 
 #include "engine/config/pc_config.h"
+#include "engine/debug/overlay/debug_overlay.h"
 #include "engine/log/sh_log.h"
 #include "engine/menu/text_fit.h"
 #include "engine/game_state/game_state.h"
@@ -22,6 +24,8 @@
 #include "platform/sh_platform.h"
 #include "render/gpu/render_queries.h"
 #include "render/gpu/render_state.h"
+#include "render/overlay/overlay.h"
+#include "ui/menu/nm_draw_host.h"
 
 namespace gs = sh::game_state;
 namespace nm = sh::ui::nm;
@@ -79,6 +83,75 @@ int color_of(Tone t) {
     return gs::text_color::kWhite;
 }
 
+struct ScreenBar {
+    int x, y, notches;
+    double fraction;
+    int scale;
+};
+struct ScreenBars {
+    std::int32_t tick = -1;  // the menu frame that queued them: an older list is a closed menu's
+    std::vector<ScreenBar> bars;
+};
+ScreenBars& screen_bars() {
+    static ScreenBars q;
+    return q;
+}
+
+// A menu point (320 units across the 4:3 frame) in the overlay's picture pixels: the inverse of the pointer's
+// input/pointer_math menu_point.
+bool to_picture(float mx, float my, float* px, float* py) {
+    const sh::overlay::Overlay& o = sh::overlay::overlay();
+    const int fw = gs::screen_width(), fh = gs::screen_height();
+    if (!o.frame().valid() || fw <= 0 || fh <= 0) return false;
+    const auto& shape = sh::render::picture();
+    const float wide =
+        (!shape.hor_plus && (shape.menu_pillarbox || shape.ui2d_wide_frames > 0)) ? GR_Ui2dWideFactor() : 1.0f;
+    if (sh::i18n::right_to_left()) mx = 320.0f - mx;
+    const float frame_y = sh::ui::nm_draw_host().interlaced() ? my * 2.0f - 112.0f : my;
+    *px = ((mx / static_cast<float>(fw) - 0.5f) / wide + 0.5f) * o.width();
+    *py = (frame_y + static_cast<float>(fh / 2) - 112.0f) / static_cast<float>(fh) * o.height();
+    return true;
+}
+
+// The sliders' notches in whole screen pixels, every one as wide as the others (game pixels scaled by a fraction
+// would make them differ by a pixel), as nm::bar draws them otherwise.
+void draw_screen_bars() {
+    ScreenBars& q = screen_bars();
+    const std::int32_t tick = sh::ui::nm_draw_host().frame_counter();
+    if (q.tick != tick && q.tick + 1 != tick) return;
+    sh::overlay::Overlay& o = sh::overlay::overlay();
+    for (const ScreenBar& bar : q.bars) {
+        const auto at = [&bar](int v) { return (v * bar.scale) >> 12; };
+        float l = 0, t = 0, r = 0, b = 0;
+        if (!to_picture(static_cast<float>(bar.x), static_cast<float>(bar.y + 1), &l, &t) ||
+            !to_picture(static_cast<float>(bar.x + at(bar.notches * 6 - 1)), static_cast<float>(bar.y + 1 + at(13)), &r,
+                        &b))
+            return;
+        if (r < l) std::swap(l, r);
+        const float unit = std::max(1.0f, std::round((b - t) / static_cast<float>(std::max(1, at(13)))));
+        const float step = std::max(3.0f, std::round((r - l + unit) / static_cast<float>(bar.notches)));
+        const float gap = std::max(1.0f, std::round(step / 6.0f));
+        const float x0 = std::round(l), top = std::round(t), bottom = std::round(b);
+        const int level = static_cast<int>(std::clamp(bar.fraction, 0.0, 1.0) * 4096.0 + 0.5) * bar.notches;
+        const int full = level / 4096;
+        constexpr int kLit = 160, kUnlit = 64, kInner = 64;
+        const int part = kUnlit + ((kLit - kUnlit) * (level % 4096)) / 4096;
+        const auto grey = [](int c) {
+            const float v = static_cast<float>(std::min(c, 255)) / 255.0f;
+            return sh::overlay::Color{v, v, v, 1.0f};
+        };
+        for (int i = 0; i < bar.notches; ++i) {
+            const int base = i < full ? kLit : i > full ? kUnlit : part;
+            const float sx = x0 + static_cast<float>(i) * step;
+            const float w = step - gap;
+            o.rect(sh::overlay::Space::Picture, {sx, top, w, bottom - top}, grey(base));
+            if (w > 2.0f * unit && bottom - top > 2.0f * unit)
+                o.rect(sh::overlay::Space::Picture,
+                       {sx + unit, top + unit, w - 2.0f * unit, bottom - top - 2.0f * unit}, grey(base + kInner));
+        }
+    }
+}
+
 class NmCanvas final : public MenuCanvas {
 public:
     Label localize(std::string_view s) override {
@@ -117,7 +190,13 @@ public:
         return scaled(w, scale_of(size));
     }
 
+    void set_row_clip(int y0, int y1) override {
+        clip_y0_ = y0;
+        clip_y1_ = y1;
+    }
+
     void text(int x, int y, TextSize size, Tone tone, const Label& s) override {
+        if (clipped(y, kClipLine)) return;
         const int sc = scale_of(size);
         sh::text::game_text().set_scale(sc);
         if (tone == Tone::Header) {
@@ -132,6 +211,7 @@ public:
     int fitted(int x, int y, TextSize size, Tone tone, const Label& s, int max_w, bool pan) override {
         const int sc = scale_of(size);
         const int w = text_width(s, size);
+        if (clipped(y, kClipLine)) return std::min(w, max_w);
         if (w <= max_w) {
             text(x, y, size, tone, s);
             return w;
@@ -148,20 +228,34 @@ public:
         text(cx - text_width(s, size) / 2, y, size, tone, s);
     }
 
-    void highlight(int x0, int x1, int y_bottom) override { nm::highlight(x0, x1, y_bottom); }
-    void value_arrows(int x_left, int x_right, int y) override { nm::value_arrows(x_left, x_right, y); }
+    void highlight(int x0, int x1, int y_bottom) override {
+        if (!clipped(y_bottom - kClipLine, kClipLine)) nm::highlight(x0, x1, y_bottom);
+    }
+    void value_arrows(int x_left, int x_right, int y) override {
+        if (!clipped(y, kClipLine)) nm::value_arrows(x_left, x_right, y);
+    }
     void scroll_arrow(int cx, int y, bool up, bool enabled) override { nm::scroll_arrow(cx, y, up, enabled); }
-    void bullet(int x, int y, bool selected) override { nm::bullet(x, y, selected); }
+    void bullet(int x, int y, bool selected) override {
+        if (!clipped(y, kClipLine)) nm::bullet(x, y, selected);
+    }
     void set_full_scale(int q12) override { full_scale_ = std::clamp(q12, 1, kScaleFull); }
     void bar(int x, int y, int notches, double fraction, int scale) override {
+        if (clipped(y, kClipLine)) return;
+        if (bars_on_top_ && screen_bar(x, y, notches, fraction, scale)) return;
         nm::bar(x, y, notches, static_cast<int>(std::clamp(fraction, 0.0, 1.0) * 4096.0 + 0.5), scale);
     }
     void veil() override { nm::dim_background(); }
     void blackout() override { nm::black_background(); }
     void press_band(int x0, int x1, int y_top, int y_bottom) override { nm::press_band(x0, x1, y_top, y_bottom); }
-    void lock(int x, int y, int scale) override { nm::lock_icon(x, y, scale); }
-    void check(int x, int y, int scale) override { nm::check_icon(x, y, scale); }
-    void sort_mark(int cx, int y, bool up, int scale) override { nm::sort_mark(cx, y, up, scale); }
+    void lock(int x, int y, int scale) override {
+        if (!clipped(y, kClipLine)) nm::lock_icon(x, y, scale);
+    }
+    void check(int x, int y, int scale) override {
+        if (!clipped(y, kClipLine)) nm::check_icon(x, y, scale);
+    }
+    void sort_mark(int cx, int y, bool up, int scale) override {
+        if (!clipped(y, kClipLine)) nm::sort_mark(cx, y, up, scale);
+    }
     void scroll_bar(int x, int y0, int y1, int first, int shown, int total) override {
         nm::scroll_bar(x, y0, y1, first, shown, total);
     }
@@ -171,13 +265,52 @@ public:
     void bar_button(int x0, int x1, int y, int state, int scale) override {
         static constexpr nm::BarState kStates[] = {nm::BarState::Normal, nm::BarState::Active, nm::BarState::Selected,
                                                    nm::BarState::Disabled};
-        nm::bar_button(x0, x1, y, kStates[std::clamp(state, 0, 3)], scale);
+        nm::bar_button_faded(x0, x1, y, kStates[std::clamp(state, 0, 3)], scale, fade_lo_, fade_hi_, fade_);
+    }
+    void set_bars_on_top(bool on) override { bars_on_top_ = on; }
+    void set_bar_fade(int x_lo, int x_hi, int fade) override {
+        fade_lo_ = x_lo;
+        fade_hi_ = x_hi;
+        fade_ = fade;
+    }
+    void text_span(int x, int y, TextSize size, Tone tone, const Label& s, int x_lo, int x_hi, int fade) override {
+        const Label shown = as_drawn(s);
+        const int whole = text_width(shown, size);
+        if (x >= x_lo + fade && x + whole <= x_hi - fade) {
+            text(x, y, size, tone, s);
+            return;
+        }
+        if (sh::i18n::right_to_left()) {
+            if (x >= x_lo && x + whole <= x_hi) text(x, y, size, tone, s);
+            return;
+        }
+        std::size_t pos = 0;
+        while (pos < shown.text.size()) {
+            const std::size_t at = pos;
+            sh::i18n::decode_utf8(shown.text, pos);
+            const int cx = x + text_width(Label{shown.text.substr(0, at), true}, size);
+            const int cw = text_width(Label{shown.text.substr(at, pos - at), true}, size);
+            const int room = std::min(cx - x_lo, x_hi - (cx + cw));
+            if (room < 0) continue;
+            Tone t = tone;
+            if (fade > 0 && room < fade / 3)
+                t = Tone::Dim;
+            else if (fade > 0 && room < fade * 2 / 3)
+                t = Tone::Info;
+            text(cx, y, size, t, Label{shown.text.substr(at, pos - at), true});
+        }
     }
     void dialog_box(int x0, int y0, int x1, int y1) override { nm::dialog_box(x0, y0, x1, y1); }
     void page_arrow(int x, int y, bool left, int scale) override { nm::page_arrow(x, y, left, scale); }
-    void row_frame(int x0, int y0, int x1, int y1) override { nm::row_frame(x0, y0, x1, y1); }
-    void field_box(int x0, int y0, int x1, int y1, bool active) override { nm::field_box(x0, y0, x1, y1, active); }
-    void value_triangle(int x, int y, bool left, int scale) override { nm::value_triangle(x, y, left, scale); }
+    void row_frame(int x0, int y0, int x1, int y1) override {
+        if (!clipped(y0, y1 - y0)) nm::row_frame(x0, y0, x1, y1);
+    }
+    void field_box(int x0, int y0, int x1, int y1, bool active) override {
+        if (!clipped(y0, y1 - y0)) nm::field_box(x0, y0, x1, y1, active);
+    }
+    void value_triangle(int x, int y, bool left, int scale) override {
+        if (!clipped(y, kClipLine)) nm::value_triangle(x, y, left, scale);
+    }
     void rule(int x0, int x1, int y) override { nm::rule(x0, x1, y); }
 
     Metrics metrics() override {
@@ -207,6 +340,25 @@ private:
 
     int fit_scale_ = kScaleFull;
     int full_scale_ = kScaleFull;
+    // set_row_clip: a line of text is about this tall (menu units).
+    static constexpr int kClipLine = 12;
+    int clip_y0_ = 0, clip_y1_ = 0;
+    int fade_lo_ = 0, fade_hi_ = 0, fade_ = 0;
+    bool bars_on_top_ = false;
+
+    // A slider queued for the overlay: drawn there while the menu draws it, in whole screen pixels.
+    static bool screen_bar(int x, int y, int notches, double fraction, int scale) {
+        if (notches <= 0) return false;
+        ScreenBars& q = screen_bars();
+        const std::int32_t tick = sh::ui::nm_draw_host().frame_counter();
+        if (q.tick != tick) {
+            q.tick = tick;
+            q.bars.clear();
+        }
+        q.bars.push_back({x, y, notches, fraction, scale});
+        return true;
+    }
+    bool clipped(int y, int h) const { return clip_y1_ > clip_y0_ && (y < clip_y0_ || y + h > clip_y1_); }
 
     static void draw(int x, int y, int color, const char* s, bool verbatim) {
         if (verbatim) {
@@ -259,7 +411,10 @@ Tone value_tone_of(const RowView& r, Tone label) {
 }  // namespace
 
 MenuCanvas& nm_canvas() {
-    static NmCanvas canvas;
+    static NmCanvas canvas = [] {
+        sh::debug::add_overlay_drawer(draw_screen_bars);
+        return NmCanvas{};
+    }();
     return canvas;
 }
 
@@ -327,8 +482,12 @@ constexpr int kBarMargin = 10;  // the bars keep this far from the window's side
 constexpr int kBarGap = 6;      // between two bar buttons
 constexpr int kBarPad = 10;     // a bar button's band reaches this far past its label on each side
 constexpr int kBarMinWidth = 72;
-constexpr double kTabPeek = 24.0;       // a tab brought into view shows this much of its neighbours
+constexpr double kTabPeek = 24.0;
+constexpr int kTabArrowRoom = 10;  // a bar that scrolls keeps this room at each end for its arrow
+constexpr int kTabFade = 24;       // and fades out over this much towards an end with more tabs past it       // a tab
+                                   // brought into view shows this much of its neighbours
 constexpr double kTabWheelStep = 48.0;  // a wheel notch over the tab bar scrolls it this far
+constexpr double kWheelRows = 1.5;      // a wheel notch over the rows scrolls them this many rows
 constexpr int kTabDragStart = 4;        // a press on the tab bar that moves this far drags it
 // The rows' pitch under chrome at full size (zoomed with the text): from the narrowest a long page keeps to the
 // widest a short one spreads to.
@@ -562,7 +721,7 @@ void MenuView::fit(Controller& c) {
     } else {
         c.set_row_heights(m.pitch, nullptr);
     }
-    if (touch_rows() && c.is_open()) {
+    if (smooth_rows() && c.is_open()) {
         follow_finger(c);
     } else {
         shift_ = 0;
@@ -670,7 +829,8 @@ void MenuView::pointer_input(const Controller& c, bool pointer, int x, int y, Me
             for (std::size_t i = 0; i < tab_boxes_.size(); ++i) {
                 if (tab_boxes_[i].contains(x, y)) mi.hover_tab = tab_index_[i];
             }
-            hover_tab_ = mi.hover_tab;
+            // A finger has no hover: the tab it dragged keeps no cursor after the lift.
+            hover_tab_ = touch_rows() ? -1 : mi.hover_tab;
             // The wheel over the tab bar scrolls it.
             if (mi.wheel != 0 && tab_bar_.contains(x, y)) {
                 tab_wheel_ += mi.wheel;
@@ -694,6 +854,11 @@ void MenuView::pointer_input(const Controller& c, bool pointer, int x, int y, Me
     }
     if (!touch_rows()) {
         mouse_bars(c, pointer, x, y, mi);
+        // The wheel left over (not on a bar, a tab bar or an open list) scrolls the rows smoothly, not the cursor.
+        if (mi.wheel != 0 && smooth_rows() && !c.dropdown_open() && !c.confirm_open()) {
+            wheel_lines_ += mi.wheel;
+            mi.wheel = 0;
+        }
         return;
     }
     mi.touch = true;
@@ -814,15 +979,19 @@ void MenuView::follow_finger(Controller& c) {
     if (key != scroll_list_) {
         scroll_list_ = key;
         scroll_ = TouchScroll{};
-        scroll_.set_range(range, pitch);
+        scroll_.set_range(range, 0.0);
         scroll_.jump(top_y(c.scroll_top()));
+        list_top_ = c.scroll_top();
+        wheel_target_ = -1.0;
+        wheel_lines_ = 0;
         press_bar_slot_ = -1;
     }
-    scroll_.set_range(range, pitch);
-    scroll_.set_stops(tops);
-    sh::input::touch::claim_list_drag(scroll_.flinging());
+    // No pitch and no stops: a glide comes to rest where it runs out, never pulled onto a whole row.
+    scroll_.set_range(range, 0.0);
+    if (touch_rows()) sh::input::touch::claim_list_drag(scroll_.flinging());
 
-    const sh::input::touch::ListFinger finger = sh::input::touch::list_finger();
+    const sh::input::touch::ListFinger finger =
+        touch_rows() ? sh::input::touch::list_finger() : sh::input::touch::ListFinger{};
     int px = 0, py = 0;
     const bool at = nm::pointer_position(&px, &py);
     if (finger.down && !finger_down_) {
@@ -844,13 +1013,31 @@ void MenuView::follow_finger(Controller& c) {
     } else if (scroll_.held()) {
         scroll_.release(now);
     }
-    // At rest the list is where the controller keeps it (the keys move it with the cursor).
-    if (!scroll_.held() && !scroll_.moving()) {
-        const double want = std::min(top_y(c.scroll_top()), range);
-        if (std::fabs(scroll_.offset() - want) > 0.5) scroll_.jump(want);
+    // The wheel sends the rows a few lines on, eased in; the cursor stays where it is.
+    if (wheel_lines_ != 0 && !scroll_.held()) {
+        const double from = wheel_target_ >= 0.0 ? wheel_target_ : scroll_.offset();
+        wheel_target_ = std::clamp(from - wheel_lines_ * pitch * kWheelRows, 0.0, std::max(0.0, range));
     }
-    scroll_.update(dt);
-    if (scroll_.held() || scroll_.moving()) {
+    wheel_lines_ = 0;
+    if (scroll_.held()) wheel_target_ = -1.0;
+    // At rest the rows stay where the finger or the wheel left them; only the keys (the cursor taken out of the
+    // window) move them, to the controller's top.
+    if (!scroll_.held() && !scroll_.moving() && wheel_target_ < 0.0 && c.scroll_top() != list_top_) {
+        scroll_.jump(std::min(top_y(c.scroll_top()), range));
+    }
+    bool easing = false;
+    if (wheel_target_ >= 0.0) {
+        const double off = scroll_.offset();
+        const double next = std::fabs(wheel_target_ - off) < 0.5
+                                ? wheel_target_
+                                : off + (wheel_target_ - off) * std::min(1.0, dt * 14.0);
+        scroll_.jump(next);
+        easing = true;
+        if (next == wheel_target_) wheel_target_ = -1.0;
+    } else {
+        scroll_.update(dt);
+    }
+    if (scroll_.held() || scroll_.moving() || easing) {
         int top = 0;
         if (tops.empty()) {
             top = static_cast<int>(std::floor(scroll_.offset() / pitch));
@@ -859,13 +1046,14 @@ void MenuView::follow_finger(Controller& c) {
         }
         c.set_scroll_top(std::clamp(top, 0, max_top));
     }
+    list_top_ = c.scroll_top();
     shift_ = static_cast<int>(std::lround(scroll_.offset() - top_y(c.scroll_top())));
 }
 
 Window MenuView::list_window(const Metrics& m, int count, int top, const std::vector<int>& heights) const {
     if (!heights.empty()) {
         Window w = compute_window(m, heights, top);
-        if (!touch_rows() || shift_ == 0) return w;
+        if (!smooth_rows() || shift_ == 0) return w;
         top = std::clamp(top, 0, last_top(m, heights));
         const int window = std::max(1, m.visible) * m.pitch;
         const int slack = m.pitch / 3;
@@ -875,13 +1063,14 @@ Window MenuView::list_window(const Metrics& m, int count, int top, const std::ve
         for (int i = std::max(0, top - 1); i < count; ++i) {
             const int h = heights[static_cast<std::size_t>(i)];
             if (y > m.rows_y + window + slack) break;
-            if (y >= m.rows_y - slack && y + h <= m.rows_y + window + slack) w.slots.push_back({i, y, h});
+            // A row that reaches into the window is drawn; its lines outside are left out (set_row_clip).
+            if (y + h > m.rows_y - slack && y < m.rows_y + window + slack) w.slots.push_back({i, y, h});
             y += h;
         }
         return w;
     }
     Window w = compute_window(m, count, top);
-    if (!touch_rows() || shift_ == 0) return w;
+    if (!smooth_rows() || shift_ == 0) return w;
     const int visible = std::max(1, m.visible);
     top = std::clamp(top, 0, std::max(0, count - visible));
     // A row may stand a third of a row out of the window, no more: it would run into the heading or the help.
@@ -897,6 +1086,14 @@ Window MenuView::list_window(const Metrics& m, int count, int top, const std::ve
 }
 
 bool MenuView::touch_rows() const { return Sh_IsMobile() != 0 && (style_ == Style::Options || style_ == Style::Pause); }
+
+void MenuView::clip_rows(const Metrics& m) {
+    // As list_window: a row may stand a third of a row out of the window.
+    const int slack = m.pitch / 3;
+    canvas_->set_row_clip(m.rows_y - slack, m.rows_y + std::max(1, m.visible) * m.pitch + slack);
+}
+
+bool MenuView::smooth_rows() const { return style_ == Style::Options || style_ == Style::Pause; }
 
 void MenuView::draw_touch_aids(const Window& w, int count, int top, const Metrics& m,
                                const std::vector<int>& heights) {
@@ -985,8 +1182,8 @@ void MenuView::draw_tabs(const Controller& c) {
     const std::vector<TabView> tabs = c.tabs();
     if (tabs.empty()) return;
     const int n = static_cast<int>(tabs.size());
-    const int left = span_.left + kBarMargin;
-    const int right = span_.right - kBarMargin;
+    int left = span_.left + kBarMargin;
+    int right = span_.right - kBarMargin;
     // The labels keep the bar's size, never smaller than the rows'; each tab is as wide as its label.
     const int scale = bar_zoom_;
     canvas_->set_full_scale(scale);
@@ -1002,7 +1199,13 @@ void MenuView::draw_tabs(const Controller& c) {
                             canvas_->text_width(canvas_->localize(tabs[k].label), TextSize::Full) + 2 * kBarPad);
         total += width[k] + kBarGap;
     }
-    // Tabs that fit share the bar's spare width; more scroll sideways under a finger, a drag or the wheel.
+    // Tabs that fit share the bar's spare width; more scroll sideways under a finger, a drag or the wheel, between
+    // the arrows at the bar's ends.
+    const bool scrolls = total > right - left;
+    if (scrolls) {
+        left += kTabArrowRoom;
+        right -= kTabArrowRoom;
+    }
     if (total < right - left) {
         const int extra = (right - left - total) / n;
         for (int& w : width) w += extra;
@@ -1015,28 +1218,40 @@ void MenuView::draw_tabs(const Controller& c) {
     }
     scroll_tabs(c, starts, width, active, total - (right - left), right - left);
     const int offset = static_cast<int>(std::lround(tab_scroll_.offset()));
+    // A bar that scrolls fades out towards an end with more tabs past it.
+    const int fade_lo = offset > 0 ? left : left - kTabFade;
+    const int fade_hi = offset < static_cast<int>(tab_scroll_.max()) - 1 ? right : right + kTabFade;
+    if (scrolls) canvas_->set_bar_fade(fade_lo, fade_hi, kTabFade);
     for (int i = 0; i < n; ++i) {
         const auto k = static_cast<std::size_t>(i);
         const int x0 = left + starts[k] - offset;
         const int x1 = x0 + width[k];
         if (x1 <= left || x0 >= right) continue;
-        // A tab half past an end of the bar is cut there.
+        // A tab past an end of the bar is cut there, its label a glyph at a time.
         const int cx0 = std::max(x0, left), cx1 = std::min(x1, right);
         const TabView& t = tabs[k];
         // The tab shown is a darker blue; the one with the cursor (the keys' on the bar, or the mouse's) pulses.
         const bool cursor = (t.active && c.tab_focus()) || i == hover_tab_;
         canvas_->bar_button(cx0, cx1, kTabY, cursor ? 2 : t.active ? 1 : 0, scale);
-        if (cx1 - cx0 >= width[k] / 2) bar_label(cx0, cx1, kTabY, canvas_->localize(t.label), Tone::Normal);
+        const Label label = canvas_->localize(t.label);
+        const int w = canvas_->text_width(label, TextSize::Full);
+        const int lx = w <= x1 - x0 - 4 ? (x0 + x1 - w) / 2 : x0 + 2;
+        if (scrolls) {
+            canvas_->text_span(lx, kTabY, TextSize::Full, Tone::Normal, label, fade_lo, fade_hi, kTabFade);
+        } else {
+            bar_label(cx0, cx1, kTabY, label, Tone::Normal);
+        }
         tab_boxes_.push_back({cx0 - 2, kTabY - 4, cx1 + 2, box_bottom});
         tab_index_.push_back(i);
     }
+    canvas_->set_bar_fade(0, 0, 0);
     // Arrows in the margins say there are more tabs that way; a click steps to the next tab.
     if (offset > 0) {
-        canvas_->page_arrow(left - 2, kTabY, true, scale);
+        canvas_->page_arrow(left - 2 - scaled(7, scale), kTabY, true, scale);
         tab_left_ = {span_.left, kTabY - 4, left, box_bottom};
     }
     if (offset < static_cast<int>(tab_scroll_.max()) - 1) {
-        canvas_->page_arrow(right + 2, kTabY, false, scale);
+        canvas_->page_arrow(right + 2 + scaled(7, scale), kTabY, false, scale);
         tab_right_ = {right, kTabY - 4, span_.right, box_bottom};
     }
     canvas_->set_full_scale(zoom_);
@@ -1083,9 +1298,9 @@ void MenuView::scroll_tabs(const Controller& c, const std::vector<int>& starts, 
     }
     tab_down_ = down;
     if (tab_grabbed_ && down && at && (tab_dragging_ || std::abs(px - tab_press_x_) > kTabDragStart)) {
-        if (!tab_dragging_) tab_scroll_.grab(-px, now);
+        if (!tab_dragging_) tab_scroll_.grab(px, now);
         tab_dragging_ = true;
-        tab_scroll_.drag(-px, now);
+        tab_scroll_.drag(px, now);
         tab_target_ = -1.0;
     } else if (tab_scroll_.held()) {
         tab_scroll_.release(now);
@@ -1220,6 +1435,7 @@ void MenuView::draw_rows(const Controller& c, const Metrics& m) {
     const std::vector<int> heights = row_heights(rows, m);
     const Window w = list_window(m, static_cast<int>(rows.size()), c.scroll_top(), heights);
     draw_touch_aids(w, static_cast<int>(rows.size()), c.scroll_top(), m, heights);
+    clip_rows(m);
     for (const Slot& s : w.slots) {
         const RowView& r = rows[static_cast<std::size_t>(s.row)];
         if (!heights.empty() && is_note(r)) {
@@ -1228,6 +1444,7 @@ void MenuView::draw_rows(const Controller& c, const Metrics& m) {
         }
         draw_row(r, s.y, s.row == c.selection(), m);
     }
+    canvas_->set_row_clip(0, 0);
     const int cx = m.centre_x;
     if (w.arrow_up) canvas_->scroll_arrow(cx, w.up_y, true, true);
     if (w.arrow_down) canvas_->scroll_arrow(cx, w.down_y, false, true);
@@ -1366,6 +1583,8 @@ void MenuView::draw_options(const Controller& c, const Metrics& m) {
     draw_touch_aids(w, static_cast<int>(rows.size()), c.scroll_top(), m, heights);
     bars_.clear();
     value_left_ = value_right_ = Box{};
+    clip_rows(m);
+    canvas_->set_bars_on_top(!c.dropdown_open() && !c.confirm_open());
     for (const Slot& s : w.slots) {
         const auto i = static_cast<std::size_t>(s.row);
         if (is_note(rows[i])) {
@@ -1378,6 +1597,8 @@ void MenuView::draw_options(const Controller& c, const Metrics& m) {
         if (rows[i].fraction >= 0.0)
             bars_.push_back({s.row - c.scroll_top(), place.value_x, place.value_x + zoomed(kOptBarWidth), value_y});
     }
+    canvas_->set_row_clip(0, 0);
+    canvas_->set_bars_on_top(false);
     if (w.arrow_up) canvas_->scroll_arrow(options_arrow_x(), w.up_y, true, true);
     if (w.arrow_down) canvas_->scroll_arrow(options_arrow_x(), w.down_y, false, true);
 
@@ -1428,7 +1649,8 @@ void MenuView::options_layout(const std::vector<RowView>& rows, const std::strin
                 other.value = t;
                 seen = std::max(seen, canvas_->text_width(value_label(other), TextSize::Full));
             }
-            cr.value = seen;
+            // An empty field still has its box in the value column.
+            cr.value = r.def->kind == RowKind::Text ? std::max(seen, 1) : seen;
             cr.bar = r.fraction >= 0.0;
         }
         in.rows.push_back(cr);
@@ -1535,10 +1757,12 @@ constexpr int kCellGap = 6;
 // The least room the label (a room's name) keeps before the optional columns are left out.
 constexpr int kCellLabelRoom = 64;
 
-// A cell's marks: "@dim:" first greys it, "@up" / "@down" last marks the column the table is sorted by.
+// A cell's marks: "@dim:" first greys it ("@accent:" gold, "@warning:" red, as a row's value_tone), "@up" /
+// "@down" last marks the column the table is sorted by.
 struct CellText {
     std::string text;
     bool dim = false;
+    std::optional<Tone> tone;
     int sort = 0;  // 1 up, -1 down
 };
 
@@ -1547,6 +1771,12 @@ CellText cell_text(std::string_view raw) {
     if (raw.starts_with("@dim:")) {
         c.dim = true;
         raw.remove_prefix(5);
+    } else if (raw.starts_with("@accent:")) {
+        c.tone = Tone::Group;
+        raw.remove_prefix(8);
+    } else if (raw.starts_with("@warning:")) {
+        c.tone = Tone::Warning;
+        raw.remove_prefix(9);
     }
     if (raw.ends_with("@up")) {
         c.sort = 1;
@@ -1622,6 +1852,9 @@ int MenuView::draw_cells_row(const RowView& r, int y, bool selected) {
             canvas_->lock(x + (width - zoomed(8)) / 2, y + (glyph - zoomed(12)) / 2, zoom_);
         } else if (cell.text == "@check") {
             canvas_->check(x + (width - zoomed(10)) / 2, y + (glyph - zoomed(11)) / 2, zoom_);
+        } else if (cell.text == "@move_up" || cell.text == "@move_down") {
+            // Twice a sort mark's size: a finger's target on a phone.
+            canvas_->sort_mark(x + width / 2, y + glyph / 2 - zoomed(14), cell.text == "@move_up", zoom_ * 2);
         } else if (!cell.text.empty()) {
             const RowView view{nullptr, cell.text, looks_like_key(cell.text)};
             const Label shown = value_label(view);
@@ -1643,7 +1876,7 @@ int MenuView::draw_cells_row(const RowView& r, int y, bool selected) {
                 room = std::min(w, width + spare) - mark;
                 cx = w <= width ? x : x + width - std::max(room + mark, width);
             }
-            const Tone t = cell.dim && r.enabled ? Tone::Dim : tone;
+            const Tone t = !r.enabled ? tone : cell.dim ? Tone::Dim : cell.tone.value_or(tone);
             const int drawn = draw_cut(cx, y, TextSize::Full, t, shown, std::max(room, 1), Cut::End);
             if (cell.sort != 0) canvas_->sort_mark(cx + drawn + mark / 2 + 1, y, cell.sort > 0, zoom_);
         }
@@ -1809,9 +2042,10 @@ int MenuView::row_height(const RowView& r, const Metrics& m) const {
     const int pitch = small_pitch(m);
     int lines = 1;
     if (cut_of(*r.def) == Cut::Wrap) lines = std::max<int>(1, static_cast<int>(note_lines(r, note_width(m)).size()));
-    // A note longer than the whole window shows what the window holds.
+    // A note longer than the whole window shows what the window holds, unless the rows scroll freely: then all of it
+    // scrolls through the window.
     const int window = std::max(1, m.visible) * m.pitch;
-    const int own = std::max(pitch, std::min(window / pitch, lines) * pitch);
+    const int own = std::max(pitch, (smooth_rows() ? lines : std::min(window / pitch, lines)) * pitch);
     // Under chrome the rows spread wider than a note's lines: half the difference keeps the next row off its text.
     if (style_ == Style::Options && chrome() && !touch_rows()) return own + std::max(0, m.pitch - pitch) / 2;
     return own;

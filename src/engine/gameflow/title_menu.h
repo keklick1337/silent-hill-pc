@@ -279,3 +279,6 @@ private:
 std::int8_t& title_demo_count();
 
 }  // namespace sh::gameflow
+
+// 1 while the title shows a list under its rows (the difficulties, the stories), which Back leaves.
+extern "C" int TitleMenu_SubListOpen(void);

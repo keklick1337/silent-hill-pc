@@ -90,6 +90,9 @@ void bar(int x, int y, int notches, int fill, int scale = 4096);
 // its glyphs.
 enum class BarState { Normal, Active, Selected, Disabled };
 void bar_button(int x0, int x1, int y, BarState state, int scale = 4096);
+// The same band fading out towards fade_x0 and fade_x1 (a tab bar's ends that scroll): it is full `fade` units in
+// from them and gone at them.
+void bar_button_faded(int x0, int x1, int y, BarState state, int scale, int fade_x0, int fade_x1, int fade);
 // The selected row of a page with a tab or button bar: a thin outline (bar_button's frame colour) over a darkened
 // box, x0..x1 by y0..y1.
 void row_frame(int x0, int y0, int x1, int y1);

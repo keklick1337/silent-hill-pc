@@ -9,6 +9,7 @@
 // and the Left/Right keys are mirrored back, so the screens keep one layout.
 #include "ui/menu/nm_draw.h"
 
+#include "engine/debug/console_host.h"
 #include "engine/menu/text_fit.h"
 #include "engine/text/game_text.h"
 #include "engine/world/fixed_trig.h"
@@ -547,6 +548,10 @@ void outline(int x0, int y0, int x1, int y1, d2::Rgb color, int layer) {
 }  // namespace
 
 void bar_button(int x0, int x1, int y, BarState state, int scale) {
+    bar_button_faded(x0, x1, y, state, scale, 0, 0, 0);
+}
+
+void bar_button_faded(int x0, int x1, int y, BarState state, int scale, int fade_x0, int fade_x1, int fade) {
     const sh::screens::MenuStyle& st = style();
     d2::Rgb color = rgb_of(st.bar);
     if (state == BarState::Disabled) color = rgb_of(st.bar_dim);
@@ -562,18 +567,43 @@ void bar_button(int x0, int x1, int y, BarState state, int scale) {
     const int bottom = y + at(st.bar_bottom);
     const int middle = (top + bottom) / 2;
     const d2::Rgb black{0, 0, 0};
+    // How much of the band shows at x: all of it, or less towards a fading end.
+    const auto share = [&](int x) {
+        if (fade <= 0) return 256;
+        const int d = std::min(x - fade_x0, fade_x1 - x);
+        return std::clamp(d * 256 / fade, 0, 256);
+    };
+    const auto scaled = [](d2::Rgb c, int k) {
+        return d2::Rgb{static_cast<std::uint8_t>(c.r * k / 256), static_cast<std::uint8_t>(c.g * k / 256),
+                       static_cast<std::uint8_t>(c.b * k / 256)};
+    };
+    // Cut where the fade starts and ends, so each piece's colours follow it.
+    std::vector<int> cuts{x0};
+    if (fade > 0) {
+        for (const int x : {fade_x0 + fade, fade_x1 - fade}) {
+            if (x > x0 && x < x1) cuts.push_back(x);
+        }
+        std::sort(cuts.begin(), cuts.end());
+    }
+    cuts.push_back(x1);
     // Added to what is under it: black adds nothing, so the band's fading edges also lie well over a picture.
-    for (int half = 0; half < 2; ++half) {
-        d2::Polygon q;
-        q.count = 4;
-        q.gouraud = true;
-        q.shade.translucent = true;
-        quad(q.xy, x0, half == 0 ? top : middle, x1, half == 0 ? middle : bottom);
-        const d2::Rgb outer = black;
-        // quad(): corners 0 and 2 on the top edge, 1 and 3 on the bottom one.
-        q.color[0] = q.color[2] = half == 0 ? outer : color;
-        q.color[1] = q.color[3] = half == 0 ? color : outer;
-        nm_draw_host().submit(kLayerBar, q);
+    for (std::size_t piece = 0; piece + 1 < cuts.size(); ++piece) {
+        const int a = cuts[piece], b = cuts[piece + 1];
+        if (b <= a) continue;
+        const d2::Rgb ca = scaled(color, share(a)), cb = scaled(color, share(b));
+        for (int half = 0; half < 2; ++half) {
+            d2::Polygon q;
+            q.count = 4;
+            q.gouraud = true;
+            q.shade.translucent = true;
+            quad(q.xy, a, half == 0 ? top : middle, b, half == 0 ? middle : bottom);
+            // quad(): corners 0 and 2 on the top edge, 1 and 3 on the bottom one; 0 and 1 at the left.
+            q.color[0] = half == 0 ? black : ca;
+            q.color[1] = half == 0 ? ca : black;
+            q.color[2] = half == 0 ? black : cb;
+            q.color[3] = half == 0 ? cb : black;
+            nm_draw_host().submit(kLayerBar, q);
+        }
     }
     nm_draw_host().texture_page_blend(kLayerBar, kBlendAdd);
     if (state == BarState::Selected) outline(x0 - 2, top - 1, x1 + 2, bottom + 1, rgb_of(st.bar_frame), kLayerRule);
@@ -620,9 +650,11 @@ void dialog_box(int x0, int y0, int x1, int y1) {
     q.count = 4;
     q.color[0] = rgb_of(st.dialog_fill);
     quad(q.xy, x0, y0, x1, y1);
+    // A layer draws what was submitted last first: the frame goes in before the fill it lies on, or the fill hides
+    // its top and left edges.
+    outline(x0, y0, x1, y1, rgb_of(st.dialog_frame), kLayerDialog);
     nm_draw_host().submit(kLayerDialog, q);
     nm_draw_host().reset_texture_page(kLayerDialog);
-    outline(x0, y0, x1, y1, rgb_of(st.dialog_frame), kLayerDialog);
 }
 
 void page_arrow(int x, int y, bool left, int scale) {
@@ -769,6 +801,8 @@ bool pointer_position(int* x, int* y) {
 }
 
 Input read_input() {
+    // Keys typed into the console never reach a menu under it.
+    if (g_consoleTyping != 0 || g_consoleHoldsInput != 0) return Input{};
     int mx = 0;
     int my = 0;
     // While the cursor is live the mouse reports its own clicks and wheel below, so its bound pad bits would make

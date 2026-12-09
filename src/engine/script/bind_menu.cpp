@@ -389,15 +389,23 @@ bool parse_row(lua_State* L, int t, RowDef& row, std::string& err) {
     if (Fn f = field_fn(L, t, "get", wrong)) row.get = value_getter(f);
     if (Fn f = field_fn(L, t, "set", wrong)) row.set = value_setter(f);
     if (Fn f = field_fn(L, t, "activate", wrong)) row.activate = action_fn(f);
+    if (Fn f = field_fn(L, t, "on_select", wrong)) row.on_select = action_fn(f);
     if (Fn f = field_fn(L, t, "list", wrong)) row.list = list_fn(f);
     if (Fn f = field_fn(L, t, "on_edit", wrong)) {
         const std::function<void(const Value&)> set = value_setter(f);
         row.on_edit = [set](const std::string& line) { set(Value{line}); };
     }
-    // A table row's columns clicked: on_cell(column), 0 the label's, i the cell i - 1.
+    // A table row's columns clicked: on_cell(column), 0 the label's, i the cell i - 1. Only a returned false
+    // leaves the click to the row's own action.
     if (Fn f = field_fn(L, t, "on_cell", wrong)) {
-        const std::function<void(const Value&)> call = value_setter(f);
-        row.on_cell = [call](int column) { call(Value{static_cast<std::int64_t>(column)}); };
+        row.on_cell = [f](int column) {
+            if (!begin_call(f)) return true;
+            lua_pushinteger(f.st->L, column);
+            if (!protected_call(*f.st, 1, 1, f.ref, "on_cell")) return true;
+            const bool handled = !(lua_isboolean(f.st->L, -1) && lua_toboolean(f.st->L, -1) == 0);
+            lua_pop(f.st->L, 1);
+            return handled;
+        };
     }
     // A text row: max_length (characters), secret (shown as dots), placeholder (shown while it is empty).
     if (double n = 0; field_number(L, t, "max_length", n)) row.max_length = static_cast<int>(n);

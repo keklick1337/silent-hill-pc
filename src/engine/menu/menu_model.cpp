@@ -955,7 +955,10 @@ Event Controller::step_row(Frame& f, std::size_t ri, int dir, bool big) {
             r.step_fn(dir);
             return Event::Changed;
         default:
-            return Event::None;
+            // Any other row with a step function hears Left / Right too (a mod's row moves in the load order).
+            if (!r.step_fn) return Event::None;
+            r.step_fn(dir);
+            return Event::Changed;
     }
 }
 
@@ -996,7 +999,15 @@ Event Controller::press_button(Frame& f, int index) {
     RowDef& b = f.buttons[static_cast<std::size_t>(index)];
     if (!row_enabled(b)) return Event::Refused;
     last_row_id_ = b.id;
-    if (b.back) return cancel_frame(f);
+    if (b.back) {
+        // A button that acts and then goes back (a mod's dialog: Enable, then the list). A copy: the action may
+        // define the menu again.
+        if (b.activate) {
+            const std::function<void()> act = b.activate;
+            act();
+        }
+        return cancel_frame(f);
+    }
     if (b.kind == RowKind::Submenu) return push(b.submenu) ? Event::Entered : Event::Refused;
     if (!b.confirm.empty()) {
         Confirm c;
@@ -1303,6 +1314,25 @@ Event Controller::update(const MenuInput& in) {
     }
     const Event e = update_frame(in);
     refresh();
+    // The row the cursor came to hears it once (a copy: the callback may define the menu again).
+    if (!stack_.empty() && !dropdown_ && !confirm_) {
+        const Frame& f = stack_.back();
+        const auto vis = visible_indices(f);
+        if (f.sel >= 0 && f.sel < static_cast<int>(vis.size())) {
+            const RowDef& r = f.rows[vis[static_cast<std::size_t>(f.sel)]];
+            const std::string key = f.id + "|" + r.id;
+            if (key != selected_key_) {
+                selected_key_ = key;
+                if (r.on_select) {
+                    const std::function<void()> fn = r.on_select;
+                    fn();
+                    refresh();
+                }
+            }
+        }
+    } else if (stack_.empty()) {
+        selected_key_.clear();
+    }
     return e;
 }
 
@@ -1542,8 +1572,9 @@ Event Controller::update_frame(const MenuInput& in) {
     const bool click = in.click && in.hover_row >= 0 && f.top + in.hover_row < n;
     if (click && in.hover_cell >= 0 && f.rows[vis[f.sel]].on_cell) {
         last_row_id_ = f.rows[vis[f.sel]].id;
-        f.rows[vis[f.sel]].on_cell(in.hover_cell);
-        return Event::Changed;
+        // A copy: the callback may define the menu again.
+        const std::function<bool(int)> on_cell = f.rows[vis[f.sel]].on_cell;
+        if (on_cell(in.hover_cell)) return Event::Changed;
     }
     if (in.confirm || click) {
         const Event e = activate_row(f, vis[f.sel]);

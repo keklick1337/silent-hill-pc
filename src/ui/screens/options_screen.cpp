@@ -672,7 +672,25 @@ void OptionsHostImpl::update_tree(bool active)
         s_tree_opening = false;
         mi = {};
     }
-    tree_sound(c.update(mi));
+    // A row's sh.menu.enter / sh.menu.back reach this screen's pages (the debug menu's hooks are put back after):
+    // applied after the update that ran the row, whose frame is still in use.
+    std::string enter_request;
+    bool back_request = false;
+    sh::menu::HostHooks& hooks = sh::menu::host();
+    const auto saved_enter = hooks.enter;
+    const auto saved_back = hooks.back;
+    hooks.enter = [&](std::string_view id) {
+        if (!c.is_open() || sh::menu::registry().find(id) == nullptr) return false;
+        enter_request = std::string(id);
+        return true;
+    };
+    hooks.back = [&] { back_request = true; };
+    sh::menu::Event ev = c.update(mi);
+    hooks.enter = saved_enter;
+    hooks.back = saved_back;
+    if (back_request && c.is_open()) ev = c.back();
+    if (!enter_request.empty() && c.is_open() && c.enter(enter_request)) ev = sh::menu::Event::Entered;
+    tree_sound(ev);
 
     const TreeRequest req = s_tree_request;
     s_tree_request = TreeRequest::None;

@@ -104,8 +104,8 @@ void MenuStates::status(MenuStateHost& host) {
 void MenuStates::map_screen(MenuStateHost& host) {
     const MapBlock block = host.map_block();
     if (block != MapBlock::None && block != MapBlock::DrawnMap) {
-        // The world stays frozen under the message, so no trigger fires behind it.
-        host.hold_world();
+        // The world stays frozen under the message, so no trigger fires behind it; a shared world goes on.
+        if (!host.shared_world()) host.hold_world();
         const int message = block == MapBlock::NoMap ? rules_.no_map_message : rules_.too_dark_message;
         if (host.map_pressed() || host.show_message(message) > MessageResult::Showing) {
             host.release_world();

@@ -7,6 +7,7 @@
 
 #include "audio/voice/game_message_voice.h"
 #include "audio/voice/voice_line_player.h"
+#include "engine/coop/coop_link.h"
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/game_state_ui.h"
 #include "engine/game_state/session.h"
@@ -45,6 +46,8 @@ public:
     std::uint32_t virtual_ms() const override { return sh::timing::virtual_time::ticks_ms(); }
     bool input_enter_clicked() const override {
         const auto& binds = game().game.settings.binds;
+        // A scene every player of a multiplayer game watches that was skipped for everyone closes its text here too.
+        if (const auto skipped = sh::coop::link().scene_text_skipped; skipped != nullptr && skipped()) return true;
         return (pad().clicked & (binds.enter | (binds.skip & PcActions_TapBits()))) != 0;
     }
     bool input_cancel_clicked() const override { return (pad().clicked & game().game.settings.binds.cancel) != 0; }

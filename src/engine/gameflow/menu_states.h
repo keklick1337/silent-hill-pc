@@ -42,6 +42,8 @@ public:
 
     // The world is frozen this frame and the last gameplay frame stays on screen.
     virtual void hold_world() = 0;
+    // A multiplayer game: no message of this player stops the world the partners share.
+    virtual bool shared_world() const { return false; }
     // The frozen frame is let go when the next frame is presented (this frame's world draw is already off).
     virtual void release_world() = 0;
     // The fade is done and the queued files are in (the game's "screen ready" signal of the frame).

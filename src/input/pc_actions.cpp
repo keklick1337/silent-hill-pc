@@ -6,6 +6,7 @@
 #include "input/pc_actions.h"
 
 #include "engine/config/pc_config.h"
+#include "engine/debug/console_host.h"
 #include "engine/input/input_actions.h"
 #include "engine/log/sh_log.h"
 #include "engine/hooks/hook_bus.h"
@@ -327,6 +328,10 @@ unsigned short PcActions_PadWord(void) {
             }
         }
         if ((s_suspended & 1) || sh::input::keyboard_taken()) kb = false;
+        // Keys typed into the console are the console's (Backspace is also Back, the pause). One still held when it
+        // closes stays held, not a new press.
+        const bool console_kb = kb && (g_consoleTyping != 0 || g_consoleHoldsInput != 0);
+        if (console_kb) kb = false;
         if (s_suspended & 2) mouse = false;
         const bool touch = (s_touchActions >> i) & 1u;
         if (touch && !s_touchHeld[i]) {
@@ -379,7 +384,7 @@ unsigned short PcActions_PadWord(void) {
                 s_backPauseTicks = 0;
             }
         }
-        s_kbHeld[i] = kb;
+        s_kbHeld[i] = kb || console_kb;
         s_mouseHeld[i] = mouse;
         if (!kb) s_kbLatch[i] = 0;
         if (!mouse) s_mouseLatch[i] = 0;

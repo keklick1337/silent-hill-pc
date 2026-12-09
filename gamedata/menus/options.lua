@@ -386,7 +386,15 @@ sh.menu.define{
     rows = controls_rows,
 }
 
--- The original's extra options are the last rows; View Mode and Bullet Adjust show once unlocked.
+local function camera_is(...)
+    return { key = "control_style", any = { ... } }
+end
+
+local crosshair_on = { key = "crosshair" }
+
+-- The original's extra options, then the camera: its kind (F9 switches it in game) and the rows of the PC's
+-- alternative cameras, each shown only for the cameras it applies to (the classic fixed camera has the first row
+-- alone). View Mode and Bullet Adjust show once unlocked.
 sh.menu.define{
     id = "options.gameplay",
     title = "ui.options.gameplay",
@@ -411,21 +419,7 @@ sh.menu.define{
         game("auto_aiming"),
         game("view_mode"),
         game("bullet_adjust"),
-    },
-}
-
-local function camera_is(...)
-    return { key = "control_style", any = { ... } }
-end
-
-local crosshair_on = { key = "crosshair" }
-
--- The camera kind (F9 switches it in game) and the rows of the PC's alternative cameras: each row
--- shows only for the cameras it applies to, so the classic fixed camera has the first row alone.
-sh.menu.define{
-    id = "options.camera",
-    title = "ui.options.camera",
-    rows = {
+        { kind = "header", id = "group.camera", label = "ui.options.camera" },
         setting("control_style"),
         only(setting("tps_fov"), camera_is("tps")),
         only(setting("tps_ots_aim"), camera_is("tps")),
@@ -467,8 +461,6 @@ sh.menu.define{
         page("graphics"),
         page("audio"),
         page("controls"),
-        -- A phone lists it too: the camera style is the first thing a touch player may want to change.
-        page("camera"),
         page("gameplay"),
         page("interface"),
         -- The quick setup of the first start: the game restarts into it (a desktop's questions; a phone has none).
@@ -488,7 +480,7 @@ sh.menu.define{
             native = "options.reset_defaults",
             confirm = "ui.options.reset_defaults.confirm",
         },
-        -- The safe ways out, last: to the title from a game in play (as the pause's Exit), and out of the game.
+        -- The safe way out, last: to the title from a game in play (as the pause's Exit).
         {
             kind = "action",
             id = "tail.return_to_title",
@@ -496,14 +488,6 @@ sh.menu.define{
             help = "ui.options.return_to_title.help",
             native = "options.return_to_title",
             confirm = "ui.options.return_to_title.confirm",
-        },
-        {
-            kind = "action",
-            id = "tail.quit_game",
-            label = "ui.options.quit_game",
-            help = "ui.options.quit_game.help",
-            native = "options.quit_game",
-            confirm = "ui.options.quit_game.confirm",
         },
     },
 }

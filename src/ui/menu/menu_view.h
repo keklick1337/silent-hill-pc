@@ -81,6 +81,17 @@ public:
     // A bar button of a tab or button bar under a label at y, x0..x1 wide: 0 normal, 1 the tab shown, 2 selected,
     // 3 disabled. `scale` (Q12) is the label's text size.
     virtual void bar_button(int /*x0*/, int /*x1*/, int /*y*/, int /*state*/, int /*scale*/) {}
+    // Sliders may be drawn on the overlay in whole screen pixels: nothing is drawn over the rows (no list, question
+    // or dialog over them).
+    virtual void set_bars_on_top(bool /*on*/) {}
+    // A tab bar that scrolls: its bands fade out towards x_lo and x_hi over `fade` units (0: none).
+    virtual void set_bar_fade(int /*x_lo*/, int /*x_hi*/, int /*fade*/) {}
+    // Text cut to x_lo..x_hi a glyph at a time, the glyphs within `fade` of an end dimmed (a tab half out of its
+    // bar); a right-to-left text shows only whole.
+    virtual void text_span(int x, int y, TextSize size, Tone tone, const Label& s, int /*x_lo*/, int /*x_hi*/,
+                           int /*fade*/) {
+        text(x, y, size, tone, s);
+    }
     // The box under a dialog.
     virtual void dialog_box(int /*x0*/, int /*y0*/, int /*x1*/, int /*y1*/) {}
     // The arrow of a row that opens a page, its tip at x (pointing left: a tab bar's hidden tabs on that side).
@@ -95,6 +106,9 @@ public:
     virtual void set_full_scale(int /*q12*/) {}
     // A thin rule from x0 to x1 at y.
     virtual void rule(int /*x0*/, int /*x1*/, int /*y*/) {}
+    // While rows scroll freely (a finger, the wheel) a line of them is drawn only where it lies wholly between y0
+    // and y1 (it would run into the heading or the help); y1 <= y0: everything is drawn.
+    virtual void set_row_clip(int /*y0*/, int /*y1*/) {}
     // Geometry for the current screen mode (row pitch and window follow the text scale).
     virtual Metrics metrics() = 0;
 };
@@ -211,7 +225,11 @@ private:
     void draw_help(const std::vector<std::string>& lines, const Metrics& m);
     // A touch screen's rows: taller, tapped anywhere across the screen, a pressed band and a scroll bar.
     bool touch_rows() const;
+    // The rows scroll by any amount, not row by row: a finger's drag and glide, the wheel (Options and Pause styles).
+    bool smooth_rows() const;
     void follow_finger(Controller& c);
+    // The canvas's row clip for the window of rows, while they stand off a whole row.
+    void clip_rows(const Metrics& m);
     // The rows of a list drawn from `top`, moved up by the finger's part-row offset: a row half out of the window
     // is left out.
     Window list_window(const Metrics& m, int count, int top, const std::vector<int>& heights = {}) const;
@@ -266,6 +284,9 @@ private:
     int shift_ = 0;
     double scroll_clock_ = -1.0;
     bool finger_down_ = false;
+    int list_top_ = 0;             // the controller's top as the free scroll left it: another top is the keys'
+    double wheel_target_ = -1.0;   // where the wheel sends the rows (eased in); < 0: nowhere
+    mutable int wheel_lines_ = 0;  // wheel notches over the rows not yet applied
     int press_bar_slot_ = -1;  // the finger landed on this visible row's bar: a sideways drag sets it
 
     bool has_tabs_ = false;

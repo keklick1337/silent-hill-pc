@@ -143,7 +143,11 @@ struct RowDef {
     int cells_before = 0;
     // A table's row whose columns are clicked (a caption that sorts by the column): called with 0 for the label's
     // column and i for cells[i - 1], on a click or a tap of that column; confirm still runs `activate` / steps it.
-    std::function<void(int column)> on_cell;
+    // On a row the cursor stops at, false lets the click go on to the row's own action (a mod's arrows move it, the
+    // rest of its line opens it).
+    std::function<bool(int column)> on_cell;
+    // Called when the cursor comes to the row (a table's row the bar's buttons act on: the Mods page).
+    std::function<void()> on_select;
     // Text: set while the player types, after each change (`set` only gets the line when he keeps it).
     std::function<void(const std::string&)> on_edit;
     // An Action that goes back one page as Back does (the page's leave_confirm is asked first): a bar's Back button.
@@ -535,6 +539,7 @@ private:
     std::function<int(const RowView&)> small_height_;
     bool touch_ = false;  // MenuInput::touch of the update running
     std::string last_row_id_;
+    std::string selected_key_;  // the page and row the cursor was on after the last update (RowDef::on_select)
 };
 
 // The process-wide registry: C++ natives register into it at startup, gamedata/menus/*.lua

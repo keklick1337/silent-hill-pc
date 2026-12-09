@@ -42,6 +42,8 @@ sh::menu::MenuView& view() {
     static sh::menu::MenuView v = [] {
         sh::menu::MenuView made(sh::menu::nm_canvas());
         made.set_style(sh::menu::Style::Pause);
+        // The same veil as a multiplayer game's pause (src/features/coop/coop_pause.cpp): both pauses look alike.
+        made.set_veil(true);
         return made;
     }();
     return v;
