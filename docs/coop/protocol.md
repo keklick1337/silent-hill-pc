@@ -17,43 +17,46 @@ On the unreliable channel each message type keeps the newest sequence number it 
 
 `protocol/wire.h`: every value is written field by field, little-endian, with fixed widths or LEB128 varints (signed ones zigzag-coded); strings and byte runs carry their length first. Nothing is copied from memory as a structure and no float is sent: positions are Q12 metres, angles Q12 turns, bone rotations quaternions in Q14. Strings have hard limits (names 32 bytes, ids 96, texts 240).
 
-A message is a header — type (1 byte), sequence (2), simulation tick (4) — and the body of its type. `HostChallenge` and `Hello` begin with the magic `SHMP`. The decoder checks sizes, ranges and the shape of every field; what a field names (an item, a flag, a map) is checked by the receiver against its game data. `kProtocolVersion` (4) changes with any change of the format; peers with another number refuse each other.
+A message is a header — type (1 byte), sequence (2), simulation tick (4) — and the body of its type. `HostChallenge` and `Hello` begin with the magic `SHMP`. The decoder checks sizes, ranges and the shape of every field; what a field names (an item, a flag, a map) is checked by the receiver against its game data. `kProtocolVersion` (6) changes with any change of the format; peers with another number refuse each other.
 
 ## 3. Messages
 
 | # | Type | Direction | What |
 | --- | --- | --- | --- |
 | 1 | `HostChallenge` | host → joiner | protocol, game version, lobby id, host nonce, host DTLS fingerprint |
-| 2 | `Hello` | joiner → host | protocol, game version, base-data hash, name, character, platform, nonce, own fingerprint, mods (id, version, hash), MAC |
+| 2 | `Hello` | joiner → host | protocol, game version, base-data hash, name, character, platform, player id (`coop_player_id`, what a ban holds on to), nonce, own fingerprint, mods (id, version, hash), MAC |
 | 3 | `Welcome` | host → joiner | player index, max players, character, `mods_only` (a guest who may only fetch the host's mods; index 0), MAC |
-| 4 | `Refuse` | host → joiner | reason (protocol, version, bad key, full, in progress, data, mods, character taken, malformed, kicked, closed: the host closed the lobby, password required: a join by address without the room's password, its detail the password's salt) and a detail |
-| 5 | `Lobby` | host → all | players (index, name, character, ready, ping), difficulty, story, started, cheats allowed |
+| 4 | `Refuse` | host → joiner | reason (protocol, version, bad key, full, in progress, data, mods, character taken, malformed, kicked, closed: the host closed the lobby, password required: a join by address without the room's password, its detail the password's salt, banned: the host banned this player for the room's life) and a detail |
+| 5 | `Lobby` | host → all | players (index, name, character, ready, ping), difficulty, story, started, cheats allowed, the room's name (the host may rename it), who skips scenes (`host` or `anyone`), friendly fire |
 | 6 | `Ready` | joiner → host | ready or not |
 | 7 | `PickCharacter` | joiner → host | character id |
 | 8, 9 | `BlobBegin`, `BlobChunk` | host → joiner | a large payload (a snapshot, a mod file: its path inside the mod) with its size and SHA-256, then its bytes in chunks of at most 16 KiB, in order |
-| 10 | `Start` | host → all | snapshot blob (0, or the `Snapshot` blob sent just before: the JSON of the host's save the session begins from), random seed, difficulty, story, cheats allowed, first map (another than the story's only with cheats); `late` with the host's x, z and heading and a kit of at most 40 items (name, count) for one player who joins a game in progress |
-| 11 | `PlayerState` | each → host → others (and over mesh links) | map, position, heading, health, flags (visible, down, flashlight, aiming, in scene, in menu, running), up to 18 bone poses |
-| 12 | `Flags` | both | single flag changes, or `full` words from the host (a repair) |
+| 10 | `Start` | host → all | snapshot blob (0, or the `Snapshot` blob sent just before: the JSON of the host's save the session begins from), random seed, difficulty, story, cheats allowed, first map (another than the story's only with cheats); `late` with the place the host chose for him (x, z, heading), a kit of at most 40 items (name, count), the host's event flag words (his own pickups of weapons and tools cleared) and the numbers of those own flags, for one player who joins a game in progress |
+| 11 | `PlayerState` | each → host → others (and over mesh links) | map, position, heading, health, flags (visible, down, flashlight, aiming, in scene, in menu, running), up to 18 bone poses, the item in his hands (a weapon's name, `""` none) |
+| 12 | `Flags` | both | single flag changes (number, value, `own`: a flag each player keeps for himself, the pickup of a weapon or tool, whose value the receiver does not take), or `full` words from the host (a repair) followed by the host's own flags; and the paper map pages the sender holds (a bit per page: the receiver adds them to his) |
 | 13 | `Give` | both | from, to, item, count |
 | 14 | `MapChange` | host → all | map, snapshot blob, where to stand |
 | 15, 16 | `EventStart`, `EventEnd` | host → all | a held event begins for everyone (map, index, handler, who started it) and where it left the host |
 | 17 | `EnemyStates` | owner → others | map and up to 24 characters: slot, type, position, heading, health, animation, target |
 | 18 | `EnemyHit` | joiner → owner | slot, type, damage, attack |
-| 19 | `PlayerHit` | owner → player | damage, attack, attacker slot |
+| 19 | `PlayerHit` | shooter → host → player | friendly fire: the player hit, the damage (Q12), the attacker's index (the host sets it from the link a joiner's came on); taken only while the room has friendly fire on |
 | 20 | `PlayerDown` | each → all | a player died |
 | 21 | `Revive` | both | a player revived, where he stands |
 | 22 | `Checksum` | host → all | CRC32 per part (flags, map, monsters) |
 | 23 | `RepairRequest` | joiner → host | the parts that differ |
 | 24, 25 | `Ping`, `Pong` | both | once a second; the round trip is the ping shown |
-| 26 | `Leave` | both | quit, host closed, timeout, error |
+| 26 | `Leave` | both | quit, host closed, timeout, error, kicked, banned (the host sent the player away; banned: for the room's life) |
 | 27 | `ModRequest` | guest → host | a mod of the host's `ModList` by id; the host answers with its files ([architecture.md](architecture.md), section 5.1) |
-| 28 | `Pickup` | both | an item taken from a map, its flag, and whether the pickup is shared |
+| 28 | `Pickup` | each → host → all | a pickup of an item taken once: the player, the item, its flag, the stage (`holds`: his question is open, the others draw a ghost of the item where it lies, on the map and at the place named; `took`, `left`) |
 | 29 | `Voice` | each → host → all (and over mesh links) | unreliable: the speaker's index, his own 16-bit voice sequence, whether it ends a run, and one Opus packet (20 ms, 16 kHz mono, at most 400 bytes; empty only on the end of a run). The host relays it with the speaker's index set by the link it came on |
 | 30 | `Chat` | each → host → all | the sender's index and a line of at most 120 bytes of UTF-8 with no control characters (refused at decode otherwise); the host relays it with the sender's index set by the link it came on, and the receiver strips bidirectional controls and draws no markup |
 | 31 | `Inventory` | joiner → host, host → joiner | a player's health and items (name, count; at most 40). A joiner sends his own when it changes, for the host's save; the host sends one with `restore` when a loaded save gives a player back what he carried |
 | 32 | `ModList` | host → guest | the host's active mods in load order (at most 64): id, version, hash, number of files, bytes |
 | 33 | `MeshPeers` | host → joiners | master sessions: each player's index and his id on the master (at most 8, ids of at most 32 bytes); a joiner links to every other joiner named and drops links to those no longer named |
 | 34 | `MeshLinks` | joiner → host | the players this joiner has a working mesh link with (one bit per index); the host stops relaying a pair's `PlayerState` and `Voice` when both ends name each other |
+| 35 | `SceneSkip` | host → all; joiner → host | the host skipped a scene every player watches (map, event index, the step of its script then): each game skips it once its own script has reached that step, and its open text boxes of the scene close. With skip by `anyone` a joiner's skip goes to the host, who skips it for everyone |
+| 36 | `Effects` | each → host → all | what a player's body did since his last frame (at most 32): a sound of his (its number, volume, pitch, placement flags, whether it is a footstep), his gun's flash (the attack and the aim) and a bullet's mark on a wall (point, direction and origin, Q12). The others play them where they draw his body |
+| 37 | `Rename` | joiner → host | the player's new name (at most 32 bytes, not empty), sent when he changes `coop_player_name` in the lobby; the host cleans it and sends the lobby again |
 
 Over a mesh link (joiner ↔ joiner) only `PlayerState`, `Voice`, `Ping`, `Pong`, `Leave` and the handshake are taken; anything else is dropped. The receiver takes the sender's index from the link, never from the message.
 
@@ -94,7 +97,7 @@ The room key is `HKDF-SHA256(code, salt = lobby id)`; a session without a master
 
 | Field | Form | Shown as |
 | --- | --- | --- |
-| `name` | text, cleaned: control, format and bidirectional characters removed, spaces collapsed, at most 32 characters; empty gives `Silent Hill` | the room's name (create only) |
+| `name` | text, cleaned: control, format and bidirectional characters removed, spaces collapsed, at most 32 characters; empty gives `Silent Hill` on `create` and keeps the old name on `update` | the room's name (the host's Lobby Settings rename it) |
 | `map` | a data name (`silenthill:Cafe`; letters, digits, `_ . : -`, at most 96) or `""` | the map, when the game runs |
 | `story` | a data name or `""` | the story |
 | `difficulty` | `-1`, `0`, `1` or `easy`, `normal`, `hard` | `easy`, `normal`, `hard` |

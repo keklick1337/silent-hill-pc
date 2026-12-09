@@ -90,6 +90,14 @@ def test_room_fields_listed_and_updated(client):
         ws_send(host, op="update", map="../etc", started=False)
         assert ws_recv(host)["code"] == "bad_room"
         assert client.get("/api/v1/lobbies").json()["items"][0]["state"] == "in_game"
+        # The host renames the room; an empty name keeps the old one.
+        ws_send(host, op="update", name="  Brookhaven\x07 ")
+        sync(host)
+        assert client.get("/api/v1/lobbies").json()["items"][0]["name"] == "Brookhaven"
+        ws_send(host, op="update", name=" ")
+        sync(host)
+        assert client.get("/api/v1/lobbies").json()["items"][0]["name"] == "Brookhaven"
+        assert client.get("/api/v1/lobbies", params={"q": "brook"}).json()["items"]
 
 
 @pytest.mark.parametrize("field,value", [

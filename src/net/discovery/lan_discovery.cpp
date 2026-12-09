@@ -159,6 +159,11 @@ void LanAnnouncer::update(int players, bool started) {
     game_.started = started;
 }
 
+void LanAnnouncer::rename(const std::string& name) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    game_.name = name;
+}
+
 void LanAnnouncer::stop() {
     running_ = false;
     if (thread_.joinable()) thread_.join();

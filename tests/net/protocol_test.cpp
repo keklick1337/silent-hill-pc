@@ -40,6 +40,7 @@ net::Hello sample_hello() {
     h.player_name = "Heather";
     h.character = "Cybil";
     h.platform = "linux";
+    h.player_id = "0123456789abcdef0123456789abcdef";
     h.client_nonce[3] = 9;
     h.client_fingerprint = "sha-256 AA:BB";
     h.mods.push_back({"example_mod", "1.0.0", {}});
@@ -133,7 +134,13 @@ SH_TEST(net_every_message_reads_back) {
     lobby.players.push_back({1, "Join", "Cybil", false, 42});
     lobby.difficulty = 1;
     lobby.story = "cybil_story:main";
+    lobby.room_name = "Toluca Lake";
     SH_CHECK(std::get<net::Lobby>(round_trip(lobby).body) == lobby);
+    // The host sends a player away: kicked or banned, and a banned one is refused on his way back.
+    SH_CHECK(std::get<net::Leave>(round_trip(net::Leave{net::LeaveReason::Banned}).body).reason ==
+             net::LeaveReason::Banned);
+    SH_CHECK(std::get<net::Refuse>(round_trip(net::Refuse{net::RefuseReason::Banned, ""}).body).reason ==
+             net::RefuseReason::Banned);
 
     net::PlayerState ps;
     ps.player = 1;
@@ -147,6 +154,7 @@ SH_TEST(net_every_message_reads_back) {
     ps.pose_count = net::kPoseBones;
     ps.pose[5].rotation = {100, -200, 300, 16000};
     ps.pose[5].offset = {-3, 4, 5};
+    ps.held = "silenthill:HuntingRifle";
     net::Message m;
     m.body = ps;
     SH_CHECK(net::encode(m).size() <= net::kMaxUnreliableMessage);
@@ -159,6 +167,73 @@ SH_TEST(net_every_message_reads_back) {
     full.full = true;
     full.words = {0xFFFFFFFFu, 0, 7};
     SH_CHECK(std::get<net::Flags>(round_trip(full).body) == full);
+    // A full set carries the flags each player keeps for himself after its words.
+    full.changes = {{35, true, true}, {36, true, true}};
+    SH_CHECK(std::get<net::Flags>(round_trip(full).body) == full);
+    net::Flags own;
+    own.changes = {{37, true, true}, {38, false, false}};
+    SH_CHECK(std::get<net::Flags>(round_trip(own).body) == own);
+
+    net::Start late;
+    late.late = true;
+    late.map = "map2_s00";
+    late.x = 89292;
+    late.z = 231424;
+    late.yaw = -1024;
+    late.kit = {{"silenthill:Handgun", 15}};
+    late.flag_words = {0x80000001u, 0, 0x00040000u};
+    late.own_flags = {35, 36, 1663};
+    SH_CHECK(std::get<net::Start>(round_trip(late).body) == late);
+
+    SH_CHECK(std::get<net::SceneSkip>(round_trip(net::SceneSkip{"map2_s00", 47, 2}).body) ==
+             (net::SceneSkip{"map2_s00", 47, 2}));
+
+    // A partner's shot as the others replay it: its sound, the gun's flash and the mark on the wall.
+    net::Effects fx;
+    fx.player = 2;
+    fx.map = "map2_s00";
+    net::Effect sound;
+    sound.sound = 1298;
+    sound.volume = 128;
+    sound.pitch = -3;
+    sound.sound_flags = 1;
+    net::Effect flash;
+    flash.kind = net::EffectKind::Flash;
+    flash.attack = 32;
+    flash.yaw = -1024;
+    flash.aim_pitch = 1100;
+    net::Effect decal;
+    decal.kind = net::EffectKind::Decal;
+    decal.point = {1, -2, 3};
+    decal.direction = {40960, 0, -4096};
+    decal.origin = {-7, 8, 9};
+    fx.effects = {sound, flash, decal};
+    SH_CHECK(std::get<net::Effects>(round_trip(fx).body) == fx);
+    net::Message no_map;
+    no_map.body = net::Effects{1, "", {}};
+    SH_CHECK(!net::decode(net::encode(no_map)));
+
+    // A nickname changed in the lobby; an empty one is malformed.
+    SH_CHECK(std::get<net::Rename>(round_trip(net::Rename{"Lisa"}).body) == net::Rename{"Lisa"});
+    net::Message no_name;
+    no_name.body = net::Rename{""};
+    SH_CHECK(!net::decode(net::encode(no_name)));
+
+    // The lobby's skip and friendly fire, the pages of the paper map, a pickup's ghost.
+    net::Lobby ff_lobby;
+    ff_lobby.players.push_back({0, "Harry", "Harry", true, 0});
+    ff_lobby.skip_mode = net::SkipMode::Anyone;
+    ff_lobby.friendly_fire = true;
+    SH_CHECK(std::get<net::Lobby>(round_trip(ff_lobby).body) == ff_lobby);
+    net::Flags pages;
+    pages.paper_maps = 0x12u;
+    pages.changes = {{40, true, false}};
+    SH_CHECK(std::get<net::Flags>(round_trip(pages).body) == pages);
+    const net::Pickup held{1, "HealthDrink", 300, net::PickupStage::Holds, "map2_s00", 10, -20, 30};
+    SH_CHECK(std::get<net::Pickup>(round_trip(held).body) == held);
+    net::Message bad_pickup;
+    bad_pickup.body = net::Pickup{1, "HealthDrink", 300, net::PickupStage::Took, "", 0, 0, 0};
+    SH_CHECK(!net::decode(net::encode(bad_pickup)));
 
     SH_CHECK(std::get<net::Give>(round_trip(net::Give{1, 0, "HealthDrink", 2}).body) ==
              (net::Give{1, 0, "HealthDrink", 2}));
@@ -226,6 +301,12 @@ SH_TEST(net_malformed_messages_are_refused) {
     net::Flags f;
     f.changes = {{1u << 20, true}};
     bad.body = f;
+    SH_CHECK(!net::decode(net::encode(bad)));
+    bad.body = net::SceneSkip{"", 3, 0};
+    SH_CHECK(!net::decode(net::encode(bad)));
+    net::Start start;
+    start.own_flags = {1u << 20};
+    bad.body = start;
     SH_CHECK(!net::decode(net::encode(bad)));
     bad.body = net::MeshPeers{{{net::kMaxPlayers, "p-1"}}};
     SH_CHECK(!net::decode(net::encode(bad)));

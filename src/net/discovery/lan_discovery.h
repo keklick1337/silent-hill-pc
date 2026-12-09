@@ -47,6 +47,7 @@ public:
     ~LanAnnouncer() { stop(); }
     void start(const LanGame& game);
     void update(int players, bool started = false);
+    void rename(const std::string& name);
     void stop();
 
 private:

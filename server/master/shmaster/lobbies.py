@@ -197,6 +197,11 @@ class Lobby:
         """The room's description from a create or update message; a key left out keeps its value. Everything is
         checked before anything changes, so a bad update changes nothing."""
         changes: dict = {}
+        if "name" in m:
+            # The host renames the room; a name that cleans to nothing keeps the one it has.
+            name = clean_text(m["name"])
+            if name:
+                changes["name"] = name
         if "map" in m:
             changes["map"] = _data_name(m["map"], "map")
         if "story" in m:

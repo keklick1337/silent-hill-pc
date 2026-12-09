@@ -59,6 +59,7 @@ struct LocalInfo {
     std::string player_name;
     std::string character;
     std::string platform;
+    std::string player_id;  // coop_player_id: what a host's ban holds on to
     std::vector<ModInfo> mods;
 };
 
@@ -70,6 +71,9 @@ struct PeerInfo {
     int ping_ms = 0;
     std::string path;   // "direct", "relay <address>:<port>"
     bool mesh = false;  // a joiner's direct link to another joiner (states and voice only)
+    // (Host) what a ban of this joiner holds on to: his own id, and his address when he came by a direct route.
+    std::string player_id;
+    std::string address;
 };
 
 struct NetEvent {
@@ -125,6 +129,9 @@ public:
 
     // The host decides each joiner; without it everyone fits (tests).
     std::function<Admission(const Hello& hello)> admit;
+    // (Host) a joiner the host banned, by his id or by the address of his direct route (""): refused Banned before
+    // anything else, also as a guest for mods.
+    std::function<bool(const Hello& hello, const std::string& address)> banned;
     // A joiner whose mods differ from the host's: true takes him as a guest who may only send ModRequest (Welcome
     // with mods_only, then Kind::Guest with his Hello); without it, or false, he is refused (ModsMismatch).
     std::function<bool(const Hello& hello)> admit_for_mods;

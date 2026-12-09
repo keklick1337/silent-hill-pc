@@ -185,6 +185,7 @@ struct NetSession::Impl {
     std::uint64_t spared = 0;
     std::function<Admission(const Hello&)>* admit = nullptr;
     std::function<bool(const Hello&)>* admit_for_mods = nullptr;
+    std::function<bool(const Hello&, const std::string&)>* banned = nullptr;
     std::function<std::shared_ptr<SignalRoute>(const std::string&)>* mesh_route = nullptr;
     std::string mesh_signature;           // (host) the MeshPeers last sent
     std::optional<MeshPeers> mesh_peers;  // (joiner) the host's newest, applied after the peers' loop
@@ -356,6 +357,10 @@ struct NetSession::Impl {
                 refuse(p, RefuseReason::DataMismatch, "");
                 return;
             }
+            if (banned != nullptr && *banned && (*banned)(*hello, address)) {
+                refuse(p, RefuseReason::Banned, "");
+                return;
+            }
             if (hello->mods != local.mods) {
                 if (admit_for_mods == nullptr || !*admit_for_mods || !(*admit_for_mods)(*hello)) {
                     refuse(p, RefuseReason::ModsMismatch, "");
@@ -394,6 +399,8 @@ struct NetSession::Impl {
             p.info.name = hello->player_name;
             p.info.character = a.character;
             p.info.platform = hello->platform;
+            p.info.player_id = hello->player_id;
+            p.info.address = address;
             send_raw(p, welcome_for(p, *hello, a.index, a.character, false), 0);
             NetEvent e;
             e.kind = NetEvent::Kind::Joined;
@@ -431,6 +438,7 @@ struct NetSession::Impl {
         h.player_name = local.player_name;
         h.character = local.character;
         h.platform = local.platform;
+        h.player_id = local.player_id;
         h.mods = local.mods;
         return h;
     }
@@ -914,6 +922,7 @@ struct NetSession::Impl {
 NetSession::NetSession() : impl_(std::make_unique<Impl>()) {
     impl_->admit = &admit;
     impl_->admit_for_mods = &admit_for_mods;
+    impl_->banned = &banned;
     impl_->mesh_route = &mesh_route;
     impl_->key_for_lobby = &key_for_lobby;
     impl_->open_key = &open_key;
@@ -1120,9 +1129,19 @@ void NetSession::relay(int from, const Body& body, std::uint32_t tick) {
 }
 
 void NetSession::drop(int peer, LeaveReason reason) {
-    if (Impl::Peer* p = impl_->find(peer)) {
-        impl_->send_raw(*p, Leave{reason}, 0);
-        impl_->fail_peer(*p, NetEvent::Kind::Left, "dropped", reason);
+    Impl& s = *impl_;
+    if (Impl::Peer* p = s.find(peer)) {
+        s.send_raw(*p, Leave{reason}, 0);
+        // The player hears why (kicked, banned) before his link closes: it lingers as a refused one's does.
+        if (p->gone) return;
+        p->gone = true;
+        p->linger_until = s.now + 1500;
+        NetEvent e;
+        e.kind = NetEvent::Kind::Left;
+        e.peer = p->index;
+        e.text = "dropped";
+        e.leave = reason;
+        s.events.push_back(std::move(e));
     }
 }
 

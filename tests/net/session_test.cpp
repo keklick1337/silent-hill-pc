@@ -307,4 +307,64 @@ SH_TEST(net_session_loopback_wrong_code_is_refused) {
     SH_CHECK(r != nullptr && r->reason == net::RefuseReason::BadKey);
 }
 
+// The host bans a joiner: he hears he was banned, and a new join with his id is refused before anything else,
+// with his address too (a direct route) when the id is new.
+SH_TEST(net_session_loopback_banned_joiner_is_refused) {
+    if (!net::transport_available()) SH_SKIP("no transport");
+    const std::string code = *net::room::normalize_code(net::room::new_code());
+    net::NetSession host;
+    std::vector<net::NetEvent> host_events;
+    std::uint16_t port = 0;
+    auto source = net::direct_route_source(0, &port);
+    SH_CHECK(source != nullptr);
+    SH_CHECK(host.host(std::move(source), net::room::room_key(code, "direct"), "direct", info("Host"), {}));
+    std::string banned_id, banned_address;
+    host.banned = [&](const net::Hello& h, const std::string& address) {
+        const std::string ip = address.substr(0, address.rfind(':'));
+        return (!banned_id.empty() && h.player_id == banned_id) || (!banned_address.empty() && ip == banned_address);
+    };
+    const auto attempt = [&](const char* id) {
+        Pair p;
+        net::LocalInfo me = info("Joiner");
+        me.player_id = id;
+        SH_CHECK(p.join.join(net::direct_route("127.0.0.1", port), net::room::room_key(code, "direct"), me, {}));
+        for (int i = 0; i < 100 && !p.joined() && p.first(p.join_events, net::NetEvent::Kind::Refused) == nullptr;
+             ++i) {
+            const std::uint64_t until = now_ms() + 100;
+            while (now_ms() < until) {
+                host.update(now_ms(), 1);
+                p.join.update(now_ms(), 1);
+                for (auto& e : host.take_events()) host_events.push_back(std::move(e));
+                for (auto& e : p.join.take_events()) p.join_events.push_back(std::move(e));
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+        }
+        if (p.joined()) {
+            // The host bans him by what it knows of him.
+            for (const net::PeerInfo& info : host.peers()) {
+                if (info.player_id != id) continue;
+                banned_id = info.player_id;
+                SH_CHECK(info.address.starts_with("127.0.0.1"));
+                host.drop(info.index, net::LeaveReason::Banned);
+            }
+            for (int k = 0; k < 40 && p.first(p.join_events, net::NetEvent::Kind::Left) == nullptr; ++k) {
+                host.update(now_ms(), 1);
+                p.join.update(now_ms(), 1);
+                for (auto& e : host.take_events()) host_events.push_back(std::move(e));
+                for (auto& e : p.join.take_events()) p.join_events.push_back(std::move(e));
+                std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            }
+            const net::NetEvent* left = p.first(p.join_events, net::NetEvent::Kind::Left);
+            SH_CHECK(left != nullptr && left->leave == net::LeaveReason::Banned);
+            return std::string("joined");
+        }
+        const net::NetEvent* r = p.first(p.join_events, net::NetEvent::Kind::Refused);
+        return std::string(r != nullptr && r->reason == net::RefuseReason::Banned ? "banned" : "other");
+    };
+    SH_CHECK(attempt("aaaa") == "joined");
+    SH_CHECK(attempt("aaaa") == "banned");  // by his id
+    banned_address = "127.0.0.1";
+    SH_CHECK(attempt("bbbb") == "banned");  // a new id, the same address
+}
+
 #endif

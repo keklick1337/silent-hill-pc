@@ -21,7 +21,7 @@
 namespace sh::net {
 
 // Raised on any change of the wire format; peers with another number refuse each other.
-inline constexpr std::uint16_t kProtocolVersion = 4;
+inline constexpr std::uint16_t kProtocolVersion = 6;
 inline constexpr std::array<std::uint8_t, 4> kMagic = {'S', 'H', 'M', 'P'};
 
 // Hard limits of the format. The game's own limit of players (gamedata/config/coop.json max_players) is below
@@ -79,6 +79,9 @@ enum class MessageType : std::uint8_t {
     ModList = 32,
     MeshPeers = 33,
     MeshLinks = 34,
+    SceneSkip = 35,
+    Effects = 36,
+    Rename = 37,
 };
 
 // Why a host refuses a joiner (Refuse::reason); each has a text key of its own (ui.coop.error.*).
@@ -95,9 +98,11 @@ enum class RefuseReason : std::uint8_t {
     Kicked = 10,
     Closed = 11,            // the host closed the lobby: no new players
     PasswordRequired = 12,  // joined by address without the room's password; the text is the password's salt
+    Banned = 13,            // the host banned this player from the room for as long as it lasts
 };
 
-enum class LeaveReason : std::uint8_t { Quit = 0, HostClosed = 1, Timeout = 2, Error = 3 };
+// Kicked and Banned: the host sent the player away (Banned: he cannot come back while the room lasts).
+enum class LeaveReason : std::uint8_t { Quit = 0, HostClosed = 1, Timeout = 2, Error = 3, Kicked = 4, Banned = 5 };
 
 struct ModInfo {
     std::string id;
@@ -124,6 +129,8 @@ struct Hello {
     std::string player_name;
     std::string character;
     std::string platform;
+    // The player's own random id, kept in his config (coop_player_id): what a host's ban holds on to.
+    std::string player_id;
     Nonce client_nonce{};
     std::string client_fingerprint;
     std::vector<ModInfo> mods;
@@ -148,6 +155,9 @@ struct Refuse {
     bool operator==(const Refuse&) const = default;
 };
 
+// Who may skip a scene every player watches; the skip goes to everyone either way.
+enum class SkipMode : std::uint8_t { Host = 0, Anyone = 1 };
+
 struct LobbyPlayer {
     std::uint8_t index = 0;
     std::string name;
@@ -163,6 +173,9 @@ struct Lobby {
     std::string story;           // "" the game's own
     bool started = false;
     bool allow_cheats = false;   // the console's cheats and the debug options work in this session
+    std::string room_name;       // the host may rename the room in its lobby
+    SkipMode skip_mode = SkipMode::Host;
+    bool friendly_fire = false;  // a stray shot or swing hurts a partner (aiming never locks onto one)
     bool operator==(const Lobby&) const = default;
 };
 
@@ -174,6 +187,12 @@ struct Ready {
 struct PickCharacter {
     std::string character;
     bool operator==(const PickCharacter&) const = default;
+};
+
+// A joiner's new nickname, sent to the host whenever he changes it; the host's next Lobby shows it to everyone.
+struct Rename {
+    std::string name;
+    bool operator==(const Rename&) const = default;
 };
 
 // A large payload (a save, a mod file) in chunks of the reliable channel. `kind`: BlobKind.
@@ -213,6 +232,10 @@ struct Start {
     std::int32_t x = 0, z = 0;
     std::int16_t yaw = 0;
     std::vector<KitEntry> kit;
+    // A late joiner's start: the host's event flags (its own pickups of weapons and tools cleared) and those
+    // pickup flags, which each player keeps for himself; his game sets them before the map loads.
+    std::vector<std::uint32_t> flag_words;
+    std::vector<std::uint32_t> own_flags;
     bool operator==(const Start&) const = default;
 };
 
@@ -241,20 +264,25 @@ struct PlayerState {
     std::uint16_t flags = 0;
     std::uint8_t pose_count = 0;
     std::array<BonePose, kPoseBones> pose{};
+    std::string held;  // the item in his hands (a weapon, as the game shows it), "" none
     bool operator==(const PlayerState&) const = default;
 };
 
 // Event flags by the numbers both sides agreed on (the data hash of the handshake covers the flag registry).
-// `full`: the words from `first_word` on are the whole state (a repair); otherwise single flags changed.
+// `full`: the words are the whole state (a repair), `changes` then the flags each player keeps for himself;
+// otherwise single flags changed.
 struct FlagChange {
     std::uint32_t flag = 0;
     bool value = false;
+    bool own = false;  // a flag each player keeps for himself (the pickup of a weapon or tool): no value is taken
     bool operator==(const FlagChange&) const = default;
 };
 struct Flags {
     std::vector<FlagChange> changes;
     bool full = false;
     std::vector<std::uint32_t> words;
+    // The paper map pages held (a bit per page): every player has the pages any of them found.
+    std::uint32_t paper_maps = 0;
     bool operator==(const Flags&) const = default;
 };
 
@@ -266,13 +294,16 @@ struct Give {
     bool operator==(const Give&) const = default;
 };
 
-// A player took an item lying on the map: the flag that keeps it taken for everyone (consumables) or for him alone
-// (weapons, gamedata items' "coop" key).
+// A player's pickup of an item lying on the map, by the flag that keeps it taken: he holds it (its question is open,
+// the others see a ghost of it where it lies), took it or left it.
+enum class PickupStage : std::uint8_t { Holds = 0, Took = 1, Left = 2 };
 struct Pickup {
     std::uint8_t player = 0;
     std::string item;
     std::uint32_t flag = 0;
-    bool shared = true;
+    PickupStage stage = PickupStage::Holds;
+    std::string map;
+    std::int32_t x = 0, y = 0, z = 0;  // where it lies
     bool operator==(const Pickup&) const = default;
 };
 
@@ -291,6 +322,37 @@ struct EventStart {
     std::string handler;
     std::uint8_t by_player = 0;
     bool operator==(const EventStart&) const = default;
+};
+
+// A scene every player watches was skipped by the host: each game skips it once its script reached `step` (the
+// script's first step counter when the host skipped).
+struct SceneSkip {
+    std::string map;
+    std::uint16_t event = 0;
+    std::int32_t step = 0;
+    bool operator==(const SceneSkip&) const = default;
+};
+
+// What a player's body did that the others see and hear where his body is drawn: a sound of his (a shot, a swing,
+// a footstep), the flash of his gun, the mark a bullet of his left on a wall.
+enum class EffectKind : std::uint8_t { Sound = 0, Flash = 1, Decal = 2 };
+struct Effect {
+    EffectKind kind = EffectKind::Sound;
+    std::uint16_t sound = 0;  // Sound: its number, as both games agreed on their data
+    std::uint8_t volume = 0;
+    std::int8_t pitch = 0;
+    std::uint8_t sound_flags = 0;
+    std::int32_t attack = 0;  // Flash: the weapon's attack, the aim
+    std::int16_t yaw = 0, aim_pitch = 0;
+    std::array<std::int32_t, 3> point{}, direction{}, origin{};  // Decal: Q12 world
+    bool operator==(const Effect&) const = default;
+};
+inline constexpr int kMaxEffects = 32;
+struct Effects {
+    std::uint8_t player = 0;
+    std::string map;
+    std::vector<Effect> effects;
+    bool operator==(const Effects&) const = default;
 };
 
 struct EventEnd {
@@ -445,7 +507,8 @@ struct MeshLinks {
 using Body = std::variant<HostChallenge, Hello, Welcome, Refuse, Lobby, Ready, PickCharacter, BlobBegin, BlobChunk,
                           Start, PlayerState, Flags, Give, MapChange, EventStart, EventEnd, EnemyStates, EnemyHit,
                           PlayerHit, PlayerDown, Revive, Checksum, RepairRequest, Ping, Pong, Leave, ModRequest, Pickup,
-                          Voice, Chat, Inventory, ModList, MeshPeers, MeshLinks>;
+                          Voice, Chat, Inventory, ModList, MeshPeers, MeshLinks, SceneSkip, Effects,
+                          Rename>;
 
 struct Message {
     std::uint16_t sequence = 0;

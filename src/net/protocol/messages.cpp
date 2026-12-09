@@ -54,6 +54,7 @@ void put_hello_fields(Writer& w, const Hello& m) {
     w.str(m.player_name);
     w.str(m.character);
     w.str(m.platform);
+    w.str(m.player_id);
     w.fixed(m.client_nonce);
     w.str(m.client_fingerprint);
     w.varint(m.mods.size());
@@ -72,6 +73,7 @@ Hello get_hello(Reader& r) {
     m.player_name = r.str(kNameMax);
     m.character = r.str(kIdMax);
     m.platform = r.str(kNameMax);
+    m.player_id = r.str(kIdMax);
     m.client_nonce = r.fixed<16>();
     m.client_fingerprint = r.str(kFingerprintMax);
     const std::size_t mods = r.count(kMaxMods, 34);
@@ -111,7 +113,7 @@ void put(Writer& w, const Refuse& m) {
 Refuse get_refuse(Reader& r) {
     Refuse m;
     const std::uint8_t reason = r.u8();
-    if (reason < 1 || reason > static_cast<std::uint8_t>(RefuseReason::PasswordRequired)) r.fail();
+    if (reason < 1 || reason > static_cast<std::uint8_t>(RefuseReason::Banned)) r.fail();
     m.reason = static_cast<RefuseReason>(reason);
     m.detail = r.str(kTextMax);
     return m;
@@ -130,6 +132,9 @@ void put(Writer& w, const Lobby& m) {
     w.str(m.story);
     w.u8(m.started ? 1 : 0);
     w.u8(m.allow_cheats ? 1 : 0);
+    w.str(m.room_name);
+    w.u8(static_cast<std::uint8_t>(m.skip_mode));
+    w.u8(m.friendly_fire ? 1 : 0);
 }
 Lobby get_lobby(Reader& r) {
     Lobby m;
@@ -152,6 +157,12 @@ Lobby get_lobby(Reader& r) {
     if (m.difficulty < -1 || m.difficulty > 1 || started > 1 || cheats > 1) r.fail();
     m.started = started != 0;
     m.allow_cheats = cheats != 0;
+    m.room_name = r.str(kNameMax);
+    const std::uint8_t skip = r.u8();
+    const std::uint8_t fire = r.u8();
+    if (skip > 1 || fire > 1) r.fail();
+    m.skip_mode = static_cast<SkipMode>(skip);
+    m.friendly_fire = fire != 0;
     return m;
 }
 
@@ -168,6 +179,13 @@ void put(Writer& w, const PickCharacter& m) { w.str(m.character); }
 PickCharacter get_pick(Reader& r) {
     PickCharacter m{r.str(kIdMax)};
     if (m.character.empty()) r.fail();
+    return m;
+}
+
+void put(Writer& w, const Rename& m) { w.str(m.name); }
+Rename get_rename(Reader& r) {
+    Rename m{r.str(kNameMax)};
+    if (m.name.empty()) r.fail();
     return m;
 }
 
@@ -205,6 +223,10 @@ BlobChunk get_blob_chunk(Reader& r) {
     return m;
 }
 
+constexpr std::uint32_t kMaxFlag = 1u << 20;
+constexpr std::size_t kMaxFlagWords = kMaxFlag / 32;
+constexpr std::size_t kMaxOwnFlags = 4096;
+
 void put(Writer& w, const Start& m) {
     w.u32(m.snapshot_blob);
     w.u32(m.rng_seed);
@@ -221,6 +243,10 @@ void put(Writer& w, const Start& m) {
         w.str(k.item);
         w.u16(k.count);
     }
+    w.varint(m.flag_words.size());
+    for (std::uint32_t word : m.flag_words) w.u32(word);
+    w.varint(m.own_flags.size());
+    for (std::uint32_t flag : m.own_flags) w.varint(flag);
 }
 Start get_start(Reader& r) {
     Start m;
@@ -242,6 +268,14 @@ Start get_start(Reader& r) {
         if (k.item.empty() || k.count == 0) r.fail();
         m.kit.push_back(std::move(k));
     }
+    const std::size_t words = r.count(kMaxFlagWords, 4);
+    for (std::size_t i = 0; i < words && !r.failed(); ++i) m.flag_words.push_back(r.u32());
+    const std::size_t own = r.count(kMaxOwnFlags, 1);
+    for (std::size_t i = 0; i < own && !r.failed(); ++i) {
+        const std::uint64_t flag = r.varint();
+        if (flag >= kMaxFlag) r.fail();
+        m.own_flags.push_back(static_cast<std::uint32_t>(flag));
+    }
     if (m.difficulty < -1 || m.difficulty > 1 || cheats > 1 || late > 1 || (late != 0 && m.map.empty())) r.fail();
     m.allow_cheats = cheats != 0;
     m.late = late != 0;
@@ -262,6 +296,7 @@ void put(Writer& w, const PlayerState& m) {
         for (std::int16_t q : m.pose[static_cast<std::size_t>(b)].rotation) w.i16(q);
         for (std::int16_t t : m.pose[static_cast<std::size_t>(b)].offset) w.i16(t);
     }
+    w.str(m.held);
 }
 PlayerState get_player_state(Reader& r) {
     PlayerState m;
@@ -282,23 +317,21 @@ PlayerState get_player_state(Reader& r) {
         for (std::int16_t& q : m.pose[static_cast<std::size_t>(b)].rotation) q = r.i16();
         for (std::int16_t& t : m.pose[static_cast<std::size_t>(b)].offset) t = r.i16();
     }
+    m.held = r.str(kIdMax);
     return m;
 }
-
-constexpr std::uint32_t kMaxFlag = 1u << 20;
-constexpr std::size_t kMaxFlagWords = kMaxFlag / 32;
 
 void put(Writer& w, const Flags& m) {
     w.u8(m.full ? 1 : 0);
     if (m.full) {
         w.varint(m.words.size());
         for (std::uint32_t word : m.words) w.u32(word);
-        return;
     }
+    w.u32(m.paper_maps);
     w.varint(m.changes.size());
     for (const FlagChange& c : m.changes) {
         w.varint(c.flag);
-        w.u8(c.value ? 1 : 0);
+        w.u8((c.value ? 1 : 0) | (c.own ? 2 : 0));
     }
 }
 Flags get_flags(Reader& r) {
@@ -308,15 +341,17 @@ Flags get_flags(Reader& r) {
         const std::size_t n = r.count(kMaxFlagWords, 4);
         m.words.reserve(n);
         for (std::size_t i = 0; i < n && !r.failed(); ++i) m.words.push_back(r.u32());
-        return m;
     }
+    m.paper_maps = r.u32();
     const std::size_t n = r.count(4096, 2);
     for (std::size_t i = 0; i < n && !r.failed(); ++i) {
         FlagChange c;
         const std::uint64_t flag = r.varint();
-        c.value = get_bool(r);
-        if (flag >= kMaxFlag) r.fail();
+        const std::uint8_t bits = r.u8();
+        if (flag >= kMaxFlag || bits > 3) r.fail();
         c.flag = static_cast<std::uint32_t>(flag);
+        c.value = (bits & 1) != 0;
+        c.own = (bits & 2) != 0;
         m.changes.push_back(c);
     }
     return m;
@@ -345,16 +380,25 @@ void put(Writer& w, const Pickup& m) {
     w.u8(m.player);
     w.str(m.item);
     w.varint(m.flag);
-    w.u8(m.shared ? 1 : 0);
+    w.u8(static_cast<std::uint8_t>(m.stage));
+    w.str(m.map);
+    w.i32(m.x);
+    w.i32(m.y);
+    w.i32(m.z);
 }
 Pickup get_pickup(Reader& r) {
     Pickup m;
     m.player = r.u8();
     m.item = r.str(kIdMax);
     const std::uint64_t flag = r.varint();
-    m.shared = get_bool(r);
-    if (m.player >= kMaxPlayers || flag >= kMaxFlag || m.item.empty()) r.fail();
+    const std::uint8_t stage = r.u8();
+    m.map = r.str(kNameMax);
+    m.x = r.i32();
+    m.y = r.i32();
+    m.z = r.i32();
+    if (m.player >= kMaxPlayers || flag >= kMaxFlag || m.item.empty() || stage > 2 || m.map.empty()) r.fail();
     m.flag = static_cast<std::uint32_t>(flag);
+    m.stage = static_cast<PickupStage>(stage);
     return m;
 }
 
@@ -535,7 +579,7 @@ void put(Writer& w, const Pong& m) { w.u32(m.sent_ms); }
 void put(Writer& w, const Leave& m) { w.u8(static_cast<std::uint8_t>(m.reason)); }
 Leave get_leave(Reader& r) {
     const std::uint8_t reason = r.u8();
-    if (reason > static_cast<std::uint8_t>(LeaveReason::Error)) r.fail();
+    if (reason > static_cast<std::uint8_t>(LeaveReason::Banned)) r.fail();
     return Leave{static_cast<LeaveReason>(reason)};
 }
 
@@ -642,6 +686,83 @@ MeshPeers get_mesh_peers(Reader& r) {
 void put(Writer& w, const MeshLinks& m) { w.u16(m.players); }
 MeshLinks get_mesh_links(Reader& r) { return MeshLinks{r.u16()}; }
 
+void put(Writer& w, const SceneSkip& m) {
+    w.str(m.map);
+    w.u16(m.event);
+    w.i32(m.step);
+}
+SceneSkip get_scene_skip(Reader& r) {
+    SceneSkip m;
+    m.map = r.str(kNameMax);
+    m.event = r.u16();
+    m.step = r.i32();
+    if (m.map.empty() || m.event >= 1024) r.fail();
+    return m;
+}
+
+void put(Writer& w, const Effects& m) {
+    w.u8(m.player);
+    w.str(m.map);
+    w.varint(m.effects.size());
+    for (const Effect& e : m.effects) {
+        w.u8(static_cast<std::uint8_t>(e.kind));
+        switch (e.kind) {
+            case EffectKind::Sound:
+                w.u16(e.sound);
+                w.u8(e.volume);
+                w.i8(e.pitch);
+                w.u8(e.sound_flags);
+                break;
+            case EffectKind::Flash:
+                w.i32(e.attack);
+                w.i16(e.yaw);
+                w.i16(e.aim_pitch);
+                break;
+            case EffectKind::Decal:
+                for (const auto* v : {&e.point, &e.direction, &e.origin}) {
+                    for (const std::int32_t c : *v) w.i32(c);
+                }
+                break;
+        }
+    }
+}
+Effects get_effects(Reader& r) {
+    Effects m;
+    m.player = r.u8();
+    m.map = r.str(kNameMax);
+    const std::size_t n = r.count(kMaxEffects, 2);
+    for (std::size_t i = 0; i < n && !r.failed(); ++i) {
+        Effect e;
+        const std::uint8_t kind = r.u8();
+        if (kind > 2) {
+            r.fail();
+            break;
+        }
+        e.kind = static_cast<EffectKind>(kind);
+        switch (e.kind) {
+            case EffectKind::Sound:
+                e.sound = r.u16();
+                e.volume = r.u8();
+                e.pitch = r.i8();
+                e.sound_flags = r.u8();
+                break;
+            case EffectKind::Flash:
+                e.attack = r.i32();
+                e.yaw = r.i16();
+                e.aim_pitch = r.i16();
+                break;
+            case EffectKind::Decal:
+                for (auto* v : {&e.point, &e.direction, &e.origin}) {
+                    for (std::int32_t& c : *v) c = r.i32();
+                }
+                break;
+        }
+        m.effects.push_back(std::move(e));
+    }
+    if (m.player >= kMaxPlayers || m.map.empty()) r.fail();
+    return m;
+}
+
 Body read_body(MessageType type, Reader& r) {
     switch (type) {
         case MessageType::HostChallenge: return get_host_challenge(r);
@@ -678,6 +799,9 @@ Body read_body(MessageType type, Reader& r) {
         case MessageType::ModList: return get_mod_list(r);
         case MessageType::MeshPeers: return get_mesh_peers(r);
         case MessageType::MeshLinks: return get_mesh_links(r);
+        case MessageType::SceneSkip: return get_scene_skip(r);
+        case MessageType::Effects: return get_effects(r);
+        case MessageType::Rename: return get_rename(r);
     }
     r.fail();
     return Ping{};
@@ -722,7 +846,10 @@ MessageType type_of(const Body& body) {
             else if constexpr (std::is_same_v<T, Inventory>) return MessageType::Inventory;
             else if constexpr (std::is_same_v<T, ModList>) return MessageType::ModList;
             else if constexpr (std::is_same_v<T, MeshPeers>) return MessageType::MeshPeers;
-            else return MessageType::MeshLinks;
+            else if constexpr (std::is_same_v<T, MeshLinks>) return MessageType::MeshLinks;
+            else if constexpr (std::is_same_v<T, SceneSkip>) return MessageType::SceneSkip;
+            else if constexpr (std::is_same_v<T, Effects>) return MessageType::Effects;
+            else return MessageType::Rename;
         },
         body);
 }
@@ -768,6 +895,9 @@ const char* type_name(MessageType type) {
         case MessageType::ModList: return "mod_list";
         case MessageType::MeshPeers: return "mesh_peers";
         case MessageType::MeshLinks: return "mesh_links";
+        case MessageType::SceneSkip: return "scene_skip";
+        case MessageType::Effects: return "effects";
+        case MessageType::Rename: return "rename";
     }
     return "unknown";
 }
@@ -792,7 +922,7 @@ Result<Message> decode(std::span<const std::uint8_t> bytes, std::size_t channel_
     Reader r(bytes);
     const std::uint8_t raw_type = r.u8();
     if (raw_type < static_cast<std::uint8_t>(MessageType::HostChallenge) ||
-        raw_type > static_cast<std::uint8_t>(MessageType::MeshLinks)) {
+        raw_type > static_cast<std::uint8_t>(MessageType::Rename)) {
         return R::fail("unknown message type " + std::to_string(raw_type));
     }
     const auto type = static_cast<MessageType>(raw_type);
