@@ -48,7 +48,7 @@ bool key_clicked(SDL_Scancode key) {
     if (key == SDL_SCANCODE_UNKNOWN || g_sdlKeyboardState == nullptr) {
         return false;
     }
-    return key_edges().edge(key, g_sdlKeyboardState[key] != 0, s_inputFrame);
+    return key_edges().edge(key, g_sdlKeyboardState[key] != 0 && !sh::input::keyboard_taken(), s_inputFrame);
 }
 
 bool pad_clicked(int button) {
@@ -139,7 +139,7 @@ int weapon_key_pressed() {
     const bool* keyboard = SDL_GetKeyboardState(nullptr);
     int target = -1;
     for (int i = 0; i < sh::items::kQuickWeaponCount; ++i) {
-        const bool down = keyboard != nullptr && keyboard[kKeys[i]];
+        const bool down = keyboard != nullptr && keyboard[kKeys[i]] && !sh::input::keyboard_taken();
         if (down && !s_prev[i]) {
             target = i;
         }
@@ -216,7 +216,8 @@ void ShRearLook_Update(void) {
     const Binds& b = binds(scheme);
     const bool* keys = SDL_GetKeyboardState(nullptr);
     const bool held =
-        (keys != nullptr && b.rear_look != SDL_SCANCODE_UNKNOWN && keys[b.rear_look]) || b.pad.held(kPadRearLook);
+        (keys != nullptr && b.rear_look != SDL_SCANCODE_UNKNOWN && keys[b.rear_look] && !sh::input::keyboard_taken()) ||
+        b.pad.held(kPadRearLook);
     // TPS only (not first person, not classic), gameplay only; cleared otherwise so it never latches.
     g_rearLookOn = (held && g_thirdPersonCameraOn && !sh::input::camera_styles().first_person() && in_gameplay() &&
                     !ShConsole_IsOpen() && !g_PcDebugMenuActive)

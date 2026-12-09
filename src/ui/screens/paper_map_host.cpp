@@ -9,6 +9,7 @@
 
 #include <array>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -16,6 +17,7 @@
 #include "engine/loader/queue/disc_files.h"
 #include "engine/app/loader/game_files.h"
 #include "engine/app/pc_paths.h"
+#include "engine/coop/coop_link.h"
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/save_record.h"
 #include "engine/game_state/session.h"
@@ -101,8 +103,16 @@ const PaperMapBook& book() {
     return s_book;
 }
 
+bool s_leave_asked = false;  // leave_paper_map_screen: the next read of the pad presses Cancel
+
 std::int32_t previous_state() { return session().game.game_state_previous; }
 std::int32_t state(GameState s) { return static_cast<std::int32_t>(s); }
+
+// The players of a shared game, as the session tells them; none in a single-player game.
+std::vector<sh::coop::MapMarker> markers() {
+    const auto get = sh::coop::link().map_markers;
+    return get != nullptr ? get() : std::vector<sh::coop::MapMarker>{};
+}
 
 class Host final : public PaperMapHost {
 public:
@@ -199,7 +209,7 @@ public:
         const sh::game::PadState& pad = session().game.pads[0];
         const sh::game::PadBinds& keys = session().game.settings.binds;
         PaperMapInput in;
-        in.cancel = (pad.clicked & keys.cancel) != 0;
+        in.cancel = (pad.clicked & keys.cancel) != 0 || std::exchange(s_leave_asked, false);
         in.map = (pad.clicked & keys.map) != 0;
         in.enter = (pad.clicked & keys.enter) != 0;
         in.up = (pad.clicked & kStickUp) != 0;
@@ -221,6 +231,28 @@ public:
     }
     std::int32_t sin(std::int32_t angle) override { return gs::sin_q12(angle); }
     std::int32_t cos(std::int32_t angle) override { return gs::cos_q12(angle); }
+
+    float player_hue() override {
+        for (const sh::coop::MapMarker& m : markers()) {
+            if (m.local) return m.hue;
+        }
+        return 0.0f;
+    }
+    std::vector<PaperMapPartner> partners() override {
+        std::vector<PaperMapPartner> out;
+        for (sh::coop::MapMarker& m : markers()) {
+            if (!m.local) out.push_back({m.x, m.z, m.heading, std::move(m.map), m.hue});
+        }
+        return out;
+    }
+    std::optional<PaperMapPoint> drawn_sheet_point(const PaperMapPartner& p) override {
+        // The sheet is the map the player is on.
+        if (p.map != sh::loader::map_name(save_record().map)) return std::nullopt;
+        return drawn_map_sheet_point(p.x, p.z, p.heading);
+    }
+    void draw_drawn_sheet_partners(const std::vector<PaperMapArrow>& arrows) override {
+        drawn_map_place_partners(arrows);
+    }
 
     bool drawn_sheet() override { return drawn_map_shown(); }
     bool drawn_sheet_has_floor(int step) override { return drawn_map_has_floor(step); }
@@ -285,6 +317,15 @@ PaperMapScreen s_screen;
 void run_paper_map_screen() {
     Host host;
     s_screen.update(host, book());
+}
+
+bool leave_paper_map_screen() {
+    constexpr int kShowStep = 2;  // PaperMapScreen's Show step: the only one that reads the pad
+    if (session().game.game_state != state(GameState::PaperMapScreen) || session().game.game_steps[0] != kShowStep) {
+        return false;
+    }
+    s_leave_asked = true;
+    return true;
 }
 
 void draw_paper_map_page(int left, int top, int scale) {

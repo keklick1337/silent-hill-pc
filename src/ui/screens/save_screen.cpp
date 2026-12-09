@@ -247,11 +247,20 @@ void open_confirm(Ask ask) {
 
 void leave(bool boot) {
     Screen& s = s_screen;
+    if (PcSaveGame_PickMode() != 0) PcSaveGame_Picked(0);
     PcSaveGame_Leave(s.kind, boot ? 1 : 0);
     s.step = Step::Leaving;
 }
 
 void load(int number) {
+    // A multiplayer room's save: picked, not loaded; the room loads it when its host starts.
+    if (PcSaveGame_PickMode() != 0) {
+        sound(gs::sfx::kMenuConfirm);
+        PcSaveGame_Picked(number);
+        PcSaveGame_Leave(s_screen.kind, 0);
+        s_screen.step = Step::Leaving;
+        return;
+    }
     for (const Row& row : s_screen.rows) {
         if (!row.is_new && row.entry.number == number && !row.mods.empty()) {
             SH_LOG_WARN(SAVE, "save %d was made with other mods: %s", number,

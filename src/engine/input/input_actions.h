@@ -54,6 +54,9 @@ enum class Action : int {
     DebugMenu,
     QuickSave,
     QuickLoad,
+    // A multiplayer session's chat line and push to talk (nothing outside a session).
+    CoopChat,
+    CoopTalk,
     Count
 };
 

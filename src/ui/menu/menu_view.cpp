@@ -327,7 +327,9 @@ constexpr int kBarMargin = 10;  // the bars keep this far from the window's side
 constexpr int kBarGap = 6;      // between two bar buttons
 constexpr int kBarPad = 10;     // a bar button's band reaches this far past its label on each side
 constexpr int kBarMinWidth = 72;
-constexpr int kTabArrowRoom = 12;  // an arrow of a tab bar that scrolls
+constexpr double kTabPeek = 24.0;       // a tab brought into view shows this much of its neighbours
+constexpr double kTabWheelStep = 48.0;  // a wheel notch over the tab bar scrolls it this far
+constexpr int kTabDragStart = 4;        // a press on the tab bar that moves this far drags it
 // The rows' pitch under chrome at full size (zoomed with the text): from the narrowest a long page keeps to the
 // widest a short one spreads to.
 constexpr int kChromePitchMin = 20;
@@ -669,6 +671,11 @@ void MenuView::pointer_input(const Controller& c, bool pointer, int x, int y, Me
                 if (tab_boxes_[i].contains(x, y)) mi.hover_tab = tab_index_[i];
             }
             hover_tab_ = mi.hover_tab;
+            // The wheel over the tab bar scrolls it.
+            if (mi.wheel != 0 && tab_bar_.contains(x, y)) {
+                tab_wheel_ += mi.wheel;
+                mi.wheel = 0;
+            }
             // The arrows of a bar that scrolls step to the next tab hidden that way.
             if (mi.click && tab_left_.contains(x, y)) mi.tab_prev = true;
             if (mi.click && tab_right_.contains(x, y)) mi.tab_next = true;
@@ -828,7 +835,7 @@ void MenuView::follow_finger(Controller& c) {
     }
     finger_down_ = finger.down;
     const bool bar_drag = finger.horizontal && press_bar_slot_ >= 0;
-    if (finger.dragging && !bar_drag && at && !c.confirm_open()) {
+    if (finger.dragging && !bar_drag && !tab_grabbed_ && at && !c.confirm_open()) {
         if (scroll_.held()) {
             scroll_.drag(py, now);
         } else {
@@ -974,76 +981,130 @@ void MenuView::draw_tabs(const Controller& c) {
     tab_boxes_.clear();
     tab_index_.clear();
     tab_left_ = tab_right_ = Box{};
+    tab_bar_ = Box{};
     const std::vector<TabView> tabs = c.tabs();
     if (tabs.empty()) return;
     const int n = static_cast<int>(tabs.size());
     const int left = span_.left + kBarMargin;
     const int right = span_.right - kBarMargin;
-    // The labels keep the bar's size, never smaller than the rows': tabs that do not fit scroll, with arrows at the
-    // ends of the bar.
+    // The labels keep the bar's size, never smaller than the rows'; each tab is as wide as its label.
     const int scale = bar_zoom_;
-    const int pad = kBarPad;
-    const int gap = kBarGap;
     canvas_->set_full_scale(scale);
     const int box_bottom = kTabY + scaled(20, scale);
+    tab_bar_ = {span_.left, kTabY - 6, span_.right, box_bottom + 2};
     int active = 0;
-    std::vector<int> natural(tabs.size());
+    std::vector<int> width(tabs.size());
+    int total = -kBarGap;
     for (int i = 0; i < n; ++i) {
-        if (tabs[static_cast<std::size_t>(i)].active) active = i;
-        natural[static_cast<std::size_t>(i)] = std::max(
-            kBarMinWidth / 4,
-            canvas_->text_width(canvas_->localize(tabs[static_cast<std::size_t>(i)].label), TextSize::Full) + 2 * pad);
+        const auto k = static_cast<std::size_t>(i);
+        if (tabs[k].active) active = i;
+        width[k] = std::max(kBarMinWidth / 4,
+                            canvas_->text_width(canvas_->localize(tabs[k].label), TextSize::Full) + 2 * kBarPad);
+        total += width[k] + kBarGap;
     }
-    const auto sum = [&](int first, int last) {
-        int w = 0;
-        for (int i = first; i <= last; ++i) w += natural[static_cast<std::size_t>(i)] + (i > first ? gap : 0);
-        return w;
-    };
-    // Every tab at one width when they all fit so; else each as wide as its label; else the tabs around the one
-    // shown, with arrows at the ends that say there are more.
-    int first = 0, last = n - 1;
-    bool scrolls = sum(0, n - 1) > right - left;
-    int inner_left = left, inner_right = right;
-    if (scrolls) {
-        inner_left = left + kTabArrowRoom;
-        inner_right = right - kTabArrowRoom;
-        tab_first_ = std::clamp(tab_first_, 0, n - 1);
-        if (active < tab_first_) tab_first_ = active;
-        while (tab_first_ < active && sum(tab_first_, active) > inner_right - inner_left) ++tab_first_;
-        first = tab_first_;
-        last = first;
-        while (last + 1 < n && sum(first, last + 1) <= inner_right - inner_left) ++last;
-        while (first > 0 && sum(first - 1, last) <= inner_right - inner_left) --first;
+    // Tabs that fit share the bar's spare width; more scroll sideways under a finger, a drag or the wheel.
+    if (total < right - left) {
+        const int extra = (right - left - total) / n;
+        for (int& w : width) w += extra;
+        total = right - left;
     }
-    const int count = last - first + 1;
-    const int room = inner_right - inner_left - gap * (count - 1);
-    int widest = 0;
-    for (int i = first; i <= last; ++i) widest = std::max(widest, natural[static_cast<std::size_t>(i)]);
-    const bool equal = widest * count <= room;
-    const int extra = equal ? 0 : std::max(0, room - sum(first, last) + gap * (count - 1)) / std::max(1, count);
-    int x = inner_left;
-    for (int i = first; i <= last; ++i) {
-        const int w = equal ? room / count : natural[static_cast<std::size_t>(i)] + extra;
-        const TabView& t = tabs[static_cast<std::size_t>(i)];
-        // The tab shown is lit; the one with the cursor (the keys' on the bar, or the mouse's) pulses.
+    std::vector<int> starts(tabs.size());
+    for (int i = 0, x = 0; i < n; ++i) {
+        starts[static_cast<std::size_t>(i)] = x;
+        x += width[static_cast<std::size_t>(i)] + kBarGap;
+    }
+    scroll_tabs(c, starts, width, active, total - (right - left), right - left);
+    const int offset = static_cast<int>(std::lround(tab_scroll_.offset()));
+    for (int i = 0; i < n; ++i) {
+        const auto k = static_cast<std::size_t>(i);
+        const int x0 = left + starts[k] - offset;
+        const int x1 = x0 + width[k];
+        if (x1 <= left || x0 >= right) continue;
+        // A tab half past an end of the bar is cut there.
+        const int cx0 = std::max(x0, left), cx1 = std::min(x1, right);
+        const TabView& t = tabs[k];
+        // The tab shown is a darker blue; the one with the cursor (the keys' on the bar, or the mouse's) pulses.
         const bool cursor = (t.active && c.tab_focus()) || i == hover_tab_;
-        canvas_->bar_button(x, x + w, kTabY, cursor ? 2 : t.active ? 1 : 0, scale);
-        bar_label(x, x + w, kTabY, canvas_->localize(t.label), Tone::Normal);
-        tab_boxes_.push_back({x - 2, kTabY - 4, x + w + 2, box_bottom});
+        canvas_->bar_button(cx0, cx1, kTabY, cursor ? 2 : t.active ? 1 : 0, scale);
+        if (cx1 - cx0 >= width[k] / 2) bar_label(cx0, cx1, kTabY, canvas_->localize(t.label), Tone::Normal);
+        tab_boxes_.push_back({cx0 - 2, kTabY - 4, cx1 + 2, box_bottom});
         tab_index_.push_back(i);
-        x += w + gap;
     }
-    if (scrolls) {
-        if (first > 0) {
-            canvas_->page_arrow(left, kTabY, true, scale);
-            tab_left_ = {left - 4, kTabY - 4, left + kTabArrowRoom, box_bottom};
-        }
-        if (last < n - 1) {
-            canvas_->page_arrow(right, kTabY, false, scale);
-            tab_right_ = {right - kTabArrowRoom, kTabY - 4, right + 4, box_bottom};
-        }
+    // Arrows in the margins say there are more tabs that way; a click steps to the next tab.
+    if (offset > 0) {
+        canvas_->page_arrow(left - 2, kTabY, true, scale);
+        tab_left_ = {span_.left, kTabY - 4, left, box_bottom};
+    }
+    if (offset < static_cast<int>(tab_scroll_.max()) - 1) {
+        canvas_->page_arrow(right + 2, kTabY, false, scale);
+        tab_right_ = {right, kTabY - 4, span_.right, box_bottom};
     }
     canvas_->set_full_scale(zoom_);
+}
+
+void MenuView::scroll_tabs(const Controller& c, const std::vector<int>& starts, const std::vector<int>& widths,
+                           int active, int range, int room) {
+    const double now = seconds_now();
+    const double dt = tab_clock_ < 0.0 ? 0.0 : std::clamp(now - tab_clock_, 0.0, 0.1);
+    tab_clock_ = now;
+    // Another bar starts with its tab shown in view.
+    std::string key = std::to_string(c.depth());
+    for (const TabView& t : c.tabs()) key += "|" + t.id;
+    const bool fresh = key != tab_key_;
+    if (fresh) {
+        tab_key_ = key;
+        tab_scroll_ = TouchScroll{};
+        tab_seen_active_ = -1;
+    }
+    tab_scroll_.set_range(std::max(0, range), 1.0);
+    const auto k = static_cast<std::size_t>(std::clamp(active, 0, static_cast<int>(starts.size()) - 1));
+    // The tab shown (it changed, or has the keys' cursor) is brought into view, with a little of its neighbours.
+    if (active != tab_seen_active_) {
+        tab_seen_active_ = active;
+        const double lo = starts[k] - kTabPeek, hi = starts[k] + widths[k] + kTabPeek - room;
+        double want = tab_scroll_.offset();
+        if (want > lo) want = lo;
+        if (want < hi) want = hi;
+        tab_target_ = std::clamp(want, 0.0, static_cast<double>(std::max(0, range)));
+        if (fresh) tab_scroll_.jump(tab_target_);
+    }
+
+    // A finger that lands on the bar drags it sideways and lets it glide; the mouse drags it with its button held.
+    const sh::input::touch::ListFinger finger = sh::input::touch::list_finger();
+    int px = 0, py = 0;
+    const bool at = nm::pointer_position(&px, &py);
+    const bool mouse_held = !finger.down && sh::input::mouse_pointer().left_held();
+    const bool down = finger.down || mouse_held;
+    if (down && !tab_down_) {
+        tab_grabbed_ = at && tab_bar_.contains(px, py);
+        tab_press_x_ = px;
+        tab_dragging_ = false;
+        if (tab_grabbed_) tab_scroll_.touch();
+    }
+    tab_down_ = down;
+    if (tab_grabbed_ && down && at && (tab_dragging_ || std::abs(px - tab_press_x_) > kTabDragStart)) {
+        if (!tab_dragging_) tab_scroll_.grab(-px, now);
+        tab_dragging_ = true;
+        tab_scroll_.drag(-px, now);
+        tab_target_ = -1.0;
+    } else if (tab_scroll_.held()) {
+        tab_scroll_.release(now);
+    }
+    if (!down) tab_grabbed_ = false;
+    if (tab_wheel_ != 0) {
+        const double from = tab_target_ >= 0.0 ? tab_target_ : tab_scroll_.offset();
+        tab_target_ = std::clamp(from - tab_wheel_ * kTabWheelStep, 0.0, static_cast<double>(std::max(0, range)));
+        tab_wheel_ = 0;
+    }
+    // A target eases in; the glide of a finger runs out by itself.
+    if (tab_target_ >= 0.0 && !tab_scroll_.held()) {
+        const double off = tab_scroll_.offset();
+        const double next = std::fabs(tab_target_ - off) < 0.5 ? tab_target_ : off + (tab_target_ - off) * std::min(1.0, dt * 12.0);
+        tab_scroll_.jump(next);
+        if (next == tab_target_) tab_target_ = -1.0;
+    } else {
+        tab_scroll_.update(dt);
+    }
 }
 
 void MenuView::draw_buttons(const Controller& c) {

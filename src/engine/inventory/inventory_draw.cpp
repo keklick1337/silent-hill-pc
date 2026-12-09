@@ -9,9 +9,9 @@
 
 namespace sh::inventory {
 
-CommandColumn layout_command_column(std::uint8_t command, bool on_off_hidden, bool active, int row)
+CommandColumn layout_command_column(std::uint8_t command, bool on_off_hidden, bool active, int row, bool give)
 {
-    return layout_command_column(default_screen_data(), command, on_off_hidden, active, row);
+    return layout_command_column(default_screen_data(), command, on_off_hidden, active, row, give);
 }
 
 std::array<GradientTriangle, 4> scroll_arrows(std::int32_t frame)

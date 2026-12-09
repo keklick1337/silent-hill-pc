@@ -138,6 +138,7 @@ struct NewHost final : gf::MainFrameHost {
             {"console_command_file", [](NewHost& n) { n.w.call("console_command_file"); }},
             {"game_script", [](NewHost& n) { n.w.call("game_script"); }},
             {"mod_hooks", [](NewHost&) {}},  // the mod hook bus: not recorded
+            {"coop", [](NewHost&) {}},       // a multiplayer session: none in a recorded game
             {"pad_read", [](NewHost& n) { n.w.call("pad_read"); }},
             {"replay_pad", [](NewHost& n) { n.w.call("replay_pad"); }},
             {"demo_pad", [](NewHost& n) { n.w.call("demo_pad"); }},
@@ -161,7 +162,8 @@ struct NewHost final : gf::MainFrameHost {
             {"freeze_frame", [](NewHost& n) { n.w.call("freeze_frame"); }},
             {"demo_update", [](NewHost& n) { n.w.call("demo_update"); }},
             {"demo_random_seed", [](NewHost& n) { n.w.call("demo_random_seed"); }},
-            {"drawn_map", [](NewHost&) {}},  // the drawn map follows Harry: no state of the frame
+            {"drawn_map", [](NewHost&) {}},     // the drawn map follows Harry: no state of the frame
+            {"coop_screens", [](NewHost&) {}},  // a multiplayer session's screens: none in a recorded game
             {"screen_fade", [](NewHost& n) { n.w.call("screen_fade"); }},
             {"heal_flash", [](NewHost& n) { n.w.call("heal_flash"); }},
             {"low_health_glow", [](NewHost& n) { n.w.call("low_health_glow"); }},

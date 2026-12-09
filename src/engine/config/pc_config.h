@@ -171,7 +171,20 @@ struct Settings {
     int invertControllerY;
     int tpsCameraCollision;
     int moddingTools;
+    int showMultiplayer;  // the title shows MULTIPLAYER (Options > Interface)
     int checkUpdates;  // ask GitHub for a newer release when the title first shows (engine/update)
+    // Multiplayer (features/coop, docs/coop/): nothing of it runs until a session is hosted or joined.
+    char coopPlayerName[40];
+    char coopMasterUrl[256];  // empty: the build's default; "off": none (features/coop master_url())
+    char coopStunServer[256];  // empty: the public default (stun.cloudflare.com:3478); off: none
+    int coopPort;
+    int coopRelayOnly;
+    int coopDebugDelayMs;
+    int coopDebugJitterMs;
+    int coopDebugLossPercent;
+    int coopVoice;              // the microphone in a session: 0 off, 1 voice activation, 2 push to talk
+    char coopVoiceDevice[128];  // the recording device by its name; empty: the system's default
+    int coopVoiceThreshold;     // voice activation: the level in dB of full scale that opens the microphone
     int tpsOtsAim;
     int tpsCameraSmoothing;
     int tpsLookSmoothing;
@@ -234,6 +247,9 @@ struct Settings {
     sh::config::BindSlot padSwapShoulder;
     sh::config::BindSlot keyConsole;
     sh::config::BindSlot keyExitGame;
+    // A multiplayer session's chat line and push to talk (features/coop/coop_chat.cpp, coop_voice.cpp).
+    sh::config::BindSlot keyCoopChat, padCoopChat;
+    sh::config::BindSlot keyCoopTalk, padCoopTalk;
     char languageCode[16];
     int menuStyle;
     char savegameDir[512];

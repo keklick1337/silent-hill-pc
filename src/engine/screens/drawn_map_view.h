@@ -5,6 +5,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -27,6 +28,11 @@ bool drawn_map_shown();
 bool drawn_map_has_floor(int step);
 void drawn_map_turn(int step);
 std::optional<PaperMapPoint> drawn_map_sheet_player();
+// Where another player of a shared game stands on the sheet shown (world position, Q12 metres and turns), placed
+// as Harry is; nullopt when his room is not on it.
+std::optional<PaperMapPoint> drawn_map_sheet_point(std::int32_t x, std::int32_t z, std::int16_t heading);
+// The other players' arrows of this frame, drawn under the player's own.
+void drawn_map_place_partners(std::vector<PaperMapArrow> arrows);
 // The sheet and the arrow of this frame; `screen` is the draw coordinates the picture spans (left, right, top, bottom).
 void drawn_map_place(const PaperMapSheetPlace& place, const std::optional<PaperMapArrow>& arrow,
                      const std::array<float, 4>& screen);

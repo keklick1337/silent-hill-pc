@@ -122,6 +122,14 @@ LastDevice last_device();
 using TextInputHandler = void (*)(const char* text);
 void set_text_input_handler(TextInputHandler handler);
 TextInputHandler text_input_handler();
+// A text line typed over the running game (a multiplayer session's chat) owns the keyboard: the keys drive neither
+// the player nor the key binds of the game while it is open.
+void set_keyboard_taken(bool taken);
+bool keyboard_taken();
+// How many times a key went down since the game started (by SDL scancode). A press and its release can come in one
+// frame (a phone's keyboard sends Enter that way), which the keyboard state polled each frame never shows.
+void note_key_press(int scancode);
+std::uint32_t key_presses(int scancode);
 
 // Starts SDL gamepads and adopts the ones already plugged in. False when SDL refuses.
 bool init_pads();

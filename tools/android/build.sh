@@ -54,7 +54,7 @@ triple() {
 }
 
 # SDL's Java glue comes from the same pinned source as its library.
-"$ROOT/tools/win-deps/fetch.sh" SDL3
+"$ROOT/tools/win-deps/fetch.sh" SDL3 mbedtls libdatachannel
 
 [[ "$STEP" == all ]] && rm -rf "$STAGE/jniLibs" "$STAGE/deps-licenses"
 for abi in "${ABIS[@]}"; do

@@ -145,7 +145,9 @@ std::unique_ptr<sh::assets::SkinModel> load(const std::string& key, std::string&
         // No glb: a manifest that dresses the character in another model of the import (skin_model.h SkinDerive).
         const std::size_t dot = rel.rfind('.');
         const std::string manifest = rel.substr(0, dot) + ".model.json";
-        if (dot == std::string::npos || !ShVfs_FindConverted(manifest.c_str(), host, sizeof host)) {
+        // The base data's own manifests (gamedata/models/, e.g. the multiplayer characters) sit beside the import's.
+        if (dot == std::string::npos || (!ShVfs_FindConverted(manifest.c_str(), host, sizeof host) &&
+                                         !ShVfs_FindDataFile(manifest.c_str(), host, sizeof host))) {
             return nullptr;
         }
         std::string error;

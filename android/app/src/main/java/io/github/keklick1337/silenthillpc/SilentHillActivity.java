@@ -206,6 +206,30 @@ public class SilentHillActivity extends SDLActivity {
         return rates.toString();
     }
 
+    /**
+     * The game ends itself to start again (src/engine/app/restart.cpp): RestartActivity, in a process of its own,
+     * starts this activity again with the same intent once this process is gone. "1" when it was started.
+     */
+    public static String restartGame(String unused) {
+        Context context = SDL.getContext();
+        if (!(context instanceof android.app.Activity)) {
+            return "";
+        }
+        android.app.Activity activity = (android.app.Activity) context;
+        Intent restart = new Intent(activity, RestartActivity.class);
+        restart.putExtra(RestartActivity.EXTRA_PID, android.os.Process.myPid());
+        Intent game = new Intent(activity.getIntent());
+        game.setComponent(new android.content.ComponentName(activity, SilentHillActivity.class));
+        restart.putExtra(RestartActivity.EXTRA_INTENT, game);
+        try {
+            activity.startActivity(restart);
+        } catch (ActivityNotFoundException e) {
+            Log.e(TAG, "restart: cannot start the restarter", e);
+            return "";
+        }
+        return "1";
+    }
+
     // ---- documents of the file picker (src/engine/app/first_run/picked_document.cpp calls these through JNI)
 
     private static final String PICKED_DIR = "picked";

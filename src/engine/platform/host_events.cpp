@@ -66,6 +66,8 @@ void handle_key(const SDL_KeyboardEvent& key)
 {
     const bool down = key.type == SDL_EVENT_KEY_DOWN;
     int code = key.scancode;
+    if (down && !key.repeat)
+        sh::input::note_key_press(code);
 
     if (code == SDL_SCANCODE_F11)
     {

@@ -20,7 +20,7 @@ bool kind_from(std::string_view name, TitleEntryKind& out) {
         TitleEntryKind kind;
     } kKinds[] = {{"load", TitleEntryKind::Load},       {"continue", TitleEntryKind::Continue},
                   {"new_game", TitleEntryKind::NewGame}, {"options", TitleEntryKind::Options},
-                  {"exit", TitleEntryKind::Exit}};
+                  {"exit", TitleEntryKind::Exit},         {"menu", TitleEntryKind::Menu}};
     for (const auto& k : kKinds) {
         if (k.name == name) {
             out = k.kind;
@@ -61,7 +61,8 @@ bool number(const json::Value& obj, std::string_view key, int lo, int hi, int& o
 
 // An entry kind that is always listed (the others depend on saves).
 bool always_shown(TitleEntryKind k) {
-    return k == TitleEntryKind::NewGame || k == TitleEntryKind::Options || k == TitleEntryKind::Exit;
+    return k == TitleEntryKind::NewGame || k == TitleEntryKind::Options || k == TitleEntryKind::Exit ||
+           k == TitleEntryKind::Menu;
 }
 
 }  // namespace
@@ -93,11 +94,15 @@ Result<TitleMenuData> TitleMenuData::parse(std::string_view json_text) {
         }
         if (!text(item, "label", e.label, error) || !number(item, "offset_x", 0, 320, e.offset_x, error) ||
             !text(item, "sound", e.sound, error) || !text(item, "next", e.next, error) ||
-            !text(item, "next_alt", e.next_alt, error)) {
+            !text(item, "next_alt", e.next_alt, error) || !text(item, "menu", e.menu, error) ||
+            !text(item, "shown_if", e.shown_if, error)) {
             return R::fail("title_menu.json: " + error);
         }
         if (e.label.empty()) {
             return R::fail("title_menu.json: " + at(item, "an entry needs a \"label\""));
+        }
+        if (e.kind == TitleEntryKind::Menu && e.menu.empty()) {
+            return R::fail("title_menu.json: " + at(item, "an entry of kind menu needs a \"menu\""));
         }
         out.entries.push_back(std::move(e));
     }
@@ -248,8 +253,10 @@ void TitleMenu::frame(TitleHost& host) {
 
     // Every intro_every-th idle timeout plays the intro movie; the others boot the attract demo, which loads in the
     // background while the menu is up. Not while the player answers the exit question or the update offer.
-    const bool demo =
-        host.attract_demos() && !confirm_open_ && !notice_open_ && (host.demo_count() + 1) % data_.intro_every != 0;
+    const bool over = host.menu_open();  // a Lua menu over the title has the input; the title waits under it
+    const bool lobby = host.session_open();
+    const bool demo = host.attract_demos() && !confirm_open_ && !notice_open_ && !over && !lobby &&
+                      (host.demo_count() + 1) % data_.intro_every != 0;
 
     if (host.state_step() == 0) {
         state_ = State::Start;
@@ -267,7 +274,7 @@ void TitleMenu::frame(TitleHost& host) {
         main_frame(host, demo);
         break;
     case State::Main:
-        main_frame(host, demo);
+        if (!over) main_frame(host, demo);
         break;
     case State::StoryChoice:
         story_frame(host, demo);
@@ -288,7 +295,7 @@ void TitleMenu::frame(TitleHost& host) {
         host.reset_idle();
     }
     // Reading the exit question or the update offer is not idling.
-    if (confirm_open_ || notice_open_) {
+    if (confirm_open_ || notice_open_ || over || lobby) {
         host.reset_idle();
     }
     idle_timer(host, demo);
@@ -312,7 +319,8 @@ void TitleMenu::update_visible(TitleHost& host) {
 
     visible_ = 0;
     for (int i = 0; i < count(); ++i) {
-        if (always_shown(data_.entries[i].kind)) {
+        const TitleEntry& e = data_.entries[i];
+        if (always_shown(e.kind) && (e.shown_if.empty() || host.setting_on(e.shown_if))) {
             visible_ |= 1u << i;
         }
     }
@@ -570,6 +578,11 @@ void TitleMenu::mouse_rows(TitleHost& host) {
 
 void TitleMenu::pick(TitleHost& host) {
     const TitleEntry& e = data_.entries[selected_];
+    // A Lua menu opens over the title, which stays as it is underneath.
+    if (e.kind == TitleEntryKind::Menu) {
+        if (host.open_menu(e.menu)) host.play_sound(e.sound);
+        return;
+    }
     host.stay_in_title();
     if (host.state_step() != 1) {
         host.set_state_step(1);
@@ -599,6 +612,8 @@ void TitleMenu::pick(TitleHost& host) {
     case TitleEntryKind::Exit:
         host.quit();
         quit_ = true;
+        break;
+    case TitleEntryKind::Menu:
         break;
     }
 }
@@ -810,7 +825,7 @@ void TitleMenu::draw(TitleHost& host) {
             draw_notice(host);
         } else if (confirm_open_) {
             draw_confirm(host);
-        } else {
+        } else if (!host.menu_open()) {
             draw_rows(host);
         }
     } else if (state_ == State::StoryChoice || (state_ == State::NewGameStart && started_from_choice_)) {

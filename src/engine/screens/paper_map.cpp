@@ -445,6 +445,46 @@ std::int16_t paper_map_fold_heading(std::int32_t heading) {
     return static_cast<std::int16_t>(folded > 2048 ? (folded | 0xF000) : folded);
 }
 
+namespace {
+
+// One colour with its hue turned (HSV: value and saturation kept, so a grey stays grey).
+MapRgb hue_turned(const MapRgb& c, float degrees) {
+    const float r = static_cast<float>(c.r) / 255.0f, g = static_cast<float>(c.g) / 255.0f,
+                b = static_cast<float>(c.b) / 255.0f;
+    const float hi = std::max({r, g, b}), lo = std::min({r, g, b}), span = hi - lo;
+    if (span <= 0.0f) return c;
+    float h = 0.0f;
+    if (hi == r) {
+        h = std::fmod((g - b) / span, 6.0f);
+    } else if (hi == g) {
+        h = (b - r) / span + 2.0f;
+    } else {
+        h = (r - g) / span + 4.0f;
+    }
+    h = std::fmod(h * 60.0f + degrees + 720.0f, 360.0f) / 60.0f;
+    const float x = span * (1.0f - std::fabs(std::fmod(h, 2.0f) - 1.0f));
+    float o[3] = {0.0f, 0.0f, 0.0f};
+    const int sector = std::min(5, static_cast<int>(h));
+    static constexpr int kOrder[6][3] = {{0, 1, 2}, {1, 0, 2}, {1, 2, 0}, {2, 1, 0}, {2, 0, 1}, {0, 2, 1}};
+    // Per sector: which channel takes the span, which the rising or falling part, which none.
+    o[kOrder[sector][0]] = span;
+    o[kOrder[sector][1]] = x;
+    o[kOrder[sector][2]] = 0.0f;
+    const auto byte = [&](float v) { return std::clamp(static_cast<int>(std::lround((v + lo) * 255.0f)), 0, 255); };
+    return {byte(o[0]), byte(o[1]), byte(o[2])};
+}
+
+}  // namespace
+
+MapPlayerArrow paper_map_hued_arrow(const MapPlayerArrow& style, float degrees) {
+    if (degrees == 0.0f) return style;
+    MapPlayerArrow out = style;
+    out.outline = hue_turned(style.outline, degrees);
+    out.tip_color = hue_turned(style.tip_color, degrees);
+    out.back_color = hue_turned(style.back_color, degrees);
+    return out;
+}
+
 PaperMapArrow paper_map_arrow(const MapPlayerArrow& style, const PaperMapPoint& point, const PaperMapView& view,
                               std::int32_t sin, std::int32_t cos) {
     const std::int16_t sx = static_cast<std::int16_t>(((point.x - (view.left - kScreenW / 2)) * kScreenW) /
@@ -530,18 +570,43 @@ bool paper_map_draw_marks(PaperMapHost& host, const PaperMapBook& book, int mode
     return true;
 }
 
+namespace {
+
+// The other players of a shared game on page `page`, each through `place` (the point to the arrow of its style),
+// submitted after the player's own so that his lies over theirs.
+template <typename Place>
+void submit_partner_arrows(PaperMapHost& host, const PaperMapBook& book, int page, const Place& place) {
+    if (host.input().hold_arrow) return;
+    for (const PaperMapPartner& p : host.partners()) {
+        const std::optional<PaperMapPoint> at =
+            paper_map_player_point(book, page, PaperMapPlayer{p.x, p.z, p.heading, p.map});
+        if (!at) continue;
+        const PaperMapArrow arrow = place(paper_map_hued_arrow(book.data().player_arrow, p.hue), *at);
+        host.submit(PaperMapLayer::Arrows, arrow.outline);
+        host.submit(PaperMapLayer::Arrows, arrow.fill);
+    }
+}
+
+}  // namespace
+
 std::int32_t paper_map_draw_player(PaperMapHost& host, const PaperMapBook& book, int page, const PaperMapView& view) {
-    if (host.saved_page() != page) return 0;
-    const std::optional<PaperMapPoint> at = paper_map_player_point(book, page, host.player());
-    const std::int32_t packed = paper_map_packed_point(at);
-    if (!at || host.input().hold_arrow) return packed;
     // A view this small would divide by zero (the original crashed); nothing to draw then.
-    if (mul_q12(view.scale, kScreenH) == 0) return packed;
-    const std::int16_t heading = paper_map_fold_heading(at->heading);
-    const PaperMapArrow arrow =
-        paper_map_arrow(book.data().player_arrow, *at, view, host.sin(heading), host.cos(heading));
-    host.submit(PaperMapLayer::Arrows, arrow.outline);
-    host.submit(PaperMapLayer::Arrows, arrow.fill);
+    const bool drawable = mul_q12(view.scale, kScreenH) != 0;
+    const auto place = [&](const MapPlayerArrow& style, const PaperMapPoint& at) {
+        const std::int16_t heading = paper_map_fold_heading(at.heading);
+        return paper_map_arrow(style, at, view, host.sin(heading), host.cos(heading));
+    };
+    std::int32_t packed = 0;
+    if (host.saved_page() == page) {
+        const std::optional<PaperMapPoint> at = paper_map_player_point(book, page, host.player());
+        packed = paper_map_packed_point(at);
+        if (at && !host.input().hold_arrow && drawable) {
+            const PaperMapArrow arrow = place(paper_map_hued_arrow(book.data().player_arrow, host.player_hue()), *at);
+            host.submit(PaperMapLayer::Arrows, arrow.outline);
+            host.submit(PaperMapLayer::Arrows, arrow.fill);
+        }
+    }
+    if (drawable) submit_partner_arrows(host, book, page, place);
     return packed;
 }
 
@@ -867,7 +932,19 @@ namespace {
 
 // The arrow in touch's view. The arrow's own arithmetic divides by the view size in whole texels, which drifts at
 // zooms other than the original's two: place it here and give it a 1:1 view that keeps the place.
-PaperMapArrow touch_arrow(const MapScreenData& d, PaperMapHost& host, const PaperMapPoint& at, int dx, int dy,
+// The other players' arrows on the drawn sheet, each through `place`.
+template <typename Place>
+std::vector<PaperMapArrow> sheet_partner_arrows(PaperMapHost& host, const PaperMapBook& book, const Place& place) {
+    std::vector<PaperMapArrow> out;
+    for (const PaperMapPartner& p : host.partners()) {
+        if (const std::optional<PaperMapPoint> at = host.drawn_sheet_point(p)) {
+            out.push_back(place(paper_map_hued_arrow(book.data().player_arrow, p.hue), *at));
+        }
+    }
+    return out;
+}
+
+PaperMapArrow touch_arrow(const MapPlayerArrow& style, PaperMapHost& host, const PaperMapPoint& at, int dx, int dy,
                           float per_texel) {
     PaperMapPoint place = at;
     place.x = static_cast<std::int16_t>(
@@ -875,7 +952,7 @@ PaperMapArrow touch_arrow(const MapScreenData& d, PaperMapHost& host, const Pape
     place.z = static_cast<std::int16_t>(std::lround(
         (-240.0f + static_cast<float>(dy) + static_cast<float>(at.z + kScreenH / 2) * 2.0f * per_texel) * 0.5f));
     const std::int16_t heading = paper_map_fold_heading(at.heading);
-    return paper_map_arrow(d.player_arrow, place, PaperMapView{0, 0, kOne}, host.sin(heading), host.cos(heading));
+    return paper_map_arrow(style, place, PaperMapView{0, 0, kOne}, host.sin(heading), host.cos(heading));
 }
 
 }  // namespace
@@ -890,10 +967,13 @@ std::int32_t PaperMapScreen::draw_view(PaperMapHost& host, const PaperMapBook& b
     }
     const std::optional<PaperMapPoint> at = host.drawn_sheet_player();
     std::optional<PaperMapArrow> arrow;
-    if (at && !host.input().hold_arrow && mul_q12(view.scale, kScreenH) != 0) {
-        const std::int16_t heading = paper_map_fold_heading(at->heading);
-        arrow = paper_map_arrow(book.data().player_arrow, *at, view, host.sin(heading), host.cos(heading));
-    }
+    const auto place = [&](const MapPlayerArrow& style, const PaperMapPoint& point) {
+        const std::int16_t heading = paper_map_fold_heading(point.heading);
+        return paper_map_arrow(style, point, view, host.sin(heading), host.cos(heading));
+    };
+    const bool drawable = !host.input().hold_arrow && mul_q12(view.scale, kScreenH) != 0;
+    if (at && drawable) arrow = place(paper_map_hued_arrow(book.data().player_arrow, host.player_hue()), *at);
+    host.draw_drawn_sheet_partners(drawable ? sheet_partner_arrows(host, book, place) : std::vector<PaperMapArrow>{});
     const float per_texel = static_cast<float>(kOne) / static_cast<float>(std::max<int>(view.scale, 1));
     host.draw_drawn_sheet({-160.0f - static_cast<float>(view.left) * per_texel,
                            -240.0f - static_cast<float>(view.top) * 2.0f * per_texel, per_texel},
@@ -924,9 +1004,14 @@ std::int32_t PaperMapScreen::draw_touch(PaperMapHost& host, const PaperMapBook& 
     if (host.drawn_sheet()) {
         const std::optional<PaperMapPoint> at = host.drawn_sheet_player();
         std::optional<PaperMapArrow> arrow;
+        const auto place = [&](const MapPlayerArrow& style, const PaperMapPoint& point) {
+            return touch_arrow(style, host, point, dx, dy, per_texel);
+        };
         if (at && !host.input().hold_arrow) {
-            arrow = touch_arrow(d, host, *at, dx, dy, per_texel);
+            arrow = place(paper_map_hued_arrow(d.player_arrow, host.player_hue()), *at);
         }
+        host.draw_drawn_sheet_partners(!host.input().hold_arrow ? sheet_partner_arrows(host, book, place)
+                                                                : std::vector<PaperMapArrow>{});
         host.draw_drawn_sheet({-160.0f + static_cast<float>(dx), -240.0f + static_cast<float>(dy), per_texel}, arrow);
         host.pause_music();
         return paper_map_packed_point(at);
@@ -937,11 +1022,15 @@ std::int32_t PaperMapScreen::draw_touch(PaperMapHost& host, const PaperMapBook& 
         const std::optional<PaperMapPoint> at = paper_map_player_point(book, page_, host.player());
         packed = paper_map_packed_point(at);
         if (at && !host.input().hold_arrow) {
-            const PaperMapArrow arrow = touch_arrow(d, host, *at, dx, dy, per_texel);
+            const PaperMapArrow arrow = touch_arrow(paper_map_hued_arrow(d.player_arrow, host.player_hue()), host, *at,
+                                                    dx, dy, per_texel);
             host.submit(PaperMapLayer::Arrows, arrow.outline);
             host.submit(PaperMapLayer::Arrows, arrow.fill);
         }
     }
+    submit_partner_arrows(host, book, page_, [&](const MapPlayerArrow& style, const PaperMapPoint& point) {
+        return touch_arrow(style, host, point, dx, dy, per_texel);
+    });
 
     const std::array<std::int16_t, 2> palette = host.marking_palette();
     std::optional<std::vector<draw2d::Polygon>> marks =

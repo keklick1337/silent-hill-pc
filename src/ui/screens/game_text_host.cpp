@@ -156,6 +156,7 @@ constexpr std::uint32_t kStickUp = 1u << 24;
 constexpr std::uint32_t kStickRight = 1u << 25;
 constexpr std::uint32_t kStickDown = 1u << 26;
 constexpr std::uint32_t kStickLeft = 1u << 27;
+constexpr std::uint32_t kPadL2 = 1u << 8, kPadR2 = 1u << 9, kPadL1 = 1u << 10, kPadR1 = 1u << 11;
 
 class MenuHost final : public sh::ui::NmDrawHost {
 public:
@@ -173,6 +174,8 @@ public:
         p.right = (pulsed & kStickRight) != 0;
         p.confirm = (clicked & (cfg.enter | cfg.action)) != 0;
         p.cancel = (clicked & cfg.cancel) != 0;
+        p.tab_prev = (clicked & (kPadL1 | kPadL2)) != 0;
+        p.tab_next = (clicked & (kPadR1 | kPadR2)) != 0;
         return p;
     }
     void set_hi_res_glyphs(bool on) override { ::set_hi_res_glyphs(on); }
@@ -193,6 +196,10 @@ public:
             const sh::screens::MenuPoint v[3] = {point(tri[0]), point(tri[1]), point(tri[2])};
             w->arrow(v, true, session().system.flow.frame_counters[0], sh::ui::menu_sink());
         }
+    }
+    const sh::screens::MenuStyle* menu_style() override {
+        const sh::screens::MenuWidgets* w = sh::ui::menu_widgets();
+        return w != nullptr ? &w->style() : nullptr;
     }
     void widget_underline(d2::Point a, d2::Point b, bool shadow) override {
         if (const sh::screens::MenuWidgets* w = sh::ui::menu_widgets()) {

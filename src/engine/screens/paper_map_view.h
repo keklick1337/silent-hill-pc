@@ -11,6 +11,9 @@ namespace sh::screens {
 
 // One frame of the paper map game state.
 void run_paper_map_screen();
+// The screen closes as Cancel would, when it shows a page; false while it cannot (opening, turning a page). A shared
+// game closes it this way for a player who is dying under it.
+bool leave_paper_map_screen();
 
 // The draws of sh.map_screen_vertex_draw / marking_draw / player_mark_draw (view: left, top texel, Q12 scale).
 void draw_paper_map_page(int left, int top, int scale);

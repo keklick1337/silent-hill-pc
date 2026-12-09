@@ -322,3 +322,13 @@ void GameState_ItemScreens_Update(void)
 }
 
 }  // extern "C"
+
+bool sh::inventory::game::leave_item_screen()
+{
+    ::ScreenHost host;
+    if (session().game.game_state != kInventoryScreen || !host.menu_ready() ||
+        host.step() != static_cast<std::int32_t>(inv::ScreenStep::Browse))
+        return false;
+    host.set_step(static_cast<std::int32_t>(inv::FlowStep::LeaveWithWeapon));
+    return true;
+}

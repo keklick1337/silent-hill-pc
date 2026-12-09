@@ -17,6 +17,8 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- The update check (check_updates, on by default): one HTTPS request to GitHub (src/platform/http_get.cpp). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The voice chat of a multiplayer game: asked at run time only once coop_voice is on (features/coop/coop_voice.cpp). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <application
         android:label="@string/app_name"
@@ -46,5 +48,14 @@
                 <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
             </intent-filter>
         </activity>
+
+        <!-- Starts the game again after it ended itself for a restart (a multiplayer session with the host's mods). -->
+        <activity
+            android:name=".RestartActivity"
+            android:process=":restart"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:exported="false" />
     </application>
 </manifest>

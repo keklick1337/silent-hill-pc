@@ -60,6 +60,21 @@ option(SH_FMV_FFMPEG "Enable ffmpeg FMV fallback decoder (h264/h265/vp9/av1, mp4
 # SPIR-V is empty and renderer = vulkan falls back to gl at run time. This option makes the shader compiler
 # mandatory (docs/RENDER.md section 2).
 option(SH_RHI_SDL3 "Require SPIR-V shaders for the SDL3 GPU backend" OFF)
+# The master server a build lists multiplayer rooms on (docs/coop/README.md): the project's own unless the option
+# names another; "off" builds without one. A coop_master_url line in config.cfg overrides it.
+set(SH_COOP_MASTER_URL "" CACHE STRING "Multiplayer master server URL (https://...), empty: the project's, off: none")
+set(SH_COOP_DEFAULT_MASTER_URL "${SH_COOP_MASTER_URL}")
+if(SH_COOP_DEFAULT_MASTER_URL STREQUAL "")
+    set(SH_COOP_DEFAULT_MASTER_URL "https://shpcmasterserver.trustcrypt.com")
+elseif(SH_COOP_DEFAULT_MASTER_URL STREQUAL "off")
+    set(SH_COOP_DEFAULT_MASTER_URL "")
+endif()
+if(SH_COOP_DEFAULT_MASTER_URL MATCHES "[\"\\\\ ]")
+    message(FATAL_ERROR "SH_COOP_MASTER_URL must not contain quotes, backslashes or spaces")
+endif()
+# Only the file that reads it is compiled with it: another URL rebuilds one file.
+set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/features/coop/coop_master.cpp" APPEND PROPERTY COMPILE_DEFINITIONS
+             "SH_COOP_MASTER_URL=\"${SH_COOP_DEFAULT_MASTER_URL}\"")
 
 # =============================================================================
 # Android (docs/BUILDING.md section 5): the game is libmain.so, which SDL's Java activity loads; SDL3 and libjpeg come
@@ -800,6 +815,8 @@ else()
     set(_sh_ncnn_default "${PROJECT_SOURCE_DIR}/third_party/deps/${_sh_ncnn_host}")
 endif()
 set(SH_UPSCALE_NCNN_PREFIX "${_sh_ncnn_default}" CACHE PATH "Prefix holding ncnn for sh-upscale (tools/ncnn/build.sh)")
+# The multiplayer transport's dependencies (libdatachannel, Mbed TLS), when their sources are fetched.
+include(cmake/coop_net.cmake)
 foreach(_module IN ITEMS
         src/formats/common src/formats/disc src/formats/iso9660 src/formats/archive
         src/engine/version src/engine/desktop src/engine/manifest src/engine/vfs src/engine/mods src/engine/hooks src/engine/tables src/engine/log src/engine/crash src/engine/memory src/engine/update
@@ -810,7 +827,7 @@ foreach(_module IN ITEMS
         src/formats/convert/text src/i18n/core src/formats/convert/font src/formats/convert/level src/formats/convert/mapdata src/formats/convert/filetable src/formats/convert/gamefiles src/engine/maps src/engine/world src/engine/combat
         src/engine/items src/engine/script src/formats/convert/materials src/engine/chara src/engine/gconfig src/engine/utf8 src/engine/input
         src/engine/assets src/engine/entities src/engine/player src/engine/camera src/engine/inventory
-        src/engine/console src/engine/cutscene src/engine/save src/engine/flags src/engine/ids src/engine/text src/engine/screens src/engine/menu src/engine/loop src/engine/devtools src/engine/gameflow src/engine/effects src/engine/loader/queue
+        src/engine/coop src/net src/engine/console src/engine/cutscene src/engine/save src/engine/flags src/engine/ids src/engine/text src/engine/screens src/engine/menu src/engine/loop src/engine/devtools src/engine/gameflow src/engine/effects src/engine/loader/queue
         src/media/fmv/codec
         tools/sh-import tools/sh-audio-check tools/sh-upscale)
     if(EXISTS "${PROJECT_SOURCE_DIR}/${_module}/CMakeLists.txt")
@@ -835,6 +852,32 @@ target_link_libraries(SilentHillPC PRIVATE sh_engine_version)
 target_link_libraries(SilentHillPC PRIVATE sh_desktop)
 # The opt-in update check (src/engine/update); its HTTP request is src/platform/http_get.cpp.
 target_link_libraries(SilentHillPC PRIVATE sh_update)
+# The multiplayer network (src/net) and the rules of a session (src/engine/coop); the host is src/features/coop.
+target_link_libraries(SilentHillPC PRIVATE sh_net sh_coop)
+# The session's voice chat (features/coop/coop_voice.cpp) encodes and decodes with the engine's Opus.
+target_link_libraries(SilentHillPC PRIVATE ${SH_OPUS_TARGET})
+# The files of the base data this build ships (features/coop/coop_data.cpp hashes them, so a file an older version
+# left behind in a player's gamedata/ does not set two games apart). What an import writes there is not listed.
+set(_sh_base_files "")
+file(GLOB _sh_base_top RELATIVE "${PROJECT_SOURCE_DIR}/gamedata" "${PROJECT_SOURCE_DIR}/gamedata/*")
+foreach(_sh_top IN LISTS _sh_base_top)
+    if(_sh_top MATCHES "^(raw|convert|tables|save|fmv|load|cache|texturemods|index\\.tsv|version\\.cfg)$")
+        continue()
+    endif()
+    if(IS_DIRECTORY "${PROJECT_SOURCE_DIR}/gamedata/${_sh_top}")
+        file(GLOB_RECURSE _sh_found CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}/gamedata"
+             "${PROJECT_SOURCE_DIR}/gamedata/${_sh_top}/*")
+        list(APPEND _sh_base_files ${_sh_found})
+    else()
+        list(APPEND _sh_base_files "${_sh_top}")
+    endif()
+endforeach()
+list(FILTER _sh_base_files EXCLUDE REGEX "^maps/areas/")
+list(SORT _sh_base_files)
+list(JOIN _sh_base_files "\",\n\"" _sh_base_joined)
+file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/generated/coop_base_files.inc"
+     CONTENT "\"${_sh_base_joined}\",\n" @ONLY)
+target_include_directories(SilentHillPC PRIVATE "${CMAKE_BINARY_DIR}/generated")
 # The file table from gamedata/tables/filetable.json (engine/loader/queue/disc_files.cpp).
 target_link_libraries(SilentHillPC PRIVATE sh_convert_filetable)
 # The game files of an import without raw/ (src/formats/convert/gamefiles/game_files.h): the map overlays' bytes.

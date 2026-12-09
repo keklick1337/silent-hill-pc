@@ -58,7 +58,7 @@ void StateMachine::frame(StateHost& host) {
         // whole message, as the original's frozen frame did; other messages let ReadMessage decide.
         host.set_delta(0);
         const RunningEvent ev = host.running_event();
-        if (ev.present && ev.button) {
+        if (ev.present && ev.button && !host.shared_world()) {
             saved_delta_ = 0;
         }
     } else {
@@ -150,7 +150,7 @@ void StateMachine::read_message(StateHost& host) {
     const RunningEvent ev = host.running_event();
     // The world stays stopped under a message while an enemy lives, unless the event or the scene
     // says otherwise.
-    if (!(ev.options & kEventKeepsWorldRunning) && !host.scene_keeps_world_running()) {
+    if (!(ev.options & kEventKeepsWorldRunning) && !host.scene_keeps_world_running() && !host.shared_world()) {
         if (!host.enemy_alive()) {
             host.set_delta(saved_delta_);
         }

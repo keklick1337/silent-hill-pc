@@ -10,6 +10,7 @@
 #include <cstdint>
 
 #include "audio/game/game_sound_driver.h"
+#include "engine/coop/coop_link.h"
 #include "engine/effects/map_lighting.h"
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/game_state_inventory.h"
@@ -53,6 +54,9 @@ constexpr std::uint8_t kEnvironmentLit = 1u << 0;
 // The menu sounds in MenuSound order: move, confirm, cancel, error.
 constexpr std::uint16_t kMenuSounds[] = {1305, 1307, 1306, 1304};
 
+// The Give row's count: a shared game's, so it lives outside the game's own menu state.
+std::int32_t g_give_count = 1;
+
 // The menu state as the session holds it.
 inv::MenuState read_state()
 {
@@ -66,6 +70,7 @@ inv::MenuState read_state()
     state.scrolled = menu.scrolled != 0;
     state.selected_slot = session().system.inventory_selected;
     state.step = session().game.game_steps[1];
+    state.give_count = g_give_count;
     return state;
 }
 
@@ -88,6 +93,7 @@ public:
             menu.outline_age = state_.selection_age;
         if (state_.command != seen_.command)
             menu.command = state_.command;
+        g_give_count = state_.give_count;
         if (state_.scrolling != seen_.scrolling)
             menu.scrolling = state_.scrolling;
         if (state_.scrolled != seen_.scrolled)
@@ -283,6 +289,14 @@ public:
     }
 
     bool item_use_allowed(int index) override { return sh::hooks::game_item_use(save_record().items[index].item); }
+    int give_max(int index) override {
+        const auto get = sh::coop::link().give_max;
+        const sh::game::SaveItem& it = save_record().items[index];
+        return get != nullptr ? get(it.item, it.count) : 0;
+    }
+    void give(int index, int count) override {
+        if (const auto hand = sh::coop::link().give) hand(save_record().items[index].item, count);
+    }
 
 private:
     inv::MenuState& state_;
@@ -290,6 +304,10 @@ private:
 };
 
 }  // namespace
+
+namespace sh::inventory::game {
+std::int32_t give_count() { return g_give_count; }
+}  // namespace sh::inventory::game
 
 extern "C" void Inventory_Logic(void)
 {

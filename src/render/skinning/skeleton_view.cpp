@@ -74,6 +74,12 @@ void frames_rest(void* frames, BoneRest* out, int count) {
     }
 }
 
+namespace {
+std::string g_model_override;
+}  // namespace
+
+void set_skeleton_model_override(const char* glb) { g_model_override = glb != nullptr ? glb : ""; }
+
 bool skeleton_model(const void* skeleton, SkeletonModel& out) {
     const auto* skel = static_cast<const sw::SkeletonRecord*>(skeleton);
     if (skel == nullptr || skel->draw_list == nullptr || skel->draw_list->model.model == nullptr) {
@@ -90,7 +96,8 @@ bool skeleton_model(const void* skeleton, SkeletonModel& out) {
         return false;
     }
     // The glb the character's data names, else the one of the model file it loads now.
-    const std::string path = sh::chara::CharaModels::model_glb(named->chara);
+    const std::string path =
+        g_model_override.empty() ? sh::chara::CharaModels::model_glb(named->chara) : g_model_override;
     if (path.empty() || path.size() >= sizeof(out.glb)) {
         return false;
     }

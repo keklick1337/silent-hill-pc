@@ -43,4 +43,11 @@ int unlock_function();
 // Whether the live save holds `item` in any of its slots.
 bool holds(int item);
 
+// How many the Give row of a shared game hands over (the menu's count, kept apart from the game's menu state).
+std::int32_t give_count();
+
+// The item screen leaves for the game as Cancel would, when it is browsing; false while it cannot (a fade, an item
+// being used or examined). A shared game closes it this way for a player who is dying under it.
+bool leave_item_screen();
+
 }  // namespace sh::inventory::game

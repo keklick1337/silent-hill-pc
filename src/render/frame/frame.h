@@ -112,6 +112,11 @@ public:
     // frame) leaves nothing for the next one to draw.
     void discard_pending();
 
+    // Where the next submitted entry is in the order, and dropping the entries not drawn from there on: a shared
+    // game updates its world under a full-screen screen, and nothing of that update is shown.
+    std::uint64_t next_seq() const { return next_seq_; }
+    void discard_since(std::uint64_t seq);
+
 private:
     struct Step {
         bool is_slot = false;

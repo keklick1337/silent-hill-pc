@@ -119,6 +119,19 @@ std::shared_ptr<const AnimationSet> AnimBank::posed_by(const void* bones) const 
     return nullptr;
 }
 
+void AnimBank::posed_like(const void* bones, const void* like) {
+    const std::shared_ptr<const AnimationSet> set = posed_by(like);
+    if (set == nullptr) return;
+    for (auto& [array, s] : posed_) {
+        if (array == bones) {
+            s = set;
+            return;
+        }
+    }
+    if (posed_.size() >= 256) posed_.erase(posed_.begin());
+    posed_.emplace_back(bones, set);
+}
+
 int AnimBank::harry_map_keyframe_first() const {
     for (const Resident& r : residents_) {
         if (is_harry_base(r) && !r.set->keyframe_only()) {

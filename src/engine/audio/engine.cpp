@@ -622,6 +622,8 @@ void AudioEngine::mix_block(std::int16_t* out, std::uint32_t frames) {
 
 void AudioEngine::render(std::int16_t* out, std::uint32_t frames) {
     std::lock_guard<std::mutex> lock(mutex_);
+    std::int16_t* const block = out;
+    const std::uint32_t block_frames = frames;
     while (frames > 0) {
         const std::uint64_t until_tick = (kTickPeriod - timer_phase_ + kTimerNumerator - 1) / kTimerNumerator;
         const auto n = static_cast<std::uint32_t>(std::min<std::uint64_t>(std::max<std::uint64_t>(until_tick, 1), frames));
@@ -633,6 +635,9 @@ void AudioEngine::render(std::int16_t* out, std::uint32_t frames) {
             timer_phase_ -= kTickPeriod;
             timer_tick();
         }
+    }
+    if (const ExtraMix extra = extra_mix_.load(std::memory_order_acquire); extra != nullptr) {
+        extra(block, block_frames);
     }
 }
 

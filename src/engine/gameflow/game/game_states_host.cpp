@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "engine/coop/coop_link.h"
 #include "engine/app/pc_paths.h"
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/game_state_world.h"
@@ -18,6 +19,7 @@
 #include "engine/gameflow/flow_data.h"
 #include "engine/gameflow/game/game_link.h"
 #include "engine/gameflow/game/step_hosts.h"
+#include "engine/gameflow/game/world_under_screen.h"
 #include "engine/gameflow/game_states.h"
 #include "engine/gameflow/map_event_state.h"
 #include "engine/world/runtime_pickups.h"
@@ -44,6 +46,8 @@ void Radio_NpcInfoClear(void);
 void World_NearbyPlayerCollisionTriggersGet(void);
 void Vibration_Play(std::int32_t step);
 std::int32_t Vibration_Update(void);
+extern const unsigned char* g_sdlKeyboardState;
+extern unsigned char* GsOUT_PACKET_P;
 }
 
 namespace {
@@ -266,6 +270,24 @@ void log_script(int param) {
     }
 }
 
+bool shared_world() {
+    const auto keep_running = sh::coop::link().keep_world_running;
+    return keep_running != nullptr && keep_running();
+}
+
+// A shared game's monsters do not wait for a message or a menu of this player (the partners' do not): they update
+// as in play, where they may strike him.
+void npc_update_as_play() {
+    std::int32_t& state = sh::game::session().system.flow.sys_state;
+    const std::int32_t was = state;
+    constexpr std::int32_t kGameplay = static_cast<std::int32_t>(gs::SysState::Gameplay);
+    state = kGameplay;
+    Game_NpcUpdate();
+    if (state == kGameplay) {
+        state = was;
+    }
+}
+
 class GameStateHost final : public gf::StateHost {
 public:
     bool player_alive() const override { return sh::game::player().get(PlayerVar::Health) > 0; }
@@ -354,6 +376,7 @@ public:
     }
 
     bool enemy_alive() const override { return link::hostile_npc_alive(); }
+    bool shared_world() const override { return ::shared_world(); }
 
     void freeze_player() override { link::overlay_freeze_player(); }
     void unfreeze_player() override { link::overlay_unfreeze_player(); }
@@ -391,7 +414,9 @@ void gameplay_input(gf::GameplayInput& in) {
     in.light_available = (sh::game::session().system.environment.current.preset.flags & (1 << 1)) != 0;
     in.state = static_cast<gf::GameState>(static_cast<std::uint8_t>(sh::game::session().system.flow.sys_state));
     in.map_event = static_cast<gf::GameState>(static_cast<std::uint8_t>(gf::map_event_state().sys_state));
-    in.pause_pressed = (pad().clicked & binds().pause) != 0;
+    // A multiplayer game has no pause: the partners' world would run on without this player.
+    const auto keep_running = sh::coop::link().keep_world_running;
+    in.pause_pressed = (pad().clicked & binds().pause) != 0 && (keep_running == nullptr || !keep_running());
     in.attacking = sh::game::player().attacking();
     in.status_pressed = (pad().clicked & binds().item) != 0;
     in.map_pressed = (pad().clicked & binds().map) != 0;
@@ -484,7 +509,13 @@ public:
     bool player_visible() override { return link::player_visible(); }
     void draw_player() override { link::draw_player(); }
     void npc_spawn_pass() override { Game_NpcRoomInitSpawn(true); }
-    void update_npcs() override { Game_NpcUpdate(); }
+    void update_npcs() override {
+        if (shared_world()) {
+            npc_update_as_play();
+        } else {
+            Game_NpcUpdate();
+        }
+    }
     void update_2d_effects() override { link::effects_2d_update(); }
     void close_range_chunks() override { link::close_range_chunks_init(); }
     void sustain_positional_loops() override { link::sustain_positional_loops(); }
@@ -557,3 +588,32 @@ extern "C" void GameState_MapEvent_Update(void) {
     GameStateHost host;
     machine().event_screen_frame(host);
 }
+
+namespace sh::gameflow::game {
+
+void update_world_under_screen() {
+    if (!gs::map_events_loaded()) {
+        return;
+    }
+    // The pad is the screen's: the body gets none of it.
+    sh::game::PadState& pad = sh::game::session().game.pads[0];
+    const sh::game::PadState pressed = pad;
+    pad.held = pad.clicked = pad.released = pad.pulsed = pad.pulsed_menu = 0;
+    pad.sticks = {};
+    pad.sticks_past_dead_zone = {};
+    pad.steer = {};
+    pad.raw.buttons = 0xFFFF;
+    pad.raw.left_x = pad.raw.left_y = pad.raw.right_x = pad.raw.right_y = 128;
+    const unsigned char* keys = g_sdlKeyboardState;
+    g_sdlKeyboardState = nullptr;
+    unsigned char* const packets = GsOUT_PACKET_P;
+
+    sh::game::player().tick();
+    npc_update_as_play();
+
+    GsOUT_PACKET_P = packets;
+    g_sdlKeyboardState = keys;
+    pad = pressed;
+}
+
+}  // namespace sh::gameflow::game

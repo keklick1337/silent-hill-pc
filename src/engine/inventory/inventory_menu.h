@@ -57,6 +57,7 @@ struct MenuState {
     Selection previous = Selection::Items;  // the selection the frame animation started from
     std::int32_t selection_age = 0;         // frames since the selection changed, held at 8
     std::int32_t command = 0;               // highlighted row of a command list
+    std::int32_t give_count = 1;            // how many the Give row hands over (a shared game)
     bool scrolling = false;                 // a held direction keeps scrolling the items
     bool scrolled = false;                  // the items moved since the description was drawn
     std::int32_t selected_slot = 0;
@@ -107,6 +108,10 @@ public:
     virtual void use_item(int slot) = 0;
     // Mod hook (item.use): false and the use command does nothing.
     virtual bool item_use_allowed(int slot) { (void)slot; return true; }
+    // A shared game (features/coop): how many of the item of `slot` may go to a partner now (0: no Give row, 1: a
+    // single item), and handing `count` of them over.
+    virtual int give_max(int slot) { (void)slot; return 0; }
+    virtual void give(int slot, int count) { (void)slot; (void)count; }
 };
 
 // One frame of the menu (the game's Inventory_Logic).

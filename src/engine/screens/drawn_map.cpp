@@ -3372,6 +3372,30 @@ DrawnMapDrawing drawn_map_drawing(const DrawnMapSheet& sheet, const DrawnMapCont
     return out;
 }
 
+std::optional<DrawnMapPose> drawn_map_sheet_pose(const DrawnMapSheet& sheet, const DrawnMapContext& ctx,
+                                                 const DrawnMapPose& pose, std::optional<int> floor) {
+    const DrawnMapGeometry& geo = *ctx.geometry;
+    const int room = geo.room_at(pose.x, pose.z);
+    if (room < 0) {
+        return std::nullopt;
+    }
+    const DrawnMapRoom* r = drawn_map_room(sheet, geo, room);
+    if (r == nullptr || (floor && (*floor < r->floor || *floor > r->floor_top))) {
+        return std::nullopt;
+    }
+    if (ctx.plan != nullptr) {
+        for (const DrawnMapPoint& h : ctx.plan->hidden_rooms) {
+            if (geo.room_at(h.x, h.z) == room) {
+                return std::nullopt;
+            }
+        }
+    }
+    const DrawnMapPlace place = drawn_map_place(*r);
+    const DrawnMapPoint at = place.apply({pose.x, pose.z});
+    const DrawnMapPoint face = place.turn({std::sin(pose.heading), std::cos(pose.heading)});
+    return DrawnMapPose{at.x, at.z, std::atan2(face.x, face.z)};
+}
+
 // ---- The layout tools -------------------------------------------------------------------------------------------
 
 namespace {

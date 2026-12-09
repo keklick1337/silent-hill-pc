@@ -195,6 +195,7 @@ inline constexpr Word kAspects[] = {{"crt", 0}, {"raw", 1}, {"accurate", 1}};
 inline constexpr Word kSoftwareGl[] = {{"auto", 0}, {"force", 1}, {"off", 2}};
 inline constexpr Word kTouchControls[] = {{"auto", 0}, {"0", 0}, {"on", 1}, {"1", 1}, {"off", 2}, {"2", 2}};
 inline constexpr Word kTouchMovement[] = {{"stick", 0}, {"0", 0}, {"dpad", 1}, {"1", 1}};
+inline constexpr Word kCoopVoice[] = {{"off", 0}, {"0", 0}, {"activation", 1}, {"1", 1}, {"push_to_talk", 2}, {"2", 2}};
 inline constexpr Word kUpscaling[] = {{"off", 0},          {"0", 0}, {"tessellation", 1}, {"1", 1},
                                       {"mesh_shaders", 2}, {"2", 2}};
 
@@ -358,6 +359,21 @@ inline constexpr Setting kSettings[] = {
     keys::flag("script_raw_api", &keys::C::scriptRawApi, 0, "scripts also get the raw bridge"),
     keys::flag("modding_tools", &keys::C::moddingTools, 0, "F2 opens the modding tools"),
     keys::flag("check_updates", &keys::C::checkUpdates, 1, "ask GitHub for a newer release at start"),
+    keys::flag("show_multiplayer", &keys::C::showMultiplayer, 1, "the title shows MULTIPLAYER"),
+    keys::text("coop_player_name", &text_field<&keys::C::coopPlayerName>, "", "multiplayer name, empty = Player"),
+    keys::text("coop_master_url", &text_field<&keys::C::coopMasterUrl>, "",
+               "multiplayer master server, empty = the build's, off = none"),
+    keys::text("coop_stun_server", &text_field<&keys::C::coopStunServer>, "", "STUN server host:port, empty = public default, off = none"),
+    keys::whole("coop_port", &keys::C::coopPort, 37017, 1024, 65535, "port a multiplayer host listens on"),
+    keys::flag("coop_relay_only", &keys::C::coopRelayOnly, 0, "multiplayer only through a relay (TURN)"),
+    keys::whole("coop_debug_delay_ms", &keys::C::coopDebugDelayMs, 0, 0, 5000, "test: added multiplayer delay"),
+    keys::whole("coop_debug_jitter_ms", &keys::C::coopDebugJitterMs, 0, 0, 5000, "test: multiplayer jitter"),
+    keys::whole("coop_debug_loss_percent", &keys::C::coopDebugLossPercent, 0, 0, 100, "test: lost unreliable messages"),
+    keys::word("coop_voice", &keys::C::coopVoice, 0, keys::kCoopVoice, 0,
+               "the microphone in a multiplayer game: off, activation (by its level) or push_to_talk"),
+    keys::text("coop_voice_device", &text_field<&keys::C::coopVoiceDevice>, "", "the microphone by name, empty = default"),
+    keys::whole("coop_voice_threshold", &keys::C::coopVoiceThreshold, -42, -70, -10,
+                "voice activation: the level in dBFS that opens the microphone"),
     keys::custom("new_game_difficulty", Hook::NewGameDifficulty, "easy, normal or hard for a started game"),
 
     // Controls and cameras.
@@ -599,6 +615,10 @@ inline constexpr GlobalBind kGlobalBinds[] = {
     {"key_console", &sh::config::Settings::keyConsole, "`"},
     // Unbound: the pause menu has Exit behind a confirmation, and one key back to the title was too easy to hit.
     {"key_exit_game", &sh::config::Settings::keyExitGame, "NONE"},
+    {"key_coop_chat", &sh::config::Settings::keyCoopChat, "T"},
+    {"pad_coop_chat", &sh::config::Settings::padCoopChat, "NONE"},
+    {"key_coop_talk", &sh::config::Settings::keyCoopTalk, "B"},
+    {"pad_coop_talk", &sh::config::Settings::padCoopTalk, "NONE"},
 };
 
 constexpr void put_text(std::span<char> field, std::string_view text) {

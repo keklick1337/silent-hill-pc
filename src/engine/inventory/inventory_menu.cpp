@@ -73,6 +73,7 @@ void update_items(MenuState& state, MenuHost& host, const MenuInput& in)
         } else {
             state.selection_age = 1;
             state.command = 0;
+            state.give_count = 1;
             if (slot.command != static_cast<std::uint8_t>(Command::None)) {
                 state.selection = Selection::ItemCommands;
                 host.sound(MenuSound::Confirm, 64);
@@ -258,8 +259,25 @@ void run_command(MenuState& state, MenuHost& host, int slot)
 void update_commands(MenuState& state, MenuHost& host, const MenuInput& in)
 {
     const int slot = state.selection == Selection::ItemCommands ? state.selected_slot : host.weapon_slot();
-    const int rows = command_rows(host.slot(slot).command);
-    if (in.down_pulsed) {
+    const int own_rows = command_rows(host.slot(slot).command);
+    const int give_max = state.selection == Selection::ItemCommands ? host.give_max(slot) : 0;
+    const int rows = own_rows + (give_max > 0 ? 1 : 0);
+    // The partner walked off while the Give row was lit: the list is a row shorter again.
+    if (state.command >= rows) state.command = std::max(0, rows - 1);
+    const bool on_give = give_max > 0 && state.command == own_rows;
+    if (on_give && give_max > 1 && (in.left_clicked || in.right_pulsed)) {
+        const int count = std::clamp(state.give_count + (in.right_pulsed ? 1 : -1), 1, give_max);
+        if (count != state.give_count) {
+            state.give_count = count;
+            host.sound(MenuSound::Move, 64);
+        }
+    } else if (on_give && in.enter) {
+        host.give(slot, std::clamp(state.give_count, 1, give_max));
+        state.selection_age = 1;
+        state.command = 0;
+        state.selection = Selection::Items;
+        host.sound(MenuSound::Confirm, 64);
+    } else if (in.down_pulsed) {
         if (state.command < rows - 1) {
             state.selection_age = 1;
             state.command++;

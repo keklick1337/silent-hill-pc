@@ -79,7 +79,7 @@ constexpr const char* kSettingKeys[] = {
     "auto_reload", "aim_resume_after_inventory", "fps_fov", "tps_fov", "tps_ots_aim",
     // Interface
     "low_health_glow", "crosshair", "crosshair_style", "crosshair_size", "text_size", "modding_tools",
-    "check_updates",
+    "check_updates", "show_multiplayer",
 };
 
 // Quick weapon switching is not in the settings model: it is a plain flag the combat code reads.

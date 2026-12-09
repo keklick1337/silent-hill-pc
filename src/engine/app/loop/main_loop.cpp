@@ -5,6 +5,8 @@
 // colour and the order-table passes), the boot state machine's host, the game state dispatch by data names and the
 // debug camera chain. The flags the developer tools and the cheats set live here.
 
+#include "features/coop/coop_session.h"
+#include "engine/mods/session_mods.h"
 #include "engine/devtools/free_camera_api.h"
 #include "engine/effects/map_lights.h"
 #include "engine/loader/map_list.h"
@@ -228,7 +230,11 @@ public:
 
 class SessionBootHost final : public gf::BootHost {
 public:
-    bool skip_intros() const override { return sh::config::settings().skipIntros != 0; }
+    bool skip_intros() const override
+    {
+        // The restart into a multiplayer session's mods goes straight back to the lobby: no logos, no movie again.
+        return sh::config::settings().skipIntros != 0 || sh::mods::running_session().has_value();
+    }
     void screen_init() override { sh::app::view::screen_init(); }
     bool audio_streaming() const override { return sh::app::view::audio_streaming(); }
     void audio_call(int task) override { gs::sound_command(task); }
@@ -459,6 +465,8 @@ const FrameHook kFrameHooks[] = {
      }},
     {"game_script", [] { ShScript_OnUpdate(); }},
     {"mod_hooks", [] { sh::hooks::game_frame_tick(); }},
+    // A multiplayer session's network and shared world; returns at once when none is open.
+    {"coop", [] { sh::features::coop::frame(); }},
 
     {"pad_read", [] { sh::loop::pad_read(); }},
     {"replay_pad",
@@ -500,6 +508,8 @@ const FrameHook kFrameHooks[] = {
     {"demo_random_seed", [] { sh::gameflow::demo_player().apply_frame_seed(sh::gameflow::demo_host()); }},
     // Harry's drawn map follows him after the game's update (nothing with the option off).
     {"drawn_map", [] { sh::screens::drawn_map_frame(); }},
+    // A multiplayer session's pause menu, in the game's menu text over the running game; nothing without one.
+    {"coop_screens", [] { sh::features::coop::draw_screens(); }},
 
     {"screen_fade", [] { sh::screens::run_screen_fade(); }},
     {"heal_flash", [] { sh::screens::run_heal_flash(); }},

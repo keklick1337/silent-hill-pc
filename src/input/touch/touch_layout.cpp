@@ -9,8 +9,9 @@
 namespace sh::input::touch {
 namespace {
 
-constexpr std::array<std::string_view, kControlCount> kNames = {
-    "stick", "action", "aim", "attack", "map", "inventory", "pause", "struggle", "camera", "dpad", "run"};
+constexpr std::array<std::string_view, kControlCount> kNames = {"stick",     "action", "aim",      "attack", "map",
+                                                                "inventory", "pause",  "struggle", "camera", "dpad",
+                                                                "run",       "chat",   "talk"};
 
 // Thumbs rest at the lower corners: the stick on the left, the buttons a thumb presses most (attack, aim, action)
 // round the right one, the screens' buttons along the top.
@@ -26,6 +27,8 @@ constexpr std::array<Place, kControlCount> kDefaults = {{
     {0.68f, 0.11f, 0.13f},  // camera
     {0.16f, 0.70f, 0.38f},  // dpad: where the stick's thumb rests, a little in from the edge of a 4:3 tablet
     {0.29f, 0.40f, 0.14f},  // run: above and right of the d-pad, out of reach of a thumb sliding over the arrows
+    {0.18f, 0.11f, 0.13f},  // chat: beside pause, along the top with the screens' buttons
+    {0.94f, 0.36f, 0.15f},  // talk: at the right edge above the thumb's buttons, held while moving with the other
 }};
 
 std::string_view trim(std::string_view s) {
@@ -93,7 +96,7 @@ void append_number(std::string& out, float v) {
 
 std::string format_layout(const Layout& layout) {
     std::string out;
-    for (int i = 0; i < kControlCount; ++i) {
+    for (int i = 0; i < kLayoutControlCount; ++i) {
         const Place& p = layout.places[static_cast<std::size_t>(i)];
         if (i != 0) out += ';';
         out += kNames[static_cast<std::size_t>(i)];

@@ -19,8 +19,26 @@ namespace sh::input::touch {
 
 // Struggle shows only while the game asks for it (engine/input/touch_prompts.h); Camera is the View action. With
 // `touch_movement = dpad` the d-pad and its run toggle stand in for the stick.
-enum class Control : int { Stick, Action, Aim, Attack, Map, Inventory, Pause, Struggle, Camera, Dpad, Run, Count };
+// Chat and Talk show only in a multiplayer session (engine/coop/comms_link.h); they keep their places, outside the
+// layout the player arranges, so `touch_layout` still fits its line.
+enum class Control : int {
+    Stick,
+    Action,
+    Aim,
+    Attack,
+    Map,
+    Inventory,
+    Pause,
+    Struggle,
+    Camera,
+    Dpad,
+    Run,
+    Chat,
+    Talk,
+    Count
+};
 inline constexpr int kControlCount = static_cast<int>(Control::Count);
+inline constexpr int kLayoutControlCount = static_cast<int>(Control::Chat);  // the controls `touch_layout` places
 
 constexpr std::uint32_t bit(Control c) { return 1u << static_cast<int>(c); }
 

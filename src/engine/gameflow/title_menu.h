@@ -21,7 +21,7 @@
 
 namespace sh::gameflow {
 
-enum class TitleEntryKind : std::uint8_t { Load, Continue, NewGame, Options, Exit };
+enum class TitleEntryKind : std::uint8_t { Load, Continue, NewGame, Options, Exit, Menu };
 
 struct TitleEntry {
     TitleEntryKind kind = TitleEntryKind::Options;
@@ -30,6 +30,8 @@ struct TitleEntry {
     std::string sound;          // sound played when the entry is picked
     std::string next;           // game state the hand-off goes to ("" = the entry never hands off)
     std::string next_alt;       // continue: the state when an autosave exists; new game: when the movie is skipped
+    std::string menu;           // kind menu: the id of the Lua menu it opens over the title (gamedata/menus)
+    std::string shown_if;       // a setting (config.cfg key) that must be on for the entry to be listed; "" always
 };
 
 struct TitleLayout {
@@ -137,6 +139,13 @@ public:
     virtual void continue_game() = 0;            // the autosave or the newest save, then the map load
     virtual void load_save_screen() = 0;
     virtual void load_options_screen() = 0;
+    // A Lua menu over the title (an entry of kind menu); false when there is no such menu.
+    virtual bool open_menu(const std::string& /*id*/) { return false; }
+    virtual bool menu_open() const { return false; }
+    // Whether the setting `key` (TitleEntry::shown_if) is on; an unknown key counts as on.
+    virtual bool setting_on(const std::string& /*key*/) const { return true; }
+    // A multiplayer lobby is open: the title neither idles into the intro movie nor starts a demo.
+    virtual bool session_open() const { return false; }
     virtual int difficulty_count() const = 0;
     virtual const char* difficulty_label(int index) const = 0;
     virtual int difficulty_default() const = 0;

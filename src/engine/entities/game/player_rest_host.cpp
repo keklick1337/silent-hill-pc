@@ -10,6 +10,7 @@
 #include <iterator>
 #include <string_view>
 
+#include "engine/coop/coop_link.h"
 #include "engine/chara/behavior_host.h"
 #include "engine/config/gameplay_config.h"
 #include "engine/entities/character_record.h"
@@ -132,6 +133,8 @@ int call(std::string_view fn, const Args& a, long long* out, char* err, int errC
         return 0;
     }
     if (fn == "harry_game_over") {
+        // In a multiplayer game a dead player is out until a partner revives him; the game is over when all are.
+        if (const auto died = sh::coop::link().player_died; died != nullptr && died()) return 0;
         s().set_sys_state_next(sh::game::sys_state::kGameOver);
         sh::hooks::game_player_death();
         return 0;

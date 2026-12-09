@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// A multiplayer session's voice chat, text chat and pause menu (docs/coop/api.md, "Voice, chat and the pause
+// menu"). The Session (coop_session.h) attaches them while the game is played; outside a session nothing of them
+// runs: no microphone, no sound of their own, no keys taken.
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "engine/console/registry.h"
+#include "render/overlay/overlay.h"
+
+namespace sh::features::coop {
+
+// At start: the Options rows of the voice settings (setting.coop_voice, ...). Nothing runs.
+void install_comms();
+void register_comms_commands(sh::console::Registry& registry);
+
+// The partner of player index `player` is heard now (his name marker shows a speaker).
+bool voice_talking(int player);
+// This game's microphone goes out now (the icon of the local player).
+bool voice_transmitting();
+// The speaker mark of a talking player, `size` high with its top left at x, y (overlay picture space).
+void voice_mark(float x, float y, float size, const sh::overlay::Color& color);
+
+// The voice (coop_voice.cpp).
+void voice_attach();
+void voice_detach();
+void voice_frame(std::uint64_t now_ms);
+void voice_receive(int speaker, std::uint16_t sequence, bool last, std::vector<std::uint8_t> opus);
+void voice_forget(int speaker);
+std::string voice_describe();
+// coop_voice_test: a tone in place of the microphone for `seconds` (a run without a microphone hears it too).
+void voice_test(double seconds);
+// Each partner's volume here (percent) and whether he is muted, kept by his name for the next sessions.
+struct PartnerVoice {
+    int volume = 100;
+    bool muted = false;
+};
+PartnerVoice partner_voice(const std::string& name);
+void set_partner_voice(const std::string& name, const PartnerVoice& v);
+
+// The chat (coop_chat.cpp).
+void chat_attach();
+void chat_detach();
+void chat_frame(std::uint64_t now_ms);
+void chat_show(int player, const std::string& text);
+void chat_draw();
+bool chat_typing();
+// The frame's input step while the line is open: true keeps the pad from the game.
+bool chat_take_input();
+
+// The pause menu (coop_pause.cpp).
+void pause_attach();
+void pause_detach();
+bool pause_open();
+// coop_pause: opens it as the pause button does.
+void pause_open_menu();
+bool pause_take_input();
+void pause_draw();
+
+}  // namespace sh::features::coop

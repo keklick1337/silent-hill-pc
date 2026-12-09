@@ -8,6 +8,7 @@
 #include <string>
 
 #include "engine/audio/sound_api.h"
+#include "engine/coop/coop_link.h"
 #include "engine/game_state/game_state.h"
 #include "engine/log/sh_log.h"
 #include "engine/menu/menu_model.h"
@@ -277,6 +278,10 @@ extern "C" void Pc_DebugMenu_Request(void) {
         return;
     }
     if (!s_pending_id.empty()) return;
+    if (const auto blocked = sh::coop::link().cheats_blocked; blocked != nullptr && blocked()) {
+        SH_ECHO("%s", sh::i18n::ui_text("ui.coop.cheats_off"));
+        return;
+    }
     Pc_DebugMenu_OpenById("debug");
 }
 

@@ -93,6 +93,8 @@ struct Facts {
     bool dpad = false;           // `touch_movement = dpad`: the d-pad and the run toggle instead of the stick
     bool look_drag = false;      // an alternate camera, turned by a drag: no View (camera) button
     std::uint32_t prompted = 0;  // bits of Control the game asks for (engine/input/touch_prompts.h)
+    bool chat = false;           // a multiplayer session: the chat button
+    bool talk = false;           // its microphone on push to talk: the talk button
 };
 
 // The controls of the frame and how strongly each one shows (0..1). Controls come back a moment after gameplay

@@ -68,7 +68,7 @@ Result<InventoryScreenData> load_screen_data(const std::filesystem::path& gameda
                                              const std::filesystem::path& mods_dir, std::string* source = nullptr);
 
 CommandColumn layout_command_column(const InventoryScreenData& data, std::uint8_t command, bool on_off_hidden,
-                                    bool active, int row);
+                                    bool active, int row, bool give = false);
 std::array<GradientTriangle, 4> scroll_arrows(const InventoryScreenData& data, std::int32_t frame);
 
 }  // namespace sh::inventory

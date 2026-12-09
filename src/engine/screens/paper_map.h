@@ -120,6 +120,14 @@ struct PaperMapPlayer {
     std::int16_t heading = 0;   // Q12 turns
     std::string_view map;       // current map name ("map0_s00")
 };
+// Another player of a shared game (features/coop) as the map screen shows him: where he stands, and the turn of his
+// arrow's hue in degrees (0: the game's own arrow).
+struct PaperMapPartner {
+    std::int32_t x = 0, z = 0;
+    std::int16_t heading = 0;
+    std::string map;
+    float hue = 0.0f;
+};
 // The player's point on page `page` (map cells from the page's centre) and the heading the arrow shows; nullopt when
 // the page does not place him there.
 struct PaperMapPoint {
@@ -138,6 +146,9 @@ struct PaperMapArrow {
 };
 PaperMapArrow paper_map_arrow(const MapPlayerArrow& style, const PaperMapPoint& point, const PaperMapView& view,
                               std::int32_t sin, std::int32_t cos);
+// The arrow's style with every colour's hue turned by `degrees` (lightness and saturation kept): the same arrow in
+// another colour. 0 gives the style back as it is.
+MapPlayerArrow paper_map_hued_arrow(const MapPlayerArrow& style, float degrees);
 // The heading folded to -2047..2048 (the angle whose sine and cosine the arrow takes).
 std::int16_t paper_map_fold_heading(std::int32_t heading);
 
@@ -235,6 +246,13 @@ public:
     // such a floor; drawn_sheet_turn shows it.
     virtual bool drawn_sheet_has_floor(int /*step*/) { return false; }
     virtual void drawn_sheet_turn(int /*step*/) {}
+
+    // A shared game: the turn of the hue of the player's own arrow (0: the game's own colours), the other players,
+    // where one of them stands on the drawn sheet, and their arrows on it this frame (under the player's).
+    virtual float player_hue() { return 0.0f; }
+    virtual std::vector<PaperMapPartner> partners() { return {}; }
+    virtual std::optional<PaperMapPoint> drawn_sheet_point(const PaperMapPartner& /*partner*/) { return std::nullopt; }
+    virtual void draw_drawn_sheet_partners(const std::vector<PaperMapArrow>& /*arrows*/) {}
 
     // Touch. A window pixel (the touch layer's: SDL_GetWindowSizeInPixels) in the screen's draw coordinates: x from
     // the centre of the 320-wide frame, y in the interlaced lines from the centre (the page spans -240..240). False

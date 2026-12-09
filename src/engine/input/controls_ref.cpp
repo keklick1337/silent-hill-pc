@@ -58,6 +58,8 @@ Category category_of(Action action) {
             return Category::Menu;
         case Action::QuickSave:
         case Action::QuickLoad:
+        case Action::CoopChat:
+        case Action::CoopTalk:
             return Category::System;
         case Action::DebugMenu:
             return Category::Debug;

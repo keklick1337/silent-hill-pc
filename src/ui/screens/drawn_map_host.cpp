@@ -370,6 +370,7 @@ struct Screen {
     bool placed = false;
     PaperMapSheetPlace place;
     std::optional<PaperMapArrow> arrow;
+    std::vector<PaperMapArrow> partner_arrows;
     std::array<float, 4> screen{-160.0f, 160.0f, -240.0f, 240.0f};  // left, right, top, bottom draw coordinates
 };
 Screen g_screen;
@@ -696,6 +697,7 @@ void drawn_map_close() {
     }
     g_screen.open = false;
     g_screen.placed = false;
+    g_screen.partner_arrows.clear();
     ov::TextureStore& textures = ov::overlay().textures();
     if (g_screen.strokes != 0) {
         textures.destroy(g_screen.strokes);
@@ -717,6 +719,28 @@ std::optional<PaperMapPoint> drawn_map_sheet_player() {
     p.heading = static_cast<std::int16_t>(std::lround(g_screen.drawing.harry_angle / kTwoPi * kQ12));
     return p;
 }
+
+std::optional<PaperMapPoint> drawn_map_sheet_point(std::int32_t x, std::int32_t z, std::int16_t heading) {
+    MapData* data = ready_map();
+    if (!g_screen.open || data == nullptr) {
+        return std::nullopt;
+    }
+    const DrawnMapPose world{static_cast<float>(x) / kQ12, static_cast<float>(z) / kQ12,
+                             static_cast<float>(heading) / kQ12 * kTwoPi};
+    const std::optional<DrawnMapPose> on = drawn_map_sheet_pose(
+        drawn_map_sheet(sh::game::save_record().drawn_maps, data->plan.sheet), context(*data), world, g_screen.floor);
+    if (!on) {
+        return std::nullopt;
+    }
+    const DrawnMapPoint t = g_screen.page.to_pixel({on->x, on->z});
+    PaperMapPoint p;
+    p.x = static_cast<std::int16_t>(std::lround(t.x) - kSheetW / 2);
+    p.z = static_cast<std::int16_t>(std::lround(t.z) - kSheetH / 2);
+    p.heading = static_cast<std::int16_t>(std::lround(on->heading / kTwoPi * kQ12));
+    return p;
+}
+
+void drawn_map_place_partners(std::vector<PaperMapArrow> arrows) { g_screen.partner_arrows = std::move(arrows); }
 
 void drawn_map_place(const PaperMapSheetPlace& place, const std::optional<PaperMapArrow>& arrow,
                      const std::array<float, 4>& screen) {
@@ -821,9 +845,9 @@ void draw_drawn_map() {
         text.draw(g_screen.floor_name, style.floor_label_size * k, tx(u), ty(v), ink, sh::hud::TextAlign::Left);
     }
 
-    // The map screen's own player arrow: its gouraud triangle and the closed line around it.
-    if (g_screen.arrow) {
-        const PaperMapArrow& a = *g_screen.arrow;
+    // The arrows: the other players' first, the player's own over them; a gouraud triangle and the closed line
+    // around it each.
+    const auto draw_arrow = [&](const PaperMapArrow& a) {
         const auto vertex = [&](const draw2d::Point& at, const draw2d::Rgb& c) {
             ov::Vertex v;
             v.x = to_x(at.x);
@@ -843,6 +867,12 @@ void draw_drawn_map() {
             overlay.line(ov::Space::Picture, to_x(a.outline.xy[i].x), to_y(a.outline.xy[i].y),
                          to_x(a.outline.xy[i + 1].x), to_y(a.outline.xy[i + 1].y), std::max(1.0f, sx), outline);
         }
+    };
+    for (const PaperMapArrow& a : g_screen.partner_arrows) {
+        draw_arrow(a);
+    }
+    if (g_screen.arrow) {
+        draw_arrow(*g_screen.arrow);
     }
 }
 

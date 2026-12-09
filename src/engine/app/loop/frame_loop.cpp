@@ -19,6 +19,7 @@
 #include "audio/voice/voice_line_player.h"
 #include "engine/app/pc_paths.h"
 #include "engine/config/pc_config.h"
+#include "engine/coop/comms_link.h"
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/session.h"
 #include "engine/app/gameflow/demo_host.h"
@@ -558,6 +559,26 @@ void input_gate_after_pad() {
         PadState s = state_of(c);
         InputGate::free_camera_take(s);
         write_back(c, s);
+    }
+    // A multiplayer session's pause menu or chat line: the world runs on, the player stands still. The buttons held
+    // under it were cleared, so the pad took them all as new presses: they are not, neither for what is open nor for
+    // the game on the frame it closed.
+    static bool s_coop_took = false;
+    static std::uint32_t s_coop_held = 0;
+    if (const auto take = sh::coop::comms().take_input; take != nullptr || s_coop_took) {
+        if (s_coop_took) {
+            c.clicked = c.held & ~s_coop_held;
+            c.pulsed &= c.clicked;
+            c.pulsed_menu &= c.clicked;
+        }
+        const std::uint32_t held = c.held;
+        s_coop_took = take != nullptr && take();
+        if (s_coop_took) {
+            s_coop_held = held;
+            PadState s = state_of(c);
+            InputGate::console_take(s, true, false, true, kButtonStart);
+            write_back(c, s);
+        }
     }
     if (g_consoleTyping || g_consoleHoldsInput) {
         const unsigned char* ks = g_sdlKeyboardState;

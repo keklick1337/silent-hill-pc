@@ -120,6 +120,8 @@ public:
     // ReadMessage.
     // A scene lets the world run under messages.
     virtual bool scene_keeps_world_running() const { return sh::game::session().sys_flag(sh::game::sys_flag::kSceneLock); }
+    // A shared game (multiplayer): the partners' worlds go on, so no message stops this one either.
+    virtual bool shared_world() const { return false; }
     virtual bool enemy_alive() const = 0;
     virtual void freeze_player() = 0;
     virtual void unfreeze_player() = 0;

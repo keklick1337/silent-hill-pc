@@ -171,6 +171,8 @@ sh::screens::PadLabels pad_labels(sh::input::GlyphSet set) {
 }
 std::string s_load_file;  // a save file the next load screen loads at once (a state dump's); empty: none
 int s_quick_load_slot = -1;  // the quick slot the next load screen loads at once; -1: the list
+bool s_pick_mode = false;    // the list picks a save for a multiplayer room instead of loading it
+int s_picked = -1;           // the save it picked (0: cancelled), -1 until the list is left
 
 // One tick of the screen; the state's step 0 marks the first tick.
 void run_screen(int kind) {
@@ -367,6 +369,27 @@ const char* PcSaveGame_TakeLoadFile(void) {
     taken = std::move(s_load_file);
     s_load_file.clear();
     return taken.c_str();
+}
+
+void PcSaveGame_OpenPick(void) {
+    s_pick_mode = true;
+    s_picked = -1;
+    gs::open_load_screen();
+}
+
+int PcSaveGame_PickMode(void) { return s_pick_mode ? 1 : 0; }
+
+void PcSaveGame_Picked(int number) {
+    s_picked = number;
+    s_pick_mode = false;
+}
+
+int PcSaveGame_TakePicked(void) {
+    // Still open: nothing to take yet.
+    if (s_pick_mode || session().game.game_state != state(GameState::MainMenu)) return -1;
+    const int picked = s_picked;
+    s_picked = -1;
+    return picked;
 }
 
 int PcSaveGame_TakeQuickLoadSlot(void) {

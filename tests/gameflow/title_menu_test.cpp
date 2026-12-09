@@ -56,6 +56,12 @@ public:
     void play_sound(std::string_view n) override { log.push_back("sound " + std::string(n)); }
     void fade_in() override { log.push_back("fade in"); }
     void fade_out() override { log.push_back("fade out"); }
+    bool menu_is_open = false;
+    bool open_menu(const std::string& id) override {
+        log.push_back("menu " + id);
+        return true;
+    }
+    bool menu_open() const override { return menu_is_open; }
     void fade_reset() override { log.push_back("fade reset"); }
     bool fade_finished() override { return fade_done; }
     void continue_game() override { log.push_back("continue"); }
@@ -142,13 +148,14 @@ bool has(const std::vector<std::string>& log, const std::string& s) {
     return false;
 }
 
-constexpr int kLoad = 0, kContinue = 1, kStart = 2, kOption = 3, kExit = 4;
+constexpr int kLoad = 0, kContinue = 1, kStart = 2, kMultiplayer = 3, kOption = 4, kExit = 5;
 
 }  // namespace
 
 SH_TEST(title_menu_data_parses) {
     const gf::TitleMenuData d = data();
-    SH_CHECK(d.entries.size() == 5);
+    SH_CHECK(d.entries.size() == 6);
+    SH_CHECK(d.entries[kMultiplayer].kind == gf::TitleEntryKind::Menu && d.entries[kMultiplayer].menu == "multiplayer");
     SH_CHECK(d.find(gf::TitleEntryKind::Exit) == kExit);
     SH_CHECK(d.entries[kContinue].next == "AutoLoadSavegame" && d.entries[kContinue].next_alt == "MainLoadScreen");
     SH_CHECK(d.idle_frames == 1740 && d.intro_every == 3 && d.idle_state == "MovieIntro");
@@ -164,10 +171,12 @@ SH_TEST(title_menu_first_frame_opens_and_shows_fixed_entries) {
     SH_CHECK(h.log.front() == "open");
     SH_CHECK(h.step == 1);
     SH_CHECK(t.state() == gf::TitleMenu::State::Main);
-    SH_CHECK(t.visible() == ((1u << kStart) | (1u << kOption) | (1u << kExit)));
+    SH_CHECK(t.visible() == ((1u << kStart) | (1u << kMultiplayer) | (1u << kOption) | (1u << kExit)));
     SH_CHECK(t.selected() == kStart);
-    // Three rows, bottom-aligned: START at 224, OPTION at 244, EXIT at 264, retail centres for START and OPTION.
-    SH_CHECK(has(h.log, "pos 126 224") && has(h.log, "pos 119 244") && has(h.log, "pos " + std::to_string(158 - 25) + " 264"));
+    // Four rows, bottom-aligned: START at 204, MULTIPLAYER at 224, OPTION at 244, EXIT at 264, retail centres for
+    // START and OPTION.
+    SH_CHECK(has(h.log, "pos 126 204") && has(h.log, "pos 119 244") &&
+             has(h.log, "pos " + std::to_string(158 - 25) + " 264"));
     SH_CHECK(has(h.log, "text [") && has(h.log, "text START"));
 }
 
@@ -177,7 +186,7 @@ SH_TEST(title_menu_save_shows_load_and_moves_to_continue) {
     t.frame(h);
     h.saves = 2;
     t.frame(h);
-    SH_CHECK(t.visible() == 0x1Fu);
+    SH_CHECK(t.visible() == 0x3Fu);
     SH_CHECK(t.selected() == kContinue);
     // The card removed: continue stays (the autosave is gone too) only if shown; the cursor walks down.
     h.saves = 0;
@@ -198,7 +207,7 @@ SH_TEST(title_menu_newer_saves_show_load_without_continue) {
     SH_CHECK(t.selected() != kContinue);
     h.loadable = 1;
     t.frame(h);
-    SH_CHECK(t.visible() == 0x1Fu);
+    SH_CHECK(t.visible() == 0x3Fu);
 }
 
 SH_TEST(title_menu_selection_wraps_over_hidden_entries) {
@@ -214,7 +223,26 @@ SH_TEST(title_menu_selection_wraps_over_hidden_entries) {
     SH_CHECK(t.selected() == kStart);
     h.tap(&gf::TitlePad::down);
     t.frame(h);
-    SH_CHECK(t.selected() == kOption);
+    SH_CHECK(t.selected() == kMultiplayer);
+}
+
+// MULTIPLAYER opens its Lua menu over the title: nothing fades, the title stays and waits while the menu is open.
+SH_TEST(title_menu_menu_entry_opens_its_menu) {
+    gf::TitleMenu t = menu();
+    Host h;
+    t.frame(h);
+    h.tap(&gf::TitlePad::down);
+    t.frame(h);
+    SH_CHECK(t.selected() == kMultiplayer);
+    h.tap(&gf::TitlePad::enter);
+    t.frame(h);
+    SH_CHECK(has(h.log, "menu multiplayer"));
+    SH_CHECK(t.state() == gf::TitleMenu::State::Main);
+    SH_CHECK(!has(h.log, "fade out"));
+    h.menu_is_open = true;
+    h.tap(&gf::TitlePad::down);
+    t.frame(h);
+    SH_CHECK(t.selected() == kMultiplayer);  // the menu has the input
 }
 
 SH_TEST(title_menu_exit_asks_and_no_returns) {

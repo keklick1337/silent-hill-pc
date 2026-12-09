@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iterator>
+#include <string>
+#include <string_view>
 
 #include "engine/camera/camera_config.h"
 #include "engine/camera/camera_driver.h"
@@ -15,6 +17,7 @@
 #include "engine/math/precise_capture.h"
 #include "engine/world/world_atmosphere.h"
 #include "render/frame/frame.h"
+#include "render/game_view.h"
 #include "render/gpu/render_state.h"
 #include "render/precision/pc_smooth_xform.h"
 #include "render/skinning/gltf_chara.h"
@@ -145,4 +148,17 @@ extern "C" void WorldGfx_CharaModelDraw(std::int32_t chara, void* bones, std::in
         sh::world::frame_light_set(a.light_mode, a.ambient, a.light_level_max, tint.r << 5, tint.g << 5,
                                    tint.b << 5, a.screen_brightness);
     }
+}
+
+// A multiplayer partner (features/coop): his own bone frames on the player's skeleton, drawn with the model of the
+// character he plays. No held item, no flashlight beam and no smoothing of the root, which belong to the local player.
+extern "C" void WorldGfx_PartnerDraw(void* bones, const char* glb, std::int32_t shift) {
+    const void* skeleton = sh::world_scene::source::chara_skeleton(kPlayerChara);
+    if (skeleton == nullptr || bones == nullptr) return;
+    // Model keys are relative to gamedata/models, as CharaModels::model_glb gives them.
+    std::string_view key(glb != nullptr ? glb : "");
+    if (key.starts_with("models/")) key.remove_prefix(7);
+    sh::render::set_skeleton_model_override(std::string(key).c_str());
+    Pc_GltfChara_Draw(skeleton, bones, nullptr, shift, 0);
+    sh::render::set_skeleton_model_override(nullptr);
 }

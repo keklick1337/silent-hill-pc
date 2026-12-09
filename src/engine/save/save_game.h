@@ -10,6 +10,7 @@
 // from_live_* / to_live_* convert them to and from SaveGame field by field. The console's byte form of the same
 // records (the GAME and OPTS chunks of format 1 files, the PS1 memory cards) is read through console_records.h.
 
+#include "engine/coop/coop_link.h"
 #include "engine/game_state/progress_record.h"
 #include "engine/game_state/settings_record.h"
 #include "formats/common/status.h"
@@ -152,6 +153,9 @@ struct SaveGame {
     // The maps Harry drew himself (config `drawn_map`), by sheet name; written only when there are any.
     std::vector<game::DrawnMapSheet> drawn_maps;
     std::string drawn_maps_dropped;  // a read save: why its drawn maps were damaged and left out (empty: they were not)
+
+    // The host's save of a shared game: every other player by name, his character and inventory; written only then.
+    std::vector<coop::SavedPartner> partners;
 
     bool operator==(const SaveGame&) const = default;
 };

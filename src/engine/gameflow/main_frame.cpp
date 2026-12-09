@@ -61,14 +61,14 @@ MainFrameRules MainFrameRules::builtin() {
                                                 "geometry_init", "item_screen_init", "audio_init",
                                                 "vsync_callback", "warning_screen", "replay_init"};
     h[static_cast<int>(FrameStage::Top)] = {"debug_menu_init", "debug_overlay", "console_command_file",
-                                            "game_script", "mod_hooks"};
+                                            "game_script", "mod_hooks", "coop"};
     h[static_cast<int>(FrameStage::Input)] = {"pad_read", "replay_pad", "demo_pad", "pad_build",
                                               "frame_cheats", "input_gate_after_pad",
                                               "quick_save_load", "control_style", "extra_actions", "rear_look",
                                               "dpad_movement_gate", "mouse_cursor", "console_fmv",
                                               "console_gpu_bench", "texture_upscale"};
-    h[static_cast<int>(FrameStage::AfterUpdate)] = {"packet_arena_check", "shadow_gate",      "freeze_frame",
-                                                    "demo_update",        "demo_random_seed", "drawn_map"};
+    h[static_cast<int>(FrameStage::AfterUpdate)] = {"packet_arena_check", "shadow_gate", "freeze_frame", "demo_update",
+                                                    "demo_random_seed",   "drawn_map",   "coop_screens"};
     h[static_cast<int>(FrameStage::Late)] = {"screen_fade", "heal_flash", "low_health_glow",
                                              "log_flush", "audio_tasks", "audio_tasks_drain", "xa_player",
                                              "message_voice", "fog_floor_frame_end", "fps_counter_preload",

@@ -4,6 +4,7 @@
 #include "input/camera_style.h"
 
 #include "engine/config/pc_config.h"
+#include "engine/coop/comms_link.h"
 #include "engine/debug/console_host.h"
 #include "engine/devtools/tool_mode.h"
 #include "engine/game_state/game_state.h"
@@ -33,6 +34,7 @@ namespace gs = sh::game_state;
 std::span<const bool> keyboard() {
     int count = 0;
     const bool* keys = SDL_GetKeyboardState(&count);
+    if (sh::input::keyboard_taken()) return {};
     return keys != nullptr ? std::span<const bool>(keys, static_cast<std::size_t>(count)) : std::span<const bool>();
 }
 
@@ -46,7 +48,7 @@ int pad_bind(const char* name) {
 
 bool free_movement() {
     return gs::game_state() == gs::GameState::InGame && gs::sys_state() == gs::SysState::Gameplay &&
-           ShConsole_IsOpen() == 0 && g_PcDebugMenuActive == 0;
+           ShConsole_IsOpen() == 0 && g_PcDebugMenuActive == 0 && !sh::coop::comms().holds_screen;
 }
 
 }  // namespace

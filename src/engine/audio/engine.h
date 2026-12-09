@@ -17,6 +17,7 @@
 #include "engine/audio/voice_stream.h"
 #include "formats/common/status.h"
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -136,6 +137,11 @@ public:
     // Interleaved stereo 16-bit frames at 44.1 kHz.
     void render(std::int16_t* out, std::uint32_t frames);
 
+    // Sound from outside the game added over each rendered block (a multiplayer session's voice chat): called on
+    // the device's thread with the block, interleaved stereo at 44.1 kHz. Null outside a session.
+    using ExtraMix = void (*)(std::int16_t* out, std::uint32_t frames);
+    void set_extra_mix(ExtraMix mix) { extra_mix_.store(mix, std::memory_order_release); }
+
 private:
     Result<std::shared_ptr<const SoundBank>> bank_by_name(std::string_view name);
     Result<std::vector<VoiceTrackStream>*> track_by_name(std::string_view track);
@@ -185,6 +191,7 @@ private:
     int timer_slow_ = 0;
     std::vector<std::int16_t> fx_scratch_, fx_side_;
     std::vector<std::int32_t> left_, right_;
+    std::atomic<ExtraMix> extra_mix_{nullptr};
 };
 
 // The engine of the running game.

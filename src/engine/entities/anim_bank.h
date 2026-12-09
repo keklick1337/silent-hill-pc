@@ -95,6 +95,8 @@ public:
     // moves and which keep a rest offset (the drawer of a model with its own proportions reads it). nullptr when
     // the bank never posed that array.
     std::shared_ptr<const AnimationSet> posed_by(const void* bones) const;
+    // `bones` stand for `like` (a multiplayer partner's copy of the player's pose): the same file posed them.
+    void posed_like(const void* bones, const void* like);
 
 private:
     struct Resident {

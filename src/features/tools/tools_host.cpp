@@ -32,8 +32,10 @@
 #include "engine/devtools/tool_mode.h"
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/session.h"
+#include "engine/coop/coop_link.h"
 #include "engine/log/sh_log.h"
 #include "engine/mods/stories.h"
+#include "i18n/localization.h"
 #include "i18n/text_bridge.h"
 #include "engine/platform/window.h"
 #include "render/gpu/frame_driver.h"
@@ -354,6 +356,10 @@ void apply_viewer() {
 
 void enter_editor() {
     if (tool_mode_active()) return;
+    if (const auto blocked = sh::coop::link().cheats_blocked; blocked != nullptr && blocked()) {
+        SH_ECHO("%s", sh::i18n::ui_text("ui.coop.cheats_off"));
+        return;
+    }
     if (!tools_enabled()) {
         SH_ECHO("[EDITOR] off: Options > Interface > Modding Tools (F2), or modding_tools = 1 in config.cfg");
         return;

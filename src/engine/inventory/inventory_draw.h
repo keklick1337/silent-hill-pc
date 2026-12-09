@@ -27,7 +27,8 @@ struct Point {
 };
 
 // The words of the command column (the game supplies the text).
-enum class CommandLabel : std::uint8_t { Use, Equip, Unequip, Reload, Detail, On, Off, Look };
+// Give: the row a shared game adds (features/coop), the last of the list.
+enum class CommandLabel : std::uint8_t { Use, Equip, Unequip, Reload, Detail, On, Off, Look, Give };
 
 struct LabelDraw {
     Point at;
@@ -49,13 +50,13 @@ struct GradientTriangle {
 struct CommandColumn {
     bool active = false;  // a command list is open: white text and the highlight bar
     int label_count = 0;
-    std::array<LabelDraw, 2> labels{};
+    std::array<LabelDraw, 3> labels{};
     std::array<GradientQuad, 2> bar{};  // upper and lower half of the highlight, when active
 };
 
 // `command`: the slot's command; `on_off_hidden`: an On/Off item that cannot be switched now
-// shows no words; `row`: the highlighted row.
-CommandColumn layout_command_column(std::uint8_t command, bool on_off_hidden, bool active, int row);
+// shows no words; `row`: the highlighted row; `give`: a Give row below the command's own rows.
+CommandColumn layout_command_column(std::uint8_t command, bool on_off_hidden, bool active, int row, bool give = false);
 
 // The two double arrows beside the item carousel; `frame`: the game's frame counter.
 std::array<GradientTriangle, 4> scroll_arrows(std::int32_t frame);

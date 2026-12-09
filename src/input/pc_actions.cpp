@@ -296,6 +296,8 @@ void PcActions_SetScheme(int scheme) { s_scheme = scheme != 0 ? 1 : 0; }
 
 void PcActions_SetTouchActions(unsigned int held) { s_touchActions = held; }
 
+unsigned int PcActions_TouchActions(void) { return s_touchActions; }
+
 void PcActions_SetSuspended(int devices) { s_suspended = devices; }
 
 unsigned short PcActions_PadWord(void) {
@@ -324,7 +326,7 @@ unsigned short PcActions_PadWord(void) {
                 kb |= ks[src.scancode] != 0;
             }
         }
-        if (s_suspended & 1) kb = false;
+        if ((s_suspended & 1) || sh::input::keyboard_taken()) kb = false;
         if (s_suspended & 2) mouse = false;
         const bool touch = (s_touchActions >> i) & 1u;
         if (touch && !s_touchHeld[i]) {

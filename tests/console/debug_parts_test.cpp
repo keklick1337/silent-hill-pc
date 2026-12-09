@@ -65,7 +65,22 @@ SH_TEST(debug_toast_keeps_the_newest_lines) {
     SH_CHECK(toast.lines().size() == ToastQueue::kMaxLines);
     SH_CHECK(toast.lines().front() == "line2" && toast.lines().back() == "line5");
     toast.push(std::string(200, 'x'), 110);
-    SH_CHECK(toast.lines().back().size() == ToastQueue::kColumns - 1);
+    SH_CHECK(toast.lines().back().size() == 200 - 3 * (ToastQueue::kColumns - 1));
+}
+
+SH_TEST(debug_toast_wraps_a_long_line_at_spaces) {
+    ToastQueue toast;
+    std::string line;
+    for (int i = 0; i < 20; ++i) line += "word" + std::to_string(i) + " ";
+    toast.push(line, 100);
+    SH_CHECK(toast.lines().size() == 3);
+    std::string joined;
+    for (const std::string& l : toast.lines()) {
+        SH_CHECK(l.size() <= ToastQueue::kColumns - 1);
+        SH_CHECK(!l.empty() && l.front() != ' ' && l.back() != ' ');
+        joined += l + " ";
+    }
+    SH_CHECK(joined == line);
 }
 
 SH_TEST(debug_toast_fades_in_holds_and_fades_out) {

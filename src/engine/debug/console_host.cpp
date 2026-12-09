@@ -382,7 +382,7 @@ void ConsoleHost_Update(void) {
                         : SDL_GetScancodeFromName(sh::config::settings().keyConsole);
         toggle_resolved = true;
     }
-    const bool toggle = toggle_sc != SDL_SCANCODE_UNKNOWN && ks[toggle_sc];
+    const bool toggle = toggle_sc != SDL_SCANCODE_UNKNOWN && ks[toggle_sc] && !sh::input::keyboard_taken();
     if ((sh::config::settings().consoleEnabled || g_devControlsAllowed) && toggle && !h.prev_toggle) {
         h.open = !h.open;
         h.apply_until = 0;

@@ -43,6 +43,7 @@
 #include "engine/app/game_view.h"
 #include "engine/app/gameflow/game_flow.h"
 #include "engine/app/loader/game_files.h"
+#include "engine/coop/coop_link.h"
 #include "engine/loader/queue/disc_files.h"
 #include "render/gpu/render_state.h"
 
@@ -349,7 +350,9 @@ void draw_player() {
     }
     ent::CharacterRecord& harry = player_chara();
     sh::input::pick_character_drawn(&harry, -1);
-    WorldGfx_CharaModelDraw(kCharaHarry, slots().player_bones, 1, harry.timer, 0);
+    const auto hidden = sh::coop::link().player_hidden;
+    if (hidden == nullptr || !hidden()) WorldGfx_CharaModelDraw(kCharaHarry, slots().player_bones, 1, harry.timer, 0);
+    if (const auto partners = sh::coop::link().draw_partners) partners();
     PcCombat_AttackTickReset(&harry);
     sh::game::harry_script::combat_update();
     PcCombat_AttackSettle(&harry);

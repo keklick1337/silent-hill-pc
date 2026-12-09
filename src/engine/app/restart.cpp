@@ -21,6 +21,11 @@
 #include <csignal>
 #endif
 
+#ifdef __ANDROID__
+#include <SDL3/SDL_system.h>
+#include <jni.h>
+#endif
+
 namespace sh::app {
 
 namespace {
@@ -84,6 +89,7 @@ void keep_stdio() {
     }
 }
 
+#ifndef __ANDROID__
 void restore_stdio() {
     for (int fd = 0; fd < 3; ++fd) {
         if (g_saved_stdio[fd] >= 0) {
@@ -119,13 +125,41 @@ void close_on_exec_all() {
     }
 }
 
-void relaunch() {
-#ifdef __ANDROID__
-    // The process is the system's app_process: an exec would not start the game. The game ends and the player starts
-    // it again from the launcher.
-    std::fprintf(stderr, "[RESTART] start the game again to apply the change\n");
-    return;
 #endif
+
+#ifdef __ANDROID__
+// The process is the system's app_process: an exec would not start the game. The activity's restartGame starts a
+// small activity in a process of its own that starts the game again once this process is gone. True when it did.
+bool ask_activity_to_restart() {
+    auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+    auto activity = static_cast<jobject>(SDL_GetAndroidActivity());
+    if (env == nullptr || activity == nullptr) return false;
+    bool started = false;
+    jclass type = env->GetObjectClass(activity);
+    jmethodID method = env->GetStaticMethodID(type, "restartGame", "(Ljava/lang/String;)Ljava/lang/String;");
+    if (method != nullptr) {
+        jstring arg = env->NewStringUTF("");
+        auto result = static_cast<jstring>(env->CallStaticObjectMethod(type, method, arg));
+        if (result != nullptr) {
+            if (const char* text = env->GetStringUTFChars(result, nullptr)) {
+                started = std::string(text) == "1";
+                env->ReleaseStringUTFChars(result, text);
+            }
+            env->DeleteLocalRef(result);
+        }
+        env->DeleteLocalRef(arg);
+    }
+    if (env->ExceptionCheck()) {
+        env->ExceptionDescribe();
+        env->ExceptionClear();
+        started = false;
+    }
+    env->DeleteLocalRef(type);
+    env->DeleteLocalRef(activity);
+    return started;
+}
+#else
+void relaunch() {
     restore_stdio();
     close_on_exec_all();
     // exec keeps the signal mask and ignored signals: a thread that blocked SIGTERM (audio, SDL) would leave the
@@ -148,8 +182,16 @@ void relaunch() {
     std::perror("[RESTART] cannot start the game again");
 }
 #endif
+#endif
 
 void relaunch_at_exit() {
+#ifdef __ANDROID__
+    // The game's own teardown is done by now (registered after this hook). What exit() would run next are the
+    // destructors of the process's libraries, the system's among them, while the system's threads (the UI's render
+    // thread) still use them: "pthread_mutex_lock called on a destroyed mutex" and an abort. The process ends here.
+    std::fflush(nullptr);
+    _exit(0);
+#else
     if (!g_restart) {
         return;
     }
@@ -157,6 +199,7 @@ void relaunch_at_exit() {
     // atexit hooks, and exec would drop what is still buffered.
     std::fflush(nullptr);
     relaunch();
+#endif
 }
 
 }  // namespace
@@ -194,6 +237,11 @@ Result<void> restart() {
     if (saved_args().empty() || !g_hook_installed) {
         return Result<void>::fail("the command line was not kept, the game cannot restart itself");
     }
+#ifdef __ANDROID__
+    if (!ask_activity_to_restart()) {
+        return Result<void>::fail("the activity cannot start the game again");
+    }
+#endif
     SH_LOG("[RESTART] restarting the game with the same command line");
     ShLog_Flush();
     g_restart = true;

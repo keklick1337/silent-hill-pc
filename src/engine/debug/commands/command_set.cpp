@@ -6,6 +6,7 @@
 #include "engine/debug/commands/command_groups.h"
 #include "engine/hooks/hooks_console.h"
 #include "engine/mods/mods_console.h"
+#include "features/coop/coop_session.h"
 
 namespace sh::debug {
 
@@ -25,6 +26,8 @@ void register_game_commands(sh::console::Registry& registry) {
     commands::register_cheat_commands(registry);
     commands::register_setting_commands(registry);
     commands::register_perf_commands(registry);
+    sh::features::coop::install();
+    sh::features::coop::register_commands(registry);
 }
 
 }  // namespace sh::debug

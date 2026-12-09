@@ -7,6 +7,7 @@
 #include "engine/app/game_data_dir.h"
 #include "engine/app/pc_paths.h"
 #include "engine/config/pc_config.h"
+#include "engine/coop/comms_link.h"
 #include "engine/debug/console_host.h"
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/session.h"
@@ -120,6 +121,8 @@ struct State {
     // by the camera, in screen widths.
     int look_finger = -1;
     double look_x = 0.0, look_y = 0.0;
+    // Taps on the free screen while the controls are up, for a screen that takes them (take_free_taps).
+    int free_taps = 0;
 
     // Aim and attack: a weapon in hand, and the picture of its attack.
     bool aim_latched = false;
@@ -154,6 +157,7 @@ struct State {
     // instead of turning the wheel, and a finger that stops its glide picks nothing.
     std::uint32_t list_claim_frame = 0;
     bool list_flinging = false;
+    std::uint32_t own_back_frame = 0;  // a screen drew a Back button of its own (claim_own_back)
     bool pointer_stop_only = false;
 
     // The paper map: the fingers go to its touch view (engine/screens/paper_map.h).
@@ -197,6 +201,8 @@ bool in_use(Control c) {
     if (c == Control::Camera) return !sh::input::is_alternate_camera(sh::input::camera_styles().style());
     if (c == Control::Stick) return !dpad_mode();
     if (c == Control::Dpad || c == Control::Run) return dpad_mode();
+    // A session's own buttons keep their places: the editor leaves them out.
+    if (c == Control::Chat || c == Control::Talk) return false;
     return true;
 }
 
@@ -251,7 +257,7 @@ bool in_game(gs::GameState g) { return g == gs::GameState::InGame || g == gs::Ga
 bool free_gameplay() {
     if (!in_game(gs::game_state()) || gs::sys_state() != gs::SysState::Gameplay) return false;
     if (sh::game::session().cutscene_live() || sh::game::session().sys_flag(sh::game::sys_flag::kDemo)) return false;
-    return ShConsole_IsOpen() == 0 && Pc_DebugMenu_IsOpen() == 0;
+    return ShConsole_IsOpen() == 0 && Pc_DebugMenu_IsOpen() == 0 && !sh::coop::comms().holds_screen;
 }
 
 bool skip_shown() { return skip_asked_within(kSkipShownMs); }
@@ -270,6 +276,8 @@ bool question_open() {
 bool back_shown(Mode mode) {
     if (mode == Mode::Map) return true;
     if (mode != Mode::Pointer) return false;
+    // A menu with a Back button of its own: a second one in the corner would only cover its tabs.
+    if (const State& s = st(); s.own_back_frame != 0 && s.frame - s.own_back_frame <= 2) return false;
     const gs::GameState g = gs::game_state();
     // The title's own menu has nothing to go back to; boot screens and movies take no Back.
     if (g == gs::GameState::MainMenu || g < gs::GameState::MainMenu || g == gs::GameState::MovieOpening ||
@@ -468,6 +476,8 @@ void down_controls(Finger& f, const Screen& scr) {
             case Control::Camera: pulse(Action::View); break;
             case Control::Struggle: s.struggle.add(); break;
             case Control::Run: s.run.press(); break;
+            case Control::Chat: pulse(Action::CoopChat); break;
+            case Control::Talk: pulse(Action::CoopTalk); break;
             default: break;
         }
         if (*c == Control::Aim && sh::config::settings().touchAimToggle != 0) {
@@ -661,6 +671,9 @@ void up_finger(Finger& f, const Screen& scr) {
     State& s = st();
     const float slop = kSlop * scr.h;
     const bool tap = is_tap(seconds_since(f.start_ns), f.moved, slop);
+    if (tap && !f.from_mouse && s.mode == Mode::Controls && (f.owner == Owner::None || f.owner == Owner::Look)) {
+        ++s.free_taps;
+    }
     switch (f.owner) {
         case Owner::Stick:
             s.stick_finger = -1;
@@ -897,6 +910,8 @@ std::uint32_t held_actions(const Screen& scr) {
             case Control::Inventory: add(Action::Inventory); break;
             case Control::Pause: add(Action::Back); break;
             case Control::Camera: add(Action::View); break;
+            case Control::Chat: add(Action::CoopChat); break;
+            case Control::Talk: add(Action::CoopTalk); break;
             default: break;
         }
     }
@@ -952,7 +967,7 @@ TouchStick frame() {
     if (s.frame == 1) {
         for (const char* name : {"back", "skip", "pause", "map", "inventory", "aim", "act", "take", "read", "open", "use",
                                  "check", "done", "reset", "attack", "struggle", "camera", "kick", "run", "delete",
-                                 "dpad_up", "dpad_right", "dpad_down", "dpad_left"}) {
+                                 "dpad_up", "dpad_right", "dpad_down", "dpad_left", "chat", "talk"}) {
             load_icon(name);
         }
     }
@@ -991,6 +1006,8 @@ TouchStick frame() {
         facts.armed = s.armed;
         look_at_prompts();
         facts.prompted = s.prompted;
+        facts.chat = sh::coop::comms().chat_button;
+        facts.talk = sh::coop::comms().talk_button;
         s.visibility.update(facts, dt);
         if (s.stick_finger >= 0) {
             const Finger& f = s.fingers[static_cast<std::size_t>(s.stick_finger)];
@@ -1341,6 +1358,8 @@ std::string control_icon(Control c) {
         case Control::Struggle: return "struggle";
         case Control::Camera: return "camera";
         case Control::Run: return "run";
+        case Control::Chat: return "chat";
+        case Control::Talk: return "talk";
         default: return "";
     }
 }
@@ -1402,6 +1421,11 @@ void claim_list_drag(bool flinging) {
     State& s = st();
     s.list_claim_frame = std::max<std::uint32_t>(s.frame, 1);
     s.list_flinging = flinging;
+}
+
+void claim_own_back() {
+    State& s = st();
+    s.own_back_frame = std::max<std::uint32_t>(s.frame, 1);
 }
 
 ListFinger list_finger() {
@@ -1510,6 +1534,13 @@ void take_look(double* yaw, double* pitch) {
         *pitch = -s.look_y * units;
     }
     s.look_x = s.look_y = 0.0;
+}
+
+int take_free_taps() {
+    State& s = st();
+    const int taps = s.free_taps;
+    s.free_taps = 0;
+    return taps;
 }
 
 void reset_layout() {

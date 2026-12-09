@@ -103,6 +103,8 @@ void Visibility::update(const Facts& facts, float seconds) {
         want = bit(Control::Map) | bit(Control::Inventory) | bit(Control::Pause);
         if (!facts.look_drag) want |= bit(Control::Camera);
         want |= facts.dpad ? bit(Control::Dpad) | bit(Control::Run) : bit(Control::Stick);
+        if (facts.chat) want |= bit(Control::Chat);
+        if (facts.talk) want |= bit(Control::Talk);
         if ((facts.prompted & bit(Control::Struggle)) != 0) {
             // The struggle button takes the right thumb's place: nothing else there answers while Harry is held.
             want |= bit(Control::Struggle);

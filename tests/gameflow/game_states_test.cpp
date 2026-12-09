@@ -23,7 +23,7 @@ public:
     gf::GameState scan_result = gf::GameState::None;
     gf::GameState state_after_handler = gf::GameState::None;  // None = handler keeps the state
     bool has_script = true;
-    bool keeps_running = false, enemy = false;
+    bool keeps_running = false, enemy = false, shared = false;
     gf::MessageResult message = gf::MessageResult::Showing;
     int screen_step = 0;
     std::vector<std::string> log;
@@ -56,6 +56,7 @@ public:
         return !refuse_script;
     }
     bool scene_keeps_world_running() const override { return keeps_running; }
+    bool shared_world() const override { return shared; }
     bool enemy_alive() const override { return enemy; }
     void freeze_player() override { log.push_back("freeze"); }
     void unfreeze_player() override { log.push_back("unfreeze"); }
@@ -212,6 +213,22 @@ SH_TEST(state_frame_message_stops_clock) {
     h.d = 136;
     m.frame(h);
     SH_CHECK(same(h.log, {"delta 0", "delta 136", "message 9"}));
+}
+
+SH_TEST(state_frame_message_keeps_a_shared_world_running) {
+    gf::StateMachine m = make();
+    FakeHost h;
+    h.shared = true;
+    h.cur = gf::GameState::ReadMessage;
+    h.d = 136;
+    h.raw = 136;
+    h.enemy = true;
+    h.ev.present = true;
+    h.ev.button = true;
+    h.ev.param = 9;
+    // Even an examined object with an enemy alive: the partners' worlds go on, so this one does too.
+    m.frame(h);
+    SH_CHECK(same(h.log, {"delta 0", "delta 136", "freeze", "message 9"}));
 }
 
 SH_TEST(event_states) {

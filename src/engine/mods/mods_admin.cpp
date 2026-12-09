@@ -1,4 +1,5 @@
 #include "engine/mods/mods_admin.h"
+#include "engine/mods/session_mods.h"
 
 #include "engine/mods/data_reload.h"
 
@@ -112,7 +113,8 @@ Result<std::string> edit_and_save(Registry& registry, std::string_view id, std::
 
 void set_edit_gate(std::function<bool()> gate) { edit_gate() = std::move(gate); }
 
-bool editable() { return !edit_gate() || edit_gate()(); }
+// The host's mods of a multiplayer session (session_mods.h) are his, not the player's to change.
+bool editable() { return !running_session() && (!edit_gate() || edit_gate()()); }
 
 void set_restart_handler(std::function<Result<void>()> handler) { restart_handler() = std::move(handler); }
 

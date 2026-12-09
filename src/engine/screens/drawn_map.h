@@ -493,6 +493,11 @@ std::string drawn_map_floor_name(const DrawnMapStyle& style, int floor);
 DrawnMapDrawing drawn_map_drawing(const sh::game::DrawnMapSheet& sheet, const DrawnMapContext& ctx,
                                   const std::vector<DrawnMapPoint>& event_doors, std::optional<DrawnMapPose> harry,
                                   std::optional<int> floor = std::nullopt);
+// Where another pose of the map lies on that drawing, placed as Harry's arrow is (the room it stands in, moved and
+// turned as the sheet shows the room): x and z on the drawing, the heading as harry_angle. Nullopt when that room
+// is not drawn on `floor` (not seen yet, hidden, or on another floor).
+std::optional<DrawnMapPose> drawn_map_sheet_pose(const sh::game::DrawnMapSheet& sheet, const DrawnMapContext& ctx,
+                                                 const DrawnMapPose& pose, std::optional<int> floor);
 
 // ---- The layout tools -------------------------------------------------------------------------------------------
 

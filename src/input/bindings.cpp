@@ -5,6 +5,9 @@
 
 #include <SDL3/SDL.h>
 
+#include <array>
+#include <cstdint>
+
 namespace sh::input {
 namespace {
 
@@ -12,8 +15,23 @@ Bindings s_bindings;
 WheelState s_wheel;
 LastDevice s_lastDevice = LastDevice::Mouse;
 TextInputHandler s_textInput = nullptr;
+bool s_keyboardTaken = false;
+std::array<std::uint32_t, SDL_SCANCODE_COUNT> s_keyPresses{};
 
 } // namespace
+
+void note_key_press(int scancode)
+{
+    if (scancode > SDL_SCANCODE_UNKNOWN && scancode < SDL_SCANCODE_COUNT)
+        ++s_keyPresses[static_cast<std::size_t>(scancode)];
+}
+
+std::uint32_t key_presses(int scancode)
+{
+    return scancode > SDL_SCANCODE_UNKNOWN && scancode < SDL_SCANCODE_COUNT
+               ? s_keyPresses[static_cast<std::size_t>(scancode)]
+               : 0;
+}
 
 Bindings& bindings() { return s_bindings; }
 
@@ -147,5 +165,7 @@ LastDevice last_device() { return s_lastDevice; }
 
 void set_text_input_handler(TextInputHandler handler) { s_textInput = handler; }
 TextInputHandler text_input_handler() { return s_textInput; }
+void set_keyboard_taken(bool taken) { s_keyboardTaken = taken; }
+bool keyboard_taken() { return s_keyboardTaken; }
 
 } // namespace sh::input

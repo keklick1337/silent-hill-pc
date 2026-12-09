@@ -178,6 +178,21 @@ SH_TEST(save_game_live_round_trip_many) {
     SH_CHECK(same == kStates);
 }
 
+// The partners of a shared game's save read back by name; a game alone writes no "partners" key.
+SH_TEST(save_game_partners_round_trip) {
+    SaveGame game;
+    SH_CHECK(to_json(game).find("\"partners\"") == std::string::npos);
+    sh::coop::SavedPartner p;
+    p.name = "Ana";
+    p.character = "Cybil";
+    p.health = 4096 * 75;
+    p.items = {{"silenthill:Handgun", 15}, {"silenthill:HealthDrink", 2}};
+    game.partners.push_back(p);
+    const std::string text = to_json(game);
+    auto back = from_json(text);
+    SH_CHECK(back && back.value().partners == game.partners && to_json(back.value()) == text);
+}
+
 // The names really are names: a named item, flag, map and paper map appear in the text, their numbers do not
 // decide anything when another build numbers them differently.
 SH_TEST(save_game_names_survive_renumbering) {

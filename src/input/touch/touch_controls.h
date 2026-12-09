@@ -36,6 +36,9 @@ void draw_over_movie();
 // What a finger dragged over the free part of the screen (not on a control) turned the alternate cameras by since
 // the last call, in angle units (4096 a turn; positive: right, up), by `touch_look_sensitivity`. A tap turns nothing.
 void take_look(double* yaw, double* pitch);
+// Taps on the free part of the screen (not on a control) since the last call, while the controls are up: a dead
+// player of a multiplayer game switches whom he watches with them.
+int take_free_taps();
 
 // The layout editor, opened from the options.
 void open_editor();
@@ -50,6 +53,9 @@ bool pointer_pressed();
 // drawn: the pointer then follows a dragging finger instead of turning the wheel, a finger that rests does not
 // become a long press, and while the list still glides fast (`flinging`) a finger that lands only stops it.
 void claim_list_drag(bool flinging);
+
+// A menu that shows a Back button of its own says so on every frame it is drawn: the corner's Back is left out.
+void claim_own_back();
 
 // The pointer's finger as such a list needs it.
 struct ListFinger {

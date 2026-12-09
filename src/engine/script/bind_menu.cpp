@@ -6,6 +6,7 @@
 #include "engine/menu/menu_model.h"
 #include "engine/mods/mods.h"
 #include "engine/script/bind_engine.h"
+#include "engine/script/bind_coop.h"
 #include "engine/script/bind_mods.h"
 #include "engine/script/bind_config.h"
 #include "engine/script/lua_values.h"
@@ -972,6 +973,7 @@ void open_sandbox(lua_State* L) {
     luaL_newlib(L, menu_fns);
     lua_setfield(L, -2, "menu");
     open_mods_api(L);
+    open_coop_api(L);
     open_engine_api(L);
     install_config_table(L, &state_of(L)->config);
     lua_setglobal(L, "sh");

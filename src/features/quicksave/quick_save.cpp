@@ -218,7 +218,7 @@ void poll_keys() {
 
     binds.refresh();
     const bool* const keys = SDL_GetKeyboardState(nullptr);
-    if (keys == nullptr) {
+    if (keys == nullptr || sh::input::keyboard_taken()) {
         return;
     }
     PressDetector::Input input;

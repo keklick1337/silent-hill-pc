@@ -243,10 +243,12 @@ bool Registry::covers(const fs::path& mods_dir) const {
     std::shared_lock lock(mutex_);
     std::error_code ec;
     const fs::path want = fs::weakly_canonical(mods_dir, ec);
-    for (const fs::path& dir : config_.dirs) {
-        std::error_code ec2;
-        if (fs::weakly_canonical(dir, ec2) == want) {
-            return true;
+    for (const std::vector<fs::path>* list : {&config_.dirs, &config_.stands_for}) {
+        for (const fs::path& dir : *list) {
+            std::error_code ec2;
+            if (fs::weakly_canonical(dir, ec2) == want) {
+                return true;
+            }
         }
     }
     return false;

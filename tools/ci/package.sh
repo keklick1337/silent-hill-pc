@@ -265,6 +265,15 @@ notice LICENSE-bcdec.txt    third_party/bcdec/include/bcdec.h  'Copyright [(]c[)
 cp "$ROOT/third_party/volk/LICENSE.md" "$STAGE/licenses/LICENSE-volk.txt"
 cp "$ROOT/third_party/vma/LICENSE.txt" "$STAGE/licenses/LICENSE-VulkanMemoryAllocator.txt"
 cp "$ROOT/third_party/vulkan-headers/LICENSES/Apache-2.0.txt" "$STAGE/licenses/LICENSE-Vulkan-Headers-Apache-2.0.txt"
+# The multiplayer transport (cmake/coop_net.cmake), when the build had its sources.
+LDC="$ROOT/third_party/deps/src/libdatachannel"
+if [[ -f "$LDC/LICENSE" ]]; then
+    cp "$LDC/LICENSE" "$STAGE/licenses/LICENSE-libdatachannel-MPL-2.0.txt"
+    cp "$LDC/deps/libjuice/LICENSE" "$STAGE/licenses/LICENSE-libjuice-MPL-2.0.txt"
+    cp "$LDC/deps/usrsctp/LICENSE.md" "$STAGE/licenses/LICENSE-usrsctp.txt"
+    cp "$LDC/deps/plog/LICENSE" "$STAGE/licenses/LICENSE-plog.txt"
+    cp "$ROOT/third_party/deps/src/mbedtls/LICENSE" "$STAGE/licenses/LICENSE-mbedtls.txt"
+fi
 
 echo "package: archive"
 cd "$OUT"

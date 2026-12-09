@@ -4,6 +4,7 @@
 #include "engine/script/script_host.h"
 #include "engine/script/api_registry.h"
 #include "engine/script/bind_config.h"
+#include "engine/script/bind_coop.h"
 #include "engine/script/bind_engine.h"
 #include "engine/script/bind_flags.h"
 #include "engine/script/bind_player.h"
@@ -2780,6 +2781,7 @@ void Host::open_sandbox() {
         lua_pop(L_, 1);
     }
     open_engine_api(L_);
+    open_coop_api(L_);
     lua_setglobal(L_, "sh");
 
     open_coroutine_api();

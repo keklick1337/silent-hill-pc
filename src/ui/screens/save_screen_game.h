@@ -64,6 +64,14 @@ int PcSaveGame_TakeQuickLoadSlot(void);
 void PcSaveGame_OpenFileLoad(const char* path);
 const char* PcSaveGame_TakeLoadFile(void);
 
+/* From the title, for a multiplayer room begun from a save: the load list opens, and the save the player picks is
+ * remembered instead of loaded (the title comes back). PcSaveGame_PickMode is 1 while such a list is open;
+ * PcSaveGame_TakePicked gives the save's number once (0: cancelled, -1: nothing yet). */
+void PcSaveGame_OpenPick(void);
+int PcSaveGame_PickMode(void);
+void PcSaveGame_Picked(int number);
+int PcSaveGame_TakePicked(void);
+
 #ifdef __cplusplus
 }
 #endif

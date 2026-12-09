@@ -716,6 +716,25 @@ std::string to_json(const SaveGame& g) {
     if (!g.drawn_maps.empty()) {
         write_drawn_maps(w, g.drawn_maps);
     }
+    if (!g.partners.empty()) {
+        w.key("partners").begin_array();
+        for (const coop::SavedPartner& p : g.partners) {
+            w.begin_object();
+            w.member("name", p.name);
+            w.member("character", p.character);
+            w.member("health", p.health);
+            w.key("items").begin_array();
+            for (const coop::SavedPartner::Item& it : p.items) {
+                w.inline_next().begin_object();
+                w.member("item", it.item);
+                w.member("count", it.count);
+                w.end_object();
+            }
+            w.end_array();
+            w.end_object();
+        }
+        w.end_array();
+    }
 
     w.key("progress").begin_object();
     w.member("play_time", g.play_time);
@@ -870,6 +889,39 @@ Result<SaveGame> from_json(std::string_view text) {
                 r.ref(e, "map", s.map);
                 r.integer(e, "alive_bits", s.alive_bits);
                 g.enemy_states.push_back(std::move(s));
+            }
+        }
+    }
+
+    if (const json::Value* partners = r.member(v, "partners", false)) {
+        if (!partners->is_array()) {
+            r.fail("\"partners\" is not a list");
+        } else {
+            for (const json::Value& e : partners->array()) {
+                const json::Value* name = e.is_object() ? e.find("name") : nullptr;
+                const json::Value* character = e.is_object() ? e.find("character") : nullptr;
+                const json::Value* items = e.is_object() ? e.find("items") : nullptr;
+                if (name == nullptr || !name->is_string() || character == nullptr || !character->is_string() ||
+                    items == nullptr || !items->is_array()) {
+                    r.fail("a partner is not {name, character, health, items}");
+                    break;
+                }
+                coop::SavedPartner p;
+                p.name = name->string();
+                p.character = character->string();
+                r.integer(e, "health", p.health);
+                for (const json::Value& it : items->array()) {
+                    const json::Value* item = it.is_object() ? it.find("item") : nullptr;
+                    if (item == nullptr || !item->is_string()) {
+                        r.fail("a partner's item has no name");
+                        break;
+                    }
+                    coop::SavedPartner::Item entry;
+                    entry.item = item->string();
+                    r.integer(it, "count", entry.count);
+                    p.items.push_back(std::move(entry));
+                }
+                g.partners.push_back(std::move(p));
             }
         }
     }

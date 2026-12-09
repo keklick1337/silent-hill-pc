@@ -132,16 +132,16 @@ SH_TEST(touch_dpad_visibility) {
 SH_TEST(touch_layout_dpad_and_run) {
     SH_CHECK(control_name(Control::Dpad) == "dpad" && control_name(Control::Run) == "run");
     SH_CHECK(find_control("dpad") == Control::Dpad && find_control("run") == Control::Run);
-    // Every control moved and as large as it may be: still one config line.
+    // Every control the player places moved and as large as it may be: still one config line.
     Layout l = default_layout();
-    for (int i = 0; i < kControlCount; ++i) {
+    for (int i = 0; i < kLayoutControlCount; ++i) {
         const Control c = static_cast<Control>(i);
         l[c] = clamp_place(c, {0.123f + 0.07f * static_cast<float>(i), 0.987f - 0.05f * static_cast<float>(i), 9.0f});
     }
     const std::string text = format_layout(l);
     SH_CHECK(text.size() < 240);
     const Layout back = parse_layout(text);
-    for (int i = 0; i < kControlCount; ++i) {
+    for (int i = 0; i < kLayoutControlCount; ++i) {
         const Place& a = l.places[static_cast<std::size_t>(i)];
         const Place& b = back.places[static_cast<std::size_t>(i)];
         SH_CHECK(near(a.x, b.x) && near(a.y, b.y) && near(a.size, b.size));

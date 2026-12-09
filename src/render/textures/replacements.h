@@ -20,6 +20,7 @@ ReplacementStore& replacements();
 
 // The numbers of the sheets the engine keeps.
 inline constexpr int kBulletHoleSheet = 255;
+inline constexpr int kMenuBackgroundSheet = 254;  // the picture under a menu (src/ui/menu/menu_background.cpp)
 
 // A picture file of a mod (PNG, BC7 DDS or TIM) as RGBA; a file that cannot be read is named in the log with the
 // reason, once per call.

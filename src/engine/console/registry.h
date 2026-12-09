@@ -128,6 +128,10 @@ public:
     // failed (execution stops at the first failure).
     bool execute(std::string_view line, Output& out);
 
+    // Asked before a command runs: false refuses it (the reason is printed by the gate). Empty: all run. A multiplayer
+    // session sets it to keep cheats out unless its host allowed them.
+    std::function<bool(const CommandSpec& spec, Output& out)> gate;
+
     // A page of `help <name>` that is no command (help keys): `help` lists the topics after the commands.
     void add_topic(std::string name, std::string help, std::function<void(Context&)> show);
     struct Topic {

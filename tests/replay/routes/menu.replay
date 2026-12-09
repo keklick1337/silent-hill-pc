@@ -1,12 +1,14 @@
-# Menus: title OPTION screen (in and out), START, NORMAL, opening scene skipped with Start,
+# Menus: title OPTION screen (in and out, past MULTIPLAYER both ways), START, NORMAL, opening scene skipped with Start,
 # then the item screen (cursor right, right, left), pause and unpause, the map key.
 #
-# t=43 title; t=159 options; t=364 back on the title; t=525 opening movie; t=719 opening
+# t=43 title; t=159 options; t=340 Exit (Cross) to the title; t=525 opening movie; t=719 opening
 # scene; ~t=906 item screen; ~t=1201 paused; ~t=1321 map key (no map yet on map0_s00).
 #@timeout 900
 1 -
 100 Down
 104 -
+115 Down
+119 -
 130 Cross
 134 -
 220 Down
@@ -21,6 +23,8 @@
 344 -
 420 Up
 424 -
+435 Up
+439 -
 450 Cross
 454 -
 500 Cross

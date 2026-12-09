@@ -5,6 +5,7 @@
 #include "media/fmv/movie_player.h"
 
 #include "engine/app/command_script.h"
+#include "engine/coop/coop_link.h"
 #include "engine/debug/dbg_trace.h"
 #include "engine/log/sh_log.h"
 #include "engine/platform/window.h"
@@ -37,6 +38,8 @@ void show_frame(const std::uint8_t* pixels, int width, int height, bool rgba) {
     DbgTrace_FmvFrame();
     present_frame(pixels, width, height, rgba);
     sh::app::command_script_present();
+    // A movie runs its own loop: a multiplayer session keeps its links alive meanwhile.
+    if (const auto pump = sh::coop::link().network_pump) pump();
 }
 
 bool SoundOutput::open(int sample_rate, int channels, SampleFormat format) {

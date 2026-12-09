@@ -86,6 +86,10 @@ void Frame::discard_pending() {
     std::erase_if(entries_, [](const Entry& e) { return !e.used; });
 }
 
+void Frame::discard_since(std::uint64_t seq) {
+    std::erase_if(entries_, [seq](const Entry& e) { return !e.used && e.seq >= seq; });
+}
+
 std::size_t Frame::redraw_last() {
     std::size_t count = 0;
     for (Entry& e : entries_) {

@@ -347,6 +347,7 @@ bool Registry::execute(std::string_view line, Output& out) {
                 out.error(args.error());
                 return false;
             }
+            if (gate && !gate(*spec, out)) return false;
             // Copy: the command may add or remove commands (scripts reloading) while it runs.
             const RunFn run = spec->run;
             Context ctx{out, *this};

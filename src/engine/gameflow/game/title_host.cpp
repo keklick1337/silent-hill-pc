@@ -17,6 +17,7 @@
 #include "engine/loader/map_list.h"
 #include "engine/app/pc_paths.h"
 #include "engine/config/pc_config.h"
+#include "engine/coop/coop_api.h"
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/session.h"
 #include "engine/gameflow/flow_data.h"
@@ -25,6 +26,7 @@
 #include "engine/gameflow/title_menu.h"
 #include "engine/gameflow/warp_story.h"
 #include "engine/log/sh_log.h"
+#include "engine/menu/menu_model.h"
 #include "engine/player/player.h"
 #include "engine/text/game_text.h"
 #include "engine/update/update_check.h"
@@ -226,6 +228,8 @@ void title_background_draw() {
         sh::game::session().set_sys_state_next(kStateOptionsMenu);
         Title_FogInit();
     }
+    // A menu with a background of its own (the Multiplayer screens) hides the picture and its fog entirely.
+    if (Pc_DebugMenu_HasBackground() != 0) return;
     link::draw_picture(link::Picture::Title);
     MainMenu_FogUpdate();
 }
@@ -401,6 +405,18 @@ public:
     }
     void load_save_screen() override { gs::load_save_screen_files(); }
     void load_options_screen() override { link::load_options_screen(); }
+    bool open_menu(const std::string& id) override { return Pc_DebugMenu_OpenById(id.c_str()) != 0; }
+    bool menu_open() const override { return Pc_DebugMenu_IsOpen() != 0; }
+    bool setting_on(const std::string& key) const override {
+        const std::optional<sh::menu::Value> v = sh::menu::registry().config_value(key);
+        return !v || sh::menu::as_bool(*v);
+    }
+    bool session_open() const override {
+        const sh::coop::Api* api = sh::coop::api();
+        if (api == nullptr) return false;
+        const std::string state = api->status().state;
+        return state != "off" && state != "failed";
+    }
     int difficulty_count() const override { return link::difficulty_count(); }
     const char* difficulty_label(int index) const override { return link::difficulty_label(index); }
     int difficulty_default() const override { return link::difficulty_default(); }
@@ -507,6 +523,7 @@ public:
 
 int g_warp_map = -1;
 std::optional<std::string> g_warp_story;  // the story the next warp asks for; none: the running game's
+std::optional<std::int32_t> g_warp_difficulty;  // the difficulty the next warp asks for (-1, 0, 1); none: as below
 
 }  // namespace
 
@@ -559,6 +576,11 @@ extern "C" void Pc_MapWarp_SetStory(const char* story) {
     g_warp_story = story != nullptr ? std::string(story) : std::string();
 }
 
+// A multiplayer start: every player's game warps with the difficulty the host chose.
+extern "C" void Pc_MapWarp_SetDifficulty(int difficulty) {
+    g_warp_difficulty = static_cast<std::int32_t>(difficulty < -1 ? -1 : difficulty > 1 ? 1 : difficulty);
+}
+
 extern "C" int Pc_MapWarp_Due(void) {
     return g_warp_map >= 0;
 }
@@ -572,7 +594,10 @@ extern "C" void Pc_MapWarp_Run(void) {
     // From play the run keeps its difficulty; from the title it is the picker's default, as for New Game.
     const bool from_title = sh::game::session().game.game_state == sh::game::game_state::kMainMenu;
     const std::int32_t difficulty =
-        from_title ? link::difficulty_base(link::difficulty_default()) : static_cast<std::int32_t>(gs::save_difficulty());
+        g_warp_difficulty ? *g_warp_difficulty
+        : from_title      ? link::difficulty_base(link::difficulty_default())
+                          : static_cast<std::int32_t>(gs::save_difficulty());
+    g_warp_difficulty.reset();
     SH_LOG_INFO(MAP, "[WARP] to %s (%s) from the %s", sh::loader::map_name(map_id), sh::loader::map_description(map_id),
                 from_title ? "title" : "game");
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright 2026 Vladislav Tislenko (keklick1337)
 
+#include "engine/coop/coop_link.h"
 #include "engine/debug/overlay/debug_overlay.h"
 
 #include "engine/config/pc_config.h"
@@ -161,13 +162,14 @@ void DebugOverlay::update() {
     ConsoleHost_Update();
 
     // Typing a command or moving in the debug menu must not fire what the letters are bound to.
-    if (!ShConsole_IsOpen() && !g_PcDebugMenuActive) {
+    if (!ShConsole_IsOpen() && !g_PcDebugMenuActive && !sh::input::keyboard_taken()) {
         sh::input::console_binds().update(
             {reinterpret_cast<const std::uint8_t*>(keys), static_cast<std::size_t>(SDL_SCANCODE_COUNT)});
     }
 
     if (g_animInspectOn) gather_inspector();
 
+    if (sh::input::keyboard_taken()) return;
     debug_menu_key(keys);
     exit_key(keys);
 }
@@ -314,6 +316,7 @@ void DebugOverlay::draw() {
     // Bottom to top: the game's own panels, the tools, the pointers, the console.
     sh::screens::draw_veil_credits();
     sh::screens::draw_drawn_map();
+    if (const auto coop = sh::coop::link().draw_overlay) coop();
     if (sh::dump::overlay_hidden_for_shot()) return;
     sh::freecam::draw_fly_panel();
     sh::hud::draw_fps_counter();

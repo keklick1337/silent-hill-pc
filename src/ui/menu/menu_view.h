@@ -122,7 +122,7 @@ public:
     void set_style(Style s) { style_ = s; }
     // Pause style: the header blinks; the host calls this each frame.
     void set_header_visible(bool v) { header_visible_ = v; }
-    // Options or Pause style over the running game (the debug menu): a veil goes under it.
+    // Options or Pause style over the running game (the debug menu, a multiplayer game's menu): a veil goes under it.
     void set_veil(bool v) { veil_ = v; }
     // Which Yes / No answer of the confirm question is under the pointer (0 Yes, 1 No), or -1.
     int hover_answer(const Controller& c, int mouse_x, int mouse_y) const;
@@ -138,6 +138,10 @@ private:
     // The mouse on the bars and the value arrows: a click or a drag on a bar sets it, the arrows and the wheel over
     // a bar step it.
     void mouse_bars(const Controller& c, bool pointer, int x, int y, MenuInput& mi) const;
+    // Moves the tab bar's scroll: the tab shown into view, a finger's or the mouse's drag, the wheel. `starts` and
+    // `widths` of the tabs from the bar's start, `range` how far it scrolls, `room` its width on screen.
+    void scroll_tabs(const Controller& c, const std::vector<int>& starts, const std::vector<int>& widths, int active,
+                     int range, int room);
     struct Box {
         int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
         bool contains(int x, int y) const { return x >= x0 && x < x1 && y >= y0 && y < y1; }
@@ -277,7 +281,18 @@ private:
     int dialog_rows_ = 0;      // its rows (the box's height)
     int dialog_fit_rows_ = 0;  // the pitches its rows take, as fit measured them (0: not measured)
     Box dialog_box_;
-    int tab_first_ = 0;           // the first tab shown when the bar does not hold them all
+    // The tab bar's sideways scroll (scroll_tabs): its offset in menu units, the bar it belongs to, the tab last
+    // brought into view, a target the offset eases to (< 0 none), the press that may drag it, and the wheel's notches
+    // over it since the last draw.
+    TouchScroll tab_scroll_;
+    std::string tab_key_;
+    int tab_seen_active_ = -1;
+    double tab_target_ = -1.0;
+    double tab_clock_ = -1.0;
+    bool tab_down_ = false, tab_grabbed_ = false, tab_dragging_ = false;
+    int tab_press_x_ = 0;
+    Box tab_bar_;
+    mutable int tab_wheel_ = 0;
     std::vector<Box> tab_boxes_;  // the tabs of the last draw (index into Controller::tabs(), -1 none)
     std::vector<int> tab_index_;
     std::vector<Box> button_boxes_;

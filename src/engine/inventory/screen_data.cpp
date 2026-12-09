@@ -261,7 +261,7 @@ const std::array<ScreenLabelDraw, 8>& screen_labels() {
 }
 
 CommandColumn layout_command_column(const InventoryScreenData& data, std::uint8_t command, bool on_off_hidden,
-                                    bool active, int row) {
+                                    bool active, int row, bool give) {
     const CommandColumnSpec& s = data.column;
     CommandColumn column;
     column.active = active;
@@ -309,6 +309,29 @@ CommandColumn layout_command_column(const InventoryScreenData& data, std::uint8_
             break;
     }
 
+    if (give) {
+        // A Give row under the command's rows: every row moves up by half a row, so the list stays centred on the
+        // single row's place as the game's one and two rows are.
+        const int rows = command_rows(command) + 1;
+        const std::int32_t first = s.single_row_y - (rows - 1) * s.row_height / 2;
+        for (int i = 0; i < column.label_count; i++) column.labels[i].at.y = first + i * s.row_height;
+        column.labels[column.label_count] = {{s.label_x, first + (rows - 1) * s.row_height}, CommandLabel::Give};
+        column.label_count++;
+        if (active) {
+            const std::int32_t top = s.bar_top_one_row - (rows - 1) * s.row_height / 2 + row * s.row_height;
+            const Rgb black{0, 0, 0};
+            for (int half = 0; half < 2; half++) {
+                GradientQuad& quad = column.bar[half];
+                const std::int32_t y0 = top + half * s.bar_half;
+                const std::int32_t y1 = top + (half + 1) * s.bar_half;
+                quad.corners = {Point{s.bar_left, y0}, Point{s.bar_left, y1}, Point{s.bar_right, y0},
+                                Point{s.bar_right, y1}};
+                quad.colors = half == 0 ? std::array<Rgb, 4>{black, s.bar_color, black, s.bar_color}
+                                        : std::array<Rgb, 4>{s.bar_color, black, s.bar_color, black};
+            }
+        }
+        return column;
+    }
     if (active) {
         const bool two_rows = command_rows(command) == 2;
         const std::int32_t top =

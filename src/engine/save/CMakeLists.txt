@@ -8,6 +8,7 @@
 add_library(sh_save STATIC
     save_file.cpp
     save_game.cpp
+    partner_start.cpp
     save_store.cpp
     save_version.cpp
     save_catalog.cpp

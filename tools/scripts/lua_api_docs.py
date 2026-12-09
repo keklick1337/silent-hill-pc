@@ -38,6 +38,7 @@ GROUPS = {
     "sh.chara": "Character types of the loaded map: spawning, their loads and behaviours.",
     "sh.config": "A mod's own settings ([scripting.md](scripting.md#mod-settings-shconfig)).",
     "sh.console": "Console commands of a mod ([scripting.md](scripting.md#console-commands-shconsole)).",
+    "sh.coop": "Multiplayer: hosting, joining, the lobby, handing items over ([../coop/api.md](../coop/api.md)).",
     "sh.cutscene": "Cutscenes: the letterbox, the tracks of a cutscene file, the cutscene clock.",
     "sh.effects": "Effect pools and glow fields of the maps.",
     "sh.engine": "The engine version ([versioning.md](versioning.md)).",

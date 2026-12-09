@@ -41,6 +41,9 @@ struct RegistryConfig {
     Environment env{kEngineVersion, Version{kApiMajor, kApiMinor, 0, {}}, {}};
     // Old mod locations looked at once for the migration notice (gamedata/load, gamedata/texturemods, ...).
     std::vector<std::filesystem::path> legacy_dirs;
+    // Folders the registry answers for without reading them: a multiplayer session's host mods stand in for the
+    // player's own, which a loader that scans its folder itself would otherwise load beside them.
+    std::vector<std::filesystem::path> stands_for;
 };
 
 // One file of a mod, relative to the mod folder ("convert/textures/CHARA/HERO.png").
@@ -57,7 +60,7 @@ public:
     void configure(RegistryConfig config);
     bool configured() const;
     const RegistryConfig& config() const { return config_; }
-    // True when `mods_dir` is one of the configured folders (same folder after canonicalisation).
+    // True when `mods_dir` is a configured folder or one it stands for (same folder after canonicalisation).
     bool covers(const std::filesystem::path& mods_dir) const;
 
     // Rereads folders, manifests and the state file; the running set becomes the pending one. Only safe for

@@ -4,6 +4,7 @@
 #include "engine/maps/unified_layer.h"
 #include "engine/mods/data_merge.h"
 #include "engine/mods/registry.h"
+#include "engine/mods/session_mods.h"
 #include "engine/vfs/disc_sectors.h"
 #include "engine/vfs/game_files_layer.h"
 #include "engine/vfs/vfs.h"
@@ -122,6 +123,35 @@ bool json_anims(const char* config_path) {
 void configure_mods(const fs::path& exe, const fs::path& gamedata, const char* config_path) {
     sh::mods::Registry& reg = sh::mods::registry();
     if (reg.configured()) {
+        return;
+    }
+    sh::mods::set_game_dir(exe);
+    // A multiplayer session with the host's mods (session_mods.h): this start reads those alone.
+    std::vector<std::string> session_warnings;
+    std::optional<sh::mods::SessionMods> session = sh::mods::take_next_session(session_warnings);
+    for (const std::string& w : session_warnings) {
+        std::fprintf(stderr, "warning: [MODS] %s\n", w.c_str());
+    }
+    // Folders of earlier sessions go; those this start or the last session runs stay (session_mods.h).
+    std::vector<std::string> tidied;
+    sh::mods::tidy_multiplayer_dir(session, tidied);
+    for (const std::string& line : tidied) {
+        std::fprintf(stderr, "[MODS] %s\n", line.c_str());
+    }
+    if (session) {
+        std::fprintf(stderr, "[MODS] multiplayer session: %zu mod(s) of the host from %s\n", session->mods.size(),
+                     sh::mods::multiplayer_dir().string().c_str());
+        sh::mods::RegistryConfig config = sh::mods::session_registry_config(*session, gamedata);
+        config.stands_for.push_back(exe / "mods");
+        if (const std::string extra = config_value(config_path, "mods_dir"); !extra.empty()) {
+            const fs::path p{extra};
+            config.stands_for.push_back(p.is_absolute() ? p : exe / p);
+        }
+        reg.configure(std::move(config));
+        sh::mods::set_running_session(std::move(session));
+        for (const std::string& line : reg.report(false)) {
+            std::fprintf(stderr, "[MODS] %s\n", line.c_str());
+        }
         return;
     }
     sh::mods::RegistryConfig config;

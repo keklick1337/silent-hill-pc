@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "engine/app/pc_paths.h"
+#include "engine/coop/coop_link.h"
 #include "engine/devtools/tool_mode.h"
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/game_state_world.h"
@@ -243,6 +244,12 @@ extern "C" void Event_Update(unsigned int disableButtonEvents) {
     GameEventHost host;
     const gf::TriggerResult r =
         triggers().update(frame, std::span<const gf::EventTrigger>(list), link::map_events_present(), host);
+    if (const auto gate = sh::coop::link().event_gate;
+        gate != nullptr && r.has_event && r.event >= 0 && r.item_slot < 0 && r.has_state &&
+        !gate(r.event, r.state, r.has_param ? r.param : 0)) {
+        gf::map_event_state().sys_state = static_cast<std::int32_t>(gf::GameState::None);
+        return;
+    }
     store(apply(before, r));
     // Mods' runtime pickups answer the action button only when no map event took it, like one more button event at
     // the end of the map's list (a dark room without the flashlight hides them too).

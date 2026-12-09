@@ -63,6 +63,9 @@ struct SkeletonModel {
 };
 // False when the skeleton has no parts or they belong to no loaded character model.
 bool skeleton_model(const void* skeleton, SkeletonModel& out);
+// While set (not empty), skeleton_model names this glb instead of the character's own: a multiplayer partner is drawn
+// on the player's skeleton with the model of the character he plays (a derive manifest onto CHARA/HERO.ILM).
+void set_skeleton_model_override(const char* glb);
 // Name of part `index` of `model` (up to eight characters, NUL-terminated).
 void model_part_name(const void* model, int index, char out[9]);
 // The game's current semi-transparency state of a character model: the mode its texture was bound with (ABR 0..3)

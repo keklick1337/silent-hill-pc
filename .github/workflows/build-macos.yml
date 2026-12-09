@@ -72,7 +72,7 @@ jobs:
       # The game compiles SDL3 statically from third_party/SDL3.
       - name: Fetch dependency sources
         run: |
-          tools/win-deps/fetch.sh SDL3 libjpeg-turbo FFmpeg ncnn opus
+          tools/win-deps/fetch.sh SDL3 libjpeg-turbo FFmpeg ncnn opus mbedtls libdatachannel
           ln -sfn deps/src/SDL3 third_party/SDL3
 
       # Rebuilt whenever the pinned list or the build scripts change.
