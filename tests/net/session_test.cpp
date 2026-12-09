@@ -13,6 +13,9 @@
 #include "framework/sh_test.h"
 
 #if SH_HAVE_DATACHANNEL
+#ifdef _WIN32
+#include <windows.h>
+#endif
 #include "net/crypto/room_key.h"
 #include "net/session/net_session.h"
 
@@ -24,6 +27,17 @@ std::uint64_t now_ms() {
     return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
                                           std::chrono::steady_clock::now().time_since_epoch())
                                           .count());
+}
+
+// Wine's emulated sockets: six ICE agents of one process (a host and two joiners) there often fail to link within the
+// tests' time, while the same tests pass natively; the two-player tests still run under Wine.
+bool under_wine() {
+#ifdef _WIN32
+    const HMODULE ntdll = GetModuleHandleA("ntdll.dll");
+    return ntdll != nullptr && GetProcAddress(ntdll, "wine_get_version") != nullptr;
+#else
+    return false;
+#endif
 }
 
 net::LocalInfo info(const char* name) {
@@ -171,6 +185,7 @@ net::PlayerState state_of(int player, std::int32_t x) {
 
 SH_TEST(net_session_mesh_carries_states_and_nothing_else) {
     if (!net::transport_available()) SH_SKIP("no transport");
+    if (under_wine()) SH_SKIP("three peers in one process are unreliable under Wine");
     Trio t(*net::room::normalize_code(net::room::new_code()));
     for (int i = 0; i < 150 && !(Trio::meshed(t.a, 2) && Trio::meshed(t.b, 1)); ++i) t.pump(100);
     SH_CHECK(t.a.local_index() == 1 && t.b.local_index() == 2);
@@ -202,6 +217,7 @@ SH_TEST(net_session_mesh_carries_states_and_nothing_else) {
 
 SH_TEST(net_session_mesh_falls_back_to_the_host_and_links_are_made_again) {
     if (!net::transport_available()) SH_SKIP("no transport");
+    if (under_wine()) SH_SKIP("three peers in one process are unreliable under Wine");
     Trio t(*net::room::normalize_code(net::room::new_code()));
     for (int i = 0; i < 150 && !(Trio::meshed(t.a, 2) && Trio::meshed(t.b, 1)); ++i) t.pump(100);
     SH_CHECK(Trio::meshed(t.a, 2) && Trio::meshed(t.b, 1));
