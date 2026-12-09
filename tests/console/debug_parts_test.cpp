@@ -45,53 +45,45 @@ struct Lines final : sh::console::Output {
 
 }  // namespace
 
-SH_TEST(debug_toast_stacks_and_restarts) {
+SH_TEST(debug_toast_stacks_newest_first) {
     ToastQueue toast;
-    SH_CHECK(toast.alpha(0) == 0);
+    SH_CHECK(toast.toasts().empty());
     toast.push("one", 1000);
-    toast.push("two", 1500);
-    SH_CHECK(toast.lines().size() == 2);
-    // Past the hold time a new line starts a new stack.
-    toast.push("three", 1500 + ToastQueue::kHoldMs + 1);
-    SH_CHECK(toast.lines().size() == 1 && toast.lines()[0] == "three");
-    // Exactly at the hold time it still stacks.
-    toast.push("four", 1500 + ToastQueue::kHoldMs + 1 + ToastQueue::kHoldMs);
-    SH_CHECK(toast.lines().size() == 2);
+    toast.push("two", 1500, ToastKind::Error);
+    SH_CHECK(toast.toasts().size() == 2 && toast.toasts()[0].text == "two" && toast.toasts()[1].text == "one");
+    SH_CHECK(toast.toasts()[0].kind == ToastKind::Error);
+    // Each toast leaves on its own time.
+    toast.prune(1000 + ToastQueue::kLifeMs);
+    SH_CHECK(toast.toasts().size() == 1 && toast.toasts()[0].text == "two");
+    for (int i = 0; i < 6; ++i) toast.push("line" + std::to_string(i), 1600 + i);
+    SH_CHECK(toast.toasts().size() == ToastQueue::kMaxToasts && toast.toasts().front().text == "line5");
+    toast.push("  ", 1700);
+    SH_CHECK(toast.toasts().front().text == "line5");
 }
 
-SH_TEST(debug_toast_keeps_the_newest_lines) {
+SH_TEST(debug_toast_counts_a_repeat) {
     ToastQueue toast;
-    for (int i = 0; i < 6; ++i) toast.push("line" + std::to_string(i), 100 + i);
-    SH_CHECK(toast.lines().size() == ToastQueue::kMaxLines);
-    SH_CHECK(toast.lines().front() == "line2" && toast.lines().back() == "line5");
-    toast.push(std::string(200, 'x'), 110);
-    SH_CHECK(toast.lines().back().size() == 200 - 3 * (ToastQueue::kColumns - 1));
+    toast.push("saved", 1000);
+    toast.push("saved", 1100);
+    SH_CHECK(toast.toasts().size() == 1 && toast.toasts()[0].count == 2);
+    SH_CHECK(toast.toasts()[0].born_ms == 1000);  // still entering: no second entrance
+    toast.push("saved", 3000);
+    SH_CHECK(toast.toasts()[0].count == 3 && toast.toasts()[0].born_ms == 3000 - ToastQueue::kInMs);
+    toast.push("saved", 3000, ToastKind::Error);
+    SH_CHECK(toast.toasts().size() == 2);
 }
 
-SH_TEST(debug_toast_wraps_a_long_line_at_spaces) {
-    ToastQueue toast;
-    std::string line;
-    for (int i = 0; i < 20; ++i) line += "word" + std::to_string(i) + " ";
-    toast.push(line, 100);
-    SH_CHECK(toast.lines().size() == 3);
-    std::string joined;
-    for (const std::string& l : toast.lines()) {
-        SH_CHECK(l.size() <= ToastQueue::kColumns - 1);
-        SH_CHECK(!l.empty() && l.front() != ' ' && l.back() != ' ');
-        joined += l + " ";
-    }
-    SH_CHECK(joined == line);
-}
-
-SH_TEST(debug_toast_fades_in_holds_and_fades_out) {
+SH_TEST(debug_toast_enters_holds_and_leaves) {
     ToastQueue toast;
     toast.push("hello", 5000);
-    SH_CHECK(toast.alpha(5000) == 0);
-    SH_CHECK(toast.alpha(5060) == 127);  // half of the fade-in
-    SH_CHECK(toast.alpha(5000 + ToastQueue::kFadeInMs) == 255);
-    SH_CHECK(toast.alpha(5000 + ToastQueue::kHoldMs - 1) == 255);
-    SH_CHECK(toast.alpha(5000 + ToastQueue::kHoldMs + 300) == 128);  // half of the fade-out
-    SH_CHECK(toast.alpha(5000 + ToastQueue::kHoldMs + ToastQueue::kFadeOutMs) == 0);
+    const Toast& t = toast.toasts()[0];
+    SH_CHECK(ToastQueue::enter(t, 5000) == 0.0f);
+    SH_CHECK(ToastQueue::enter(t, 5000 + ToastQueue::kInMs / 2) > 0.5f);
+    SH_CHECK(ToastQueue::enter(t, 5000 + ToastQueue::kInMs) == 1.0f);
+    SH_CHECK(ToastQueue::leave(t, 5000 + ToastQueue::kInMs + ToastQueue::kHoldMs - 1) == 1.0f);
+    const float half = ToastQueue::leave(t, 5000 + ToastQueue::kInMs + ToastQueue::kHoldMs + ToastQueue::kOutMs / 2);
+    SH_CHECK(half > 0.0f && half < 1.0f);
+    SH_CHECK(ToastQueue::leave(t, 5000 + ToastQueue::kLifeMs) == 0.0f);
 }
 
 SH_TEST(debug_bitmap_glyphs) {

@@ -9,6 +9,7 @@
 #pragma once
 
 #include "engine/console/registry.h"
+#include "engine/debug/overlay/toast_queue.h"
 
 #include <string_view>
 
@@ -18,11 +19,15 @@ namespace sh::debug {
 void overlay_update();
 // The renderer's post-capture hook: queues this frame's panels on the engine overlay.
 void overlay_draw();
+// Drawers queued on the overlay each frame under the tools and the console (a menu's sliders in screen pixels).
+void add_overlay_drawer(void (*draw)());
 
 // One line of command output into the console (never a toast).
 void console_print(const char* line);
 // A feedback line: into the console, and as a toast in the corner while the console is closed.
 void console_notice(const char* line);
+// A toast alone, not written to the console (a player joined, an error of a multiplayer session).
+void show_toast(const char* text, ToastKind kind);
 
 // One plain line of a console command's output into `out`. The lines the log queued (from any thread) are moved
 // into the console first, so the command's line never lands above what was logged before it. A command that runs inside

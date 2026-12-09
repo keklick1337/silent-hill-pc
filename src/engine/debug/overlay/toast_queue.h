@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright 2026 Vladislav Tislenko (keklick1337)
 //
-// The message toast: the newest feedback lines (a cheat switched, a setting changed) shown for a moment in the
-// corner while the console is closed. Lines that arrive close together stack, up to a few; a line after a quiet
-// spell starts a new stack. Time comes from the caller in milliseconds, so the queue runs in unit tests.
+// The notification toasts: short feedback (a cheat switched, a setting changed, a player joined, an error) shown for
+// a moment while the console is closed. Each toast lives on its own: it slides in, holds and fades out; a few stack,
+// the newest first, and the same text arriving again while shown counts up instead of stacking. Time comes from the
+// caller in milliseconds, so the queue runs in unit tests.
 
 #pragma once
 
@@ -15,24 +16,36 @@
 
 namespace sh::debug {
 
+enum class ToastKind : std::uint8_t { Info, Success, Error };
+
+struct Toast {
+    std::string text;
+    ToastKind kind = ToastKind::Info;
+    std::uint32_t born_ms = 0;
+    int count = 1;
+};
+
 class ToastQueue {
 public:
-    static constexpr std::size_t kMaxLines = 4;
-    static constexpr std::size_t kColumns = 64;      // the panel's width; a line keeps one column less
-    static constexpr std::uint32_t kFadeInMs = 120;
-    static constexpr std::uint32_t kHoldMs = 1800;   // also the quiet spell after which a new stack starts
-    static constexpr std::uint32_t kFadeOutMs = 600;
+    static constexpr std::size_t kMaxToasts = 4;
+    static constexpr std::uint32_t kInMs = 220;
+    static constexpr std::uint32_t kHoldMs = 3200;
+    static constexpr std::uint32_t kOutMs = 420;
+    static constexpr std::uint32_t kLifeMs = kInMs + kHoldMs + kOutMs;
 
-    void push(std::string_view line, std::uint32_t now_ms);
+    void push(std::string_view text, std::uint32_t now_ms, ToastKind kind = ToastKind::Info);
+    // Drops the toasts whose time is over.
+    void prune(std::uint32_t now_ms);
 
-    // Opacity 0..255 of the stack at `now_ms`; 0 when there is nothing to draw.
-    int alpha(std::uint32_t now_ms) const;
+    // Newest first.
+    const std::vector<Toast>& toasts() const { return toasts_; }
 
-    const std::vector<std::string>& lines() const { return lines_; }
+    // 0..1 eased progress of the toast's entrance and of its exit (1 while it holds, 0 once gone).
+    static float enter(const Toast& toast, std::uint32_t now_ms);
+    static float leave(const Toast& toast, std::uint32_t now_ms);
 
 private:
-    std::vector<std::string> lines_;
-    std::uint32_t last_ms_ = 0;
+    std::vector<Toast> toasts_;
 };
 
 }  // namespace sh::debug

@@ -20,6 +20,7 @@
 #include "features/dump/game_dump.h"
 #include "features/freecam/fly_panel.h"
 #include "features/hud/fps_counter.h"
+#include "features/hud/overlay_text.h"
 #include "input/bind/console_binds.h"
 #include "input/dev_bindings.h"
 #include "input/mouse_pointer.h"
@@ -39,7 +40,9 @@
 #include <SDL3/SDL_stdinc.h>
 #include <SDL3/SDL_timer.h>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -94,11 +97,137 @@ struct PictureSquare {
     float span_y(int pixels) const { return 2.0f * static_cast<float>(pixels) / height; }
 };
 
+// ---- the toasts ---------------------------------------------------------------------------------------------------
+
+using sh::overlay::Color;
+
+// A filled rectangle with round corners, as a fan of triangles around its centre.
+void round_rect(float x, float y, float w, float h, float r, const Color& c) {
+    r = std::clamp(r, 0.0f, std::min(w, h) * 0.5f);
+    constexpr int kArc = 6;  // segments per corner
+    std::array<std::uint8_t, 4> rgba{};
+    sh::overlay::pack(c, rgba.data());
+    std::vector<sh::overlay::Vertex> ring;
+    ring.reserve(4 * (kArc + 1));
+    const float cx[4] = {x + w - r, x + r, x + r, x + w - r};
+    const float cy[4] = {y + r, y + r, y + h - r, y + h - r};
+    for (int corner = 0; corner < 4; ++corner) {
+        for (int i = 0; i <= kArc; ++i) {
+            const float a = (static_cast<float>(corner) + static_cast<float>(i) / kArc) * 1.5707964f;
+            sh::overlay::Vertex v;
+            v.x = cx[corner] + r * std::cos(a);
+            v.y = cy[corner] - r * std::sin(a);
+            std::copy(rgba.begin(), rgba.end(), v.rgba);
+            ring.push_back(v);
+        }
+    }
+    sh::overlay::Vertex centre;
+    centre.x = x + w * 0.5f;
+    centre.y = y + h * 0.5f;
+    std::copy(rgba.begin(), rgba.end(), centre.rgba);
+    std::vector<sh::overlay::Vertex> fan;
+    fan.reserve(ring.size() * 3);
+    for (std::size_t i = 0; i < ring.size(); ++i) {
+        fan.push_back(centre);
+        fan.push_back(ring[i]);
+        fan.push_back(ring[(i + 1) % ring.size()]);
+    }
+    sh::overlay::overlay().list().triangles(sh::overlay::Space::Picture, fan, 0);
+}
+
+Color toast_accent(ToastKind kind) {
+    switch (kind) {
+        case ToastKind::Success:
+            return {0.38f, 0.86f, 0.55f, 1.0f};
+        case ToastKind::Error:
+            return {0.95f, 0.36f, 0.32f, 1.0f};
+        case ToastKind::Info:
+            break;
+    }
+    return {0.42f, 0.70f, 1.0f, 1.0f};
+}
+
+// Newest at the top, centred under the top edge; sizes follow the picture's height so the panel reads the same on a
+// monitor and on a phone.
+void draw_toasts(const std::vector<Toast>& toasts, std::uint32_t now_ms) {
+    sh::overlay::Overlay& o = sh::overlay::overlay();
+    const float w = o.width(), h = o.height();
+    if (w <= 0.0f || h <= 0.0f) return;
+    sh::hud::OverlayText& text = sh::hud::overlay_text();
+    const float px = std::round(std::max(14.0f, h * 0.026f));
+    const float pad_x = std::round(px * 0.8f), pad_y = std::round(px * 0.55f);
+    const float accent_w = std::max(3.0f, std::round(px * 0.16f));
+    const float radius = std::round(px * 0.4f);
+    const float gap = std::round(px * 0.4f);
+    const float line_h = std::round(px * 1.3f);
+    const float max_text = std::min(w * 0.8f, px * 30.0f);
+    // One width for the whole stack, so the panels line up.
+    struct Laid {
+        std::vector<std::string> lines;
+        std::string count;
+        float count_w = 0.0f;
+    };
+    std::vector<Laid> laid;
+    laid.reserve(toasts.size());
+    float stack_w = std::round(px * 14.0f);
+    for (const Toast& t : toasts) {
+        Laid l;
+        l.count = t.count > 1 ? "x" + std::to_string(t.count) : std::string();
+        l.count_w = l.count.empty() ? 0.0f : text.measure(l.count, px * 0.85f).width + pad_x * 0.6f;
+        l.lines = text.wrap(t.text, px, max_text - l.count_w);
+        if (l.lines.empty()) l.lines.push_back(t.text);
+        float text_w = 0.0f;
+        for (const std::string& line : l.lines) text_w = std::max(text_w, text.measure(line, px).width);
+        stack_w = std::max(stack_w, std::round(accent_w + pad_x * 2.0f + text_w + l.count_w));
+        laid.push_back(std::move(l));
+    }
+    float y = std::round(h * 0.035f);
+    for (std::size_t i = 0; i < toasts.size(); ++i) {
+        const Toast& t = toasts[i];
+        const std::vector<std::string>& lines = laid[i].lines;
+        const std::string& count = laid[i].count;
+        const float in = ToastQueue::enter(t, now_ms), out = ToastQueue::leave(t, now_ms);
+        const float alpha = std::min(in, out);
+        if (alpha <= 0.0f) continue;
+        const float panel_w = stack_w;
+        const float panel_h = std::round(pad_y * 2.0f + line_h * static_cast<float>(lines.size()) - (line_h - px));
+        // In: drops from above; out: rises a little as it fades.
+        const float lift = (1.0f - in) * -panel_h * 0.6f + (1.0f - out) * -panel_h * 0.25f;
+        const float x0 = std::round((w - panel_w) * 0.5f);
+        const float y0 = std::round(y + lift);
+        // A soft shadow under the panel, then the panel, its rim, the accent and the text.
+        for (int i = 3; i >= 1; --i) {
+            const float s = static_cast<float>(i) * px * 0.12f;
+            round_rect(x0 - s, y0 - s + px * 0.12f, panel_w + 2.0f * s, panel_h + 2.0f * s, radius + s,
+                       {0.0f, 0.0f, 0.0f, 0.12f * alpha});
+        }
+        round_rect(x0 - 1.0f, y0 - 1.0f, panel_w + 2.0f, panel_h + 2.0f, radius + 1.0f,
+                   {1.0f, 1.0f, 1.0f, 0.10f * alpha});
+        round_rect(x0, y0, panel_w, panel_h, radius, {0.055f, 0.06f, 0.075f, 0.9f * alpha});
+        Color accent = toast_accent(t.kind);
+        accent.a = alpha;
+        const float inset = std::round(pad_y * 0.7f);
+        round_rect(x0 + std::round(pad_x * 0.55f), y0 + inset, accent_w, panel_h - 2.0f * inset, accent_w * 0.5f,
+                   accent);
+        float ty = y0 + pad_y;
+        const float tx = x0 + accent_w + pad_x * 1.1f;
+        for (const std::string& l : lines) {
+            text.draw(l, px, tx, ty, {0.96f, 0.96f, 0.97f, alpha});
+            ty += line_h;
+        }
+        if (!count.empty()) {
+            text.draw(count, px * 0.85f, x0 + panel_w - pad_x * 0.8f, y0 + pad_y + px * 0.08f,
+                      {accent.r, accent.g, accent.b, 0.9f * alpha}, sh::hud::TextAlign::Right);
+        }
+        y += (panel_h + gap) * std::min(in, out);
+    }
+}
+
 class DebugOverlay {
 public:
     void update();
     void draw();
-    void notice(const char* line);
+    void notice(const char* line, ToastKind kind = ToastKind::Info);
     void flush_log();
 
 private:
@@ -112,8 +241,6 @@ private:
     ToastQueue toast_;
     // The boot's own log lines are no feedback: toasts start with the first frame of the main loop.
     bool toast_armed_ = false;
-    TextPanel toast_panel_{static_cast<int>(ToastQueue::kColumns), static_cast<int>(ToastQueue::kMaxLines)};
-    sh::overlay::TextureId toast_texture_ = 0;
 
     std::vector<std::string> inspector_lines_;
     TextPanel inspector_panel_{kInspectorColumns, kInspectorRows};
@@ -130,6 +257,11 @@ private:
     PressEdge exit_edge_;
 };
 
+std::vector<void (*)()>& overlay_drawers() {
+    static std::vector<void (*)()> list;
+    return list;
+}
+
 DebugOverlay& instance() {
     static DebugOverlay overlay;
     return overlay;
@@ -137,9 +269,9 @@ DebugOverlay& instance() {
 
 void toast_from_log(const char* line) { instance().notice(line); }
 
-void DebugOverlay::notice(const char* line) {
+void DebugOverlay::notice(const char* line, ToastKind kind) {
     if (!toast_armed_ || ShConsole_IsOpen()) return;  // the open console already shows the line
-    toast_.push(line, static_cast<std::uint32_t>(SDL_GetTicks()));
+    toast_.push(line, static_cast<std::uint32_t>(SDL_GetTicks()), kind);
 }
 
 void DebugOverlay::flush_log() { ConsoleHost_DrainLog(toast_from_log); }
@@ -317,6 +449,7 @@ void DebugOverlay::draw() {
     sh::screens::draw_veil_credits();
     sh::screens::draw_drawn_map();
     if (const auto coop = sh::coop::link().draw_overlay) coop();
+    for (void (*drawer)() : overlay_drawers()) drawer();
     if (sh::dump::overlay_hidden_for_shot()) return;
     sh::freecam::draw_fly_panel();
     sh::hud::draw_fps_counter();
@@ -328,8 +461,9 @@ void DebugOverlay::draw() {
     // The menus' pointer is off while the console is open: the console's own is drawn here.
     const bool pointer = ConsoleHost_PointerVisible() != 0;
     const bool inspector = g_animInspectOn != 0 && !inspector_lines_.empty();
-    const int toast_alpha = ShConsole_IsOpen() ? 0 : toast_.alpha(static_cast<std::uint32_t>(SDL_GetTicks()));
-    if (!pointer && !inspector && toast_alpha <= 0) return;
+    toast_.prune(static_cast<std::uint32_t>(SDL_GetTicks()));
+    const bool toasts = !ShConsole_IsOpen() && !toast_.toasts().empty();
+    if (!pointer && !inspector && !toasts) return;
 
     sh::overlay::Overlay& overlay = sh::overlay::overlay();
     const sh::overlay::Frame& frame = overlay.frame();
@@ -340,8 +474,6 @@ void DebugOverlay::draw() {
         inspector_texture_ = overlay.textures().create(inspector_panel_.width(), inspector_panel_.height(),
                                                        sh::overlay::Format::Rgba8, sh::overlay::Filter::Nearest,
                                                        nullptr);
-        toast_texture_ = overlay.textures().create(toast_panel_.width(), toast_panel_.height(),
-                                                   sh::overlay::Format::Rgba8, sh::overlay::Filter::Nearest, nullptr);
     }
 
     if (pointer) {
@@ -365,13 +497,7 @@ void DebugOverlay::draw() {
         panel(inspector_texture_, square.rect(-1.0f, top, right, -1.0f));
     }
 
-    if (toast_alpha > 0) {  // top-left corner, where the closed console rests
-        toast_panel_.draw(toast_.lines(), Ink{255, 255, 255, static_cast<std::uint8_t>(toast_alpha)});
-        overlay.textures().update(toast_texture_, toast_panel_.width(), toast_panel_.height(), toast_panel_.rgba());
-        const float right = -1.0f + square.span_x(toast_panel_.width() * kPanelScale);
-        const float bottom = 1.0f - square.span_y(toast_panel_.height() * kPanelScale);
-        panel(toast_texture_, square.rect(-1.0f, 1.0f, right, bottom));
-    }
+    if (toasts) draw_toasts(toast_.toasts(), static_cast<std::uint32_t>(SDL_GetTicks()));
 }
 
 }  // namespace
@@ -379,6 +505,11 @@ void DebugOverlay::draw() {
 void overlay_update() { instance().update(); }
 
 void overlay_draw() { instance().draw(); }
+
+void add_overlay_drawer(void (*draw)()) {
+    auto& list = overlay_drawers();
+    if (std::find(list.begin(), list.end(), draw) == list.end()) list.push_back(draw);
+}
 
 void print_command_line(sh::console::Output& out, std::string_view line) {
     instance().flush_log();
@@ -394,6 +525,10 @@ void console_notice(const char* line) {
     instance().flush_log();
     ConsoleHost_PushLine(line, SH_LOGLV_INFO);
     instance().notice(line);
+}
+
+void show_toast(const char* text, ToastKind kind) {
+    if (text != nullptr) instance().notice(text, kind);
 }
 
 }  // namespace sh::debug
