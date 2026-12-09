@@ -1,7 +1,9 @@
 # A relay's settings without Docker (docs/coop/relay.md): copy to relay.conf beside the shpc-relay binary (or
 # agent.py), or to /etc/shpc/relay.conf for the systemd units, or pass --config. The command line and the environment
 # override these lines.
-SH_RELAY_MASTER=https://master.example.org
+# The master server; the shpc-relay binary registers with the project's own without this line (the Python agent
+# and Docker need it).
+# SH_RELAY_MASTER=https://master.example.org
 SH_RELAY_KEY=
 SH_RELAY_NAME=
 SH_RELAY_TURN_URL=

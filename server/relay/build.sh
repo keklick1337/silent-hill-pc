@@ -6,6 +6,11 @@
 # Nothing is installed into the system. The same sources and toolchain give the same bytes (-trimpath, no build id,
 # no VCS stamp).
 #
+# Each binary is also packed with its licenses, the example config, the systemd unit and the README into
+# shpc-relay-linux-<arch>.tar.gz, the archive a relay's owner downloads. The master a binary registers with when it
+# is given none is SH_RELAY_DEFAULT_MASTER (default: the project's; a relay's owner names another by an argument,
+# --master, SH_RELAY_MASTER or relay.conf).
+#
 # Usage: server/relay/build.sh [x86_64|arm64 ...]   (default: both)
 set -euo pipefail
 
@@ -17,6 +22,11 @@ declare -A GO_SHA256=(
 )
 TOOLS="${SH_GO_DEPS:-$HERE/../../third_party/deps/go}"
 DIST="$HERE/dist"
+DEFAULT_MASTER="${SH_RELAY_DEFAULT_MASTER-https://shpcmasterserver.trustcrypt.com}"
+if [[ "$DEFAULT_MASTER" =~ [[:space:]\'\"] ]]; then
+    echo "build: SH_RELAY_DEFAULT_MASTER must not contain spaces or quotes" >&2
+    exit 2
+fi
 
 case "$(uname -m)" in
     x86_64 | amd64) host=amd64 ;;
@@ -57,11 +67,10 @@ for t in "${targets[@]}"; do
         arm64) arch=arm64 ;;
         *) echo "build: unknown target $t (x86_64 or arm64)" >&2; exit 2 ;;
     esac
-    GOOS=linux GOARCH=$arch go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" \
+    GOOS=linux GOARCH=$arch go build -trimpath -buildvcs=false -ldflags "-s -w -buildid= -X main.defaultMaster=$DEFAULT_MASTER" \
         -o "$DIST/shpc-relay-linux-$t" .
     echo "build: $DIST/shpc-relay-linux-$t ($(stat -c %s "$DIST/shpc-relay-linux-$t") bytes)"
 done
-(cd "$DIST" && sha256sum shpc-relay-linux-* >SHA256SUMS)
 
 # The license texts of what is linked in (COPYRIGHT.md, section 2), to ship beside the binary.
 rm -rf "$DIST/licenses" && mkdir -p "$DIST/licenses"
@@ -70,3 +79,19 @@ cp "$HERE/../../LICENSE" "$DIST/licenses/LICENSE-shpc-relay.txt"
 go version -m "$DIST/shpc-relay-linux-${targets[0]}" | awk '$1 == "dep" { print $2 }' | while read -r mod; do
     cp "$(go list -m -f '{{.Dir}}' "$mod")/LICENSE" "$DIST/licenses/LICENSE-$(echo "$mod" | tr '/' '_').txt"
 done
+
+# One archive per binary, the same bytes from the same inputs (sorted names, fixed times and owners, gzip -n).
+for t in "${targets[@]}"; do
+    pkg="shpc-relay-linux-$t"
+    stage="$DIST/stage/$pkg"
+    rm -rf "$DIST/stage" && mkdir -p "$stage"
+    cp "$DIST/$pkg" "$stage/shpc-relay"
+    cp "$HERE/relay.conf.example" "$HERE/README.md" "$stage/"
+    cp "$HERE/../deploy/systemd/shpc-relay.service" "$stage/"
+    cp -r "$DIST/licenses" "$stage/licenses"
+    tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C "$DIST/stage" -cf - "$pkg" |
+        gzip -9n >"$DIST/$pkg.tar.gz"
+    rm -rf "$DIST/stage"
+    echo "build: $DIST/$pkg.tar.gz"
+done
+(cd "$DIST" && sha256sum shpc-relay-linux-* >SHA256SUMS)

@@ -11,6 +11,10 @@ import (
 	"strings"
 )
 
+// defaultMaster is the master a build registers with when none is given; build.sh sets it with -ldflags -X (the
+// project's own master unless SH_RELAY_DEFAULT_MASTER names another), so a relay runs with no settings at all.
+var defaultMaster = ""
+
 type option struct {
 	flag, env, def, help string
 }
@@ -18,7 +22,7 @@ type option struct {
 // The settings, by priority: the command line, the environment, the config file (KEY=VALUE lines with the
 // environment's names), the default. The names are those of the Python agent, which this program replaces.
 var options = []option{
-	{"master", "SH_RELAY_MASTER", "", "the master's URL, https://master.example.org (or the first argument)"},
+	{"master", "SH_RELAY_MASTER", defaultMaster, "the master's URL, https://master.example.org (or the first argument); default: the build's"},
 	{"key", "SH_RELAY_KEY", "", "the master's relay token (approved at once) or its enrollment key (pending)"},
 	{"name", "SH_RELAY_NAME", "", "what players see; empty: \"Country, City\" by GeoIP, else the address"},
 	{"region", "SH_RELAY_REGION", "", "a region id shared by several relays of one place"},

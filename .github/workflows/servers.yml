@@ -41,11 +41,17 @@ jobs:
       # The pinned Go toolchain and modules, checked by their hashes; vet, the unit tests, both binaries.
       - name: Build and test the relay binary
         run: server/relay/build.sh
+      # The archives a relay's owner downloads (docs/coop/relay.md), each with the project's master built in.
       - uses: actions/upload-artifact@v4
         with:
-          name: shpc-relay-linux
-          path: server/relay/dist/
-          retention-days: 14
+          name: shpc-relay-linux-x86_64
+          path: server/relay/dist/shpc-relay-linux-x86_64.tar.gz
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shpc-relay-linux-arm64
+          path: server/relay/dist/shpc-relay-linux-arm64.tar.gz
+          retention-days: 30
 
   images:
     runs-on: ubuntu-24.04

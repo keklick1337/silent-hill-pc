@@ -13,13 +13,15 @@ Both apply the same rules: authentication always (short-lived credentials made b
 
 ## 2. The static binary (`shpc-relay`)
 
-**Build** (on any Linux x86_64 or ARM64 machine with `curl`; nothing is installed into the system): `server/relay/build.sh`. It fetches the pinned Go toolchain into `third_party/deps/go/` (SHA-256 checked), downloads the modules pinned by `server/relay/go/go.sum`, runs `go vet` and the unit tests and writes `server/relay/dist/shpc-relay-linux-x86_64` and `shpc-relay-linux-arm64` (static, `CGO_ENABLED=0`, about 7 MB; the same sources give the same bytes), `SHA256SUMS` and `licenses/` (the texts of the Go runtime and the modules linked in, to ship beside the binary). `server/relay/build.sh x86_64` builds one.
+**Build** (on any Linux x86_64 or ARM64 machine with `curl`; nothing is installed into the system): `server/relay/build.sh`. It fetches the pinned Go toolchain into `third_party/deps/go/` (SHA-256 checked), downloads the modules pinned by `server/relay/go/go.sum`, runs `go vet` and the unit tests and writes `server/relay/dist/shpc-relay-linux-x86_64` and `shpc-relay-linux-arm64` (static, `CGO_ENABLED=0`, about 7 MB; the same sources give the same bytes), `SHA256SUMS` and `licenses/` (the texts of the Go runtime and the modules linked in, to ship beside the binary), and one archive per binary, `shpc-relay-linux-x86_64.tar.gz` and `shpc-relay-linux-arm64.tar.gz`: the binary as `shpc-relay`, `relay.conf.example`, `shpc-relay.service`, the README and the licenses. `server/relay/build.sh x86_64` builds one. The binaries register with the project's master server (`https://shpcmasterserver.trustcrypt.com`) when none is given; `SH_RELAY_DEFAULT_MASTER=https://master.example.org server/relay/build.sh` builds them with another, and a relay's owner names another by the first argument, `--master`, `SH_RELAY_MASTER` or `relay.conf`.
+
+**Download**: every release of the project carries both archives (built by `.github/workflows/release.yml`), and the Servers workflow keeps them as artifacts for every change of `server/`. Unpack with `tar -xzf shpc-relay-linux-x86_64.tar.gz`.
 
 **Install** on the relay host (any Linux with systemd; 64 MB of RAM is plenty):
 
 ```sh
-sudo install -m 0755 shpc-relay-linux-x86_64 /usr/local/bin/shpc-relay
-sudo mkdir -p /etc/shpc && sudo cp relay.conf.example /etc/shpc/relay.conf   # SH_RELAY_MASTER and SH_RELAY_KEY at least
+sudo install -m 0755 shpc-relay /usr/local/bin/shpc-relay                    # in the unpacked archive
+sudo mkdir -p /etc/shpc && sudo cp relay.conf.example /etc/shpc/relay.conf   # SH_RELAY_KEY at least
 sudo chmod 0600 /etc/shpc/relay.conf
 sudo cp shpc-relay.service /etc/systemd/system/                              # server/deploy/systemd/shpc-relay.service
 sudo systemctl daemon-reload && sudo systemctl enable --now shpc-relay
@@ -99,7 +101,7 @@ sudo systemctl disable --now coturn
 sudo useradd --system --home /var/lib/shrelay shrelay
 sudo mkdir -p /opt/shpc-relay /etc/shpc
 sudo cp server/relay/agent.py server/relay/coturn-run.sh server/relay/turnserver.conf /opt/shpc-relay/
-sudo cp server/relay/relay.conf.example /etc/shpc/relay.conf     # SH_RELAY_MASTER and SH_RELAY_KEY at least
+sudo cp server/relay/relay.conf.example /etc/shpc/relay.conf     # SH_RELAY_KEY at least
 sudo cp server/deploy/systemd/shpc-relay-agent.service server/deploy/systemd/shpc-relay-coturn.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now shpc-relay-agent shpc-relay-coturn
 journalctl -u shpc-relay-agent -f

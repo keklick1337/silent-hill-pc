@@ -8,19 +8,23 @@ A TURN server for Silent Hill PC's multiplayer that registers itself with the ma
 server/relay/build.sh            # or: server/relay/build.sh x86_64
 ```
 
-The pinned Go toolchain is fetched into `third_party/deps/go/` (SHA-256 checked) and the modules pinned by `go/go.sum` into the same ignored directory; `go vet` and the unit tests run, then `dist/shpc-relay-linux-x86_64` and `dist/shpc-relay-linux-arm64` (about 7 MB each), `dist/SHA256SUMS` and `dist/licenses/` are written. The build is reproducible: the same sources give the same bytes.
+The pinned Go toolchain is fetched into `third_party/deps/go/` (SHA-256 checked) and the modules pinned by `go/go.sum` into the same ignored directory; `go vet` and the unit tests run, then `dist/shpc-relay-linux-x86_64` and `dist/shpc-relay-linux-arm64` (about 7 MB each), the archives `dist/shpc-relay-linux-x86_64.tar.gz` and `dist/shpc-relay-linux-arm64.tar.gz` (the binary as `shpc-relay`, `relay.conf.example`, `shpc-relay.service`, this README and `licenses/`), `dist/SHA256SUMS` and `dist/licenses/` are written. The binaries register with the project's master server unless told otherwise; `SH_RELAY_DEFAULT_MASTER=https://master.example.org server/relay/build.sh` builds them with another. CI builds the archives on every change of `server/` (the workflow's artifacts) and attaches them to every release. The build is reproducible: the same sources give the same bytes.
 
 ## Run
 
+Download `shpc-relay-linux-x86_64.tar.gz` (or `-arm64` for an ARM server) from the project's releases and unpack it:
+
 ```sh
-shpc-relay https://shpcmasterserver.trustcrypt.com --key <the master's SH_MASTER_RELAY_TOKEN>
+tar -xzf shpc-relay-linux-x86_64.tar.gz && cd shpc-relay-linux-x86_64
+./shpc-relay --key <the master's relay token or enrollment key>
+./shpc-relay https://master.example.org --key <key>   # another master than the built-in one
 ```
 
 or put the settings into `relay.conf` beside the binary (or `--config <file>`; `relay.conf.example`). The relay names itself "Country, City" by GeoIP unless `--name` is given, registers, and starts TURN on 3478 (UDP and TCP) with relay ports 49160–49360/udp. Firewall: **3478/udp, 3478/tcp, 49160–49360/udp**. `shpc-relay -h` lists every option; the important ones:
 
 | Option | Variable | Default | What |
 | --- | --- | --- | --- |
-| first argument, `--master` | `SH_RELAY_MASTER` | | the master's URL (required) |
+| first argument, `--master` | `SH_RELAY_MASTER` | the project's master (`https://shpcmasterserver.trustcrypt.com`) | the master's URL |
 | `--key` | `SH_RELAY_KEY` | | the relay token (approved at once) or the enrollment key (waits for the admin) |
 | `--name` | `SH_RELAY_NAME` | GeoIP | what players see |
 | `--turn-url` | `SH_RELAY_TURN_URL` | the address the master sees | `turn:host:port` players reach the relay at |
@@ -32,10 +36,11 @@ or put the settings into `relay.conf` beside the binary (or `--config <file>`; `
 ## systemd
 
 ```sh
-sudo install -m 0755 dist/shpc-relay-linux-x86_64 /usr/local/bin/shpc-relay
+# in the unpacked archive (from the repository: dist/shpc-relay-linux-x86_64 and ../deploy/systemd/)
+sudo install -m 0755 shpc-relay /usr/local/bin/shpc-relay
 sudo mkdir -p /etc/shpc && sudo cp relay.conf.example /etc/shpc/relay.conf && sudo chmod 0600 /etc/shpc/relay.conf
-sudo editor /etc/shpc/relay.conf                       # SH_RELAY_MASTER, SH_RELAY_KEY
-sudo cp ../deploy/systemd/shpc-relay.service /etc/systemd/system/
+sudo editor /etc/shpc/relay.conf                       # SH_RELAY_KEY (SH_RELAY_MASTER only for another master)
+sudo cp shpc-relay.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now shpc-relay
 journalctl -u shpc-relay -f
 ```
