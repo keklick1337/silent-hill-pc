@@ -13,7 +13,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 
-from . import __version__
+from . import __version__, admin_cli
 from .lobbies import Lobbies, Peer, RoomError, clean_text
 from .ratelimit import Lockout, RateLimiter, address_key
 from .settings import DEFAULT_PORT, Settings
@@ -27,8 +27,8 @@ PROTOCOL = 1  # the master's WebSocket protocol (kMasterProtocol in src/features
 
 
 class RelayRegistration(BaseModel):
-    enroll_key: str = Field(max_length=256, description="the master's relay token (approved at once) or its "
-                            "enrollment key (pending until an admin approves)")
+    enroll_key: str = Field(default="", max_length=256, description="the master's relay token (approved at once), "
+                            "its enrollment key or nothing (pending until an admin approves)")
     name: str = Field(default="", max_length=64, description="what players see, e.g. 'US, New York'; empty: the host")
     region: str = Field(default="", max_length=32, description="lowercase id shared by relays of one place; empty: "
                         "the relay is a region of its own")
@@ -188,9 +188,12 @@ def create_app(settings: Settings | None = None, clock=time.time) -> FastAPI:
         """A relay agent's registration: approved at once with a relay token, else pending until an admin approves.
         Registering again (a lost token, a master that lost its database) takes over the entry of the same TURN
         address."""
-        approved = any(hmac.compare_digest(body.enroll_key, t) for t in cfg.relay_tokens)
-        if not approved and not (cfg.enroll_key and hmac.compare_digest(body.enroll_key, cfg.enroll_key)):
+        approved = bool(body.enroll_key) and any(hmac.compare_digest(body.enroll_key, t) for t in cfg.relay_tokens)
+        enrolled = bool(body.enroll_key) and bool(cfg.enroll_key) and hmac.compare_digest(body.enroll_key,
+                                                                                            cfg.enroll_key)
+        if not approved and not enrolled and not cfg.open_enroll:
             raise HTTPException(403, "wrong enrollment key")
+        via = "token" if approved else "key" if enrolled else "open"
         turn_url = body.turn_url
         if not turn_url:
             host = f"[{ip}]" if ":" in ip else ip
@@ -203,14 +206,17 @@ def create_app(settings: Settings | None = None, clock=time.time) -> FastAPI:
         name = clean_text(body.name, 64) or stun.rsplit(":", 1)[0].strip("[]")
         try:
             relay, token = store.register(name, body.region, clean_text(body.region_name, 64), turn_url, stun,
-                                          approved)
+                                          approved, ip=ip, via=via, max_pending=cfg.max_pending)
+        except OverflowError as e:
+            raise HTTPException(429, str(e)) from None
         except PermissionError as e:
             raise HTTPException(403, str(e)) from None
         except FileExistsError as e:
             raise HTTPException(409, str(e)) from None
         except ValueError as e:
             raise HTTPException(422, str(e)) from None
-        log.info("relay %s registered (%s, %s): %s", relay.id, relay.name, relay.turn_url, relay.state)
+        log.info("relay %s registered (%s, %s, from %s by %s): %s", relay.id, relay.name, relay.turn_url, ip, via,
+                 relay.state)
         return RelayRegistered(id=relay.id, name=relay.name, turn_url=relay.turn_url, stun=relay.stun, public_ip=ip,
                                token=token, turn_secret=relay.secret if relay.state == "approved" else "",
                                state=relay.state)
@@ -241,7 +247,7 @@ def create_app(settings: Settings | None = None, clock=time.time) -> FastAPI:
     @app.get("/api/v1/admin/relays", tags=["admin"], dependencies=[Depends(admin)])
     def admin_relays() -> dict:
         now = clock()
-        return {"relays": [r.public(now, cfg.relay_offline_s) for r in store.all()]}
+        return {"relays": [r.admin(now, cfg.relay_offline_s) for r in store.all()]}
 
     def set_state(relay_id: str, state: str) -> dict:
         if not store.set_state(relay_id, state):
@@ -457,6 +463,8 @@ def main() -> None:  # pragma: no cover - the uvicorn entry for `python -m shmas
 
     import uvicorn
 
+    if sys.argv[1:2] and sys.argv[1] in admin_cli.COMMANDS + ("--no-geo",):
+        sys.exit(admin_cli.run(sys.argv[1:]))
     if sys.argv[1:] == ["secrets"]:
         # The generated secrets of a Docker setup: docker compose exec master python -m shmaster secrets
         cfg = Settings()

@@ -113,6 +113,9 @@ func (a *Agent) Register(r Registration) bool {
 	if s := str(body, "turn_secret"); s != "" {
 		a.setSecret(s, str(body, "state"))
 	}
+	if str(body, "state") == "pending" {
+		a.Log("waiting for the master's admin to approve relay %s; players get it once approved", a.State.ID)
+	}
 	return true
 }
 

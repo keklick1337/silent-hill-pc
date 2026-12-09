@@ -107,6 +107,8 @@ class Relay:
     load: int
     sessions: int
     stun: str = ""
+    ip: str = ""  # the address the registration came from (an admin's view only, never the players')
+    via: str = ""  # what it showed: "token" (approved at once), "key" (the enrollment key) or "open" (nothing)
 
     def online(self, now: float, offline_s: int) -> bool:
         return self.state == "approved" and now - self.last_seen <= offline_s
@@ -126,6 +128,11 @@ class Relay:
             "sessions": self.sessions,
         }
 
+    def admin(self, now: float, offline_s: int) -> dict:
+        """What an admin sees: the public view, where the registration came from and what it showed."""
+        return {**self.public(now, offline_s), "ip": self.ip, "via": self.via, "created": int(self.created),
+                "seen": now - self.last_seen <= offline_s}
+
 
 class Store:
     def __init__(self, path: str):
@@ -137,8 +144,9 @@ class Store:
             " load INTEGER DEFAULT 0, sessions INTEGER DEFAULT 0)"
         )
         columns = {r[1] for r in self._db.execute("PRAGMA table_info(relays)")}
-        if "stun" not in columns:
-            self._db.execute("ALTER TABLE relays ADD COLUMN stun TEXT DEFAULT ''")
+        for column in ("stun", "ip", "via"):
+            if column not in columns:
+                self._db.execute(f"ALTER TABLE relays ADD COLUMN {column} TEXT DEFAULT ''")
         self._db.execute("CREATE TABLE IF NOT EXISTS blocked_ips (ip TEXT PRIMARY KEY, why TEXT, since REAL)")
         self._db.commit()
 
@@ -149,10 +157,11 @@ class Store:
     def _relay(row) -> Relay:
         return Relay(*row)
 
-    _COLS = "id, name, region, region_name, turn_url, secret, state, created, last_seen, load, sessions, stun"
+    _COLS = ("id, name, region, region_name, turn_url, secret, state, created, last_seen, load, sessions, stun, ip,"
+             " via")
 
     def register(self, name: str, region: str, region_name: str, turn_url: str, stun: str = "",
-                 approved: bool = False) -> tuple[Relay, str]:
+                 approved: bool = False, ip: str = "", via: str = "", max_pending: int = 0) -> tuple[Relay, str]:
         """A new relay, or a relay that registers again (its agent lost its token, or the master lost its database):
         the entry with the same TURN address is taken over with a new token. A blocked or revoked entry stays so, and
         an approved one can be taken over only by a pre-approved registration: an enrollment key alone must not
@@ -173,18 +182,22 @@ class Store:
                 relay_id = old.id
                 self._db.execute(
                     "UPDATE relays SET name = ?, region = ?, region_name = ?, stun = ?, token_hash = ?, state = ?,"
-                    " last_seen = ? WHERE id = ?",
+                    " last_seen = ?, ip = ?, via = ? WHERE id = ?",
                     (name[:64], region or relay_id, (region_name or name)[:64], stun, token_hash(token),
-                     "approved" if approved else old.state, now, relay_id),
+                     "approved" if approved else old.state, now, ip[:64], via, relay_id),
                 )
             else:
+                if not approved and max_pending > 0:
+                    pending = self._db.execute("SELECT COUNT(*) FROM relays WHERE state = 'pending'").fetchone()[0]
+                    if pending >= max_pending:
+                        raise OverflowError("too many relays wait for approval; try again later")
                 relay_id = "r-" + secrets.token_hex(6)
                 self._db.execute(
                     "INSERT INTO relays (id, name, region, region_name, turn_url, secret, token_hash, state, created,"
-                    " last_seen, stun) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " last_seen, stun, ip, via) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (relay_id, name[:64], region or relay_id, (region_name or name)[:64], turn_url,
                      secrets.token_urlsafe(32), token_hash(token), "approved" if approved else "pending", now, now,
-                     stun),
+                     stun, ip[:64], via),
                 )
             self._db.commit()
         return self.get(relay_id), token

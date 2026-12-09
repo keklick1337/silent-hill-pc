@@ -30,6 +30,8 @@ docker compose exec master python -m shmaster secrets
 | `SH_MASTER_ADMIN_TOKEN` | generated | bearer token of `/api/v1/admin/*` |
 | `SH_MASTER_RELAY_TOKEN` | generated | relays that show it are approved at once (your own); several separated by commas |
 | `SH_MASTER_ENROLL_KEY` | generated | relays that show it wait for your approval (other people's) |
+| `SH_MASTER_OPEN_ENROLL` | `1` | relays with no key (or a wrong one) may register too and wait for your approval; `0` refuses them |
+| `SH_MASTER_MAX_PENDING` | 100 | relays waiting for approval at most; more registrations are refused (429) until you approve, revoke or delete some |
 | `SH_MASTER_STUN` | none | STUN URLs handed to the players, comma-separated (the example has Google's and Cloudflare's) |
 | `SH_MASTER_CLIENT_IP_HEADER` | `X-Real-IP` | the header that names the client (`X-Forwarded-For`: its last entry) |
 | `SH_MASTER_TRUSTED_PROXIES` | `127.0.0.1,::1` | addresses or networks whose header is believed; from anyone else it is ignored |
@@ -93,6 +95,22 @@ Players get the master's URL from the build's default (the project's own unless 
 ## 3. Relays
 
 [relay.md](relay.md): on each relay host the static `shpc-relay` binary under systemd (or coturn and a small agent, `docker compose up -d --build`) with the master's URL and your relay token; it registers, is approved at once and shows up in the game's relay list with its name.
+
+### 3.1 Approving relays from the command line
+
+Anyone may run a relay from the project's releases (`shpc-relay-linux-x86_64.tar.gz`, [relay.md](relay.md)); it registers with no key and waits for you. On the master's host, the master's own command line lists and approves them (it works on the master's database, so a running master sees the change at the relay's next heartbeat, within about 30 s):
+
+```sh
+docker compose exec master python -m shmaster pending                # the relays waiting: id, address, country and city by GeoIP, its own name, TURN address, when
+docker compose exec master python -m shmaster relays                 # every relay (or: relays approved / revoked / blocked)
+docker compose exec master python -m shmaster show <id>              # everything: address, country, city, provider, organisation, AS, data centre or not
+docker compose exec master python -m shmaster approve <id> [<id>...] # offer it to players
+docker compose exec master python -m shmaster revoke <id>            # stop offering it; it cannot register again
+docker compose exec master python -m shmaster block <id> [--ip]      # refuse it for good; --ip also refuses its address everywhere on the master
+docker compose exec master python -m shmaster delete <id>            # forget it; it may register again (and wait again)
+```
+
+Without Docker the same commands run as `python -m shmaster ...` in the master's directory with its environment (`SH_MASTER_DB`). The country, city and provider come from ip-api.com, asked by the command only (the master itself never makes a request); `--no-geo` before the command skips it.
 
 ## 4. Checks
 

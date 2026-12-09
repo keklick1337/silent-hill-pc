@@ -21,7 +21,7 @@ Both apply the same rules: authentication always (short-lived credentials made b
 
 ```sh
 sudo install -m 0755 shpc-relay /usr/local/bin/shpc-relay                    # in the unpacked archive
-sudo mkdir -p /etc/shpc && sudo cp relay.conf.example /etc/shpc/relay.conf   # SH_RELAY_KEY at least
+sudo mkdir -p /etc/shpc && sudo cp relay.conf.example /etc/shpc/relay.conf   # optional: SH_RELAY_NAME, SH_RELAY_KEY
 sudo chmod 0600 /etc/shpc/relay.conf
 sudo cp shpc-relay.service /etc/systemd/system/                              # server/deploy/systemd/shpc-relay.service
 sudo systemctl daemon-reload && sudo systemctl enable --now shpc-relay
@@ -80,7 +80,7 @@ relay agent: approved: secret set
 | Variable | Default | What |
 | --- | --- | --- |
 | `SH_RELAY_MASTER` | required | the master's URL; the agent's command-line argument in the compose file |
-| `SH_RELAY_KEY` | | the master's `SH_MASTER_RELAY_TOKEN` (your relays: approved at once) or its `SH_MASTER_ENROLL_KEY` (someone else's: waits for the master's admin) |
+| `SH_RELAY_KEY` | | the master's `SH_MASTER_RELAY_TOKEN` (your relays: approved at once); empty or its `SH_MASTER_ENROLL_KEY` (someone else's): waits for the master's admin |
 | `SH_RELAY_NAME` | GeoIP | what players see (`US New York`). Empty: "Country, City" from a GeoIP lookup of the relay's public address, cached in the state volume for 30 days; if the lookup fails, the address, and the agent tries the lookup again every 30 minutes |
 | `SH_RELAY_TURN_URL` | the address the master sees | `turn:host:port` players reach coturn at. Set it when the relay's outgoing address is not the one players must use |
 | `SH_RELAY_TURN_PORT` | 3478 | coturn's port |
@@ -127,7 +127,7 @@ curl -X POST -H "Authorization: Bearer $T" -H "Content-Type: application/json" \
      -d '{"ip": "198.51.100.7", "why": "abuse"}' https://master.yourdomain.org/api/v1/admin/blocked     # block an address
 ```
 
-A relay registered with the enrollment key is `pending` and offered to nobody until approved. An approved relay that has not reported for `SH_MASTER_RELAY_OFFLINE` seconds is offline and offered to nobody until it reports again. A relay registering again with the same TURN address takes over its entry (same id and secret) when it shows the relay token, or when the entry is still pending; an approved entry cannot be taken over with the enrollment key alone (409: the admin deletes the old entry), and a revoked or blocked one stays so. The master never connects to a relay: it only checks the form of the TURN address and hands out credentials made with the relay's own secret.
+A relay registered with the enrollment key or with no key (`SH_MASTER_OPEN_ENROLL`, on by default) is `pending` and offered to nobody until approved; the master's admin approves it with `python -m shmaster approve <id>` on the master's host ([deployment.md](deployment.md), section 3.1) or with the requests above. An approved relay that has not reported for `SH_MASTER_RELAY_OFFLINE` seconds is offline and offered to nobody until it reports again. A relay registering again with the same TURN address takes over its entry (same id and secret) when it shows the relay token, or when the entry is still pending; an approved entry cannot be taken over with the enrollment key alone (409: the admin deletes the old entry), and a revoked or blocked one stays so. The master never connects to a relay: it only checks the form of the TURN address and hands out credentials made with the relay's own secret.
 
 ## 7. What players see
 

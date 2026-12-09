@@ -296,10 +296,12 @@ def test_relay_lifecycle(client, clock):
     assert client.delete(f"/api/v1/admin/relays/{reg['id']}", headers=ADMIN).json()["deleted"] is True
 
 
-def test_relay_registration_checks(client):
+def test_relay_registration_checks(client, settings):
+    settings.open_enroll = False
     bad_key = client.post("/api/v1/relays/register", json={"enroll_key": "nope", "name": "x", "region": "eu",
                                                             "turn_url": "turn:9.9.9.9:3478"})
     assert bad_key.status_code == 403
+    settings.open_enroll = True
     private = client.post("/api/v1/relays/register", json={"enroll_key": "enroll-secret", "name": "x",
                                                             "region": "eu", "turn_url": "turn:192.168.1.2:3478"})
     assert private.status_code == 422
@@ -307,6 +309,30 @@ def test_relay_registration_checks(client):
                                                                "region": "EU West", "turn_url": "turn:9.9.9.9:3478"})
     assert bad_region.status_code == 422
     assert client.post("/api/v1/relays/heartbeat", json={}, headers={"Authorization": "Bearer nope"}).status_code == 401
+
+
+def test_open_enrollment_waits_for_the_admin(client, settings, tmp_path, capsys, monkeypatch):
+    # No key at all: registered, but pending, offered to nobody, with no secret; the admin sees where it came from.
+    reg = client.post("/api/v1/relays/register", json={"name": "DE, Berlin", "turn_url": "turn:9.9.9.9:3478"}).json()
+    assert reg["state"] == "pending" and reg["turn_secret"] == ""
+    assert client.get("/api/v1/relays").json()["relays"] == []
+    seen = client.get("/api/v1/admin/relays", headers=ADMIN).json()["relays"][0]
+    assert seen["via"] == "open" and seen["ip"] == "testclient" and "ip" not in client.get("/api/v1/relays").text
+    # The command line on the master's host approves it in the same database.
+    monkeypatch.setenv("SH_MASTER_DB", settings.database)
+    monkeypatch.setenv("SH_MASTER_SECRETS_FILE", "")
+    from shmaster import admin_cli
+    assert admin_cli.run(["--no-geo", "pending"]) == 0
+    assert reg["id"] in capsys.readouterr().out
+    assert admin_cli.run(["approve", reg["id"]]) == 0
+    hb = client.post("/api/v1/relays/heartbeat", json={}, headers={"Authorization": "Bearer " + reg["token"]}).json()
+    assert hb["state"] == "approved" and len(hb["turn_secret"]) > 20
+    assert admin_cli.run(["--no-geo", "show", reg["id"]]) == 0 and "no key" in capsys.readouterr().out
+    assert admin_cli.run(["approve", "r-nothing"]) == 1
+    # A cap on the relays waiting, so nobody fills the list.
+    settings.max_pending = 1
+    client.post("/api/v1/relays/register", json={"turn_url": "turn:1.1.1.1:3478"})
+    assert client.post("/api/v1/relays/register", json={"turn_url": "turn:8.8.8.8:3478"}).status_code == 429
 
 
 def test_auto_relay_order_by_load(client):

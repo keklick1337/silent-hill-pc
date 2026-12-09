@@ -23,7 +23,7 @@ type option struct {
 // environment's names), the default. The names are those of the Python agent, which this program replaces.
 var options = []option{
 	{"master", "SH_RELAY_MASTER", defaultMaster, "the master's URL, https://master.example.org (or the first argument); default: the build's"},
-	{"key", "SH_RELAY_KEY", "", "the master's relay token (approved at once) or its enrollment key (pending)"},
+	{"key", "SH_RELAY_KEY", "", "the master's relay token (approved at once); empty or the enrollment key: waits for the admin's approval"},
 	{"name", "SH_RELAY_NAME", "", "what players see; empty: \"Country, City\" by GeoIP, else the address"},
 	{"region", "SH_RELAY_REGION", "", "a region id shared by several relays of one place"},
 	{"turn-url", "SH_RELAY_TURN_URL", "", "turn:host:port players reach the relay at; empty: the address the master sees"},

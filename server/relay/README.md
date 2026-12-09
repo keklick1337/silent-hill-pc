@@ -16,7 +16,8 @@ Download `shpc-relay-linux-x86_64.tar.gz` (or `-arm64` for an ARM server) from t
 
 ```sh
 tar -xzf shpc-relay-linux-x86_64.tar.gz && cd shpc-relay-linux-x86_64
-./shpc-relay --key <the master's relay token or enrollment key>
+./shpc-relay                                          # registers with the project's master and waits for its admin's approval
+./shpc-relay --key <the master's relay token>         # your own master's relay token: approved at once
 ./shpc-relay https://master.example.org --key <key>   # another master than the built-in one
 ```
 
@@ -25,7 +26,7 @@ or put the settings into `relay.conf` beside the binary (or `--config <file>`; `
 | Option | Variable | Default | What |
 | --- | --- | --- | --- |
 | first argument, `--master` | `SH_RELAY_MASTER` | the project's master (`https://shpcmasterserver.trustcrypt.com`) | the master's URL |
-| `--key` | `SH_RELAY_KEY` | | the relay token (approved at once) or the enrollment key (waits for the admin) |
+| `--key` | `SH_RELAY_KEY` | | the relay token (approved at once); empty or the enrollment key: waits for the admin's approval |
 | `--name` | `SH_RELAY_NAME` | GeoIP | what players see |
 | `--turn-url` | `SH_RELAY_TURN_URL` | the address the master sees | `turn:host:port` players reach the relay at |
 | `--turn-port` | `SH_RELAY_TURN_PORT` | 3478 | the TURN and STUN port |
@@ -39,7 +40,7 @@ or put the settings into `relay.conf` beside the binary (or `--config <file>`; `
 # in the unpacked archive (from the repository: dist/shpc-relay-linux-x86_64 and ../deploy/systemd/)
 sudo install -m 0755 shpc-relay /usr/local/bin/shpc-relay
 sudo mkdir -p /etc/shpc && sudo cp relay.conf.example /etc/shpc/relay.conf && sudo chmod 0600 /etc/shpc/relay.conf
-sudo editor /etc/shpc/relay.conf                       # SH_RELAY_KEY (SH_RELAY_MASTER only for another master)
+sudo editor /etc/shpc/relay.conf                       # optional: SH_RELAY_NAME, SH_RELAY_KEY, SH_RELAY_MASTER
 sudo cp shpc-relay.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now shpc-relay
 journalctl -u shpc-relay -f

@@ -41,6 +41,11 @@ class Settings:
     admin_token: str = field(default_factory=lambda: os.environ.get("SH_MASTER_ADMIN_TOKEN", ""))
     # What a relay agent must show to register as pending; empty turns that off.
     enroll_key: str = field(default_factory=lambda: os.environ.get("SH_MASTER_ENROLL_KEY", ""))
+    # A relay with no key (or a wrong one) may register too, as pending: it is offered to nobody until an admin
+    # approves it (python -m shmaster approve <id>); "0" refuses relays without the enrollment key.
+    open_enroll: bool = field(default_factory=lambda: os.environ.get("SH_MASTER_OPEN_ENROLL", "1") != "0")
+    # Pending relays kept at most: more registrations wait until an admin approves, rejects or deletes some.
+    max_pending: int = field(default_factory=lambda: _int("SH_MASTER_MAX_PENDING", 100))
     # The owner's relays show one of these instead and are approved at once.
     relay_tokens: list[str] = field(default_factory=lambda: _list("SH_MASTER_RELAY_TOKEN"))
     stun: list[str] = field(default_factory=lambda: _list("SH_MASTER_STUN"))
