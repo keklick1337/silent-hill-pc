@@ -174,6 +174,9 @@ public:
     {
         session().system.characters.player_upper.last_used_item = 0;
         set_clear_black();
+        // A shared game's player who is out sees the watched partner's items here (features/coop).
+        if (const auto view = sh::coop::link().inventory_view)
+            view(true);
         Gfx_Items_DrawInit();
         inv::game::assign_commands();
     }
@@ -219,6 +222,8 @@ public:
 
     void return_to_game() override
     {
+        if (const auto view = sh::coop::link().inventory_view)
+            view(false);
         link::screen_refresh();
         Inventory_ExitAnimFixes();
         inv::game::tidy_live();

@@ -8,6 +8,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "engine/audio/sound_driver.h"
@@ -29,6 +30,14 @@ const ResolvedSoundRules& game_sound_rules_resolved();
 // The bank slot effect `id` keys: `slot`, or the guest bank of a character spawned off its maps
 // (guest_sound_banks.cpp).
 int guest_effect_slot(std::uint16_t id, int slot);
+
+// A multiplayer partner's weapon sounds. weapon_bank: the bank this game's weapon slot holds ("PISTOL"; "" none).
+// partner_weapon_slot: the slot the sounds of a partner's weapon bank key from: the weapon slot when this game holds
+// the same bank, else a guest slot it is loaded into (released with the guests on a map load); -1 when it cannot be
+// loaded. While set_weapon_slot_override names a slot (-1: none), the weapon slot's sounds key that slot instead.
+std::string weapon_bank();
+int partner_weapon_slot(const std::string& bank);
+void set_weapon_slot_override(int slot);
 
 // The world fade (engine/audio/world_fade.h, sh.sound.world_fade): everything the world plays moves to `level`
 // (0..1) over `seconds`; step sounds (keep_steps) and the sounds of `keep` keep theirs, as do streamed audio and what

@@ -23,7 +23,7 @@ struct Playable {
     std::string id;         // "Harry", "Cybil": what the lobby shows and the save keeps
     std::string chara;      // chara/<name>/
     std::string label;      // text key of the name in the lobby
-    bool unique = true;     // two players may not both pick it
+    bool unique = false;    // two players may not both pick it
     // The turn of the map arrow's hue, degrees: 0 keeps the game's own arrow (Harry's), any other value is the same
     // arrow in another colour.
     float map_hue = 0.0f;
@@ -85,7 +85,6 @@ struct Rules {
 
     // Death and revival.
     std::string revive_question = "ui.coop.revive_question";
-    std::int32_t revive_distance = 1 * 4096;  // the revived player appears this far from the save point's user
     // A player who joins a game in progress: copies of the host's weapons (guns with one full magazine and no
     // spare ammunition) and of his tools; no consumables, no story items. He appears this far beside the host.
     bool late_weapons = true;

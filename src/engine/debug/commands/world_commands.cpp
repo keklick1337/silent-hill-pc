@@ -5,6 +5,7 @@
 // screens. `event` and `fmv` only queue: the frame loop starts them when the game can take them.
 
 #include "engine/config/pc_config.h"
+#include "engine/coop/coop_link.h"
 #include "engine/debug/command_services.h"
 #include "engine/debug/commands/command_groups.h"
 #include "engine/debug/commands/command_kit.h"
@@ -196,6 +197,13 @@ private:
         // On stderr, not in the log: the replay harness reads the tick from the run's output.
         std::fprintf(stderr, "[EVENT] fired %d: sysState %d param %d poi %d at tick %d\n", index, event.sys_state,
                      event.param, event.point, gs::tick_count());
+        // In a multiplayer session the event obeys the session's rules as a trigger's would (a save point
+        // revives a fallen partner, a shared scene starts for everyone).
+        if (const auto gate = sh::coop::link().event_gate;
+            gate != nullptr && !gate(index, event.sys_state, event.param)) {
+            tell("event %d held by the multiplayer session (system state %d)", index, event.sys_state);
+            return;
+        }
         tell("event %d started (system state %d, param %d)", index, event.sys_state, event.param);
         gs::map_event_start(index);
     }

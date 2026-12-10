@@ -78,6 +78,9 @@ public:
     virtual void page_reset()                    = 0;
     virtual bool page_pending() const            = 0;
     virtual void page_advance()                  = 0;
+    // A page was turned or the message closed (by input or by its timer): a multiplayer game counts them to keep
+    // every player's text of a shared scene on the same page.
+    virtual void page_turned() {}
 
     // Drawing. draw_page returns the page's markup result code (select, display
     // all, end...); begin_page_render sets the page's base color and position.

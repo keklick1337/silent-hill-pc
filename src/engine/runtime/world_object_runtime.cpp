@@ -264,13 +264,13 @@ std::vector<std::size_t> WorldObjectRuntime::update_and_select() {
         };
     }
     const sh::entities::Vec3 player = gs::chara_position(0);
-    // In a multiplayer game an item another player is taking shows as his ghost: its flag reads as clear on the
-    // frames the ghost is drawn.
+    // In a multiplayer game an item another player is taking shows as his ghost: its flag reads as clear while the
+    // ghost is drawn (draw() fades it).
     const auto ghost = sh::coop::link().pickup_ghost;
     const std::vector<std::size_t> selected = select_world_objects(
         *table_, &states_, player.x, player.z,
         [this, ghost](const std::string& name) {
-            if (ghost != nullptr && ghost(name.c_str())) return false;
+            if (ghost != nullptr && ghost(name.c_str()) >= 0.0f) return false;
             return flag(name);
         },
         near);
@@ -295,9 +295,19 @@ void WorldObjectRuntime::draw() {
         return;
     }
     const std::vector<std::size_t> selected = update_and_select();
+    const auto ghost = sh::coop::link().pickup_ghost;
     for (const std::size_t i : selected) {
+        // A ghost (a partner is taking the item) fades in and out: the see-through share of its pixels.
+        float see_through = 0.0f;
+        if (ghost != nullptr) {
+            for (const std::string& name : table_->objects[i].flags_clear) {
+                see_through = std::max(see_through, ghost(name.c_str()));
+            }
+        }
+        sh::world::object_queue().set_see_through(see_through);
         gs::world_object_record_draw(i);
     }
+    sh::world::object_queue().set_see_through(0.0f);
     if (g_tool_draw != nullptr) {
         g_tool_draw();
     }

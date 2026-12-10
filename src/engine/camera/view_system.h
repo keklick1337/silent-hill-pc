@@ -103,4 +103,9 @@ ScreenProjection projection_now();
 // The distance to the screen of the projection.
 void set_projection_distance(std::int16_t h);
 
+// The frame's view replaced whole after the cameras ran (a multiplayer player who is out sees the view of the partner
+// he watches): the eye's world matrix (Q12 rotation, geometry units), the same unrounded (rotation at unit scale by
+// rows, eye in geometry units) for the renderer, and the projection distance.
+void give_view(const Matrix& eye_matrix, const double rotation[9], const double eye[3], std::int16_t projection);
+
 }  // namespace sh::camera

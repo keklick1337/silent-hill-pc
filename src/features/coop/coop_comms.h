@@ -34,6 +34,15 @@ void voice_forget(int speaker);
 std::string voice_describe();
 // coop_voice_test: a tone in place of the microphone for `seconds` (a run without a microphone hears it too).
 void voice_test(double seconds);
+// The microphone test of the settings: reading it keeps the microphone open for a moment (in a session or not).
+struct MicMeter {
+    const char* state = "off";  // "ok", "off", "waiting", "failed"
+    float level_db = -96.0f;
+    bool open = false;  // voice activation would send now
+};
+MicMeter voice_meter();
+// Once a frame outside a game: the microphone the test opened closes again when nothing reads it.
+void voice_idle(std::uint64_t now_ms);
 // Each partner's volume here (percent) and whether he is muted, kept by his name for the next sessions.
 struct PartnerVoice {
     int volume = 100;
@@ -49,6 +58,8 @@ void chat_frame(std::uint64_t now_ms);
 void chat_show(int player, const std::string& text);
 void chat_draw();
 bool chat_typing();
+// A session ends: the lines of its chat are let go (they stay from the lobby into the game).
+void chat_clear();
 // The frame's input step while the line is open: true keeps the pad from the game.
 bool chat_take_input();
 

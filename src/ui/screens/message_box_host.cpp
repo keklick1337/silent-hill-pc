@@ -48,13 +48,15 @@ public:
         const auto& binds = game().game.settings.binds;
         // A scene every player of a multiplayer game watches that was skipped for everyone closes its text here too.
         if (const auto skipped = sh::coop::link().scene_text_skipped; skipped != nullptr && skipped()) return true;
-        return (pad().clicked & (binds.enter | (binds.skip & PcActions_TapBits()))) != 0;
+        const bool pressed = (pad().clicked & (binds.enter | (binds.skip & PcActions_TapBits()))) != 0;
+        // Its pages turn for everyone at once: a press (by whoever the room lets) turns every player's page, and a
+        // player whose text is behind is brought to it; his own presses alone turn nothing.
+        if (const int shared = shared_text(pressed || own_cancel()); shared >= 0) return shared != 0;
+        return pressed;
     }
-    bool input_cancel_clicked() const override { return (pad().clicked & game().game.settings.binds.cancel) != 0; }
+    bool input_cancel_clicked() const override { return shared_text(false) < 0 && own_cancel(); }
     // A held pad button fast-forwards the text; the Confirm key is one press, one page.
-    bool input_skip_held() const override {
-        return (pad().held & game().game.settings.binds.skip & ~PcActions_TapBits()) != 0;
-    }
+    bool input_skip_held() const override { return shared_text(false) < 0 && own_skip_held(); }
     bool input_up_clicked() const override { return (pad().clicked & gs::pad::kStickUp) != 0; }
     bool input_down_clicked() const override { return (pad().clicked & gs::pad::kStickDown) != 0; }
 
@@ -108,6 +110,9 @@ public:
     void voice_on_end() override { sh::audio::message_voice().box_closed(); }
     void page_reset() override { t::game_text().reset_pages(); }
     bool page_pending() const override { return t::game_text().page_pending(); }
+    void page_turned() override {
+        if (const auto turned = sh::coop::link().scene_page_turned; turned != nullptr) turned();
+    }
     void page_advance() override { t::game_text().advance_page(); }
 
     // Drawing.
@@ -142,6 +147,16 @@ public:
     // Palette ids for the selection flash.
     std::int32_t white_color_id() const override { return gs::text_color::kWhite; }
     std::int32_t flash_color_base() const override { return 4; }
+
+private:
+    static bool own_cancel() { return (pad().clicked & game().game.settings.binds.cancel) != 0; }
+    static bool own_skip_held() { return (pad().held & game().game.settings.binds.skip & ~PcActions_TapBits()) != 0; }
+    // A scene every player of a multiplayer game watches: 1 while this text must go on to the shared page, 0 while it
+    // waits; -1 for any other text (this player's own input drives it).
+    static int shared_text(bool pressed) {
+        const auto advance = sh::coop::link().scene_text_advance;
+        return advance != nullptr ? advance(pressed) : -1;
+    }
 };
 
 MessageBoxHostImpl s_host;

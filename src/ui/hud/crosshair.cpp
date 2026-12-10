@@ -3,6 +3,7 @@
 #include "ui/hud/crosshair.h"
 
 #include "engine/config/pc_config.h"
+#include "engine/coop/coop_link.h"
 #include "engine/game_state/game_state.h"
 #include "input/camera_style.h"
 #include "input/touch/touch_controls.h"
@@ -23,9 +24,13 @@ constexpr int kThirdPersonDrop = 4;
 }  // namespace
 
 void draw_crosshair() {
-    const sh::input::CameraStyle style = sh::input::camera_styles().style();
-    const bool third_person = style == sh::input::CameraStyle::ThirdPerson;
-    const bool first_person = style == sh::input::CameraStyle::FirstPerson;
+    int style = static_cast<int>(sh::input::camera_styles().style());
+    bool aiming = gs::player_aiming();
+    bool gun = gs::player_weapon_attack() >= gs::kFirstGunAttack;
+    // A multiplayer player who is out sees the mark of the partner he watches, as that partner's screen shows it.
+    if (const auto watched = sh::coop::link().watched_aim) (void)watched(&style, &aiming, &gun);
+    const bool third_person = style == static_cast<int>(sh::input::CameraStyle::ThirdPerson);
+    const bool first_person = style == static_cast<int>(sh::input::CameraStyle::FirstPerson);
 
     CrosshairView view;
     view.enabled = sh::config::settings().crosshair != 0;
@@ -37,11 +42,11 @@ void draw_crosshair() {
     if (!view.in_play) {
         return;
     }
-    view.aiming = gs::player_aiming();
+    view.aiming = aiming;
     view.only_while_aiming = sh::config::settings().crosshairFpsAimOnly != 0;
     view.hide_without_gun = sh::config::settings().crosshairHideMelee != 0;
     // The attacks of the guns come after those of the melee weapons and the bare hands.
-    view.gun_in_hand = gs::player_weapon_attack() >= gs::kFirstGunAttack;
+    view.gun_in_hand = gun;
     if (!crosshair_visible(view)) {
         return;
     }

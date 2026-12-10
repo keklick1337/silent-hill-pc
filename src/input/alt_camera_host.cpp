@@ -17,6 +17,7 @@
 #include "engine/camera/alt_camera.h"
 #include "engine/camera/game_camera.h"
 #include "engine/config/pc_config.h"
+#include "engine/coop/coop_link.h"
 #include "engine/entities/character_record.h"
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/session.h"
@@ -413,6 +414,8 @@ bool alt_view_update_presented(bool follows, AltCameraView* told) {
     s_view_older = s_view_before;
     s_view_before = s_view_last;
     s_view_last = s_view_now;
+    // A multiplayer player who is out sees his partner's view: his own camera's is not turned into the picture.
+    if (const auto given = sh::coop::link().view_given; given != nullptr && given()) s_view_last.valid = false;
     if (!follows || s_view_last.fresh || s_view_before.basis.first_person != s_view_last.basis.first_person) {
         s_view_before.valid = s_view_older.valid = false;
     }

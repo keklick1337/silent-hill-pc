@@ -24,6 +24,7 @@
 #include "engine/world/cell_grid.h"
 #include "engine/world/held_items.h"
 #include "engine/world/skeleton.h"
+#include "render/frame/frame.h"
 #include "render/skinning/gltf_chara.h"
 #include "render/world/world_scene.h"
 #include "render/world/world_scene_source.h"
@@ -235,7 +236,13 @@ void object_add(world::ObjectModel& model, const world::ObjectPosition& pos, con
     world::object_queue().add(model, pos, rot, find_library);
 }
 
-void draw_objects() { world::object_queue().drain(draw_one); }
+void draw_objects() {
+    world::object_queue().drain([](const world::QueuedObject& o) {
+        sh::frame::state().see_through = o.see_through;
+        draw_one(o);
+        sh::frame::state().see_through = 0.0f;
+    });
+}
 
 std::int32_t held_item_set(std::int32_t item) {
     world::HeldItemState& held = world::held_item();

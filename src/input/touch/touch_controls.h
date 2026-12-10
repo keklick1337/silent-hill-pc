@@ -37,8 +37,9 @@ void draw_over_movie();
 // the last call, in angle units (4096 a turn; positive: right, up), by `touch_look_sensitivity`. A tap turns nothing.
 void take_look(double* yaw, double* pitch);
 // Taps on the free part of the screen (not on a control) since the last call, while the controls are up: a dead
-// player of a multiplayer game switches whom he watches with them.
-int take_free_taps();
+// player of a multiplayer game switches whom he watches with them. `x` gets where the last one was, a share of the
+// window's width (0 left, 1 right).
+int take_free_taps(float* x = nullptr);
 
 // The layout editor, opened from the options.
 void open_editor();

@@ -275,6 +275,25 @@ public:
     // a text key; "" the rules' own).
     virtual bool all_players_near(std::int32_t radius) const = 0;
     virtual bool gather(std::int32_t radius, const std::string& message) = 0;
+
+    // The text chat, in the waiting lobby too: a line to everyone, and the last lines of everyone, oldest first.
+    struct ChatRow {
+        int player = 0;
+        std::string name, character, text;
+    };
+    virtual Result<void> say(const std::string& text) = 0;
+    virtual std::vector<ChatRow> chat_lines() const = 0;
+    // Multiplayer > Settings' microphone test (also in a game): reading it keeps the microphone open for a moment,
+    // in or out of a session. `level_db` is its loudness now (dB of full scale), `open` whether voice activation
+    // would send now (the threshold and the release delay), `state` "ok", "off" (no voice chat), "waiting" (the
+    // permission is asked) or "failed".
+    struct MicLevel {
+        std::string state;
+        float level_db = -96.0f;
+        int threshold_db = 0;
+        bool open = false;
+    };
+    virtual MicLevel mic_level() = 0;
 };
 
 void set_api(Api* api);

@@ -10,6 +10,8 @@ namespace sh::coop {
 struct Comms {
     bool chat_button = false;  // the touch screen shows the chat button
     bool talk_button = false;  // and the push-to-talk button (the microphone is on push to talk)
+    // The player is out and watches another: the touch screen shows only the map and the inventory.
+    bool watching = false;
     // The session's pause menu or the chat line is open over the running game: the touch screen is a pointer, the
     // mouse is free, and the player's pad belongs to what is open.
     bool holds_screen = false;

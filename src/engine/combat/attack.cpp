@@ -75,6 +75,29 @@ void impact_sound(CombatView& view, const Vec3& point, const WeaponAttack& row) 
     }
 }
 
+// The blood of a hit of attack row `row` on `target` (`victim` as it stood when struck) at `point`.
+void bleed(CombatView& view, int target, const Combatant& victim, const WeaponAttack& row, const Vec3& point) {
+    int strength = row.blood_splatter;
+    if (strength > 0 && strength < 8) {
+        const CombatTraits& traits = victim.traits;
+        const int kind = traits.blood_kind;
+        if (traits.blood_strength >= 0) {
+            strength = traits.blood_strength;
+        }
+        if (traits.fresh_hit_blood_strength >= 0 && !victim.recoiling) {
+            const bool scatter = scatter_shot(row);
+            strength = scatter && traits.fresh_hit_blood_strength_scatter >= 0 ? traits.fresh_hit_blood_strength_scatter
+                                                                               : traits.fresh_hit_blood_strength;
+        }
+        // A corpse spills no more blood (a body collapsed near the camera made the effect's size overflow); the
+        // player still bleeds at exactly 0, as the original's check on him was health >= 0.
+        const bool bleeds = traits.blood_at_zero_health ? victim.health >= 0 : victim.health > 0;
+        if (kind >= 0 && bleeds) {
+            view.blood(target, point, strength, kind);
+        }
+    }
+}
+
 // The hit of `attacker`'s attack on `target` at `point`. `scale` (Q12) shares a light sweep's damage over the steps
 // it lands on. Returns the target's bit in the hit mask, 0 when the attack passes through it.
 std::int32_t strike(CombatView& view, int attacker, AttackState& state, int target, const Vec3& point,
@@ -204,25 +227,9 @@ std::int32_t strike(CombatView& view, int attacker, AttackState& state, int targ
     state.hit_mask = already | bit;
 
     if ((static_cast<std::uint32_t>(damage) | push) != 0) {
-        int strength = row.blood_splatter;
-        if (strength > 0 && strength < 8) {
-            const CombatTraits& traits = victim.traits;
-            const int kind = traits.blood_kind;
-            if (traits.blood_strength >= 0) {
-                strength = traits.blood_strength;
-            }
-            if (traits.fresh_hit_blood_strength >= 0 && !victim.recoiling) {
-                const bool scatter = scatter_shot(row);
-                strength = scatter && traits.fresh_hit_blood_strength_scatter >= 0
-                               ? traits.fresh_hit_blood_strength_scatter
-                               : traits.fresh_hit_blood_strength;
-            }
-            // A corpse spills no more blood (a body collapsed near the camera made the effect's size overflow); the
-            // player still bleeds at exactly 0, as the original's check on him was health >= 0.
-            const bool bleeds = traits.blood_at_zero_health ? victim.health >= 0 : victim.health > 0;
-            if (kind >= 0 && bleeds) {
-                view.blood(target, point, strength, kind);
-            }
+        bleed(view, target, victim, row, point);
+        if (attacker == kPlayerSlot && target != kPlayerSlot) {
+            view.player_hit(target, attack, point, damage, shove);
         }
     }
     return bit;
@@ -613,7 +620,7 @@ std::int32_t run_attack(CombatView& view, int slot, AttackState& state) {
                                                               trace.point.y - state.origin.y,
                                                               trace.point.z - state.origin.z}
                                                        : state.segment[0];
-                        view.player_strike(state.origin, reached, static_cast<std::int32_t>(row.power) * kOne);
+                        view.player_strike(state.origin, reached, static_cast<std::int32_t>(row.power) * kOne, attack);
                     }
                     if (trace.hit && trace.character) {
                         state.segment[1] = Vec3{d.x, d.y, d.z};
@@ -659,6 +666,15 @@ std::int32_t run_attack(CombatView& view, int slot, AttackState& state) {
                 phase_now = phase::kSweeping;
             }
 
+            // What one swing would take from a monster that is not reeling (strike: four times a melee hit's power,
+            // a light sweep's share of it over its whole window): a partner it passes through is struck once.
+            const std::int32_t swing_share =
+                row.hit_type == WeaponAttack::kHitLightSweep
+                    ? (window_start < window_end ? (window_end - window_start) / (window_keyframes * 4) : 0)
+                    : kOne;
+            const std::int32_t swing_power =
+                wrap_mul(mul_q12_unsigned(static_cast<std::uint32_t>(row.power) * kOne, swing_share), 4);
+
             // Four points between last tick's swing and this one, from the old towards the new.
             const Direction was = direction_of(state.prev_aim_yaw, state.prev_aim_pitch);
             const Direction now = direction_of(yaw, pitch);
@@ -688,8 +704,7 @@ std::int32_t run_attack(CombatView& view, int slot, AttackState& state) {
                 state.origin = step_origin[i];
                 advance_segment(view, state, step_yaw[i], step_pitch[i]);
                 if (slot == kPlayerSlot) {
-                    view.player_strike(state.segment_start[0], state.segment[0],
-                                       mul_q12_unsigned(static_cast<std::uint32_t>(row.power) * kOne, scale));
+                    view.player_strike(state.segment_start[0], state.segment[0], swing_power, attack);
                 }
                 if (sweep_step(view, slot, state, step_yaw[i], row, scale) != 0) {
                     stopped = stop_on_hit;
@@ -810,6 +825,30 @@ int request_attack(CombatView& view, int request, int attack, int slot, const Ve
         result = view.attack_received(kPlayerSlot) != -1 ? 0 : -1;
     }
     return result;
+}
+
+void remote_strike(CombatView& view, int target, int attack, const Vec3& point, std::int32_t damage, const Vec3& push) {
+    const Combatant victim = view.combatant(target);
+    if (victim.no_collide || attack < 0 || attack >= view.attack_count()) {
+        return;
+    }
+    const WeaponAttack row = view.attack_row(attack);
+    if (target == kPlayerSlot) {
+        // A partner's weapon striking this game's player sounds as it does on a monster.
+        view.set_attacker(target, -1);
+        if (!row.impact_sound.empty()) view.play_sound(row.impact_sound, point, 192);
+    } else if (!victim.traits.impact_sound.empty()) {
+        view.play_sound(victim.traits.impact_sound, point, 128);
+    } else if (!row.impact_sound.empty()) {
+        view.play_sound(row.impact_sound, point, 192);
+    }
+    if (damage != 0 || push.x != 0 || push.y != 0 || push.z != 0) {
+        view.add_damage(target, damage, push);
+        bleed(view, target, victim, row, point);
+    }
+    // A partner's weapon is no attack the player's reactions know: his damage script learns of the blow from the
+    // session instead (sh.entity.harry_partner_blow).
+    view.set_attack_received(target, target == kPlayerSlot ? -1 : attack);
 }
 
 std::int32_t update_attack(CombatView& view, int slot) {

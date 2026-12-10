@@ -139,6 +139,9 @@ bool draw_model_raw(const std::string& file, const std::string& name, const doub
     int group = 0;
     const unsigned code = ShScene_AddObject(file.c_str(), name.c_str(), rot, trans, &group);
     if (code == 0) return false;
+    if (const float see = frame::state().see_through; see > 0.0f) {
+        scene::current_frame().objects[code - static_cast<unsigned>(scene::kObjectItem) - 1].see_through = see;
+    }
     // The frame's camera and light now: the world draw may not have run yet this frame (or ran without cells).
     const source::Camera cam = source::camera();
     describe_camera(cam);

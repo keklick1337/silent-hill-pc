@@ -79,7 +79,7 @@ const char* const kNames[] = {
     "entity.overlay_anim_set",
     "entity.harry_state_reset",  "entity.harry_collision_state_reset",
     "entity.harry_game_over",    "entity.harry_player_anim_lock",
-    "entity.harry_damage_hook",
+    "entity.harry_damage_hook",  "entity.harry_partner_blow",
     "entity.grab_playable",      "entity.grab_fallback_playable", "entity.grab_escape_count",
     "entity.max_health",         "entity.max_saturation",       "entity.attack_sound_class",
     "entity.harry_pose_matrix_update", "entity.harry_light_angle", "entity.harry_anim_flags_set",
@@ -147,6 +147,13 @@ int call(std::string_view fn, const Args& a, long long* out, char* err, int errC
             player.damage.amount = amount;
         }
         return 0;
+    }
+    if (fn == "harry_partner_blow") {
+        // harry_partner_blow() -> angle: the facing of the multiplayer partner whose blow (friendly fire) Harry
+        // takes now, once; -1 for any other hit and in a game alone.
+        const auto blow = sh::coop::link().partner_blow;
+        out[0] = blow != nullptr ? blow() : -1;
+        return 1;
     }
     if (fn == "harry_player_anim_lock") {
         Player_AnimLock();

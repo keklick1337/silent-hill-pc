@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <deque>
 
 #include "engine/config/pc_config.h"
@@ -255,7 +256,6 @@ bool can_open() {
 void chat_attach() {
     State& s = st();
     s.attached = true;
-    s.lines.clear();
     s.chat_key_was = true;  // a key held as the game starts is not a press
     sh::coop::comms().chat_button = true;
 }
@@ -345,6 +345,9 @@ void chat_draw() {
     const float max_w = w * 0.46f;
     const std::uint64_t now = now_ms();
     sh::hud::OverlayText& text = sh::hud::overlay_text();
+    // The boxes keep one padding on every side, measured to the capitals' ink: the text looks centred in them.
+    const sh::hud::InkBand cap = text.cap_band(px);
+    const float pad = std::round(px * 0.5f);
 
     // The lines to show, newest last, each cut into rows that fit.
     struct Row {
@@ -388,8 +391,8 @@ void chat_draw() {
         }
         float alpha = 0.f;
         for (const Row& r : rows) alpha = std::max(alpha, r.alpha);
-        o.rect(sh::overlay::Space::Picture,
-               {left - px * 0.4f, y - px * 0.25f, widest + px * 0.8f, pitch * rows.size() + px * 0.2f},
+        const float ink = pitch * static_cast<float>(rows.size() - 1) + cap.height;
+        o.rect(sh::overlay::Space::Picture, {left - pad, y + cap.top - pad, widest + 2.f * pad, ink + 2.f * pad},
                {0.f, 0.f, 0.f, 0.45f * alpha});
     }
     float name_w = 0.f;
@@ -414,9 +417,9 @@ void chat_draw() {
     const std::string prompt = sh::i18n::ui_text("ui.coop.chat.prompt");
     const bool caret = (now / 500) % 2 == 0;
     const float field_w = max_w + px;
-    o.rect(sh::overlay::Space::Picture, {left - px * 0.4f, ly - px * 0.3f, field_w, pitch + px * 0.3f},
-           {0.f, 0.f, 0.f, 0.65f});
-    o.rect(sh::overlay::Space::Picture, {left - px * 0.4f, ly + pitch - px * 0.05f, field_w, std::max(1.f, px * 0.08f)},
+    const float field_top = ly + cap.top - pad, field_h = cap.height + 2.f * pad;
+    o.rect(sh::overlay::Space::Picture, {left - pad, field_top, field_w, field_h}, {0.f, 0.f, 0.f, 0.65f});
+    o.rect(sh::overlay::Space::Picture, {left - pad, field_top + field_h, field_w, std::max(1.f, px * 0.08f)},
            {0.85f, 0.72f, 0.35f, 0.9f});
     float x = left + text.draw(prompt, px, left, ly, {0.85f, 0.72f, 0.35f, 1.f});
     x += text.measure(" ", px).width;
@@ -426,10 +429,13 @@ void chat_draw() {
     if (sh::input::touch::controls_enabled()) {
         const std::string label = sh::i18n::ui_text("ui.coop.chat.paste");
         const float lw = text.measure(label, px * 0.85f).width;
-        const float bx1 = left - px * 0.4f + field_w - px * 0.2f, bx0 = bx1 - lw - px * 1.2f;
-        const float by0 = ly - px * 0.2f, by1 = ly + pitch - px * 0.2f;
+        const sh::hud::InkBand small = text.cap_band(px * 0.85f);
+        const float inset = std::round(pad * 0.4f);
+        const float bx1 = left - pad + field_w - inset, bx0 = bx1 - lw - 2.f * pad;
+        const float by0 = field_top + inset, by1 = field_top + field_h - inset;
         o.rect(sh::overlay::Space::Picture, {bx0, by0, bx1 - bx0, by1 - by0}, {0.85f, 0.72f, 0.35f, 0.35f});
-        text.draw(label, px * 0.85f, bx0 + px * 0.6f, ly + px * 0.05f, {1.f, 1.f, 1.f, 1.f});
+        text.draw(label, px * 0.85f, bx0 + pad, std::round((by0 + by1 - small.height) * 0.5f - small.top),
+                  {1.f, 1.f, 1.f, 1.f});
         // A finger's target: the button and a margin round it.
         s.paste_x0 = bx0 - px * 0.5f;
         s.paste_x1 = bx1 + px * 0.5f;
@@ -457,7 +463,7 @@ void chat_draw() {
     const std::size_t sel_b = std::clamp(std::max(caret_at, s.line.anchor()), s.view_from, shown_end);
     if (sel_b > sel_a) {
         const float sx = x + width(s.view_from, sel_a);
-        o.rect(sh::overlay::Space::Picture, {sx, ly - px * 0.1f, width(sel_a, sel_b), px * 1.2f},
+        o.rect(sh::overlay::Space::Picture, {sx, field_top + pad * 0.5f, width(sel_a, sel_b), field_h - pad},
                {0.35f, 0.5f, 0.85f, 0.75f});
     }
     if (shown_end > s.view_from) {
@@ -465,17 +471,20 @@ void chat_draw() {
     }
     if (caret) {
         o.rect(sh::overlay::Space::Picture,
-               {x + width(s.view_from, caret_at) + 1.f, ly + px * 0.1f, std::max(1.f, px * 0.1f), px},
+               {x + width(s.view_from, caret_at) + 1.f, field_top + pad * 0.5f, std::max(1.f, px * 0.1f), field_h - pad},
                {1.f, 1.f, 1.f, 0.9f});
     }
     const std::string hint = sh::i18n::ui_text("ui.coop.chat.hint");
-    text.draw(hint, px * 0.75f, left, ly + pitch + px * 0.3f, {0.75f, 0.75f, 0.75f, 0.85f});
+    text.draw(hint, px * 0.75f, left, field_top + field_h + pad * 0.5f, {0.75f, 0.75f, 0.75f, 0.85f});
 }
 
 // ---- the session's side -------------------------------------------------------------------------------------------
 
 Result<void> Session::say(const std::string& text) {
-    if (!net_ || phase_ != Phase::Playing) return Result<void>::fail("not in a game");
+    // The waiting lobby talks too.
+    if (!net_ || (phase_ != Phase::Playing && phase_ != Phase::Hosting && phase_ != Phase::Lobby)) {
+        return Result<void>::fail("not in a session");
+    }
     net::Chat c;
     c.player = static_cast<std::uint8_t>(local_index_);
     c.text = clean_chat_text(text, net::kChatMax);
@@ -488,6 +497,14 @@ Result<void> Session::say(const std::string& text) {
     chat_show(local_index_, c.text);
     return Result<void>::ok();
 }
+
+std::vector<sh::coop::Api::ChatRow> Session::chat_lines() const {
+    std::vector<ChatRow> out;
+    for (const Line& l : st().lines) out.push_back({l.player, l.name, l.character, l.text});
+    return out;
+}
+
+void chat_clear() { st().lines.clear(); }
 
 void Session::take_chat(int peer, const net::Chat& c) {
     const int who = hosting_ ? peer : c.player;

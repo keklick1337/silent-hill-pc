@@ -57,6 +57,8 @@ void Sfx_WithFalloffAndPitchPlay(int sfx, void* position, std::int32_t volume, s
 // Blood and the clip colour over records (src/engine/effects/game/combat_effects_host.cpp).
 void Chara_EffectSpawn(void* chara, const void* position, std::int32_t strength, std::int32_t kind);
 void Chara_AnimStatusSet(std::int32_t handover, void* chara, std::int32_t status, std::int32_t keyframe);
+// Blood at a world point that follows no character (a multiplayer partner struck here).
+void Pc_Combat_BloodAt(const std::int32_t* position, std::int32_t strength, std::int32_t kind);
 // The active clip of a model (src/engine/entities/game/model_runtime.cpp).
 void* ModelAnim_ActiveInfoGet(void* anim);
 }
@@ -227,11 +229,18 @@ public:
             mark(p, d, o);
         }
     }
-    void player_strike(const cb::Vec3& from, const cb::Vec3& offset, std::int32_t damage) override {
+    void player_strike(const cb::Vec3& from, const cb::Vec3& offset, std::int32_t damage, int attack) override {
         if (const auto strike = sh::coop::link().player_strike; strike != nullptr) {
             const std::int32_t f[3] = {from.x, from.y, from.z};
             const std::int32_t o[3] = {offset.x, offset.y, offset.z};
-            strike(f, o, damage);
+            strike(f, o, damage, attack);
+        }
+    }
+    void player_hit(int target, int attack, const cb::Vec3& point, std::int32_t damage, const cb::Vec3& push) override {
+        if (const auto hit = sh::coop::link().player_hit; hit != nullptr) {
+            const std::int32_t p[3] = {point.x, point.y, point.z};
+            const std::int32_t s[3] = {push.x, push.y, push.z};
+            hit(target, attack, p, damage, s);
         }
     }
     void count_attack(cb::AttackStat stat, bool hit, std::int32_t aim_time) override {
@@ -384,6 +393,33 @@ int PcCombat_NpcIndexOf(const _SubCharacter* chara) {
         return ent::kNpcSlotCount;
     }
     return slot > 0 ? slot - 1 : -1;
+}
+
+void PcCombat_RemoteStrike(int slot, int attack, const std::int32_t* point, std::int32_t damage,
+                           const std::int32_t* push) {
+    if (view().record(slot) == nullptr) {
+        return;
+    }
+    cb::remote_strike(view(), slot, attack, cb::Vec3{point[0], point[1], point[2]}, damage,
+                      cb::Vec3{push[0], push[1], push[2]});
+}
+
+void PcCombat_PartnerStruck(int attack, const std::int32_t* point) {
+    if (attack < 0 || attack >= view().attack_count()) {
+        return;
+    }
+    const sh::items::WeaponAttack row = view().attack_row(attack);
+    const cb::Vec3 at{point[0], point[1], point[2]};
+    if (!row.impact_sound.empty()) {
+        view().play_sound(row.impact_sound, at, 192);
+    }
+    // A partner bleeds as this game's player would, where he was struck: he is no character here, so the blood
+    // follows nothing.
+    const cb::CombatTraits traits = view().combatant(cb::kPlayerSlot).traits;
+    const int strength = traits.blood_strength >= 0 ? traits.blood_strength : row.blood_splatter;
+    if (strength > 0 && strength < 8 && traits.blood_kind >= 0) {
+        Pc_Combat_BloodAt(point, strength, traits.blood_kind);
+    }
 }
 
 void PcCombat_GasSoundStopAll(void) { cb::gas_sound_stop_all(view()); }

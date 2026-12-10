@@ -48,7 +48,7 @@ constexpr int kRate = 16000;     // Opus at 16 kHz: speech, and little for a pho
 constexpr int kFrame = 320;      // 20 ms
 constexpr int kOutRate = 44100;  // the game's mixer
 constexpr int kBitrate = 20000;  // bits per second
-constexpr int kHoldFrames = 15;  // voice activation stays open 300 ms after the last loud frame
+constexpr int kHoldFrames = 25;  // voice activation stays open 500 ms after the last loud frame: speech is not chopped
 constexpr int kTalkTail = 5;     // push to talk sends 100 ms more after the key is let go
 constexpr int kMaxBacklog = 5;   // frames of the microphone kept after a stall (a map load); older ones are dropped
 constexpr std::size_t kQueued = 3 * 882;   // 60 ms decoded ahead of the mixer
@@ -56,6 +56,8 @@ constexpr std::uint64_t kTalkingMs = 300;  // a partner counts as talking this l
 constexpr float kHeardDb = -50.0f;
 constexpr float kTestDb = -12.0f;
 constexpr double kPi = 3.14159265358979323846;
+constexpr std::uint64_t kMeterLeaseMs = 1500;  // the settings' microphone test keeps it open this long after a read
+constexpr std::uint64_t kLevelStaleMs = 300;   // no frame for this long: the meter falls to silence
 
 enum Mode { kOff = 0, kActivation = 1, kPushToTalk = 2 };
 enum class Permission : int { Unknown, Asked, Granted, Denied };
@@ -90,6 +92,11 @@ struct State {
     bool sending = false;
     int tail = 0;
     std::uint64_t sent = 0, captured = 0;
+    // The settings' microphone test: the level of the last frame, whether voice activation was open, and until when
+    // something reads them.
+    float level_db = -96.0f;
+    bool level_open = false;
+    std::uint64_t level_ms = 0, meter_until_ms = 0;
     // coop_voice_test: a tone in place of the microphone.
     std::uint64_t test_until_ms = 0, test_clock_ms = 0;
     double test_phase = 0.0;
@@ -237,7 +244,16 @@ void follow_settings() {
         }
     }
     s.gate.set(static_cast<float>(sh::config::settings().coopVoiceThreshold), kHoldFrames);
-    if (m == kOff || s.mic != nullptr || s.mic_failed || !permission_ready()) return;
+    // With the voice off the microphone opens only for the settings' test, and closes after it.
+    const bool metering = now_ms() < s.meter_until_ms;
+    if (m == kOff && !metering) {
+        if (s.mic != nullptr) {
+            close_mic();
+            SH_LOG_INFO(GAME, "[COOP] voice: microphone test over");
+        }
+        return;
+    }
+    if (s.mic != nullptr || s.mic_failed || !permission_ready()) return;
     if (static_cast<Permission>(s.permission.load()) == Permission::Denied) {
         SH_LOG_INFO(GAME, "[COOP] voice: no permission to record: voice is off");
         s.mic_failed = true;
@@ -261,7 +277,9 @@ void follow_settings() {
     }
     SDL_ResumeAudioStreamDevice(s.mic);
     SH_LOG_INFO(GAME, "[COOP] voice: microphone %s, %s", device.empty() ? "(default)" : device.c_str(),
-                m == kActivation ? "voice activation" : "push to talk");
+                m == kActivation   ? "voice activation"
+                : m == kPushToTalk ? "push to talk"
+                                   : "only the microphone test");
 }
 
 bool talk_held() {
@@ -327,8 +345,14 @@ void take_frame(std::span<const std::int16_t> pcm, bool test) {
     ++s.captured;
     bool out = test;
     const int m = mode();
+    const bool loud = s.gate.frame(pcm);
+    s.level_db = VoiceGate::level_db(pcm);
+    s.level_open = loud;
+    s.level_ms = now_ms();
+    // Outside a session only the test reads the microphone.
+    if (!s.attached) return;
     if (m == kActivation) {
-        out = s.gate.frame(pcm) || out;
+        out = loud || out;
     } else if (m == kPushToTalk) {
         if (talk_held()) {
             s.tail = kTalkTail;
@@ -553,7 +577,49 @@ std::string voice_describe() {
     return out;
 }
 
+MicMeter voice_meter() {
+    State& s = st();
+    const std::uint64_t now = now_ms();
+    s.meter_until_ms = now + kMeterLeaseMs;
+    // In a session the frame reads the microphone; outside one this read does.
+    if (!s.attached) {
+        follow_settings();
+        capture();
+    }
+    MicMeter m;
+    if (s.mic != nullptr) {
+        m.state = "ok";
+    } else if (s.mic_failed) {
+        m.state = "failed";
+    } else {
+        m.state = static_cast<Permission>(s.permission.load()) == Permission::Asked ? "waiting" : "off";
+    }
+    if (s.mic != nullptr && now - s.level_ms < kLevelStaleMs) {
+        m.level_db = s.level_db;
+        m.open = s.level_open;
+    }
+    return m;
+}
+
+void voice_idle(std::uint64_t now) {
+    State& s = st();
+    if (s.attached || s.mic == nullptr || now < s.meter_until_ms) return;
+    close_mic();
+    s.mic_mode = -1;
+    SH_LOG_INFO(GAME, "[COOP] voice: microphone test over");
+}
+
 // ---- the session's side -------------------------------------------------------------------------------------------
+
+sh::coop::Api::MicLevel Session::mic_level() {
+    const MicMeter m = voice_meter();
+    MicLevel out;
+    out.state = m.state;
+    out.level_db = m.level_db;
+    out.threshold_db = sh::config::settings().coopVoiceThreshold;
+    out.open = m.open;
+    return out;
+}
 
 void Session::take_voice(int peer, const net::Voice& v) {
     // A joiner speaks only for himself; the host passes each joiner's voice on to those he has no mesh link with.

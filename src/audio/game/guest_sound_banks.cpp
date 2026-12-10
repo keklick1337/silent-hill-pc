@@ -36,7 +36,11 @@ namespace {
 
 namespace au = sh::audio;
 
+constexpr int kWeaponSlot = 1;
 constexpr int kAmbientSlot = 2;
+
+// The slot a partner's weapon sounds key from while they play (-1: the weapon slot's own).
+int g_weapon_override = -1;
 
 au::GuestBanks& guests() {
     static au::GuestBanks g;
@@ -212,7 +216,34 @@ void Pc_SoundBanks_Reset(void) {
 
 namespace sh::audio {
 
+std::string weapon_bank() { return upper(au::audio_engine().bank_name(kWeaponSlot)); }
+
+int partner_weapon_slot(const std::string& bank) {
+    const std::string name = upper(bank);
+    if (name.empty() || name == weapon_bank()) {
+        return kWeaponSlot;
+    }
+    bool fresh = false;
+    const int slot = guests().slot_of(name, &fresh);
+    if (slot < 0) {
+        return -1;
+    }
+    if (fresh && !au::audio_engine().load_bank(slot, name)) {
+        SH_LOG_WARN(AUDIO, "a partner's weapon bank %s did not load into slot %d", name.c_str(), slot);
+        return -1;
+    }
+    if (fresh) {
+        SH_LOG_INFO(AUDIO, "a partner's weapon bank %s plays from slot %d", name.c_str(), slot);
+    }
+    return slot;
+}
+
+void set_weapon_slot_override(int slot) { g_weapon_override = slot; }
+
 int guest_effect_slot(std::uint16_t id, int slot) {
+    if (slot == kWeaponSlot && g_weapon_override >= 0) {
+        return g_weapon_override;
+    }
     const int to = guests().slot_for(id, slot);
     if (to != slot && reported().insert(id).second) {
         SH_LOG_INFO(AUDIO, "guest sound %d plays from bank %s (slot %d)", static_cast<int>(id),

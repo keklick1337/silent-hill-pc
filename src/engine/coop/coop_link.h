@@ -56,6 +56,19 @@ struct Link {
     std::vector<MapMarker> (*map_markers)() = nullptr;
     // True while this player is out and watches a partner: his own body is not drawn (it follows the partner).
     bool (*player_hidden)() = nullptr;
+    // After the cameras of a world frame ran: a player who is out takes the view of the partner he watches.
+    void (*final_view)() = nullptr;
+    // True while the view is that partner's: the alternate camera's own view is not the picture's.
+    bool (*view_given)() = nullptr;
+    // While he watches: that partner's view's camera style (input/camera_style.h numbers), whether he aims and whether
+    // a gun is in his hands, for the crosshair (false: not watching, the values are left as they are).
+    bool (*watched_aim)(int* style, bool* aiming, bool* gun) = nullptr;
+    // The inventory screen opens (true) or is left (false): a player who is out sees the watched partner's items
+    // there, and picks none of them (inventory_view_only).
+    void (*inventory_view)(bool open) = nullptr;
+    bool (*inventory_view_only)() = nullptr;
+    // The share of this player's pixels left out (0..1): a ghost while he stands inside a partner who was placed there.
+    float (*player_see_through)() = nullptr;
     // The inventory's Give row: how many of item `item` (a stack of `count`) may go to a partner now (0: no Give);
     // choosing it opens the session's Give window over the inventory (the player and the count), which owns the
     // input while it is open (give_open).
@@ -78,15 +91,30 @@ struct Link {
     void (*player_flash)(int attack, int yaw, int pitch) = nullptr;
     void (*player_bullet_mark)(const std::int32_t* point, const std::int32_t* direction,
                                const std::int32_t* origin) = nullptr;
-    // A stretch this player's attack shoots or sweeps through (Q12 world: its start and its length on each axis) and
-    // the damage it deals (Q12): with friendly fire on, a partner standing in it is hurt.
-    void (*player_strike)(const std::int32_t* from, const std::int32_t* offset, std::int32_t damage) = nullptr;
-    // A map item another player is taking now (its pickup flag's full id): true on the frames its ghost is drawn
-    // (the item shows where it lay, flickering, though its flag says it is taken).
-    bool (*pickup_ghost)(const char* flag) = nullptr;
+    // A stretch this player's attack `attack` shoots or sweeps through (Q12 world: its start and its length on each
+    // axis) and the damage it deals (Q12): with friendly fire on, a partner standing in it is hurt.
+    void (*player_strike)(const std::int32_t* from, const std::int32_t* offset, std::int32_t damage,
+                          int attack) = nullptr;
+    // This player's attack `attack` struck the NPC in slot `slot` at `point` (Q12 world) for `damage` with the
+    // knock-back `push`: the other games land the same hit on their copy of the monster.
+    void (*player_hit)(int slot, int attack, const std::int32_t* point, std::int32_t damage,
+                       const std::int32_t* push) = nullptr;
+    // Harry's damage script asks whether the hit it takes is a multiplayer partner's blow (friendly fire): the
+    // partner's facing (Q12 angle, 0..4095), taken once, or -1.
+    int (*partner_blow)() = nullptr;
+    // A map item another player is taking now (its pickup flag's full id): the share of its pixels left out this
+    // frame (0..1; its ghost shows where it lay, fading in and out, though its flag says it is taken), or below 0
+    // when no ghost is drawn.
+    float (*pickup_ghost)(const char* flag) = nullptr;
     // A scene every player watches was skipped for everyone and its script has not come to the skip yet: its text
     // boxes close as by this player's own button.
     bool (*scene_text_skipped)() = nullptr;
+    // The text of a scene every player watches turns its pages for all at once. scene_text_advance(pressed): this
+    // player pressed to go on (he asks for the next page when the room lets him); returns 1 while his text is behind
+    // the page the players reached (it goes on as by a press), 0 while it is there, -1 when no shared scene's text is
+    // shown (his own input drives it). scene_page_turned: his text turned a page or closed.
+    int (*scene_text_advance)(bool pressed) = nullptr;
+    void (*scene_page_turned)() = nullptr;
 };
 
 Link& link();

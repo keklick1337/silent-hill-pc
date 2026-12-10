@@ -135,4 +135,13 @@ void set_projection_distance(std::int16_t h) {
     sh::math::geometry().set_screen_distance(h);
 }
 
+void give_view(const Matrix& eye_matrix, const double rotation[9], const double eye[3], std::int16_t projection) {
+    if (projection > 0) set_projection_distance(projection);
+    // The renderer's camera is told first: the view system publishes it while it takes the matrix.
+    set_given_view(eye_matrix, rotation, eye);
+    ViewSystem& view = view_system();
+    view.set_frame(nullptr, eye_matrix);
+    view.update();
+}
+
 }  // namespace sh::camera

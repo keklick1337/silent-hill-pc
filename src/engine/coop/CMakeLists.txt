@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# sh_coop: the rules of a multiplayer session from gamedata/config/coop.json and the partner's body between the
-# states his game sends (docs/coop/architecture.md). The host that applies them to the running game is
-# src/features/coop.
-add_library(sh_coop STATIC coop_api.cpp coop_link.cpp coop_rules.cpp remote_body.cpp comms_link.cpp)
+# sh_coop: the rules of a multiplayer session from gamedata/config/coop.json, the partner's body between the states
+# his game sends and the camera of a watched player (docs/coop/architecture.md). The host that applies them to the
+# running game is src/features/coop.
+add_library(sh_coop STATIC coop_api.cpp coop_link.cpp coop_rules.cpp remote_body.cpp comms_link.cpp shared_view.cpp)
 target_compile_features(sh_coop PUBLIC cxx_std_20)
 target_include_directories(sh_coop PUBLIC ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(sh_coop PUBLIC sh_common)

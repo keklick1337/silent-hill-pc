@@ -64,7 +64,9 @@ static_assert(sizeof(VsBlock) == 336);
 
 struct MatBlock {
     std::array<float, 4> mat{};
-    std::array<float, 4> rt{};  // ray-traced results bound: x shadow, y reflection, z bounce light
+    // ray-traced results bound: x shadow, y reflection, z bounce light; w: the share of the draw's pixels left out
+    // (a see-through multiplayer ghost, scene.frag)
+    std::array<float, 4> rt{};
     // x: mip levels of the texture, y and z: the low and high 16 bits of the mask of the map lights that can reach the
     // draw (draw_light_mask; all of them by default)
     std::array<float, 4> mat2{1, 65535, 65535, 0};
@@ -334,6 +336,7 @@ struct PrelitDraw {
     bool depth_reset = false;
     float h = 0, geom_ofs_x = 0, geom_ofs_y = 0;
     int level = 0;  // model upscaling: 0 = the mesh has no patch normals, 1 = drawn plain this frame
+    float see_through = 0;  // PrelitMesh::see_through
     Bounds bounds;  // of its vertices, view space
 };
 
@@ -1346,6 +1349,7 @@ Result<void> SceneRenderer::prepare(CommandList& cmd, const Frame& frame) {
         d.h = m.h;
         d.geom_ofs_x = m.geom_ofs_x;
         d.geom_ofs_y = m.geom_ofs_y;
+        d.see_through = m.see_through;
         const std::uint32_t base = static_cast<std::uint32_t>(im.scratch_vertices.size());
         for (const PrelitVertex& v : m.vertices) {
             d.bounds.add(v.x, v.y, v.z);
@@ -1587,7 +1591,7 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
                 m.mat2[0] = static_cast<float>(it->second);
         m.mat2[1] = last_mat.mat2[1];
         m.mat2[2] = last_mat.mat2[2];
-        if (m.mat != last_mat.mat || m.mat2 != last_mat.mat2) {
+        if (m.mat != last_mat.mat || m.mat2 != last_mat.mat2 || m.rt != last_mat.rt) {
             pass.pushUniforms(ShaderStage::Fragment, 2, std::as_bytes(std::span(&m, 1)));
             last_mat = m;
         }
@@ -1655,6 +1659,7 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
         auto it = o.mesh ? im.models.find(o.mesh.get()) : im.models.end();
         if (it == im.models.end() || !it->second.ok) return Result<void>::ok();
         const GpuCell& g = it->second;
+        rt[3] = o.see_through;
         // modelView = R * (W * p + t) + T, composed in double.
         for (int r = 0; r < 3; ++r) {
             double t = cam.trans[static_cast<std::size_t>(r)];
@@ -1702,6 +1707,7 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
         if (static_cast<std::size_t>(item) >= im.prelit_draws.size()) return Result<void>::ok();
         const PrelitDraw& d = im.prelit_draws[static_cast<std::size_t>(item)];
         if (d.count < 3 || (casters && (!d.casts_shadow || d.depth_reset))) return Result<void>::ok();
+        rt[3] = d.see_through;
         holder = 0.0f;
         if (d.beam_holder != 0 && !d.isolated && !casters) {
             if (d.beam_holder == frame.beam_holder) holder = 2.0f;

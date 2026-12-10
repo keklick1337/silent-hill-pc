@@ -153,6 +153,7 @@ struct PrelitMesh {
     // Every texel counts as STP (the game set the semi-transparency bit of the whole palette): one blended pass.
     bool all_stp = false;
     float fade = 0;                           // 0..1: how much of the flashlight the mesh does not take
+    float see_through = 0;                    // 0..1: the share of its pixels left out (a multiplayer ghost)
     bool casts_shadow = true;                 // into the flashlight shadow map
     int beam_holder = 0;                      // a flashlight holder's own body (frame::State::beam_holder, RENDER.md 7.3)
     // An isolated model (the item previews of the inventory and the pickup screen): its own projection (the item
@@ -180,6 +181,7 @@ struct ObjectRef {
     std::shared_ptr<const CellMesh> mesh;
     std::array<double, 9> rot{1, 0, 0, 0, 1, 0, 0, 0, 1};  // model to world, row-major; may carry one scale
     std::array<double, 3> trans{0, 0, 0};                  // world position (PS1 units)
+    float see_through = 0;                                  // PrelitMesh::see_through
 };
 
 // The scene item of frame.objects[i] is kObjectItem + i (cells are -1, posed meshes 0 .. prelit.size() - 1).

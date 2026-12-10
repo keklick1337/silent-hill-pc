@@ -27,4 +27,9 @@ void publish_precise_view(const Matrix& eye_world, const WorldScreen& ws);
 void set_free_camera_view(const Matrix& eye_matrix, double yaw, double pitch, const double position[3]);
 void clear_free_camera_view();
 
+// A view given whole from outside the rig (view_system.h give_view): drawn from its unrounded rotation (unit scale,
+// the rows of `eye_matrix`) and eye (geometry units) while `eye_matrix` is the eye.
+void set_given_view(const Matrix& eye_matrix, const double rotation[9], const double eye[3]);
+void clear_given_view();
+
 }  // namespace sh::camera

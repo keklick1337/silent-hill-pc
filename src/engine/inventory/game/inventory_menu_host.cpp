@@ -158,6 +158,9 @@ public:
 
     bool selection_refused(int index) override
     {
+        // A shared game's player who is out looks at a partner's items: none is his to use.
+        if (const auto view_only = sh::coop::link().inventory_view_only; view_only != nullptr && view_only())
+            return true;
         const sh::items::ItemDef* item = slot_item(index);
         if (item == nullptr)
             return false;

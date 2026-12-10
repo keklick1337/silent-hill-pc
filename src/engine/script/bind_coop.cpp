@@ -465,6 +465,39 @@ int l_set_voice(lua_State* L) {
         L, api->set_voice(luaL_checkstring(L, 1), static_cast<int>(luaL_checkinteger(L, 2)), lua_toboolean(L, 3) != 0));
 }
 
+int l_say(lua_State* L) {
+    Api* api = sh::coop::api();
+    if (api == nullptr) return no_session(L);
+    return answer(L, api->say(luaL_checkstring(L, 1)));
+}
+
+int l_chat(lua_State* L) {
+    const Api* api = sh::coop::api();
+    const std::vector<Api::ChatRow> list = api != nullptr ? api->chat_lines() : std::vector<Api::ChatRow>{};
+    lua_createtable(L, static_cast<int>(list.size()), 0);
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        lua_newtable(L);
+        set_int(L, "player", list[i].player);
+        set_string(L, "name", list[i].name);
+        set_string(L, "character", list[i].character);
+        set_string(L, "text", list[i].text);
+        lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+    }
+    return 1;
+}
+
+int l_mic_level(lua_State* L) {
+    Api* api = sh::coop::api();
+    const Api::MicLevel m = api != nullptr ? api->mic_level() : Api::MicLevel{"off"};
+    lua_newtable(L);
+    set_string(L, "state", m.state);
+    lua_pushnumber(L, m.level_db);
+    lua_setfield(L, -2, "level_db");
+    set_int(L, "threshold_db", m.threshold_db);
+    set_bool(L, "open", m.open);
+    return 1;
+}
+
 int l_lobby_closed(lua_State* L) {
     const Api* api = sh::coop::api();
     lua_pushboolean(L, api != nullptr && api->lobby_closed());
@@ -615,6 +648,8 @@ void open_coop_api(lua_State* L) {
                                    {"nickname", l_nickname},     {"setting", l_setting},
                                    {"set_setting", l_set_setting},
                                    {"voices", l_voices},         {"set_voice", l_set_voice},
+                                   {"say", l_say},               {"chat", l_chat},
+                                   {"mic_level", l_mic_level},
                                    {"lobby_closed", l_lobby_closed}, {"set_lobby_closed", l_set_lobby_closed},
                                    {"playing", l_playing},       {"local_player", l_local_player},
                                    {"scene_shared", l_scene_shared}, {"skip_scene", l_skip_scene},

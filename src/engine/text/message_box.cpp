@@ -193,6 +193,7 @@ std::int32_t MessageBox::draw(std::int32_t request_idx, MessageBoxHost& host) {
                     if (host.voice_dialog()) {
                         host.stop_voice();
                     }
+                    host.page_turned();
                     return finish_tail_(host);
                 }
             } else if (host.input_cancel_clicked()) {
@@ -203,6 +204,7 @@ std::int32_t MessageBox::draw(std::int32_t request_idx, MessageBoxHost& host) {
                     host.clear_silent_yes_selection();
                 }
                 state1_ = kFinishSentinel;
+                host.page_turned();
                 return finish_tail_(host);
             } else if (host.input_enter_clicked()) {
                 sel_.max_idx = temp;
@@ -218,6 +220,7 @@ std::int32_t MessageBox::draw(std::int32_t request_idx, MessageBoxHost& host) {
                     host.clear_silent_yes_selection();
                 }
                 state1_ = kFinishSentinel;
+                host.page_turned();
                 return finish_tail_(host);
             }
         } else if (((sel_.audio_load_block & 1) == 0 && has_input && sel_.max_idx != 0) ||
@@ -226,8 +229,10 @@ std::int32_t MessageBox::draw(std::int32_t request_idx, MessageBoxHost& host) {
             if (sel_.max_idx != spec_.no_value) {
                 sel_.max_idx = spec_.no_value;
                 state1_ = kFinishSentinel;
+                host.page_turned();
                 return finish_tail_(host);
             }
+            host.page_turned();
 
             // A page over, more follows: turn the page within the message, or
             // step to the next index.

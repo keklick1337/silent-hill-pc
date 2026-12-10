@@ -63,6 +63,7 @@ struct QueuedObject {
     ObjectModel* model = nullptr;
     std::int32_t x = 0, y = 0, z = 0;          // 1/256 m
     std::int16_t angle_x = 0, angle_y = 0, angle_z = 0;  // Q12 angles
+    float see_through = 0;  // 0..1: the share of its pixels left out (a multiplayer ghost)
 };
 
 class ObjectQueue {
@@ -82,6 +83,9 @@ public:
         push(model, pos, rot);
     }
 
+    // The see-through share of the objects added from now on (0: solid).
+    void set_see_through(float share) { see_through_ = share; }
+
     void clear() { count_ = 0; }
     int count() const { return count_; }
     QueuedObject at(int i) const;
@@ -100,9 +104,11 @@ private:
         ObjectModel* model;
         std::int32_t x, y, z;     // stored 18, 14, 18 bits wide
         std::int32_t rx, ry, rz;  // stored 10, 12, 10 bits wide (x and z in quarter steps)
+        float see_through;
     };
     Packed items_[kCapacity] = {};
     int count_ = 0;
+    float see_through_ = 0;
 };
 
 ObjectQueue& object_queue();

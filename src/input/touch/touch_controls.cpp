@@ -124,6 +124,7 @@ struct State {
     double look_x = 0.0, look_y = 0.0;
     // Taps on the free screen while the controls are up, for a screen that takes them (take_free_taps).
     int free_taps = 0;
+    float free_tap_x = 0.5f;  // where the last one was, a share of the window's width
 
     // Aim and attack: a weapon in hand, and the picture of its attack.
     bool aim_latched = false;
@@ -675,6 +676,7 @@ void up_finger(Finger& f, const Screen& scr) {
     const bool tap = is_tap(seconds_since(f.start_ns), f.moved, slop);
     if (tap && !f.from_mouse && s.mode == Mode::Controls && (f.owner == Owner::None || f.owner == Owner::Look)) {
         ++s.free_taps;
+        if (scr.w > 0.0f) s.free_tap_x = f.pos.x / scr.w;
     }
     switch (f.owner) {
         case Owner::Stick:
@@ -1010,6 +1012,7 @@ TouchStick frame() {
         facts.prompted = s.prompted;
         facts.chat = sh::coop::comms().chat_button;
         facts.talk = sh::coop::comms().talk_button;
+        facts.watching = sh::coop::comms().watching;
         s.visibility.update(facts, dt);
         if (s.stick_finger >= 0) {
             const Finger& f = s.fingers[static_cast<std::size_t>(s.stick_finger)];
@@ -1538,10 +1541,11 @@ void take_look(double* yaw, double* pitch) {
     s.look_x = s.look_y = 0.0;
 }
 
-int take_free_taps() {
+int take_free_taps(float* x) {
     State& s = st();
     const int taps = s.free_taps;
     s.free_taps = 0;
+    if (x != nullptr) *x = s.free_tap_x;
     return taps;
 }
 

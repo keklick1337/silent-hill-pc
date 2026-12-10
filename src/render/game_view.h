@@ -58,6 +58,9 @@ inline constexpr int kNormalSlots = 258;
 struct SkeletonModel {
     const void* model = nullptr;
     char glb[64] = {};
+    // The character's own glb when `glb` is a chosen one (a script's override, a partner's character): drawn
+    // instead when `glb` cannot be read. Empty otherwise.
+    char fallback_glb[64] = {};
     int part_count = 0;
     int bone_count = 0;
 };

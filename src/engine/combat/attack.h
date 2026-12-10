@@ -174,12 +174,22 @@ public:
     virtual void play_sound(std::string_view name, const Vec3& position, std::int32_t volume_q8) = 0;
     virtual void blood(int slot, const Vec3& position, int strength, int kind) = 0;
     virtual void bullet_impact(const Vec3& point, const Vec3& direction, const Vec3& origin) = 0;
-    // The stretch the player's shot or swing passes through (from its start, `offset` long) and the damage it deals
-    // (Q12): only a multiplayer game looks at it (friendly fire); nothing of the attack changes.
-    virtual void player_strike(const Vec3& from, const Vec3& offset, std::int32_t damage) {
+    // The stretch the player's shot or swing of attack `attack` passes through (from its start, `offset` long) and the
+    // damage it deals (Q12): only a multiplayer game looks at it (friendly fire); nothing of the attack changes.
+    virtual void player_strike(const Vec3& from, const Vec3& offset, std::int32_t damage, int attack) {
         (void)from;
         (void)offset;
         (void)damage;
+        (void)attack;
+    }
+    // The player's attack struck NPC `target` at `point` for `damage` (Q12) with knock-back `push`: only a
+    // multiplayer game looks at it (the other games land the same hit on their copy of the monster).
+    virtual void player_hit(int target, int attack, const Vec3& point, std::int32_t damage, const Vec3& push) {
+        (void)target;
+        (void)attack;
+        (void)point;
+        (void)damage;
+        (void)push;
     }
     virtual void count_attack(AttackStat stat, bool hit, std::int32_t aim_time) = 0;
 
@@ -206,6 +216,9 @@ int request_attack(CombatView& view, int request, int attack, int slot, const Ve
                    std::int16_t yaw, std::int16_t pitch);
 
 // Advances the character's attack through its hit window and resolves the hits. Returns the hit mask.
+// A hit another game's player landed (a multiplayer partner's attack `attack`), landed here as strike() would: the
+// impact sound, the damage and knock-back, the blood and the attack received, which the target reacts to.
+void remote_strike(CombatView& view, int target, int attack, const Vec3& point, std::int32_t damage, const Vec3& push);
 std::int32_t update_attack(CombatView& view, int slot);
 
 // The end-of-tick pass: an attack nobody updated this tick is cancelled.

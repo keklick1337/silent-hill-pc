@@ -95,6 +95,7 @@ struct Facts {
     std::uint32_t prompted = 0;  // bits of Control the game asks for (engine/input/touch_prompts.h)
     bool chat = false;           // a multiplayer session: the chat button
     bool talk = false;           // its microphone on push to talk: the talk button
+    bool watching = false;       // a player who is out watches another: only the map and the inventory
 };
 
 // The controls of the frame and how strongly each one shows (0..1). Controls come back a moment after gameplay

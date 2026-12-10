@@ -116,6 +116,18 @@ void Chara_EffectSpawn(void* chara, const void* position, std::int32_t strength,
     fx::CombatEffects::spawn_blood(host, *params, who, fx::Vec3{pos[0], pos[1], pos[2]}, strength, color);
 }
 
+void Pc_Combat_BloodAt(const std::int32_t* position, std::int32_t strength, std::int32_t color) {
+    const fx::CombatEffectParams* params = hosts::combat_params();
+    if (params == nullptr) return;
+    fx::Bleeder who;
+    who.chara = static_cast<std::uint8_t>(sh::entities::kNpcSlotCount);
+    who.anchor = fx::Vec3{position[0], position[1], position[2]};
+    who.follows_body = false;
+    CombatHost host(&s_noPackets);
+    fx::CombatEffects::spawn_blood(host, *params, who, fx::Vec3{position[0], position[1], position[2]}, strength,
+                                   color);
+}
+
 void Chara_AnimStatusSet(std::int32_t unused, void* chara, std::int32_t animStatus, std::int32_t color) {
     (void)unused;
     const fx::CombatEffectParams* params = hosts::combat_params();

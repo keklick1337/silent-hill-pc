@@ -24,6 +24,7 @@ struct CachedLine {
     ov::TextureId texture = 0;
     int width = 0;
     int height = 0;
+    int ink_top = 0, ink_bottom = 0;  // the rows with ink, [top, bottom)
     std::uint64_t used = 0;
 };
 
@@ -61,6 +62,15 @@ private:
             raster_->render(text, px, families, language.direction == sh::i18n::Direction::Rtl);
         line.width = bitmap.width;
         line.height = bitmap.height;
+        line.ink_top = bitmap.height;
+        for (int y = 0; y < bitmap.height; ++y) {
+            const auto row = bitmap.alpha.begin() + static_cast<std::ptrdiff_t>(y) * bitmap.width;
+            if (std::any_of(row, row + bitmap.width, [](std::uint8_t a) { return a >= 128; })) {
+                line.ink_top = std::min(line.ink_top, y);
+                line.ink_bottom = y + 1;
+            }
+        }
+        if (line.ink_bottom <= line.ink_top) line.ink_top = line.ink_bottom = 0;
         if (bitmap.width > 0 && bitmap.height > 0) {
             line.texture = ov::overlay().textures().create(bitmap.width, bitmap.height, ov::Format::Alpha8,
                                                            ov::Filter::Linear, bitmap.alpha.data());
@@ -126,6 +136,12 @@ TextExtent OverlayText::measure(std::string_view utf8, float px) {
     if (utf8.empty()) return {0.0f, px};
     const CachedLine& line = cache().get(utf8, px);
     return {static_cast<float>(line.width), static_cast<float>(line.height)};
+}
+
+InkBand OverlayText::cap_band(float px) {
+    const CachedLine& line = cache().get("H", px);
+    if (line.ink_bottom <= line.ink_top) return {0.0f, px};
+    return {static_cast<float>(line.ink_top), static_cast<float>(line.ink_bottom - line.ink_top)};
 }
 
 float OverlayText::draw(std::string_view utf8, float px, float x, float y, const ov::Color& color, TextAlign align) {

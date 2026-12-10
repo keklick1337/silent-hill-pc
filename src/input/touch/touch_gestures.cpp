@@ -99,7 +99,11 @@ void Visibility::update(const Facts& facts, float seconds) {
     since_target_ = facts.action_target ? 0.0f : since_target_ + seconds;
 
     std::uint32_t want = 0;
-    if (shown_) {
+    if (shown_ && facts.watching) {
+        // He has no body to move: the map and the watched player's inventory, nothing else (a tap elsewhere picks
+        // whom he watches).
+        want = bit(Control::Map) | bit(Control::Inventory);
+    } else if (shown_) {
         want = bit(Control::Map) | bit(Control::Inventory) | bit(Control::Pause);
         if (!facts.look_drag) want |= bit(Control::Camera);
         want |= facts.dpad ? bit(Control::Dpad) | bit(Control::Run) : bit(Control::Stick);

@@ -6,6 +6,7 @@
 #include <SDL3/SDL_stdinc.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -105,13 +106,43 @@ void install_comms() {
         return std::vector<std::string>{std::to_string(kThresholdLo) + " dB", std::to_string(kThresholdHi) + " dB"};
     };
     reg.native_setting("setting.coop_voice_threshold", std::move(threshold));
+
+    // The microphone test: its level now on the threshold's scale, read while the row shows (the reads keep the
+    // microphone open, in a game or not).
+    sh::menu::NativeSetting meter;
+    meter.step = [](int /*dir*/) {};
+    meter.text = []() {
+        const MicMeter m = voice_meter();
+        const std::string state = m.state;
+        if (state == "failed") return std::string("ui.options.coop_voice_meter.failed");
+        if (state != "ok") return std::string("ui.options.coop_voice_meter.waiting");
+        return std::to_string(static_cast<int>(std::lround(std::max(m.level_db, -99.0f)))) + " dB";
+    };
+    meter.fraction = []() {
+        const MicMeter m = voice_meter();
+        return std::clamp(static_cast<double>(m.level_db - kThresholdLo) / (kThresholdHi - kThresholdLo), 0.0, 1.0);
+    };
+    // The threshold marked on the bar; the bar's colour says whether voice activation sends (its release included).
+    meter.meter = []() {
+        const MicMeter m = voice_meter();
+        sh::menu::BarMeter b;
+        b.mark = static_cast<double>(sh::config::settings().coopVoiceThreshold - kThresholdLo) /
+                 (kThresholdHi - kThresholdLo);
+        b.over = std::string_view(m.state) == "ok" && m.open;
+        return b;
+    };
+    meter.texts = []() {
+        return std::vector<std::string>{"-99 dB", "ui.options.coop_voice_meter.failed",
+                                        "ui.options.coop_voice_meter.waiting"};
+    };
+    reg.native_setting("setting.coop_voice_meter", std::move(meter));
 }
 
 void register_comms_commands(sh::console::Registry& registry) {
     add(registry, "coop_voice_test", "coop",
         "send a tone in place of the microphone for some seconds (partners hear it; tests without a microphone)",
         {arg("seconds", ArgType::Float, true, "default 3")}, [](Context& ctx, const Args& args) -> Result<void> {
-            if (!session().playing()) return Result<void>::fail("coop_voice_test: not in a multiplayer game");
+            if (!session().active()) return Result<void>::fail("coop_voice_test: not in a multiplayer session");
             const double seconds = std::clamp(args.number(0, 3.0), 0.1, 60.0);
             voice_test(seconds);
             sh::debug::commands::say(ctx, "coop_voice_test: a tone for %.1f s", seconds);

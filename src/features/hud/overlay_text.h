@@ -19,6 +19,12 @@ struct TextExtent {
     float height = 0.0f;
 };
 
+// Rows of a line's ink, measured from the top of the line as drawn.
+struct InkBand {
+    float top = 0.0f;
+    float height = 0.0f;
+};
+
 enum class TextAlign { Left, Right, Centre };
 
 class OverlayText {
@@ -31,6 +37,9 @@ public:
     // The line cut with "..." to fit `max_width`, drawn as above.
     float draw_fitted(std::string_view utf8, float px, float x, float y, float max_width,
                       const sh::overlay::Color& color, TextAlign align = TextAlign::Left);
+    // Where a capital letter's ink lies in a line drawn at `px` (its top at 0): from the top of the capital to the
+    // baseline. A panel centres this band to look centred whatever the line's descenders.
+    InkBand cap_band(float px);
     // Splits `utf8` at spaces into lines of at most `max_width`.
     std::vector<std::string> wrap(std::string_view utf8, float px, float max_width);
 };

@@ -20,6 +20,7 @@
 #include "engine/debug/overlay/debug_overlay.h"
 #include "engine/game_state/game_state.h"
 #include "engine/log/sh_log.h"
+#include "engine/mods/registry.h"
 #include "engine/mods/session_mods.h"
 #include "engine/mods/stories.h"
 #include "engine/version/engine_version.h"
@@ -228,6 +229,7 @@ void frame() {
     s.retry_frame();
     s.pick_frame();
     if (s.busy()) s.frame();
+    voice_idle(now_ms());
 }
 
 void draw_screens() {
@@ -671,6 +673,9 @@ Result<void> Session::open_join(std::shared_ptr<net::SignalRoute> route, const s
 
 void Session::close_all(const std::string& why_key, const std::string& detail) {
     if (world_attached_) detach_world();
+    // The lobby's voice and chat (the game's went with the world).
+    voice_detach();
+    chat_clear();
     if (net_) net_->close(hosting_ ? net::LeaveReason::HostClosed : net::LeaveReason::Quit);
     net_.reset();
     reset_mods();
@@ -685,6 +690,8 @@ void Session::close_all(const std::string& why_key, const std::string& detail) {
     allowed_events_.clear();
     scene_.reset();
     skip_in_.reset();
+    skip_taken_step_ = -1;
+    page_in_.reset();
     skip_sent_step_ = -1;
     skip_requested_ = false;
     script_event_play_.clear();
@@ -696,12 +703,22 @@ void Session::close_all(const std::string& why_key, const std::string& detail) {
     local_flags_.clear();
     remote_flags_.clear();
     if (wears_model_) sh::chara::CharaModels::set_model_override(sh::chara::kPlayerChara, {});
+    if (!worn_portrait_.empty()) sh::mods::registry().clear_override(worn_portrait_);
+    worn_portrait_.clear();
     wears_model_ = false;
     worn_model_.clear();
     hosting_ = false;
     ready_ = false;
     dead_ = false;
     watching_ = -1;
+    spectate_sent_ = -2;
+    spectating_.clear();
+    watchers_sent_.clear();
+    watchers_ = 0;
+    view_sender_.restart();
+    watched_view_.clear();
+    watched_mode_ = 0;
+    views_sent_ = view_cuts_sent_ = view_bytes_sent_ = views_taken_ = 0;
     last_state_.reset();
     start_sync_ = false;
     kit_given_ = false;
@@ -1020,6 +1037,14 @@ void Session::begin_game(const std::string& save_file) {
         sh::chara::CharaModels::set_model_override(sh::chara::kPlayerChara, def->player_model);
         worn_model_ = sh::chara::CharaModels::model_override(sh::chara::kPlayerChara);
         wears_model_ = true;
+        // And his portrait on the inventory screen, when the character has one (as sh.player.set_character does).
+        const sh::chara::CharacterDef* harry = sh::chara::type_def(sh::chara::kPlayerChara);
+        if (harry != nullptr && !harry->portrait.empty() && !def->player_portrait.empty() &&
+            sh::mods::registry().set_override(harry->portrait, def->player_portrait)) {
+            worn_portrait_ = harry->portrait;
+        }
+        SH_LOG_INFO(GAME, "[COOP] this player wears %s (portrait %s)", def->player_model.c_str(),
+                    worn_portrait_.empty() ? "Harry's: the character has none" : def->player_portrait.c_str());
     }
     SH_LOG_INFO(GAME, "[COOP] the game starts on %s, difficulty %d, story '%s', %d players", name.c_str(),
                 difficulty_, story_.c_str(), static_cast<int>(partners_.size()) + 1);
@@ -1078,7 +1103,11 @@ void Session::on_event_left(int peer, const std::string& why, net::LeaveReason l
     for (auto& [slot, e] : enemies_) {
         if (e.owner == peer) e.owner = 0;
     }
-    if (hosting_) broadcast_lobby();
+    if (hosting_) {
+        watchers_sent_.erase(peer);
+        set_spectating(peer, -1);
+        broadcast_lobby();
+    }
 }
 
 void Session::on_message(int peer, const net::Message& m) {
@@ -1156,6 +1185,17 @@ void Session::on_message(int peer, const net::Message& m) {
                 begin_game();
             } else if constexpr (std::is_same_v<T, net::PlayerState>) {
                 take_player_state(peer, body, now);
+            } else if constexpr (std::is_same_v<T, net::CameraView>) {
+                take_camera(peer, body, false, now);
+            } else if constexpr (std::is_same_v<T, net::CameraCut>) {
+                take_camera(peer, body.view, true, now);
+            } else if constexpr (std::is_same_v<T, net::Spectate>) {
+                if (hosting_ && peer != 0) set_spectating(peer, body.player == net::kNobody ? -1 : body.player);
+            } else if constexpr (std::is_same_v<T, net::Watchers>) {
+                if (hosting_ || peer != 0) return;
+                // A new watcher gets a whole view at once, reliably.
+                if ((body.players & ~watchers_) != 0) view_sender_.restart();
+                watchers_ = body.players;
             } else if constexpr (std::is_same_v<T, net::Flags>) {
                 take_flags(peer, body);
             } else if constexpr (std::is_same_v<T, net::Give>) {
@@ -1238,6 +1278,11 @@ void Session::frame() {
     if (net_ && (!mod_serves_.empty() || fetch_)) mods_frame();
     if (net_ && phase_ == Phase::Playing) world_frame(now);
     if (net_ && phase_ == Phase::Playing) comms_frame(now);
+    // The waiting lobby talks: its voice runs from the first moment (the game's attaches the rest).
+    if (net_ && (phase_ == Phase::Hosting || phase_ == Phase::Lobby)) {
+        voice_attach();
+        voice_frame(now);
+    }
 }
 
 // The browser's ping of a public room is the joiner's round trip to its relay and the host's own: the host tells
@@ -1870,6 +1915,13 @@ std::string Session::describe() const {
                       static_cast<unsigned long long>(net_->relays_spared()));
         out += line;
     }
+    if (views_sent_ + views_taken_ > 0) {
+        std::snprintf(line, sizeof(line), ", views sent %llu (%llu cuts, %llu B), taken %llu",
+                      static_cast<unsigned long long>(views_sent_), static_cast<unsigned long long>(view_cuts_sent_),
+                      static_cast<unsigned long long>(view_bytes_sent_),
+                      static_cast<unsigned long long>(views_taken_));
+        out += line;
+    }
     for (const sh::coop::PlayerRow& p : s.players) {
         std::snprintf(line, sizeof(line), "\n  %d %s%s as %s%s%s, ping %d ms%s%s%s%s", p.index, p.name.c_str(),
                       p.local ? " (you)" : "", p.character.c_str(), p.ready ? ", ready" : "", p.alive ? "" : ", down",
@@ -1896,9 +1948,12 @@ void Session::notice(const char* key, const std::string& value) {
     SH_LOG_INFO(GAME, "%s%s%s%s", line.c_str(), error && !value.empty() ? " (" : "", error ? value.c_str() : "",
                 error && !value.empty() ? ")" : "");
     const bool joined = key != nullptr && std::strcmp(key, "ui.coop.joined") == 0;
-    sh::debug::show_toast(line.c_str(), error    ? sh::debug::ToastKind::Error
-                                        : joined ? sh::debug::ToastKind::Success
-                                                 : sh::debug::ToastKind::Info);
+    // Out of play the browser and the lobby show an error in their own red line: a toast would say it twice.
+    if (!error || playing()) {
+        sh::debug::show_toast(line.c_str(), error    ? sh::debug::ToastKind::Error
+                                            : joined ? sh::debug::ToastKind::Success
+                                                     : sh::debug::ToastKind::Info);
+    }
     notice_text_ = line;
     notice_ms_ = now_ms();
 }

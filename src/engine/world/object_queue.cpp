@@ -40,7 +40,8 @@ void ObjectQueue::push(ObjectModel& model, const ObjectPosition& pos, const Obje
         const Packed& o = items_[i];
         if (o.model == &model && o.x == x && o.z == z && o.y == y && o.rx == rx && o.ry == ry && o.rz == rz) return;
     }
-    items_[count_++] = {&model, wrap(x, 18), wrap(y, 14), wrap(z, 18), wrap(rx, 10), wrap(ry, 12), wrap(rz, 10)};
+    items_[count_++] = {&model,        wrap(x, 18),  wrap(y, 14),  wrap(z, 18),
+                        wrap(rx, 10),  wrap(ry, 12), wrap(rz, 10), see_through_};
 }
 
 QueuedObject ObjectQueue::at(int i) const {
@@ -53,6 +54,7 @@ QueuedObject ObjectQueue::at(int i) const {
     q.angle_x = static_cast<std::int16_t>(o.rx * 4);
     q.angle_y = static_cast<std::int16_t>(o.ry);
     q.angle_z = static_cast<std::int16_t>(o.rz * 4);
+    q.see_through = o.see_through;
     return q;
 }
 

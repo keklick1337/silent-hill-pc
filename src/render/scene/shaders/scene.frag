@@ -77,7 +77,7 @@ SH_UBO(2) uniform SceneMaterial {
                      // w: texels drawn (0 all, 1 solid only, 2 STP only, 3 all as STP), plus 4 for an isolated
                      // model (item preview: no world fog, no flashlight)
     vec4 u_rt;       // ray-traced results bound (native Vulkan): x flashlight shadow, y reflection (2: mirror rays,
-                     // not only highlights), z bounce light
+                     // not only highlights), z bounce light; w: the share of the draw's pixels left out (a ghost)
     vec4 u_mat2;     // x: mip levels of the texture (above 1 only for an upscaled one, texture_upscale), y and z: the
                      // low and high 16 bits of the mask of the map lights that can reach the draw, w: the water's
                      // mirrored picture under it (1), or a flashlight holder's own body (2: of the frame's own
@@ -183,6 +183,15 @@ float FogAmountAtZ(float z) {
 float shLinDepth(float zw) {
     float ndc = zw * 2.0 - 1.0;
     return (2.0 * u_shadowQ.z * u_shadowQ.w) / (u_shadowQ.w + u_shadowQ.z - ndc * (u_shadowQ.w - u_shadowQ.z));
+}
+
+// The 8x8 ordered-dither threshold of this pixel, (0.5 .. 63.5) / 64.
+float ScreenDoorThreshold() {
+    ivec2 q = ivec2(gl_FragCoord.xy) & 7;
+    int x = q.x;
+    int y = q.y ^ q.x;
+    int v = ((y & 1) << 5) | ((x & 1) << 4) | ((y & 2) << 2) | ((x & 2) << 1) | ((y & 4) >> 1) | ((x & 4) >> 2);
+    return (float(v) + 0.5) / 64.0;
 }
 
 vec2 fragCoordGL() {
@@ -956,13 +965,16 @@ void main() {
     int matW = int(u_mat.w + 0.5);
     bool isolated = matW >= 4;
     int texels = isolated ? matW - 4 : matW;
+    // A see-through multiplayer ghost leaves out the share u_rt.w of its pixels in an ordered 8x8 pattern: the
+    // passes stay opaque, so its depth and order are those of the solid thing.
+    bool ghostOut = u_rt.w > 0.0 && ScreenDoorThreshold() < u_rt.w;
 #ifdef SH_SCENE_QUAD
     // The quad's pixels share their light below, so a cut-out pixel stays until the end unless its whole quad goes.
-    bool killed = tex.a < 0.25 || (texels == 1 && tex.a < 0.75) || (texels == 2 && tex.a >= 0.75);
+    bool killed = ghostOut || tex.a < 0.25 || (texels == 1 && tex.a < 0.75) || (texels == 2 && tex.a >= 0.75);
     if (QuadSum(killed ? 1.0 : 0.0) > 3.5) discard;
     if (u_mat.z > 0.5 && killed) discard;
 #else
-    if ((texels == 1 && tex.a < 0.75) || (texels == 2 && tex.a >= 0.75)) discard;
+    if (ghostOut || (texels == 1 && tex.a < 0.75) || (texels == 2 && tex.a >= 0.75)) discard;
 #endif
     bool stp = tex.a < 0.75 || texels == 3;
     if (u_mat.z > 1.5) {

@@ -90,7 +90,8 @@ struct Candidate {
 };
 
 Candidate s_candidate;
-Candidate s_free;  // the free camera's: it does not go through the rig
+Candidate s_free;   // the free camera's: it does not go through the rig
+Candidate s_given;  // a view given whole (give_view)
 std::array<AngleTrack, 3> s_tracks;
 
 // The look of a camera a script aims at a point (vwVectorToAngle of the target seen from the eye): pitch and heading
@@ -191,6 +192,16 @@ void set_free_camera_view(const Matrix& eye_matrix, double yaw, double pitch, co
 
 void clear_free_camera_view() { s_free.valid = false; }
 
+void set_given_view(const Matrix& eye_matrix, const double rotation[9], const double eye[3]) {
+    s_given.valid = sh::render::smooth_view();
+    if (!s_given.valid) return;
+    std::copy(rotation, rotation + 9, s_given.rot);
+    std::copy(eye, eye + 3, s_given.eye);
+    s_given.key = eye_matrix;
+}
+
+void clear_given_view() { s_given.valid = false; }
+
 void publish_precise_view(const Matrix& eye_world, const WorldScreen& ws) {
     if (!sh::render::smooth_view()) {
         sh::math::capture::clear_camera();
@@ -198,7 +209,10 @@ void publish_precise_view(const Matrix& eye_world, const WorldScreen& ws) {
     }
     double eye_rot[9], eye[3];
     sh::math::capture::CameraTwin twin;
-    if (s_free.valid && same(s_free.key, eye_world)) {
+    if (s_given.valid && same(s_given.key, eye_world)) {
+        std::copy(s_given.rot, s_given.rot + 9, eye_rot);
+        std::copy(s_given.eye, s_given.eye + 3, eye);
+    } else if (s_free.valid && same(s_free.key, eye_world)) {
         std::copy(s_free.rot, s_free.rot + 9, eye_rot);
         std::copy(s_free.eye, s_free.eye + 3, eye);
     } else if (s_candidate.valid && same(s_candidate.key, eye_world)) {

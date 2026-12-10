@@ -498,7 +498,10 @@ public:
     void restore_random() override { link::demo_random_restore(); }
     void collision_triggers() override { World_NearbyPlayerCollisionTriggersGet(); }
     void move_camera() override { link::camera_move_and_set(); }
-    void alternate_cameras() override { link::debug_camera_update(); }
+    void alternate_cameras() override {
+        link::debug_camera_update();
+        if (const auto final_view = sh::coop::link().final_view) final_view();
+    }
     void map_frame_hook() override {
         // map4_s03's TV bank projects its screen quads here, after the alternate cameras.
         link::overlay_frame_hook();

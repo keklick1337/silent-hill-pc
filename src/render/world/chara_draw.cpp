@@ -12,6 +12,7 @@
 #include "engine/camera/camera_driver.h"
 #include "engine/camera/camera_host.h"
 #include "engine/camera/view_system.h"
+#include "engine/coop/coop_link.h"
 #include "engine/effects/map_lights.h"
 #include "engine/game_state/session.h"
 #include "engine/math/precise_capture.h"
@@ -33,6 +34,7 @@ extern int g_thirdPersonCameraOn;
 extern int g_PcAltCamApplied;
 // The player's head is left out of the draw (read by the bone code while the draw runs).
 extern int g_firstPersonHidesBody;
+extern int g_playerHeadHidden;
 }
 
 namespace {
@@ -113,6 +115,12 @@ extern "C" void WorldGfx_CharaModelDraw(std::int32_t chara, void* bones, std::in
     if (chara == 0) return;
     const std::int32_t timer = fade < 0 ? 0 : (fade > kOne ? kOne : fade);
 
+    // A multiplayer player placed inside a partner is a ghost until the two step apart, his held item too.
+    float see_through = 0.0f;
+    if (const auto ghost = sh::coop::link().player_see_through; chara == kPlayerChara && ghost != nullptr) {
+        see_through = ghost();
+    }
+    sh::frame::state().see_through = see_through;
     if (chara == kPlayerChara) {
         // The held item is its own model: it casts a flashlight shadow when the player's body does.
         sh::frame::state().no_shadow_cast = sh::render::flashlight().shadow_player == 0;
@@ -130,8 +138,12 @@ extern "C" void WorldGfx_CharaModelDraw(std::int32_t chara, void* bones, std::in
 
     // A character without a loaded model is not drawn, and its fade light stays set as it always did.
     const void* skeleton = sh::world_scene::source::chara_skeleton(chara);
-    if (skeleton == nullptr) return;
+    if (skeleton == nullptr) {
+        sh::frame::state().see_through = 0.0f;
+        return;
+    }
     g_firstPersonHidesBody = hide_player_head(chara) ? 1 : 0;
+    if (chara == kPlayerChara) g_playerHeadHidden = g_firstPersonHidesBody;
     // The fade also dims the per-pixel flashlight, which would
     // otherwise relight a character the game has faded out (a Larval Stalker's vanish).
     sh::frame::state().no_shadow_cast = chara == kPlayerChara && sh::render::flashlight().shadow_player == 0;
@@ -143,6 +155,7 @@ extern "C" void WorldGfx_CharaModelDraw(std::int32_t chara, void* bones, std::in
     sh::frame::state().no_shadow_cast = false;
     sh::frame::state().beam_holder = 0;
     sh::frame::state().chara_fade = 0.0f;
+    sh::frame::state().see_through = 0.0f;
 
     if (timer != 0) {
         sh::world::frame_light_set(a.light_mode, a.ambient, a.light_level_max, tint.r << 5, tint.g << 5,
@@ -152,9 +165,10 @@ extern "C" void WorldGfx_CharaModelDraw(std::int32_t chara, void* bones, std::in
 
 // A multiplayer partner (features/coop): his own bone frames on the player's skeleton, drawn with the model of the
 // character he plays, the item in his hand (`held_item`, -1 none) and, with `light`, his flashlight's beam (lit
-// from the next frame's lights). No smoothing of the root, which belongs to the local player.
+// from the next frame's lights); `hide_head` leaves his head out (a player who is out sees through his eyes). No
+// smoothing of the root, which belongs to the local player.
 extern "C" void WorldGfx_PartnerDraw(void* bones, const char* glb, std::int32_t shift, std::int32_t held_item,
-                                     std::int32_t light) {
+                                     std::int32_t light, std::int32_t hide_head) {
     const void* skeleton = sh::world_scene::source::chara_skeleton(kPlayerChara);
     if (skeleton == nullptr || bones == nullptr) return;
     // Model keys are relative to gamedata/models, as CharaModels::model_glb gives them.
@@ -162,7 +176,7 @@ extern "C" void WorldGfx_PartnerDraw(void* bones, const char* glb, std::int32_t 
     if (key.starts_with("models/")) key.remove_prefix(7);
     sh::render::set_skeleton_model_override(std::string(key).c_str());
     sh::frame::state().beam_holder = light != 0 ? sh::effects::carried_flashlight_holder(bones) : 0;
-    Pc_GltfChara_Draw(skeleton, bones, nullptr, shift, 0);
+    Pc_GltfChara_Draw(skeleton, bones, nullptr, shift, hide_head != 0 ? 1 : 0);
     sh::frame::state().beam_holder = 0;
     sh::render::set_skeleton_model_override(nullptr);
     if (held_item > 0) sh::world_scene::draw_held_item_on(bones, held_item);

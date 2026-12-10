@@ -147,7 +147,7 @@ Result<Rules> parse_rules(std::string_view text) {
             p.id = r.text(c, "id", "");
             p.chara = r.text(c, "chara", p.id);
             p.label = r.text(c, "label", p.id);
-            p.unique = r.boolean(c, "unique", true);
+            p.unique = r.boolean(c, "unique", false);
             if (const Value* hue = c.find("map_hue")) {
                 if (!hue->is_number() || hue->number() < 0.0 || hue->number() >= 360.0) {
                     r.fail(*hue, "\"map_hue\" is a turn of the hue in degrees, 0 to 359");
@@ -242,9 +242,8 @@ Result<Rules> parse_rules(std::string_view text) {
         rules.late_distance = r.metres(*late, "distance_m", rules.late_distance);
     }
     if (const Value* rv = root.find("revive")) {
-        r.keys(*rv, {"question", "distance_m"}, "revive");
+        r.keys(*rv, {"question"}, "revive");
         rules.revive_question = r.text(*rv, "question", rules.revive_question);
-        rules.revive_distance = r.metres(*rv, "distance_m", rules.revive_distance);
     }
     if (const Value* net = root.find("network")) {
         r.keys(*net,

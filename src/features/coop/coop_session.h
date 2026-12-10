@@ -24,6 +24,9 @@
 #include "engine/coop/coop_link.h"
 #include "engine/coop/coop_rules.h"
 #include "engine/coop/remote_body.h"
+#include "engine/coop/shared_view.h"
+#include "engine/entities/character_record.h"
+#include "engine/game_state/progress_record.h"
 #include "engine/hooks/hook_bus.h"
 #include "net/discovery/lan_discovery.h"
 #include "net/discovery/stun_ping.h"
@@ -66,6 +69,11 @@ struct Partner {
     std::string held;                      // the item in his hands as he last sent it ("" none)
     std::string player_id;                 // (host) his game's id in sessions: a player who comes back is known by it
     std::uint64_t struck_ms = 0;           // when this player's attack last hurt him (friendly fire)
+    std::string weapon_bank;               // the sound bank of his weapon, as his last Effects named it
+    // Placed inside each other (a new game's start, a revive, an arrival on the map): until the two step apart they
+    // pass through each other and are drawn as ghosts. Checked until overlap_check_ms.
+    bool overlapping = false;
+    std::uint64_t overlap_check_ms = 0;
     int lobby_ping_ms = 0;                 // (joiner) his ping to the host, as the host's lobby said
 };
 
@@ -73,6 +81,10 @@ struct Partner {
 struct SharedEnemy {
     std::string chara;
     int owner = 0;
+    std::uint64_t owner_since_ms = 0;  // (host) when it last changed hands
+    // (host) The player who hurt it last and when: it goes for him in preference to a nearer one for a while.
+    int hurt_by = -1;
+    std::uint64_t hurt_ms = 0;
     sh::net::EnemyState state;  // the owner's newest report
     std::uint64_t at_ms = 0;
 };
@@ -164,7 +176,9 @@ public:
     void take_voice(int peer, const sh::net::Voice& v);
     void take_chat(int peer, const sh::net::Chat& c);
     void send_voice(const sh::net::Voice& v);
-    Result<void> say(const std::string& text);
+    Result<void> say(const std::string& text) override;
+    std::vector<ChatRow> chat_lines() const override;
+    MicLevel mic_level() override;
     bool lobby_closed() const override { return lobby_closed_; }
     Result<void> set_lobby_closed(bool closed) override;
     std::vector<VoiceRow> voices() const override;
@@ -184,6 +198,14 @@ public:
     static void draw_overlay();
     static std::vector<sh::coop::MapMarker> map_markers();
     static bool player_hidden();
+    static void final_view_hook();
+    static bool watched_aim_hook(int* style, bool* aiming, bool* gun);
+    static bool view_given_hook();
+    static void inventory_view_hook(bool open);
+    static bool inventory_view_only_hook();
+    static float player_see_through();
+    // Watch for this player and each partner standing inside each other from now on for a while (overlapping).
+    void watch_overlap(std::uint64_t now_ms, int only = -1);
     static int give_max_hook(int item, int count);
     static void give_hook(int item);
     static bool give_open_hook();
@@ -197,9 +219,18 @@ public:
     static void player_flash_hook(int attack, int yaw, int pitch);
     static void player_bullet_mark_hook(const std::int32_t* point, const std::int32_t* direction,
                                         const std::int32_t* origin);
-    static void player_strike_hook(const std::int32_t* from, const std::int32_t* offset, std::int32_t damage);
-    static bool pickup_ghost_hook(const char* flag);
+    static void player_strike_hook(const std::int32_t* from, const std::int32_t* offset, std::int32_t damage,
+                                   int attack);
+    static void player_hit_hook(int slot, int attack, const std::int32_t* point, std::int32_t damage,
+                                const std::int32_t* push);
+    static int partner_blow_hook();
+    static float pickup_ghost_hook(const char* flag);
     static bool scene_text_skipped_hook();
+    static int scene_text_advance_hook(bool pressed);
+    static void scene_page_turned_hook();
+    void take_scene_page(int peer, const sh::net::SceneSkip& m);
+    bool event_started(const std::string& map, int event) const;
+    static void clear_shot_lock();
     std::vector<sh::net::KitEntry> own_items() const;
     void inventory_frame(std::uint64_t now);
     void take_inventory(int peer, const sh::net::Inventory& m);
@@ -278,6 +309,16 @@ private:
     sh::net::PlayerState own_state() const;
     std::vector<int> watchable() const;
     void spectate_frame(std::uint64_t now_ms);
+    void stop_watching();
+    // The watched player's view (docs/coop/architecture.md section 4): whom this player watches told to the host, the
+    // host's count of who watches whom, this player's view sent while someone watches him, a watched one's taken.
+    void tell_spectating();
+    void set_spectating(int player, int target);
+    void send_watchers();
+    void view_frame(std::uint64_t now_ms);
+    void take_camera(int peer, const sh::net::CameraView& v, bool cut, std::uint64_t now_ms);
+    void restore_view_inventory();
+    void view_inventory_frame();
     void late_start(int peer);
     std::vector<sh::net::KitEntry> late_kit() const;
     void take_player_state(int peer, const sh::net::PlayerState& s, std::uint64_t now_ms);
@@ -311,8 +352,10 @@ private:
     void enemies_frame(std::uint64_t now_ms);
     void take_enemies(int peer, const sh::net::EnemyStates& e, std::uint64_t now_ms);
     void take_enemy_hit(int peer, const sh::net::EnemyHit& h);
-    void on_npc_damage(int slot, std::int32_t amount);
+    void note_hurt(int slot, const std::string& chara, int player);
+    void pick_owner(SharedEnemy& e, const sh::entities::Vec3& pos, std::uint64_t now_ms);
     void collide_with_partners();
+    void overlap_frame(const sh::entities::Vec3& me, const std::string& map);
     void checksum_frame();
     void take_checksum(int peer, const sh::net::Checksum& c);
     void send_full_flags(int peer);
@@ -410,13 +453,28 @@ private:
     bool kit_given_ = false;
     bool wears_model_ = false;
     std::string worn_model_;  // the as_player model this player wears (empty: Harry's own)
+    std::string worn_portrait_;  // Harry's portrait path while the worn character's stands in for it ("" none)
     bool dead_ = false;
     bool closing_screen_ = false;  // he is dying under a screen, which was asked to close
     // A dead player watches a living partner: whom, and where he fell (what the others are told while he is out).
     static constexpr int kWatchingNobody = 1000;  // out, and no living partner on this map to watch
     int watching_ = -1;
     std::uint64_t died_ms_ = 0;
+    // A player who is out looks at the watched partner's inventory: his own slots wait here meanwhile.
+    bool viewing_ = false;
+    std::vector<sh::game::SaveItem> view_kept_;
+    std::uint8_t view_kept_count_ = 0;
+    std::int32_t view_kept_weapon_ = 0;
     sh::net::PlayerState fallen_;
+    int spectate_sent_ = -2;                 // whom the host was told this player watches (-1 none, -2 not yet)
+    std::map<int, int> spectating_;          // (host) the player each player who is out watches
+    std::map<int, std::uint16_t> watchers_sent_;  // (host) each player's watchers as he was told them
+    std::uint16_t watchers_ = 0;             // the players watching this one (bit i: player i)
+    sh::coop::ViewSender view_sender_;
+    sh::coop::ViewTrack watched_view_;       // the view of the partner this player watches
+    std::uint8_t watched_mode_ = 0;          // its kind (shared_view.h view_mode) as drawn this frame
+    // coop_status: the views this player sent (the cuts among them, their bytes) and took.
+    std::uint64_t views_sent_ = 0, view_cuts_sent_ = 0, view_bytes_sent_ = 0, views_taken_ = 0;
     std::optional<sh::net::PlayerState> last_state_;  // what the others were told last, repeated under a menu
     bool applying_remote_ = false;
     // A flag a partner's change set here comes back through the frame's flag compare; that echo is not sent again (two
@@ -441,9 +499,13 @@ private:
         std::string map;
         int event = -1;
         bool running = false;  // its script has run here (the event state was seen)
+        int pages = 0;         // the pages its text turned here
+        int target = 0;        // the page every player's text goes on to (the furthest asked for)
     };
     std::optional<SharedScene> scene_;
     std::optional<sh::net::SceneSkip> skip_in_;
+    int skip_taken_step_ = -1;  // (joiner) the step at which the host's skip was last given to this game's script
+    std::optional<sh::net::SceneSkip> page_in_;  // a page of a shared scene asked for before its scene began here
     int skip_sent_step_ = -1;      // the host's last skip sent for this scene (a script asks more than once a frame)
     int skip_asked_step_ = -1;     // (joiner) the step his own skip was last sent to the host at
     bool skip_requested_ = false;  // sh.coop.skip_scene(): the host's next skip query says yes
@@ -459,6 +521,9 @@ private:
     bool start_story_flags_ = false;
     std::uint64_t wait_notice_ms_ = 0;
     std::map<int, SharedEnemy> enemies_;  // by NPC slot
+    // A partner's blow this player takes now (friendly fire): his facing and when, until Harry's script reacts.
+    int blow_yaw_ = -1;
+    std::uint64_t blow_ms_ = 0;
     // What this player's body did since the last frame (sounds, his gun's flash, bullet marks), sent once a frame.
     std::vector<sh::net::Effect> effects_out_;
     // The paper map pages as the partners last heard of them (every player holds the pages any of them found).
