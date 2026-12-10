@@ -150,8 +150,11 @@ public:
     // This player's own state or voice to every other player: the host's to all, a joiner's to the host and over
     // each working mesh link.
     void send_own(const Body& body, std::uint32_t tick);
-    // (Host) a joiner's state or voice passed on to the others, but not to those he reaches by a mesh link.
-    void relay(int from, const Body& body, std::uint32_t tick);
+    // This player's own message to the players of `players` (bit i: player i): the host's directly, a joiner's over
+    // his working mesh links and through the host to the rest.
+    void send_own_to(std::uint16_t players, const Body& body, std::uint32_t tick);
+    // (Host) a joiner's state or voice passed on to the others (of `only`), but not to those he reaches by a mesh link.
+    void relay(int from, const Body& body, std::uint32_t tick, std::uint16_t only = 0xFFFF);
     // A peer leaves (the host drops a joiner; a joiner leaves the host).
     void drop(int peer, LeaveReason reason);
     void close(LeaveReason reason = LeaveReason::Quit);

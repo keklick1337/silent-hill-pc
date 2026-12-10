@@ -725,7 +725,7 @@ struct NetSession::Impl {
         }
         // The world is the host's: another joiner's word about it is not taken.
         if (type != MessageType::PlayerState && type != MessageType::Voice && type != MessageType::Ping &&
-            type != MessageType::Pong) {
+            type != MessageType::Pong && type != MessageType::CameraView && type != MessageType::CameraCut) {
             return;
         }
         if (type == MessageType::PlayerState || type == MessageType::Voice) p.direct_ms = now;
@@ -842,6 +842,8 @@ struct NetSession::Impl {
         int player = -1;
         if (const auto* s = std::get_if<PlayerState>(&body)) player = s->player;
         if (const auto* v = std::get_if<Voice>(&body)) player = v->player;
+        if (const auto* c = std::get_if<CameraView>(&body)) player = c->player;
+        if (const auto* c = std::get_if<CameraCut>(&body)) player = c->view.player;
         if (player < 0) return false;
         for (const auto& p : peers) {
             if (p->mesh && !p->gone && !p->down && p->index == player && p->direct_ms != 0 &&
@@ -1114,10 +1116,31 @@ void NetSession::send_own(const Body& body, std::uint32_t tick) {
     }
 }
 
-void NetSession::relay(int from, const Body& body, std::uint32_t tick) {
+void NetSession::send_own_to(std::uint16_t players, const Body& body, std::uint32_t tick) {
+    const auto wanted = [players](int index) { return index >= 0 && index < kMaxPlayers && (players & (1u << index)); };
+    if (impl_->hosting) {
+        for (auto& p : impl_->peers) {
+            if (p->admitted && !p->gone && !p->guest && !p->mesh && wanted(p->index)) impl_->send_raw(*p, body, tick);
+        }
+        return;
+    }
+    // Those reached by a working mesh link directly, the others (and the host himself) through the host.
+    std::uint16_t through_host = players;
+    for (auto& p : impl_->peers) {
+        if (p->mesh && p->admitted && !p->gone && !p->down && p->link && wanted(p->index) &&
+            impl_->send_raw(*p, body, tick)) {
+            through_host &= static_cast<std::uint16_t>(~(1u << p->index));
+        }
+    }
+    if (wanted(impl_->local_index)) through_host &= static_cast<std::uint16_t>(~(1u << impl_->local_index));
+    if (through_host != 0) send(0, body, tick);
+}
+
+void NetSession::relay(int from, const Body& body, std::uint32_t tick, std::uint16_t only) {
     const Impl::Peer* src = impl_->find(from);
     for (auto& p : impl_->peers) {
         if (!p->admitted || p->gone || p->guest || p->mesh || p->index == from) continue;
+        if (p->index >= 0 && p->index < kMaxPlayers && (only & (1u << p->index)) == 0) continue;
         // Both ends said their link works: the pair needs no relay.
         if (src != nullptr && from < kMaxPlayers && p->index < kMaxPlayers &&
             (src->mesh_mask & (1u << p->index)) != 0 && (p->mesh_mask & (1u << from)) != 0) {

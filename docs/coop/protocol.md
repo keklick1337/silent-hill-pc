@@ -9,7 +9,7 @@ Every pair of linked peers (each joiner and the host; in a master session also e
 | Channel | Delivery | Largest message | Carries |
 | --- | --- | --- | --- |
 | `reliable` | ordered, reliable | 64 KiB | the handshake, the lobby, flags, events, items, death and revival, checksums, blobs (in 16 KiB chunks) |
-| `unreliable` | unordered, no retransmission | 1200 bytes | `PlayerState`, `EnemyStates`, `Voice` |
+| `unreliable` | unordered, no retransmission | 1200 bytes | `PlayerState`, `EnemyStates`, `Voice`, `CameraView` |
 
 On the unreliable channel each message type keeps the newest sequence number it accepted; anything older (at most half the 16-bit range behind) is dropped, so a late pose never replaces a newer one. A message that comes on the wrong channel, is larger than its channel allows or does not decode is dropped and logged; it never reaches the game.
 
@@ -17,7 +17,7 @@ On the unreliable channel each message type keeps the newest sequence number it 
 
 `protocol/wire.h`: every value is written field by field, little-endian, with fixed widths or LEB128 varints (signed ones zigzag-coded); strings and byte runs carry their length first. Nothing is copied from memory as a structure and no float is sent: positions are Q12 metres, angles Q12 turns, bone rotations quaternions in Q14. Strings have hard limits (names 32 bytes, ids 96, texts 240).
 
-A message is a header — type (1 byte), sequence (2), simulation tick (4) — and the body of its type. `HostChallenge` and `Hello` begin with the magic `SHMP`. The decoder checks sizes, ranges and the shape of every field; what a field names (an item, a flag, a map) is checked by the receiver against its game data. `kProtocolVersion` (6) changes with any change of the format; peers with another number refuse each other.
+A message is a header — type (1 byte), sequence (2), simulation tick (4) — and the body of its type. `HostChallenge` and `Hello` begin with the magic `SHMP`. The decoder checks sizes, ranges and the shape of every field; what a field names (an item, a flag, a map) is checked by the receiver against its game data. `kProtocolVersion` (9) changes with any change of the format; peers with another number refuse each other.
 
 ## 3. Messages
 
@@ -38,8 +38,8 @@ A message is a header — type (1 byte), sequence (2), simulation tick (4) — a
 | 14 | `MapChange` | host → all | map, snapshot blob, where to stand |
 | 15, 16 | `EventStart`, `EventEnd` | host → all | a held event begins for everyone (map, index, handler, who started it) and where it left the host |
 | 17 | `EnemyStates` | owner → others | map and up to 24 characters: slot, type, position, heading, health, animation, target |
-| 18 | `EnemyHit` | joiner → owner | slot, type, damage, attack |
-| 19 | `PlayerHit` | shooter → host → player | friendly fire: the player hit, the damage (Q12), the attacker's index (the host sets it from the link a joiner's came on); taken only while the room has friendly fire on |
+| 18 | `EnemyHit` | each → host → all | a player's hit on a monster as his game landed it: slot, type, damage (Q12), attack, the player, where it struck, its knock-back, the map. Every other game lands it on its copy (the impact sound, the blood, the monster's reaction and death); the owner's copy is the one that counts. The host sets the player from the link a joiner's came on and remembers who hurt the monster last |
+| 19 | `PlayerHit` | shooter → host → player | friendly fire: the player hit, the damage (Q12), the attack, the attacker's index (the host sets it from the link a joiner's came on), where it struck him; taken only while the room has friendly fire on. He takes it as a monster's blow: through his damage script (the flinch, the cry, the difficulty's share), with the blood and the impact sound of the attacker's weapon |
 | 20 | `PlayerDown` | each → all | a player died |
 | 21 | `Revive` | both | a player revived, where he stands |
 | 22 | `Checksum` | host → all | CRC32 per part (flags, map, monsters) |
@@ -50,15 +50,19 @@ A message is a header — type (1 byte), sequence (2), simulation tick (4) — a
 | 28 | `Pickup` | each → host → all | a pickup of an item taken once: the player, the item, its flag, the stage (`holds`: his question is open, the others draw a ghost of the item where it lies, on the map and at the place named; `took`, `left`) |
 | 29 | `Voice` | each → host → all (and over mesh links) | unreliable: the speaker's index, his own 16-bit voice sequence, whether it ends a run, and one Opus packet (20 ms, 16 kHz mono, at most 400 bytes; empty only on the end of a run). The host relays it with the speaker's index set by the link it came on |
 | 30 | `Chat` | each → host → all | the sender's index and a line of at most 120 bytes of UTF-8 with no control characters (refused at decode otherwise); the host relays it with the sender's index set by the link it came on, and the receiver strips bidirectional controls and draws no markup |
-| 31 | `Inventory` | joiner → host, host → joiner | a player's health and items (name, count; at most 40). A joiner sends his own when it changes, for the host's save; the host sends one with `restore` when a loaded save gives a player back what he carried |
+| 31 | `Inventory` | each → host → others | whose it is, a player's health and items (name, count; at most 40). Every player sends his own when it changes: the host keeps the joiners' for his save and passes each on, so a player who is out can look at the inventory of the one he watches; the host sends one with `restore` when a loaded save gives a player back what he carried |
 | 32 | `ModList` | host → guest | the host's active mods in load order (at most 64): id, version, hash, number of files, bytes |
 | 33 | `MeshPeers` | host → joiners | master sessions: each player's index and his id on the master (at most 8, ids of at most 32 bytes); a joiner links to every other joiner named and drops links to those no longer named |
 | 34 | `MeshLinks` | joiner → host | the players this joiner has a working mesh link with (one bit per index); the host stops relaying a pair's `PlayerState` and `Voice` when both ends name each other |
-| 35 | `SceneSkip` | host → all; joiner → host | the host skipped a scene every player watches (map, event index, the step of its script then): each game skips it once its own script has reached that step, and its open text boxes of the scene close. With skip by `anyone` a joiner's skip goes to the host, who skips it for everyone |
-| 36 | `Effects` | each → host → all | what a player's body did since his last frame (at most 32): a sound of his (its number, volume, pitch, placement flags, whether it is a footstep), his gun's flash (the attack and the aim) and a bullet's mark on a wall (point, direction and origin, Q12). The others play them where they draw his body |
+| 35 | `SceneSkip` | host → all; joiner → host | a scene every player watches (map, event index, the step of the sender's script then, page). Page 0: the host skipped it; each game gives the skip to its own script at once, wherever that is (a script that cannot skip at its step yet gets it again on the next steps, until it jumps or reaches the host's step), and its open text boxes of the scene close. Page above 0: its text goes on, every game's to that page (the pages turned in the scene, counted alike in every game); a game behind turns its pages until it is there, and a player's own press turns nothing by itself. With skip by `anyone` a joiner's skip or page goes to the host, who passes it to everyone; else only the host's count |
+| 36 | `Effects` | each → host → all | what a player's body did since his last frame (at most 32), with the sound bank of his weapon (its sounds are tones of that bank, loaded as a guest bank when the receiving game holds another for its own weapon): a sound of his (its number, volume, pitch, placement flags, whether it is a footstep), his gun's flash (the attack and the aim) and a bullet's mark on a wall (point, direction and origin, Q12). The others play them where they draw his body |
 | 37 | `Rename` | joiner → host | the player's new name (at most 32 bytes, not empty), sent when he changes `coop_player_name` in the lobby; the host cleans it and sends the lobby again |
+| 38 | `Spectate` | joiner → host | whom a player who is out watches now (a player index, 255 no one), sent when it changes; the host keeps the host's own |
+| 39 | `Watchers` | host → joiner | the players who watch this one (one bit per index), sent when it changes; a player sends his view only while it is not 0 |
+| 40 | `CameraView` | watched → watchers (host relays) | unreliable: the view the watched player's game drew ([architecture.md](architecture.md) section 4.1): the player, the sender's clock (ms, 32 bits), the eye (3 × Q12 world), the eye's rotation (a quaternion, 4 × Q14, w ≥ 0), the projection distance (above 0) and the kind of view (bits 0–1 the camera style 0 classic, 1 third person, 2 first person; bit 2 a fixed-angle shot; bit 3 his head is not drawn: the eye is in it; other bits refused). 35 bytes with the header, at most about 15 a second and only while it moves |
+| 41 | `CameraCut` | watched → watchers (host relays) | the same as `CameraView`, reliably and at once, when the view jumps (another of the room's cameras, a door, another kind of view, a new watcher) |
 
-Over a mesh link (joiner ↔ joiner) only `PlayerState`, `Voice`, `Ping`, `Pong`, `Leave` and the handshake are taken; anything else is dropped. The receiver takes the sender's index from the link, never from the message.
+Over a mesh link (joiner ↔ joiner) only `PlayerState`, `Voice`, `CameraView`, `CameraCut`, `Ping`, `Pong`, `Leave` and the handshake are taken; anything else is dropped. The receiver takes the sender's index from the link, never from the message.
 
 ## 4. Handshake
 

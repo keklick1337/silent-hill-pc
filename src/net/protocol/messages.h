@@ -21,7 +21,7 @@
 namespace sh::net {
 
 // Raised on any change of the wire format; peers with another number refuse each other.
-inline constexpr std::uint16_t kProtocolVersion = 6;
+inline constexpr std::uint16_t kProtocolVersion = 9;
 inline constexpr std::array<std::uint8_t, 4> kMagic = {'S', 'H', 'M', 'P'};
 
 // Hard limits of the format. The game's own limit of players (gamedata/config/coop.json max_players) is below
@@ -82,6 +82,10 @@ enum class MessageType : std::uint8_t {
     SceneSkip = 35,
     Effects = 36,
     Rename = 37,
+    Spectate = 38,
+    Watchers = 39,
+    CameraView = 40,
+    CameraCut = 41,
 };
 
 // Why a host refuses a joiner (Refuse::reason); each has a text key of its own (ui.coop.error.*).
@@ -330,6 +334,9 @@ struct SceneSkip {
     std::string map;
     std::uint16_t event = 0;
     std::int32_t step = 0;
+    // 0: the whole scene is skipped (at `step` of the skipper's script). Above 0: its text goes on, every player's
+    // to the page numbered `page` (the pages turned in the scene so far, counted alike in every game).
+    std::uint16_t page = 0;
     bool operator==(const SceneSkip&) const = default;
 };
 
@@ -351,6 +358,9 @@ inline constexpr int kMaxEffects = 32;
 struct Effects {
     std::uint8_t player = 0;
     std::string map;
+    // The sound bank of his weapon ("PISTOL", "" none): the weapon sounds key their tones from it, not from the bank
+    // the receiving game holds for its own weapon.
+    std::string weapon_bank;
     std::vector<Effect> effects;
     bool operator==(const Effects&) const = default;
 };
@@ -379,12 +389,18 @@ struct EnemyStates {
     bool operator==(const EnemyStates&) const = default;
 };
 
-// A joiner's hit on a character of the host's world; the host applies it (or not).
+// A player's hit on a monster as his game landed it: every other game lands it on its own copy (the owner's is the
+// one that counts) with the impact sound, the blood and the monster's own reaction. The host relays it to everyone
+// but the player who hit (`player`).
 struct EnemyHit {
-    std::uint8_t slot = 0;
+    std::uint8_t slot = 0;  // on the map `map`
     std::string chara;
     std::int32_t amount = 0;
     std::int32_t attack = 0;
+    std::uint8_t player = 0;
+    std::array<std::int32_t, 3> point{};  // Q12 world: where it struck
+    std::array<std::int32_t, 3> push{};   // the knock-back it gave
+    std::string map;
     bool operator==(const EnemyHit&) const = default;
 };
 
@@ -393,6 +409,7 @@ struct PlayerHit {
     std::int32_t amount = 0;
     std::int32_t attack = 0;
     std::uint8_t attacker_slot = 0;
+    std::array<std::int32_t, 3> point{};  // Q12 world: where it struck him
     bool operator==(const PlayerHit&) const = default;
 };
 
@@ -480,6 +497,7 @@ struct Chat {
 // one back with `restore` when a loaded save gives the joiner what he carried then (his inventory is replaced).
 struct Inventory {
     bool restore = false;
+    std::uint8_t player = 0;  // whose it is: the host passes each one on, so a player who is out can look at it
     std::int32_t health = 0;  // Q12
     std::vector<KitEntry> items;
     bool operator==(const Inventory&) const = default;
@@ -504,11 +522,41 @@ struct MeshLinks {
     bool operator==(const MeshLinks&) const = default;
 };
 
+// A player who is out tells the host whom he watches (`player`, kNobody: no one); the host tells each player who
+// watches him (bit i: player i), and a player sends his camera only while that is not 0.
+inline constexpr std::uint8_t kNobody = 0xFF;
+struct Spectate {
+    std::uint8_t player = kNobody;
+    bool operator==(const Spectate&) const = default;
+};
+struct Watchers {
+    std::uint16_t players = 0;
+    bool operator==(const Watchers&) const = default;
+};
+
+// The view a watched player's game drew (engine/coop/shared_view.h), to those who watch him: the sender's clock
+// (ms), the eye (Q12 world), the rotation of the eye (a quaternion, Q14: w, x, y, z), the projection distance and the
+// kind of view (shared_view.h view_mode). CameraView goes unreliably a few times a second while it moves; CameraCut
+// is the same reliably, at once, when the view jumps (another of the room's cameras, another kind of view).
+struct CameraView {
+    std::uint8_t player = 0;
+    std::uint32_t at_ms = 0;
+    std::array<std::int32_t, 3> eye{};
+    std::array<std::int16_t, 4> rotation{};
+    std::int16_t projection = 0;
+    std::uint8_t mode = 0;
+    bool operator==(const CameraView&) const = default;
+};
+struct CameraCut {
+    CameraView view;
+    bool operator==(const CameraCut&) const = default;
+};
+
 using Body = std::variant<HostChallenge, Hello, Welcome, Refuse, Lobby, Ready, PickCharacter, BlobBegin, BlobChunk,
                           Start, PlayerState, Flags, Give, MapChange, EventStart, EventEnd, EnemyStates, EnemyHit,
                           PlayerHit, PlayerDown, Revive, Checksum, RepairRequest, Ping, Pong, Leave, ModRequest, Pickup,
-                          Voice, Chat, Inventory, ModList, MeshPeers, MeshLinks, SceneSkip, Effects,
-                          Rename>;
+                          Voice, Chat, Inventory, ModList, MeshPeers, MeshLinks, SceneSkip, Effects, Rename,
+                          Spectate, Watchers, CameraView, CameraCut>;
 
 struct Message {
     std::uint16_t sequence = 0;

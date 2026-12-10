@@ -160,6 +160,12 @@ SH_TEST(net_every_message_reads_back) {
     SH_CHECK(net::encode(m).size() <= net::kMaxUnreliableMessage);
     SH_CHECK(std::get<net::PlayerState>(round_trip(ps).body) == ps);
 
+    net::Inventory inv;
+    inv.player = 2;
+    inv.health = 409600;
+    inv.items = {{"silenthill:Handgun", 1}, {"silenthill:HealthDrink", 3}};
+    SH_CHECK(std::get<net::Inventory>(round_trip(inv).body) == inv);
+
     net::Flags f;
     f.changes = {{5, true}, {1663, false}};
     SH_CHECK(std::get<net::Flags>(round_trip(f).body) == f);
@@ -187,6 +193,8 @@ SH_TEST(net_every_message_reads_back) {
 
     SH_CHECK(std::get<net::SceneSkip>(round_trip(net::SceneSkip{"map2_s00", 47, 2}).body) ==
              (net::SceneSkip{"map2_s00", 47, 2}));
+    SH_CHECK(std::get<net::SceneSkip>(round_trip(net::SceneSkip{"map0_s01", 3, 14, 6}).body) ==
+             (net::SceneSkip{"map0_s01", 3, 14, 6}));
 
     // A partner's shot as the others replay it: its sound, the gun's flash and the mark on the wall.
     net::Effects fx;
@@ -207,8 +215,15 @@ SH_TEST(net_every_message_reads_back) {
     decal.point = {1, -2, 3};
     decal.direction = {40960, 0, -4096};
     decal.origin = {-7, 8, 9};
+    fx.weapon_bank = "FUEL";
     fx.effects = {sound, flash, decal};
     SH_CHECK(std::get<net::Effects>(round_trip(fx).body) == fx);
+
+    // A partner's hit on a monster and on a player, with where it struck and its knock-back.
+    net::EnemyHit eh{4, "Groaner", 40960, 1, 2, {100, -200, 300}, {-4, 5, 6}, "map2_s00"};
+    SH_CHECK(std::get<net::EnemyHit>(round_trip(eh).body) == eh);
+    net::PlayerHit ph{1, 8192, 0, 2, {7, -8, 9}};
+    SH_CHECK(std::get<net::PlayerHit>(round_trip(ph).body) == ph);
     net::Message no_map;
     no_map.body = net::Effects{1, "", {}};
     SH_CHECK(!net::decode(net::encode(no_map)));
@@ -249,6 +264,22 @@ SH_TEST(net_every_message_reads_back) {
     mesh.peers = {{1, "p-0123456789abcdef"}, {2, "p-fedcba9876543210"}};
     SH_CHECK(std::get<net::MeshPeers>(round_trip(mesh).body) == mesh);
     SH_CHECK(std::get<net::MeshLinks>(round_trip(net::MeshLinks{0b1010}).body) == net::MeshLinks{0b1010});
+    SH_CHECK(std::get<net::Spectate>(round_trip(net::Spectate{3}).body) == net::Spectate{3});
+    SH_CHECK(std::get<net::Spectate>(round_trip(net::Spectate{}).body).player == net::kNobody);
+    SH_CHECK(std::get<net::Watchers>(round_trip(net::Watchers{0b100101}).body) == net::Watchers{0b100101});
+    net::CameraView cam;
+    cam.player = 2;
+    cam.at_ms = 0xFFFFFF00u;
+    cam.eye = {-409600, -6553, 1103872};
+    cam.rotation = {16000, -200, 3000, -1};
+    cam.projection = 320;
+    cam.mode = 2 | 4 | 8;
+    SH_CHECK(std::get<net::CameraView>(round_trip(cam).body) == cam);
+    SH_CHECK(std::get<net::CameraCut>(round_trip(net::CameraCut{cam}).body) == net::CameraCut{cam});
+    // The view is small: header, player, clock, eye, rotation, projection, mode.
+    net::Message cm;
+    cm.body = cam;
+    SH_CHECK(net::encode(cm).size() == 7 + 1 + 4 + 12 + 8 + 2 + 1);
     const net::Message header = round_trip(net::Ping{99}, 65535, 0xFFFFFFFFu);
     SH_CHECK(header.sequence == 65535 && header.tick == 0xFFFFFFFFu);
 }
@@ -292,6 +323,8 @@ SH_TEST(net_malformed_messages_are_refused) {
     SH_CHECK(!net::decode(net::encode(bad)));
     bad.body = net::EnemyHit{3, "Groaner", -10, 0};
     SH_CHECK(!net::decode(net::encode(bad)));
+    bad.body = net::EnemyHit{3, "Groaner", 10, 0, net::kMaxPlayers};  // no such player
+    SH_CHECK(!net::decode(net::encode(bad)));
     bad.body = net::RepairRequest{0};
     SH_CHECK(!net::decode(net::encode(bad)));
     net::PlayerState ps;
@@ -314,6 +347,24 @@ SH_TEST(net_malformed_messages_are_refused) {
     SH_CHECK(!net::decode(net::encode(bad)));
     bad.body = net::MeshPeers{{{1, std::string(net::kPeerIdMax + 1, 'p')}}};
     SH_CHECK(!net::decode(net::encode(bad)));
+    bad.body = net::Spectate{net::kMaxPlayers};
+    SH_CHECK(!net::decode(net::encode(bad)));
+    net::CameraView cam;
+    cam.projection = 320;
+    cam.player = net::kMaxPlayers;
+    bad.body = cam;
+    SH_CHECK(!net::decode(net::encode(bad)));
+    cam.player = 1;
+    cam.mode = 3;  // no such camera style
+    bad.body = net::CameraCut{cam};
+    SH_CHECK(!net::decode(net::encode(bad)));
+    cam.mode = 0x10;
+    bad.body = cam;
+    SH_CHECK(!net::decode(net::encode(bad)));
+    cam.mode = 0;
+    cam.projection = 0;
+    bad.body = cam;
+    SH_CHECK(!net::decode(net::encode(bad)));
 }
 
 SH_TEST(net_sequence_window_keeps_the_newest) {
@@ -334,6 +385,10 @@ SH_TEST(net_sequence_window_keeps_the_newest) {
 SH_TEST(net_channel_types) {
     SH_CHECK(net::unreliable(net::MessageType::PlayerState));
     SH_CHECK(net::unreliable(net::MessageType::EnemyStates));
+    SH_CHECK(net::unreliable(net::MessageType::CameraView));
+    SH_CHECK(!net::unreliable(net::MessageType::CameraCut));
+    SH_CHECK(!net::unreliable(net::MessageType::Spectate));
+    SH_CHECK(!net::unreliable(net::MessageType::Watchers));
     SH_CHECK(!net::unreliable(net::MessageType::Flags));
     SH_CHECK(!net::unreliable(net::MessageType::Give));
     SH_CHECK(!net::unreliable(net::MessageType::Hello));

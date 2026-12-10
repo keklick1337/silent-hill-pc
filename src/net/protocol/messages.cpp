@@ -494,6 +494,11 @@ void put(Writer& w, const EnemyHit& m) {
     w.str(m.chara);
     w.i32(m.amount);
     w.i32(m.attack);
+    w.u8(m.player);
+    for (const auto* v : {&m.point, &m.push}) {
+        for (const std::int32_t c : *v) w.i32(c);
+    }
+    w.str(m.map);
 }
 EnemyHit get_enemy_hit(Reader& r) {
     EnemyHit m;
@@ -501,8 +506,16 @@ EnemyHit get_enemy_hit(Reader& r) {
     m.chara = r.str(kIdMax);
     m.amount = r.i32();
     m.attack = r.i32();
+    m.player = r.u8();
+    for (auto* v : {&m.point, &m.push}) {
+        for (std::int32_t& c : *v) c = r.i32();
+    }
+    m.map = r.str(kNameMax);
     // A hit is at most a few hundred points of health (Q12); anything more is not a hit of the game.
-    if (m.slot < 1 || m.slot > 120 || m.chara.empty() || m.amount < 0 || m.amount > 4096 * 4096) r.fail();
+    if (m.slot < 1 || m.slot > 120 || m.chara.empty() || m.amount < 0 || m.amount > 4096 * 4096 ||
+        m.player >= kMaxPlayers || m.attack < 0 || m.attack > 0xFFFF) {
+        r.fail();
+    }
     return m;
 }
 
@@ -511,6 +524,7 @@ void put(Writer& w, const PlayerHit& m) {
     w.i32(m.amount);
     w.i32(m.attack);
     w.u8(m.attacker_slot);
+    for (const std::int32_t c : m.point) w.i32(c);
 }
 PlayerHit get_player_hit(Reader& r) {
     PlayerHit m;
@@ -518,6 +532,7 @@ PlayerHit get_player_hit(Reader& r) {
     m.amount = r.i32();
     m.attack = r.i32();
     m.attacker_slot = r.u8();
+    for (std::int32_t& c : m.point) c = r.i32();
     if (m.player >= kMaxPlayers || m.amount < 0 || m.amount > 4096 * 4096 || m.attacker_slot > 120) r.fail();
     return m;
 }
@@ -641,6 +656,7 @@ Chat get_chat(Reader& r) {
 
 void put(Writer& w, const Inventory& m) {
     w.u8(m.restore ? 1 : 0);
+    w.u8(m.player);
     w.i32(m.health);
     w.varint(m.items.size());
     for (const KitEntry& k : m.items) {
@@ -651,6 +667,8 @@ void put(Writer& w, const Inventory& m) {
 Inventory get_inventory(Reader& r) {
     Inventory m;
     m.restore = get_bool(r);
+    m.player = r.u8();
+    if (m.player >= kMaxPlayers) r.fail();
     m.health = r.i32();
     const std::size_t n = r.count(kMaxKit, 3);
     for (std::size_t i = 0; i < n && !r.failed(); ++i) {
@@ -686,16 +704,52 @@ MeshPeers get_mesh_peers(Reader& r) {
 void put(Writer& w, const MeshLinks& m) { w.u16(m.players); }
 MeshLinks get_mesh_links(Reader& r) { return MeshLinks{r.u16()}; }
 
+void put(Writer& w, const Spectate& m) { w.u8(m.player); }
+Spectate get_spectate(Reader& r) {
+    Spectate m{r.u8()};
+    if (m.player >= kMaxPlayers && m.player != kNobody) r.fail();
+    return m;
+}
+
+void put(Writer& w, const Watchers& m) { w.u16(m.players); }
+Watchers get_watchers(Reader& r) { return Watchers{r.u16()}; }
+
+void put(Writer& w, const CameraView& m) {
+    w.u8(m.player);
+    w.u32(m.at_ms);
+    for (std::int32_t v : m.eye) w.i32(v);
+    for (std::int16_t q : m.rotation) w.i16(q);
+    w.i16(m.projection);
+    w.u8(m.mode);
+}
+CameraView get_camera_view(Reader& r) {
+    CameraView m;
+    m.player = r.u8();
+    m.at_ms = r.u32();
+    for (std::int32_t& v : m.eye) v = r.i32();
+    for (std::int16_t& q : m.rotation) q = r.i16();
+    m.projection = r.i16();
+    m.mode = r.u8();
+    // The modes of engine/coop/shared_view.h: a style of 0..2 and four flag bits.
+    if (m.player >= kMaxPlayers || (m.mode & 0x03) > 2 || (m.mode & 0xF0) != 0 || m.projection <= 0) r.fail();
+    return m;
+}
+
+void put(Writer& w, const CameraCut& m) { put(w, m.view); }
+CameraCut get_camera_cut(Reader& r) { return CameraCut{get_camera_view(r)}; }
+
 void put(Writer& w, const SceneSkip& m) {
     w.str(m.map);
     w.u16(m.event);
     w.i32(m.step);
+    w.u16(m.page);
 }
 SceneSkip get_scene_skip(Reader& r) {
     SceneSkip m;
     m.map = r.str(kNameMax);
     m.event = r.u16();
     m.step = r.i32();
+    m.page = r.u16();
     if (m.map.empty() || m.event >= 1024) r.fail();
     return m;
 }
@@ -703,6 +757,7 @@ SceneSkip get_scene_skip(Reader& r) {
 void put(Writer& w, const Effects& m) {
     w.u8(m.player);
     w.str(m.map);
+    w.str(m.weapon_bank);
     w.varint(m.effects.size());
     for (const Effect& e : m.effects) {
         w.u8(static_cast<std::uint8_t>(e.kind));
@@ -730,6 +785,7 @@ Effects get_effects(Reader& r) {
     Effects m;
     m.player = r.u8();
     m.map = r.str(kNameMax);
+    m.weapon_bank = r.str(kNameMax);
     const std::size_t n = r.count(kMaxEffects, 2);
     for (std::size_t i = 0; i < n && !r.failed(); ++i) {
         Effect e;
@@ -802,6 +858,10 @@ Body read_body(MessageType type, Reader& r) {
         case MessageType::SceneSkip: return get_scene_skip(r);
         case MessageType::Effects: return get_effects(r);
         case MessageType::Rename: return get_rename(r);
+        case MessageType::Spectate: return get_spectate(r);
+        case MessageType::Watchers: return get_watchers(r);
+        case MessageType::CameraView: return get_camera_view(r);
+        case MessageType::CameraCut: return get_camera_cut(r);
     }
     r.fail();
     return Ping{};
@@ -849,14 +909,18 @@ MessageType type_of(const Body& body) {
             else if constexpr (std::is_same_v<T, MeshLinks>) return MessageType::MeshLinks;
             else if constexpr (std::is_same_v<T, SceneSkip>) return MessageType::SceneSkip;
             else if constexpr (std::is_same_v<T, Effects>) return MessageType::Effects;
-            else return MessageType::Rename;
+            else if constexpr (std::is_same_v<T, Rename>) return MessageType::Rename;
+            else if constexpr (std::is_same_v<T, Spectate>) return MessageType::Spectate;
+            else if constexpr (std::is_same_v<T, Watchers>) return MessageType::Watchers;
+            else if constexpr (std::is_same_v<T, CameraView>) return MessageType::CameraView;
+            else return MessageType::CameraCut;
         },
         body);
 }
 
 bool unreliable(MessageType type) {
     return type == MessageType::PlayerState || type == MessageType::EnemyStates || type == MessageType::Ping ||
-           type == MessageType::Pong || type == MessageType::Voice;
+           type == MessageType::Pong || type == MessageType::Voice || type == MessageType::CameraView;
 }
 
 const char* type_name(MessageType type) {
@@ -898,6 +962,10 @@ const char* type_name(MessageType type) {
         case MessageType::SceneSkip: return "scene_skip";
         case MessageType::Effects: return "effects";
         case MessageType::Rename: return "rename";
+        case MessageType::Spectate: return "spectate";
+        case MessageType::Watchers: return "watchers";
+        case MessageType::CameraView: return "camera_view";
+        case MessageType::CameraCut: return "camera_cut";
     }
     return "unknown";
 }
@@ -922,7 +990,7 @@ Result<Message> decode(std::span<const std::uint8_t> bytes, std::size_t channel_
     Reader r(bytes);
     const std::uint8_t raw_type = r.u8();
     if (raw_type < static_cast<std::uint8_t>(MessageType::HostChallenge) ||
-        raw_type > static_cast<std::uint8_t>(MessageType::Rename)) {
+        raw_type > static_cast<std::uint8_t>(MessageType::CameraCut)) {
         return R::fail("unknown message type " + std::to_string(raw_type));
     }
     const auto type = static_cast<MessageType>(raw_type);
