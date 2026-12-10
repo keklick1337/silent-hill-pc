@@ -116,7 +116,7 @@ local function move(id, dir)
 end
 
 -- A mod's details: a dialog over the table (Details, or a click on its row), what the engine knows of it.
-local function mod_menu(m, index, count)
+local function mod_menu(m)
     local id = m.id
     local rows = {}
     locked_note(rows)
@@ -331,7 +331,12 @@ define_import = function()
     buttons[#buttons + 1] = { id = "back", label = "ui.menu.back", help = "ui.options.back.help", back = true }
     sh.menu.define{
         id = IMPORT, title = "ui.mods.import.title", rows = rows, buttons = buttons,
-        background = "black", dense = true,
+        -- Dahlia in the intro movie's green light, turned to the rows; dark, as the table spans the window over it.
+        background = {
+            movie = "C1_20670", frame = 1830, align = "right", crop = { 0.3, 0.0, 1.0, 1.0 }, mirror = true,
+            fade = 0.35, fade_y = 0.12, brightness = 0.32,
+        },
+        dense = true,
         on_open = function()
             if import_state ~= "picking" then
                 sh.mods.import_clear()
@@ -422,7 +427,7 @@ rebuild = function()
         }
     end
     for i, m in ipairs(mods) do
-        mod_menu(m, i, #mods)
+        mod_menu(m)
         local id = m.id
         rows[#rows + 1] = {
             kind = "submenu", id = "mod." .. id, label = m.name, cut = "end", submenu = "options.mods." .. id,
@@ -463,7 +468,13 @@ rebuild = function()
     sh.menu.add_page{
         parent = "options", id = "options.mods", link_id = "mods", title = "ui.mods.title",
         label = "ui.mods.title", help = "ui.mods.help", rows = rows, buttons = main_buttons(),
-        background = "black", dense = true,
+        -- Dahlia in the church, from the intro movie (the details and the import's answer are drawn over it); dark,
+        -- as the table spans the window over it.
+        background = {
+            movie = "C1_20670", frame = 525, align = "right", crop = { 0.05, 0.0, 0.8, 1.0 },
+            fade = 0.35, fade_y = 0.12, brightness = 0.32,
+        },
+        dense = true,
         -- The same Options tree serves the title and the pause menu: the rows follow where it was opened from.
         -- Built again on every visit: the rows follow where Options was opened from, and mods imported meanwhile (the
         -- console's modimport) show.

@@ -20,7 +20,7 @@ enum class Tone { Normal, Dim, Info, Header, Group, Warning };
 // Full: the glyphs' own size, whatever the screen mode does to rows (every row of the Options look, notes included:
 // a long label goes on over more lines instead). Fit: the size set_fit_scale picked. Small: a note row's
 // (RowDef::small) outside the Options look, about two thirds of a row.
-enum class TextSize { Row, Help, Full, Fit, Small };
+enum class TextSize { Row, Help, Full, Fit, Small, Half };
 // List: a compact list (rows left, value column right). Pause: the pause menu's look (rows centred under a
 // blinking header, no value column, no help line). Options: the game's own Options screen (heading at the
 // top, a bullet per row, the gliding gold underline, values in a column, volume-style bars for sliders).
@@ -60,6 +60,10 @@ public:
     // A bar of `notches` filled to `fraction` (0..1) from x, beside a row at y.
     // `scale` (Q12) is the row's text size.
     virtual void bar(int /*x*/, int /*y*/, int /*notches*/, double /*fraction*/, int /*scale*/) {}
+    // The bar as a level meter (RowView::meter): coloured for under or over its threshold, the threshold marked.
+    virtual void meter(int x, int y, int notches, double fraction, const BarMeter& /*meter*/, int scale) {
+        bar(x, y, notches, fraction, scale);
+    }
     // A darkening veil under the menu (the menu is drawn over the running game).
     virtual void veil() {}
     // Plain black under the menu, over whatever the screen showed (MenuDef::background).
@@ -152,6 +156,8 @@ private:
     // The mouse on the bars and the value arrows: a click or a drag on a bar sets it, the arrows and the wheel over
     // a bar step it.
     void mouse_bars(const Controller& c, bool pointer, int x, int y, MenuInput& mi) const;
+    // A cell held down (a mouse button or a finger) presses again, faster and faster.
+    void cell_repeat(MenuInput& mi) const;
     // Moves the tab bar's scroll: the tab shown into view, a finger's or the mouse's drag, the wheel. `starts` and
     // `widths` of the tabs from the bar's start, `range` how far it scrolls, `room` its width on screen.
     void scroll_tabs(const Controller& c, const std::vector<int>& starts, const std::vector<int>& widths, int active,
@@ -238,10 +244,10 @@ private:
     // Rows of their own heights (RowDef::small notes, in the List and Options looks; labels on several lines, in the
     // Options look).
     bool row_heights_apply() const { return style_ == Style::List || style_ == Style::Options; }
-    int small_pitch(const Metrics& m) const;
+    int small_pitch(const Metrics& m, const RowView& r) const;
     // A note's text: in the Options look as large as every other row (one size for the whole page), else smaller.
-    TextSize note_size() const { return style_ == Style::Options ? TextSize::Full : TextSize::Small; }
-    int note_glyphs() const;
+    TextSize note_size(const RowView& r) const;
+    int note_glyphs(const RowView& r) const;
     // The heights of `rows`; empty when every row is one pitch tall.
     std::vector<int> row_heights(const std::vector<RowView>& rows, const Metrics& m) const;
     int row_height(const RowView& r, const Metrics& m) const;
@@ -323,6 +329,9 @@ private:
     mutable int mouse_bar_slot_ = -1;      // the mouse button went down on this visible row's bar: a drag sets it
     mutable int mouse_arrow_ = 0;          // a value arrow held down: -1 the left one, 1 the right one
     mutable double arrow_next_ = 0.0;      // when it steps again (seconds_now())
+    mutable int cell_row_ = -1, cell_col_ = -1;  // the cell held down (cell_repeat), -1: none
+    mutable double cell_next_ = 0.0, cell_step_ = 0.0;
+    mutable bool cell_fired_ = false;      // it pressed again at least once
     mutable std::uint64_t seen_open_ = 0;  // Controller::opened() at the last pointer_input
 };
 

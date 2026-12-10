@@ -199,7 +199,7 @@ Result<MenuStyle> parse_menu_style(std::string_view json_text) try {
         return Result<MenuStyle>::fail(doc.error());
     }
     const Value& root = doc.value();
-    reject_unknown(root, {"underline", "arrow", "bullet", "vignette", "bar_button", "dialog"});
+    reject_unknown(root, {"underline", "arrow", "bullet", "vignette", "bar_button", "dialog", "meter"});
     MenuStyle s;
 
     const Value& ul = member(root, "underline");
@@ -253,6 +253,12 @@ Result<MenuStyle> parse_menu_style(std::string_view json_text) try {
     reject_unknown(dl, {"fill", "frame"});
     s.dialog_fill = color_of(member(dl, "fill"));
     s.dialog_frame = color_of(member(dl, "frame"));
+
+    const Value& me = member(root, "meter");
+    reject_unknown(me, {"low", "high", "mark"});
+    s.meter_low = color_of(member(me, "low"));
+    s.meter_high = color_of(member(me, "high"));
+    s.meter_mark = color_of(member(me, "mark"));
     return Result<MenuStyle>::ok(s);
 } catch (const std::exception& e) {
     return Result<MenuStyle>::fail(e.what());

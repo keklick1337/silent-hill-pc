@@ -382,6 +382,7 @@ bool Registry::resolve(RowDef& row) const {
         if (!row.step_fn) row.step_fn = it->second.step;
         if (!row.text) row.text = it->second.text;
         if (!row.fraction) row.fraction = it->second.fraction;
+        if (!row.meter) row.meter = it->second.meter;
         if (!row.texts) row.texts = it->second.texts;
         if (!row.help_fn) row.help_fn = it->second.help;
         found = true;
@@ -866,6 +867,7 @@ RowView Controller::view_of(const RowDef& r) const {
     } else if (r.kind == RowKind::Setting && r.fraction) {
         const double f = r.fraction();
         if (f >= 0.0) v.fraction = std::min(f, 1.0);
+        if (f >= 0.0 && r.meter) v.meter = r.meter();
     }
     if (r.kind == RowKind::Toggle) {
         v.texts = {"ui.menu.on", "ui.menu.off"};
@@ -1431,6 +1433,9 @@ Event Controller::update_frame(const MenuInput& in) {
         return -1;
     };
     if (!on_tab()) tab_focus_ = false;
+    // A page of notes only (a download's progress) has nothing for the cursor but its bar: the bar has it at once.
+    if (f.button < 0 && nb > 0 && !tab_focus_ && first_selectable() < 0)
+        f.button = std::clamp(f.last_button, 0, nb - 1);
     if (tab_focus_) {
         const bool pointed = (in.hover_row >= 0 || in.hover_button >= 0) && (in.pointer_moved || in.click);
         if (!pointed) {
@@ -1480,6 +1485,11 @@ Event Controller::update_frame(const MenuInput& in) {
                 }
                 if (in.up || in.wheel > 0) {
                     const int last = last_selectable();
+                    if (last < 0 && in.up && on_tab() && !tabs().empty()) {
+                        f.button = -1;
+                        tab_focus_ = true;
+                        return Event::Moved;
+                    }
                     if (last < 0) return Event::None;
                     f.button = -1;
                     f.free_scroll = false;

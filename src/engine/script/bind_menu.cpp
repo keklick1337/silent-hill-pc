@@ -494,6 +494,9 @@ bool parse_row(lua_State* L, int t, RowDef& row, std::string& err) {
     lua_getfield(L, t, "small");
     row.small = lua_toboolean(L, -1) != 0;
     lua_pop(L, 1);
+    lua_getfield(L, t, "half");
+    row.half = row.small && lua_toboolean(L, -1) != 0;
+    lua_pop(L, 1);
     if (std::string cut; field_text(L, t, "cut", cut)) {
         static const struct {
             const char* name;
@@ -583,7 +586,7 @@ bool parse_rows(lua_State* L, int t, std::vector<RowDef>& rows, std::string& err
 }
 
 // A background: "black", "none" (the screen under the menu), a picture's path, or a table { image = path | movie =
-// file, time, frame, align, offset_x, offset_y, scale, fade, fade_y, brightness, crop }. Nil: the page under's.
+// file, time, frame, align, offset_x, offset_y, scale, fade, fade_y, brightness, crop, mirror }. Nil: the page under's.
 bool parse_background(lua_State* L, int t, sh::menu::Background& bg, std::string& err) {
     using sh::menu::Background;
     t = lua_absindex(L, t);
@@ -634,6 +637,9 @@ bool parse_background(lua_State* L, int t, sh::menu::Background& bg, std::string
     field_number(L, t, "fade", bg.fade);
     field_number(L, t, "fade_y", bg.fade_y);
     field_number(L, t, "brightness", bg.brightness);
+    lua_getfield(L, t, "mirror");
+    bg.mirror = lua_toboolean(L, -1) != 0;
+    lua_pop(L, 1);
     lua_getfield(L, t, "crop");
     if (lua_type(L, -1) == LUA_TTABLE) {
         for (int i = 0; i < 4; ++i) {

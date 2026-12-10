@@ -1,5 +1,7 @@
 #include "render/draw2d/draw2d.h"
 
+#include "render/draw2d/draw2d_clip.h"
+
 namespace sh::draw2d {
 
 namespace {
@@ -63,6 +65,14 @@ void submit(const Command& command, frame::OrderKey key, std::uint32_t depth_max
     frame::state().note_item_depth(depth_max);
     if (const auto* area = std::get_if<DrawArea>(&command)) {
         frame::submit_keyed(frame::Kind::Area, 0, key, nullptr, frame::Rect{area->x, area->y, area->w, area->h});
+        return;
+    }
+    if (const std::optional<ClipBand>& band = clip_band()) {
+        static std::vector<Command> pieces;
+        pieces.clear();
+        clip_to_band(command, *band, pieces);
+        for (const Command& piece : pieces)
+            frame::submit_keyed(frame::Kind::Draw2D, frame_commands().record(piece), key);
         return;
     }
     frame::submit_keyed(frame::Kind::Draw2D, frame_commands().record(command), key);

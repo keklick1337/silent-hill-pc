@@ -31,6 +31,12 @@
     "fill": [6, 8, 14],
     "frame": [96, 144, 255]
   },
+  "meter": {
+    "description": "A level meter: a bar with a threshold mark on it (the microphone test of the voice settings). low: the lit notches while the level is under the threshold; high: while it is over (the voice is sent); mark: the threshold's mark.",
+    "low": [224, 184, 40],
+    "high": [64, 208, 88],
+    "mark": [255, 255, 255]
+  },
   "vignette": {
     "edge_color": [96, 96, 96],
     "inner_color": [0, 0, 0],

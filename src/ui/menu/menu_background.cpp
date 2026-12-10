@@ -115,7 +115,8 @@ bool load_movie_frame(const Background& bg, Loaded& out) {
 // The picture of `bg` as the sheet; false while there is none to draw.
 bool ensure_sheet(const Background& bg) {
     const std::string key = key_of(bg);
-    if (s_loaded.key != key) {
+    const bool fresh = s_loaded.key != key;
+    if (fresh) {
         s_loaded = Loaded{};
         s_loaded.key = key;
         const bool ok =
@@ -128,8 +129,8 @@ bool ensure_sheet(const Background& bg) {
         }
     }
     if (s_loaded.rgba.empty()) return false;
-    // Put again whenever the store lost it (a renderer reset drops the textures).
-    if (sh::textures::replacements().find(0, kPalette)) return true;
+    // Put again for another picture, and whenever the store lost it (a renderer reset drops the textures).
+    if (!fresh && sh::textures::replacements().find(0, kPalette)) return true;
     return sh::textures::replacements().put_sheet(kSheet, s_loaded.rgba, s_loaded.w, s_loaded.h, kTexels, kTexels);
 }
 
@@ -166,9 +167,9 @@ void draw_menu_background(const Background& bg, int span_left, int span_right, i
     p.y1 = static_cast<int>(std::lround(y0 + h));
     p.palette = kPalette;
     p.texels = kTexels;
-    p.u0 = bg.crop[0];
+    p.u0 = bg.mirror ? bg.crop[2] : bg.crop[0];
     p.v0 = bg.crop[1];
-    p.u1 = bg.crop[2];
+    p.u1 = bg.mirror ? bg.crop[0] : bg.crop[2];
     p.v1 = bg.crop[3];
     p.fade = bg.fade;
     p.fade_y = bg.fade_y;

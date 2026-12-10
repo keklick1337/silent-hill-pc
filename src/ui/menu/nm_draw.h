@@ -43,6 +43,10 @@ bool pointer_position(int* x, int* y);
 // `s` goes through the menu localization; text_verbatim draws it as it is (measure that with
 // sh::i18n::text_width).
 void text(int x, int y, int color, const char* s);
+// While set, everything drawn is cut to the rows y0 <= y < y1 (menu units): a scrolling list's viewport, which rows
+// slide out of partly visible. clear_clip() draws whole again.
+void set_clip(int y0, int y1);
+void clear_clip();
 void text_verbatim(int x, int y, int color, const char* s);
 void text_centred(int cx, int y, int color, const char* s);
 void text_right(int right_x, int y, int color, const char* s);
@@ -83,6 +87,12 @@ void scroll_bar(int x, int y0, int y1, int first, int shown, int total);
 // The options screen's volume bar: `notches` notches from x, the first `fill` (0..4096 of the whole bar) lit; y is
 // the y of the label beside it.
 void bar(int x, int y, int notches, int fill, int scale = 4096);
+// The same bar as a level meter: lit in the style's meter colour for under or over the threshold, with the
+// threshold's mark at `mark` (0..4096 of the bar; < 0 none).
+void meter(int x, int y, int notches, int fill, int mark, bool over, int scale = 4096);
+// The meter's colours (0xBBGGRR).
+std::uint32_t meter_color(bool over);
+std::uint32_t meter_mark_color();
 
 // The bar buttons of the tab and button bars (the inventory screen's look): a band under a label at y (the label's
 // top), x0..x1 wide, the label in the band's middle. Selected (the cursor's): pulsing towards white and outlined;

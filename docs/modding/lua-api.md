@@ -6,7 +6,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 
 **Units.** Positions and lengths are Q12 integers (4096 = 1 m, Y grows downwards), angles Q12 (4096 = a full turn), times Q12 seconds, health Q12 (409600 = 100), unless a line says otherwise. A character is its slot number: 0 the player, 1 and up the others. Items, flags, characters, sounds and messages are given by name.
 
-**Coverage.** 1162 functions are listed, 1162 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
+**Coverage.** 1166 functions are listed, 1166 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
 
 ## Contents
 
@@ -21,12 +21,12 @@ Every function a script can call, by table. The same text is what the in-game Lu
 - [`sh.combat`](#shcombat) — 1 of 1 described
 - [`sh.config`](#shconfig) — 7 of 7 described
 - [`sh.console`](#shconsole) — 4 of 4 described
-- [`sh.coop`](#shcoop) — 59 of 59 described
+- [`sh.coop`](#shcoop) — 62 of 62 described
 - [`sh.credits`](#shcredits) — 4 of 4 described
 - [`sh.cutscene`](#shcutscene) — 14 of 14 described
 - [`sh.effects`](#sheffects) — 23 of 23 described
 - [`sh.engine`](#shengine) — 1 of 1 described
-- [`sh.entity`](#shentity) — 241 of 241 described
+- [`sh.entity`](#shentity) — 242 of 242 described
 - [`sh.event`](#shevent) — 34 of 34 described
 - [`sh.flag`](#shflag) — 4 of 4 described
 - [`sh.game`](#shgame) — 31 of 31 described
@@ -427,6 +427,7 @@ Multiplayer: hosting, joining, the lobby, handing items over ([../coop/api.md](.
 | `sh.coop.can_give(item) -> bool` | True when the item may be handed over now (a session, a partner near, an item that is not per player). |
 | `sh.coop.character(id) -> true \| nil, error` | Picks a character of gamedata/config/coop.json in the lobby. |
 | `sh.coop.characters() -> {table}` | The characters of coop.json: id, label (a text key), taken. |
+| `sh.coop.chat() -> {table}` | The last lines of the session's text chat, oldest first (player, name, character, text); the waiting lobby's carry on into the game. |
 | `sh.coop.cheats(on) -> true \| nil, error` | The host allows or forbids the console's cheats and the debug tools in the session. |
 | `sh.coop.clear_error()` | Forgets why the last session ended or failed (status().error), so the room browser shows it only once. |
 | `sh.coop.clear_picked_save()` | Forgets the picked save: the room begins from a new game. |
@@ -451,6 +452,7 @@ Multiplayer: hosting, joining, the lobby, handing items over ([../coop/api.md](.
 | `sh.coop.lobby_closed() -> bool` | Whether the host closed the running game to new players. |
 | `sh.coop.local_player() -> integer` | This game's player in a shared game: 0 the host, 1.. the joiners (0 when no shared game is played). |
 | `sh.coop.measure_relays()` | Measures the round trip to every relay of the master again (STUN, in the background). |
+| `sh.coop.mic_level() -> {table}` | The microphone test of Multiplayer > Settings: state ("ok", "off", "waiting" while the permission is asked, "failed"), level_db (its loudness now), threshold_db (coop_voice_threshold) and open (voice activation would send now, with its 500 ms release). Reading it keeps the microphone open for a moment, in a session or not. |
 | `sh.coop.nickname() -> string` | The name the others see now: the nickname setting, else the character's name. |
 | `sh.coop.pick_save() -> ok, why` | Opens the game's own load screen to pick the save a room begins from; the menu comes back to multiplayer.create. |
 | `sh.coop.picked_save() -> string` | The number of the save picked on the load screen, empty for none. |
@@ -461,6 +463,7 @@ Multiplayer: hosting, joining, the lobby, handing items over ([../coop/api.md](.
 | `sh.coop.relays() -> {table}` | The master's relays: id, name, region, load, ping_ms (the STUN round trip this game measured, -1 before), measuring. |
 | `sh.coop.rename_room(name) -> ok, why` | The host gives the room a new name (at most 32 characters): in the players' lobby, on the local network and in the master server's list. Config coop_room_name keeps it for the next Create. |
 | `sh.coop.saves() -> {table}` | The host's saves a session can begin from, quick saves first, then the newest saves: slot ("q1" or the save's number), location (a text key), minutes, difficulty, story. |
+| `sh.coop.say(text) -> ok, why` | Sends a line of the text chat to every player, in the waiting lobby or in the game. |
 | `sh.coop.scene_shared() -> bool` | Whether the running event is a scene every player of the shared game watches (a gathered event): its skip is the host's, for everyone (with skip_mode "anyone" any player's skip asks the host to skip it for everyone); sh.input_action("skip") is true for a joiner once the skip came and his script reached the step it was skipped at, and his open text boxes of the scene close. |
 | `sh.coop.search()` | Looks for games on the local network and asks the master server for its list. |
 | `sh.coop.set_event_play(name[, play]) -> ok, why` | How a script's own event plays in the running shared game, by its handler's name or a mod event's "<mod id>:<name>": "local" (only the player who starts it, as a pickup), "gather" (every player is put into it, a scene), "door" (everyone must stand near first). Without play the data's rule (coop.json, maps/<map>/coop.json) applies again. Lasts until the session ends. |
@@ -657,6 +660,7 @@ Characters as the behaviour scripts of `gamedata/chara/` see them: spawning, bon
 | `sh.entity.harry_held_item_previous()` | Sets the held item model back to the one of Harry's current weapon attack (after a scene showed another item). |
 | `sh.entity.harry_held_item_show()` | Shows the model of the item in Harry's hand. |
 | `sh.entity.harry_light_angle() -> angle` | The yaw of the world light's direction (Q12 angle); Harry's idle state copies it into his quick-turn heading, as the original does. |
+| `sh.entity.harry_partner_blow() -> angle` | In a multiplayer game with friendly fire: the facing (Q12 angle) of the partner whose blow Harry takes now, answered once per blow; -1 for any other hit and in a game alone. Harry's damage script turns it into the torso hit of the side the blow came from. |
 | `sh.entity.harry_path_angle() -> angle` | The end heading of the scripted walk while path_walk of Harry's scripted.lua runs; 0 otherwise. Internal: part of Harry's script; mods should not rely on it. |
 | `sh.entity.harry_path_point(i) -> x, y, z` | Point i of the scripted walk while path_walk of Harry's scripted.lua runs (0, 0, 0 outside it). Like the original, reading one point past the last is allowed. Internal: part of Harry's script; mods should not rely on it. |
 | `sh.entity.harry_pin_get() -> x, z, angle` | Where the grabbing monster holds Harry (x, z) and its facing, while pin_update of Harry's scripted.lua runs; 0, 0, 0 otherwise. Internal: part of Harry's script; mods should not rely on it. |
@@ -1091,7 +1095,7 @@ Menus ([scripting.md](scripting.md#menus-and-option-pages)); only in menu script
 | `sh.menu.append_rows(id, rows) -> bool` | Menu scripts: adds rows to an existing menu, before its tail rows; false when there is no such menu. |
 | `sh.menu.back()` | Menu scripts: from a row's function, leaves the current page as Back does, after the function returns. |
 | `sh.menu.close() -> bool` | Menu scripts: closes the open menu. |
-| `sh.menu.define{ id, title, rows[, background, tabs, buttons, dialog, dense, on_open, on_update, leave_confirm, on_leave] }` | Menu scripts: describes a menu; a second define with the same id replaces it. on_update runs every frame while the menu is the current one. background: "black", "none", a picture's path, or a table { image = path \| movie = name, frame \| time, align, offset_x, offset_y, scale, crop = { l, t, r, b }, fade, fade_y, brightness } that places the picture with a fade to black at its sides; without it the menu is drawn over the screen it opened on. tabs = { { id, label, menu, visible_if }, ... } is a tab bar at the top (shoulder buttons, Q / E, a tap), buttons = { row, ... } a bar of buttons at the bottom (a row with back = true is Back), dialog = true draws the page as a box over its background, dense = true draws a table's rows at a smaller even size so many fit (modding guide, scripting.md). |
+| `sh.menu.define{ id, title, rows[, background, tabs, buttons, dialog, dense, on_open, on_update, leave_confirm, on_leave] }` | Menu scripts: describes a menu; a second define with the same id replaces it. on_update runs every frame while the menu is the current one. background: "black", "none", a picture's path, or a table { image = path \| movie = name, frame \| time, align, offset_x, offset_y, scale, crop = { l, t, r, b }, fade, fade_y, brightness, mirror } that places the picture with a fade to black at its sides; without it the menu is drawn over the screen it opened on. tabs = { { id, label, menu, visible_if }, ... } is a tab bar at the top (shoulder buttons, Q / E, a tap), buttons = { row, ... } a bar of buttons at the bottom (a row with back = true is Back), dialog = true draws the page as a box over its background, dense = true draws a table's rows at a smaller even size so many fit (modding guide, scripting.md). |
 | `sh.menu.enter(id)` | Menu scripts: from a row's function, goes into the page id over the current one (Back returns); it happens after the function returns. |
 | `sh.menu.focus(menu_id, row_id)` | Menu scripts: brings the row row_id of the menu menu_id to the top of the window once that menu is the current one, and selects the first row from there that can be selected (a page that defined itself again shows its new start). |
 | `sh.menu.is_open() -> bool` | Menu scripts: whether a menu is open. |

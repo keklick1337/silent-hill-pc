@@ -17,6 +17,7 @@
 #include "i18n/localization.h"
 #include "input/mouse_pointer.h"
 #include "input/pad.h"
+#include "render/draw2d/draw2d_clip.h"
 #include "ui/menu/nm_draw_host.h"
 
 #include <SDL3/SDL.h>
@@ -97,6 +98,10 @@ void text(int x, int y, int color, const char* s) {
     host.set_hi_res_glyphs(false);
     drawer.reset_layer();
 }
+
+void set_clip(int y0, int y1) { d2::set_clip_band({nm_py(y0), nm_py(y1)}); }
+
+void clear_clip() { d2::clear_clip_band(); }
 
 // A scaled glyph is a quad, and on a world frame (the in-game pause still is one) every quad counts as world
 // geometry and is filtered with the world. Naming the strings layer exempts it; safe because a frame that shows
@@ -527,6 +532,9 @@ const sh::screens::MenuStyle& style() {
         s.bar_frame = 0xFF9060;
         s.dialog_fill = 0x0E0806;
         s.dialog_frame = 0xFF9060;
+        s.meter_low = 0x28B8E0;
+        s.meter_high = 0x58D040;
+        s.meter_mark = 0xFFFFFF;
         return s;
     }();
     const sh::screens::MenuStyle* s = nm_draw_host().menu_style();
@@ -864,6 +872,51 @@ void yes_no(const sh::menu::YesNoPrompt& prompt, const char* question, int cy) {
             highlight(x - 4, x + w + 4, answers_y + 14);
         }
     }
+}
+
+std::uint32_t meter_color(bool over) { return over ? style().meter_high : style().meter_low; }
+std::uint32_t meter_mark_color() { return style().meter_mark; }
+
+void meter(int x, int y, int notches, int fill, int mark, bool over, int scale) {
+    const auto at = [scale](int v) { return (v * scale) >> 12; };
+    const d2::Rgb hue = rgb_of(meter_color(over));
+    constexpr int kUnlit = 64, kInner = 64;
+    const int level = std::clamp(fill, 0, 4096) * notches;
+    const int full = level / 4096;
+    // The lit share of the notch the level ends in, 0..64.
+    const int part = ((level % 4096) * 64) / 4096;
+    for (int i = 0; i < notches; i++) {
+        for (int j = 1; j >= 0; j--) {
+            const int grey = std::min(255, kUnlit + kInner * j);
+            const d2::Rgb unlit{static_cast<std::uint8_t>(grey), static_cast<std::uint8_t>(grey),
+                                static_cast<std::uint8_t>(grey)};
+            // The border of a lit notch is the hue darkened, its inside the hue itself.
+            const d2::Rgb lit = j == 0 ? mix(hue, d2::Rgb{0, 0, 0}, 24) : hue;
+            const d2::Rgb color = i < full ? lit : i > full ? unlit : mix(unlit, lit, part);
+            d2::Polygon q;
+            q.count = 4;
+            q.color[0] = color;
+            const int left = x + at(i * 6) + j;
+            const int right = x + at(i * 6 + 5) - j;
+            const int top = y + 1 + j;
+            const int bottom = y + 1 + at(13) - j;
+            q.xy[0] = {nm_px(left), nm_py(top)};
+            q.xy[1] = {nm_px(right), nm_py(top)};
+            q.xy[2] = {nm_px(left), nm_py(bottom)};
+            q.xy[3] = {nm_px(right), nm_py(bottom)};
+            nm_draw_host().submit(kLayerRule, q);
+        }
+    }
+    if (mark < 0) return;
+    const int mx = x + at((std::min(mark, 4096) * (notches * 6 - 1)) / 4096);
+    d2::Polygon m;
+    m.count = 4;
+    m.color[0] = rgb_of(meter_mark_color());
+    m.xy[0] = {nm_px(mx), nm_py(y - 1)};
+    m.xy[1] = {nm_px(mx + 1), nm_py(y - 1)};
+    m.xy[2] = {nm_px(mx), nm_py(y + 3 + at(13))};
+    m.xy[3] = {nm_px(mx + 1), nm_py(y + 3 + at(13))};
+    nm_draw_host().submit(kLayerRule, m);
 }
 
 }  // namespace sh::ui::nm

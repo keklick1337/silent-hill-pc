@@ -71,8 +71,8 @@ void MenuStates::paused(MenuStateHost& host) {
 }
 
 void MenuStates::options(MenuStateHost& host) {
-    // Opened from the pause menu: the world stays frozen behind the fade, as in the pause.
-    if (host.pause_menu_return_pending()) {
+    // Opened from the pause menu: the world stays frozen behind the fade, as in the pause; a shared world goes on.
+    if (host.pause_menu_return_pending() && !host.shared_world()) {
         host.hold_world();
     }
     if (host.step(0) == 0) {

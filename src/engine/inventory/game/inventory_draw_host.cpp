@@ -304,15 +304,18 @@ void Gfx_Inventory_CmdOptionsDraw(void)
         inv::layout_command_column(screen_data(), item.command, on_off_hidden, active, inv::inventory_menu().command,
                                    give_max > 0, inv::command_pitch(wide));
     const std::int32_t shift = wide.x(inv::Column::Right, 0);
+    // The original's budget of 10 characters cut longer words of other languages ("Перезарядка").
+    constexpr std::int32_t kCommandBudget = 32;
+    // A word too long for the room right of the column ends at the screen's edge instead of past it.
+    constexpr std::int32_t kScreenRight = 320 - 4;
     for (int i = 0; i < column.label_count; i++)
     {
-        game_text().set_position(column.labels[i].at.x + shift, column.labels[i].at.y);
-        if (column.labels[i].label != inv::CommandLabel::Give)
-        {
-            game_text().draw(label_text(column.labels[i].label), 10);
-            continue;
-        }
-        game_text().draw(kGiveWord, 10);
+        const char* word =
+            column.labels[i].label != inv::CommandLabel::Give ? label_text(column.labels[i].label) : kGiveWord;
+        const std::int32_t width = sh::i18n::text_width(sh::i18n::menu_text(word));
+        const std::int32_t x = std::min(column.labels[i].at.x + shift, kScreenRight + wide.extra - width);
+        game_text().set_position(x, column.labels[i].at.y);
+        game_text().draw(word, kCommandBudget);
     }
     if (!column.active)
         return;

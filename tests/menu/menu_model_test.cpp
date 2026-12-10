@@ -686,3 +686,43 @@ SH_TEST(menu_keys_reach_the_tab_bar) {
     SH_CHECK(c.update(press_down()) == Event::Moved && !c.tab_focus());
     SH_CHECK(c.update(press_down()) == Event::Moved && c.selection() == 1);
 }
+
+SH_TEST(menu_notes_only_page_puts_the_cursor_on_its_bar) {
+    Registry reg;
+    MenuDef page;
+    page.id = "notes";
+    page.rows.push_back(RowDef{.kind = RowKind::Info, .id = "line", .label = "Line"});
+    page.buttons.push_back(RowDef{.kind = RowKind::Action, .id = "cancel", .label = "Cancel"});
+    page.buttons.push_back(RowDef{.kind = RowKind::Action, .id = "go", .label = "Go"});
+    reg.define(page);
+    Controller c(reg);
+    SH_CHECK(c.open("notes"));
+    c.update(MenuInput{});
+    SH_CHECK(c.button_selection() == 0);
+    MenuInput right;
+    right.right = true;
+    SH_CHECK(c.update(right) == Event::Moved && c.button_selection() == 1);
+}
+
+SH_TEST(menu_meter_row_carries_its_mark) {
+    Fixture f;
+    double level = 0.25;
+    NativeSetting meter;
+    meter.step = [](int) {};
+    meter.text = [] { return std::string("-40 dB"); };
+    meter.fraction = [&] { return level; };
+    meter.meter = [&] { return BarMeter{0.5, level >= 0.5}; };
+    f.reg.native_setting("meter", std::move(meter));
+    MenuDef page;
+    page.id = "page";
+    page.title = "Page";
+    page.rows.push_back(RowDef{.kind = RowKind::Setting, .id = "meter", .label = "Meter", .native = "meter"});
+    page.rows.push_back(RowDef{.kind = RowKind::Setting, .id = "level", .label = "Level", .native = "level"});
+    f.reg.define(page);
+    Controller c(f.reg);
+    c.open("page");
+    SH_CHECK(c.rows()[0].meter.mark == 0.5 && !c.rows()[0].meter.over);
+    level = 0.75;
+    SH_CHECK(c.rows()[0].fraction == 0.75 && c.rows()[0].meter.over);
+    SH_CHECK(c.rows()[1].meter.mark < 0.0);
+}

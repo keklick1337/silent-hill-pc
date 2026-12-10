@@ -132,6 +132,15 @@ local BACKGROUND = {
     fade = 0.35, fade_y = 0.12, brightness = 0.55,
 }
 
+-- The other pages: another still of the intro each, on the right; `mirror` turns a face to the rows. These pages keep
+-- the original look, whose rows span the window and lie over the picture, so it is darker than Graphics'.
+local function intro_still(frame, left, right, mirror)
+    return {
+        movie = "C1_20670", frame = frame, align = "right", crop = { left, 0.0, right, 1.0 }, mirror = mirror,
+        fade = 0.4, fade_y = 0.12, brightness = 0.35,
+    }
+end
+
 -- The bar under every tab: Back leaves Graphics, Apply restarts the game for the settings that wait for a restart
 -- (the renderer) and is dimmed while none does.
 local BUTTONS = {
@@ -302,6 +311,7 @@ sh.menu.define(offers_restart({
 
 sh.menu.define{
     id = "options.audio",
+    background = intro_still(1380, 0.4, 1.0),  -- Lisa
     title = "ui.options.audio",
     rows = {
         setting("music_volume"),
@@ -340,6 +350,7 @@ end
 
 sh.menu.define{
     id = "options.touch",
+    background = intro_still(885, 0.45, 1.0, true),  -- Cheryl
     title = "ui.options.touch",
     rows = touch_rows(),
 }
@@ -382,6 +393,7 @@ end
 
 sh.menu.define{
     id = "options.controls",
+    background = intro_still(720, 0.0, 0.65, true),  -- Kaufmann
     title = "ui.options.controls",
     rows = controls_rows,
 }
@@ -397,6 +409,7 @@ local crosshair_on = { key = "crosshair" }
 -- alone). View Mode and Bullet Adjust show once unlocked.
 sh.menu.define{
     id = "options.gameplay",
+    background = intro_still(390, 0.35, 0.95),  -- Harry
     title = "ui.options.gameplay",
     rows = {
         game("auto_load"),
@@ -438,6 +451,7 @@ sh.menu.define{
 
 sh.menu.define{
     id = "options.interface",
+    background = intro_still(1635, 0.3, 0.9),  -- Alessa
     title = "ui.options.interface",
     rows = {
         setting("language"),
@@ -455,6 +469,7 @@ sh.menu.define{
 
 sh.menu.define{
     id = "options",
+    background = intro_still(1980, 0.3, 0.85),  -- Cheryl
     title = "ui.options.title",
     rows = {
         action("exit", "options.exit"),

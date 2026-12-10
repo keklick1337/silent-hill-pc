@@ -84,6 +84,12 @@ enum class Cut {
 // restart), Warning (broken). It shows only while the row is enabled; a disabled row is dimmed whole.
 enum class ValueTone { Normal, Dim, Accent, Warning };
 
+// A Setting's bar as a level meter: a mark on the bar (0..1, < 0 none) and whether the level is at or over it.
+struct BarMeter {
+    double mark = -1.0;
+    bool over = false;
+};
+
 struct RowDef {
     RowKind kind = RowKind::Action;
     std::string id;       // unique in its menu; optional
@@ -112,6 +118,7 @@ struct RowDef {
     std::function<std::string()> text;
     std::function<ValueTone()> value_tone;      // the value's colour; none: as the label
     std::function<double()> fraction;           // Setting: 0..1 drawn as a bar next to the text; < 0 or none = no bar
+    std::function<BarMeter()> meter;            // Setting: the bar is a live level with a threshold mark
     std::function<std::vector<std::string>()> texts;  // Setting: every text it can show (sizes the value column)
     std::function<bool()> visible;              // hidden while it returns false
     std::vector<VisibleIf> visible_if;          // hidden unless every condition holds (and `visible`)
@@ -125,6 +132,7 @@ struct RowDef {
     // Info: a note under the row before it, in smaller dimmer text with a tighter pitch, left-aligned with the labels;
     // its label and value read as one line. Other kinds ignore it.
     bool small = false;
+    bool half = false;       // a `small` row drawn at half the size of the others (a side remark)
     std::optional<Cut> cut;  // unset: Pan, or End on a `small` row
     // Data text put for "{name}" into the label's text (after it is translated), so a translation orders its parts.
     std::vector<std::pair<std::string, std::string>> args;
@@ -186,6 +194,7 @@ struct Background {
     double brightness = 1.0;
     // The part of the picture shown, in shares of its width and height (left, top, right, bottom).
     double crop[4] = {0.0, 0.0, 1.0, 1.0};
+    bool mirror = false;  // flipped left to right, after the crop
     bool picture() const { return kind == Kind::Image || kind == Kind::Movie; }
     friend bool operator==(const Background&, const Background&) = default;
 };
@@ -234,6 +243,7 @@ struct NativeSetting {
     // column wide enough for the widest, so the column neither jumps nor overflows as the value changes.
     std::function<std::vector<std::string>()> texts;
     std::function<std::string()> help;  // optional: RowDef::help_fn
+    std::function<BarMeter()> meter;    // optional: the bar is a level meter (RowDef::meter)
 };
 
 class Registry {
@@ -372,6 +382,7 @@ struct RowView {
     bool selected = false;
     bool has_arrows = false;    // left/right change the value
     double fraction = -1.0;     // 0..1: draw the value as a bar (sliders, volume settings); < 0 = no bar
+    BarMeter meter;             // with a bar: its threshold mark, if any
     std::vector<std::string> texts;  // every value the row can show (as `value`, keys or literals); may be empty
     ValueTone value_tone = ValueTone::Normal;
     bool editing = false;  // a Text row being typed into: `value` is the line so far

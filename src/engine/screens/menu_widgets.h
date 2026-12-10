@@ -80,6 +80,10 @@ struct MenuStyle {
     std::int32_t bar_bottom = 13;
     std::uint32_t dialog_fill = 0;
     std::uint32_t dialog_frame = 0;
+    // A level meter (a bar with a threshold mark): lit below the mark, lit at or above it, the mark.
+    std::uint32_t meter_low = 0;
+    std::uint32_t meter_high = 0;
+    std::uint32_t meter_mark = 0;
 };
 
 class MenuWidgets {

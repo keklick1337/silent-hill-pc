@@ -147,54 +147,43 @@ Color toast_accent(ToastKind kind) {
     return {0.42f, 0.70f, 1.0f, 1.0f};
 }
 
-// Newest at the top, centred under the top edge; sizes follow the picture's height so the panel reads the same on a
-// monitor and on a phone.
+// Newest at the top, along the right edge below the tab strips and the screens' headers; each panel as wide as its
+// text, the same padding on every side, the text's capitals centred between the top and the bottom. Sizes follow the
+// picture's height so the panel reads the same on a monitor and on a phone.
 void draw_toasts(const std::vector<Toast>& toasts, std::uint32_t now_ms) {
     sh::overlay::Overlay& o = sh::overlay::overlay();
     const float w = o.width(), h = o.height();
     if (w <= 0.0f || h <= 0.0f) return;
     sh::hud::OverlayText& text = sh::hud::overlay_text();
     const float px = std::round(std::max(14.0f, h * 0.026f));
-    const float pad_x = std::round(px * 0.8f), pad_y = std::round(px * 0.55f);
+    const float pad = std::round(px * 0.7f);  // every side, from the panel's edge to the ink (or the accent)
     const float accent_w = std::max(3.0f, std::round(px * 0.16f));
+    const float accent_gap = std::round(px * 0.55f);
+    const float side = pad + accent_w + accent_gap;  // left of the text, and the same right of it
     const float radius = std::round(px * 0.4f);
     const float gap = std::round(px * 0.4f);
     const float line_h = std::round(px * 1.3f);
-    const float max_text = std::min(w * 0.8f, px * 30.0f);
-    // One width for the whole stack, so the panels line up.
-    struct Laid {
-        std::vector<std::string> lines;
-        std::string count;
-        float count_w = 0.0f;
-    };
-    std::vector<Laid> laid;
-    laid.reserve(toasts.size());
-    float stack_w = std::round(px * 14.0f);
+    const float margin = std::round(std::max(px, w * 0.02f));
+    const float max_text = std::max(px * 6.0f, std::min(w * 0.38f, px * 24.0f));
+    const sh::hud::InkBand cap = text.cap_band(px);
+    float y = std::round(h * 0.17f);
     for (const Toast& t : toasts) {
-        Laid l;
-        l.count = t.count > 1 ? "x" + std::to_string(t.count) : std::string();
-        l.count_w = l.count.empty() ? 0.0f : text.measure(l.count, px * 0.85f).width + pad_x * 0.6f;
-        l.lines = text.wrap(t.text, px, max_text - l.count_w);
-        if (l.lines.empty()) l.lines.push_back(t.text);
-        float text_w = 0.0f;
-        for (const std::string& line : l.lines) text_w = std::max(text_w, text.measure(line, px).width);
-        stack_w = std::max(stack_w, std::round(accent_w + pad_x * 2.0f + text_w + l.count_w));
-        laid.push_back(std::move(l));
-    }
-    float y = std::round(h * 0.035f);
-    for (std::size_t i = 0; i < toasts.size(); ++i) {
-        const Toast& t = toasts[i];
-        const std::vector<std::string>& lines = laid[i].lines;
-        const std::string& count = laid[i].count;
         const float in = ToastQueue::enter(t, now_ms), out = ToastQueue::leave(t, now_ms);
         const float alpha = std::min(in, out);
         if (alpha <= 0.0f) continue;
-        const float panel_w = stack_w;
-        const float panel_h = std::round(pad_y * 2.0f + line_h * static_cast<float>(lines.size()) - (line_h - px));
-        // In: drops from above; out: rises a little as it fades.
-        const float lift = (1.0f - in) * -panel_h * 0.6f + (1.0f - out) * -panel_h * 0.25f;
-        const float x0 = std::round((w - panel_w) * 0.5f);
-        const float y0 = std::round(y + lift);
+        const std::string count = t.count > 1 ? "x" + std::to_string(t.count) : std::string();
+        const float count_w = count.empty() ? 0.0f : text.measure(count, px * 0.85f).width + accent_gap;
+        std::vector<std::string> lines = text.wrap(t.text, px, max_text - count_w);
+        if (lines.empty()) lines.push_back(t.text);
+        float text_w = 0.0f;
+        for (const std::string& l : lines) text_w = std::max(text_w, text.measure(l, px).width);
+        const float panel_w = std::round(side * 2.0f + text_w + count_w);
+        const float block_h = line_h * static_cast<float>(lines.size() - 1) + cap.height;
+        const float panel_h = std::round(pad * 2.0f + block_h);
+        // In: slides from the right edge; out: drifts back a little as it fades.
+        const float slide = (1.0f - in) * (panel_w + margin) + (1.0f - out) * px;
+        const float x0 = std::round(w - margin - panel_w + slide);
+        const float y0 = std::round(y);
         // A soft shadow under the panel, then the panel, its rim, the accent and the text.
         for (int i = 3; i >= 1; --i) {
             const float s = static_cast<float>(i) * px * 0.12f;
@@ -206,17 +195,17 @@ void draw_toasts(const std::vector<Toast>& toasts, std::uint32_t now_ms) {
         round_rect(x0, y0, panel_w, panel_h, radius, {0.055f, 0.06f, 0.075f, 0.9f * alpha});
         Color accent = toast_accent(t.kind);
         accent.a = alpha;
-        const float inset = std::round(pad_y * 0.7f);
-        round_rect(x0 + std::round(pad_x * 0.55f), y0 + inset, accent_w, panel_h - 2.0f * inset, accent_w * 0.5f,
-                   accent);
-        float ty = y0 + pad_y;
-        const float tx = x0 + accent_w + pad_x * 1.1f;
+        round_rect(x0 + pad, y0 + pad, accent_w, panel_h - 2.0f * pad, accent_w * 0.5f, accent);
+        float ty = std::round(y0 + pad - cap.top);
+        const float tx = x0 + side;
         for (const std::string& l : lines) {
             text.draw(l, px, tx, ty, {0.96f, 0.96f, 0.97f, alpha});
             ty += line_h;
         }
         if (!count.empty()) {
-            text.draw(count, px * 0.85f, x0 + panel_w - pad_x * 0.8f, y0 + pad_y + px * 0.08f,
+            const sh::hud::InkBand small = text.cap_band(px * 0.85f);
+            text.draw(count, px * 0.85f, x0 + panel_w - side,
+                      std::round(y0 + pad + (cap.height - small.height) * 0.5f - small.top),
                       {accent.r, accent.g, accent.b, 0.9f * alpha}, sh::hud::TextAlign::Right);
         }
         y += (panel_h + gap) * std::min(in, out);

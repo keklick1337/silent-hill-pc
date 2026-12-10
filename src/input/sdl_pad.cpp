@@ -2,6 +2,7 @@
 #include "input/sdl_pad.h"
 
 #include "engine/config/pc_config.h"
+#include "engine/debug/console_host.h"
 #include "engine/log/sh_log.h"
 #include "input/pad.h"
 #include "input/pointer_math.h"
@@ -420,6 +421,8 @@ std::uint16_t PadSystem::keyboardWord()
     SDL_PumpEvents();
 
     const Bindings& binds = bindings();
+    // Keys typed into the console are the console's, also while a multiplayer world runs on under it.
+    if (g_consoleTyping != 0 || g_consoleHoldsInput != 0) return actionSource_ ? actionSource_() : kNone;
     std::uint16_t word = keyWord(keys_, binds.keyboard);
     if (binds.mouseAndSecondary)
     {

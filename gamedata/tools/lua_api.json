@@ -1057,6 +1057,10 @@
       "signature": "sh.entity.harry_light_angle() -> angle",
       "description": "The yaw of the world light's direction (Q12 angle); Harry's idle state copies it into his quick-turn heading, as the original does."
     },
+    "sh.entity.harry_partner_blow": {
+      "signature": "sh.entity.harry_partner_blow() -> angle",
+      "description": "In a multiplayer game with friendly fire: the facing (Q12 angle) of the partner whose blow Harry takes now, answered once per blow; -1 for any other hit and in a game alone. Harry's damage script turns it into the torso hit of the side the blow came from."
+    },
     "sh.entity.harry_path_angle": {
       "signature": "sh.entity.harry_path_angle() -> angle",
       "description": "The end heading of the scripted walk while path_walk of Harry's scripted.lua runs; 0 otherwise. Internal: part of Harry's script; mods should not rely on it."
@@ -2747,7 +2751,7 @@
     },
     "sh.menu.define": {
       "signature": "sh.menu.define{ id, title, rows[, background, tabs, buttons, dialog, dense, on_open, on_update, leave_confirm, on_leave] }",
-      "description": "Menu scripts: describes a menu; a second define with the same id replaces it. on_update runs every frame while the menu is the current one. background: \"black\", \"none\", a picture's path, or a table { image = path | movie = name, frame | time, align, offset_x, offset_y, scale, crop = { l, t, r, b }, fade, fade_y, brightness } that places the picture with a fade to black at its sides; without it the menu is drawn over the screen it opened on. tabs = { { id, label, menu, visible_if }, ... } is a tab bar at the top (shoulder buttons, Q / E, a tap), buttons = { row, ... } a bar of buttons at the bottom (a row with back = true is Back), dialog = true draws the page as a box over its background, dense = true draws a table's rows at a smaller even size so many fit (modding guide, scripting.md)."
+      "description": "Menu scripts: describes a menu; a second define with the same id replaces it. on_update runs every frame while the menu is the current one. background: \"black\", \"none\", a picture's path, or a table { image = path | movie = name, frame | time, align, offset_x, offset_y, scale, crop = { l, t, r, b }, fade, fade_y, brightness, mirror } that places the picture with a fade to black at its sides; without it the menu is drawn over the screen it opened on. tabs = { { id, label, menu, visible_if }, ... } is a tab bar at the top (shoulder buttons, Q / E, a tap), buttons = { row, ... } a bar of buttons at the bottom (a row with back = true is Back), dialog = true draws the page as a box over its background, dense = true draws a table's rows at a smaller even size so many fit (modding guide, scripting.md)."
     },
     "sh.menu.focus": {
       "signature": "sh.menu.focus(menu_id, row_id)",
@@ -4544,6 +4548,18 @@
     "sh.coop.set_voice": {
       "signature": "sh.coop.set_voice(name, volume, muted) -> ok, why",
       "description": "Sets a player's voice volume (percent, 0..200) and mute by his name, and keeps it in coop_voices.txt."
+    },
+    "sh.coop.say": {
+      "signature": "sh.coop.say(text) -> ok, why",
+      "description": "Sends a line of the text chat to every player, in the waiting lobby or in the game."
+    },
+    "sh.coop.chat": {
+      "signature": "sh.coop.chat() -> {table}",
+      "description": "The last lines of the session's text chat, oldest first (player, name, character, text); the waiting lobby's carry on into the game."
+    },
+    "sh.coop.mic_level": {
+      "signature": "sh.coop.mic_level() -> {table}",
+      "description": "The microphone test of Multiplayer > Settings: state (\"ok\", \"off\", \"waiting\" while the permission is asked, \"failed\"), level_db (its loudness now), threshold_db (coop_voice_threshold) and open (voice activation would send now, with its 500 ms release). Reading it keeps the microphone open for a moment, in a session or not."
     },
     "sh.coop.lobby_closed": {
       "signature": "sh.coop.lobby_closed() -> bool",
