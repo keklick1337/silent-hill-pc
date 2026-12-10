@@ -106,6 +106,10 @@ std::int32_t strike(CombatView& view, int attacker, AttackState& state, int targ
     if (victim.no_collide) {
         return 0;
     }
+    // In a multiplayer game only the owner's monster hurts (its own target, in its own game).
+    if (target == kPlayerSlot && attacker != kPlayerSlot && view.monster_copy(attacker)) {
+        return 0;
+    }
     const int attack = state.attack;
     const WeaponAttack row = view.attack_row(attack);
     const std::int32_t already = state.hit_mask;

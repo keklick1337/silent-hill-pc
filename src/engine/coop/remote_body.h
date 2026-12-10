@@ -41,6 +41,8 @@ public:
     void clear() { states_.clear(); }
     bool known() const { return !states_.empty(); }
     const BodyState& newest() const { return states_.back(); }
+    // The first state that arrived after `ms`, if one is still kept; null otherwise.
+    const BodyState* first_after(std::uint64_t ms) const;
     // The body as it was `delay_ms` before `now_ms`, between the two states around that moment (the newest when the
     // moment is past it, the oldest before it). False when no state arrived yet.
     bool sample(std::uint64_t now_ms, int delay_ms, BodyState& out) const;

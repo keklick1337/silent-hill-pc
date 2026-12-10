@@ -325,7 +325,8 @@ void field_set(CharacterRecord& r, const Field& f, long long v) {
 
 const char* const kEnemyNames[] = {
     "entity.root_transform", "entity.clip_table_attach", "entity.bone_point", "entity.player_visible",
-    "entity.player_noise", "entity.player_blocked", "entity.path_blocked", "entity.path_hit",
+    "entity.player_noise", "entity.player_blocked", "entity.monster_copy", "entity.partner_strike",
+    "entity.path_blocked", "entity.path_hit",
     "entity.clear_heading", "entity.heading_toward", "entity.enemy_defeated", "entity.anim_status_set",
     "entity.sfx_3d", "entity.sfx_falloff", "entity.sys", "entity.set_sys", "entity.props_clear",
     "entity.clip_duration", "entity.clip_start_set", "entity.clip_end_set", "entity.bone_rotate",
@@ -412,6 +413,18 @@ int enemy_call(std::string_view fn, const Args& a, long long* out, char* err, in
     if (fn == "player_blocked") {
         out[0] = h.player_blocked(slot) ? 1 : 0;
         return 1;
+    }
+    if (fn == "monster_copy") {
+        out[0] = h.remote_monster(slot) ? 1 : 0;
+        return 1;
+    }
+    if (fn == "partner_strike") {
+        std::int32_t x = 0, z = 0;
+        if (!h.partner_strike(slot, &x, &z)) {
+            return 0;
+        }
+        out[0] = x, out[1] = z;
+        return 2;
     }
     if (fn == "path_blocked") {
         out[0] = h.path_blocked(slot, i32(1), i32(2)) ? 1 : 0;

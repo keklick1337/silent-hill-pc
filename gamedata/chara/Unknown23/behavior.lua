@@ -289,7 +289,7 @@ local function effects(c)
         attack(c, true)
     end
     local dist = distance_2d(s32(player.pos_x - c.pos_x), s32(player.pos_z - c.pos_z))
-    if dist < SHOCK_RANGE and sh.entity.player_damage_disable(0) == 0 then
+    if dist < SHOCK_RANGE and sh.entity.player_damage_disable(0) == 0 and sh.entity.monster_copy(c.slot) == 0 then
         shock(c)
     end
 end

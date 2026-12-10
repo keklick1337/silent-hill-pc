@@ -527,8 +527,11 @@ function post_init()
 end
 
 -- Once the fight is on (M4S03_TwinfeelerArenaEntered), the boss gets its own update and the effect pictures it draws with.
+-- The arena's entry is each player's own in a shared game (config/coop.json, own_flags): one who joins while the
+-- fight is on stands in it without having fallen in, so the fight's start, a shared flag, counts too.
 function npc_spawn()
-    if sh.flag_get("M4S03_TwinfeelerArenaEntered") and not sh.flag_get("M4S03_TwinfeelerFightAssetsLoaded") then
+    if (sh.flag_get("M4S03_TwinfeelerArenaEntered") or sh.flag_get("M4S03_TwinfeelerAttackCutsceneDone")) and
+        not sh.flag_get("M4S03_TwinfeelerFightAssetsLoaded") then
         sh.chara.update_variant_set("Twinfeeler", 0)
         sh.flag_set("M4S03_TwinfeelerFightAssetsLoaded", true)
         sh.load.tim("TIM/BLOOD.TIM", 1, "effect_tex_img")

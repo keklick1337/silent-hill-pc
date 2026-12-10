@@ -38,6 +38,8 @@ public:
     bool game_over() const override { return false; }
     bool room_fading_in() const override { return false; }
     bool no_target_cheat() const override { return false; }
+    bool monster_copy(int slot) const override { return slot == copy_slot; }
+    int copy_slot = -1;
     bool alternate_camera() const override { return false; }
     bool bullet_fat_hitbox() const override { return false; }
     bool melee_once_per_swing() const override { return false; }
@@ -207,6 +209,25 @@ SH_TEST(combat_player_swing_hits_npc_in_front) {
     v.ticked[0] = false;
     settle_attack(v, kPlayerSlot);
     SH_CHECK(v.attacks[0].phase == attack_phase::kIdle && v.attacks[0].hit_mask == 0);
+}
+
+// In a multiplayer game a monster another game runs strikes nobody here: its blow lands on its owner's player there.
+SH_TEST(combat_monster_copy_spares_the_player) {
+    for (const bool copy : {false, true}) {
+        FakeView v;
+        v.chars[0] = body(0, 0, 1);     // Harry
+        v.chars[1] = body(0, 2048, 4);  // a Groaner facing him
+        v.row.hit_type = sh::items::WeaponAttack::kHitHeavySweep;
+        v.row.reach_q12 = 4096;
+        v.row.power = 10;
+        v.row.keyframe_length = 5;
+        v.clocks[1] = SwingClock{3, 2 * 4096};
+        if (copy) v.copy_slot = 1;
+        const int result = request_attack(v, 1, 1, 1, Vec3{0, -4096, 2048}, kPlayerSlot, 2048, 1024);
+        SH_CHECK(result == (copy ? -1 : 0));
+        SH_CHECK((v.damage[0] != 0) == !copy);
+        SH_CHECK((v.received[0] != -1) == !copy);
+    }
 }
 
 SH_TEST(combat_gas_sound_levels) {

@@ -182,6 +182,10 @@ end
 -- receive_damage then picks the reaction and scales the damage by difficulty. A grab whose clips the map cannot
 -- play is the plain torso hit instead.
 local function strike(c, p, dist)
+    -- A multiplayer copy of a monster another game runs: its blow lands there, on that game's player.
+    if sh.entity.monster_copy(c.slot) ~= 0 then
+        return
+    end
     local attack = swing_attack()
     if GRAB_ATTACKS[attack] and sh.entity.grab_playable(attack, 1) == 0 then
         attack = PLAIN_HIT

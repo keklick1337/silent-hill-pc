@@ -144,6 +144,10 @@ public:
     // CombatView
     bool room_fading_in() const override { return cg::link::room_fading_in(); }
     bool no_target_cheat() const override { return g_cheatUnseen != 0; }
+    bool monster_copy(int slot) const override {
+        const auto copy = sh::coop::link().monster_copy;
+        return copy != nullptr && copy(slot);
+    }
     bool alternate_camera() const override { return g_thirdPersonCameraOn != 0; }
     bool bullet_fat_hitbox() const override { return sh::config::settings().bulletFatHitbox != 0; }
     bool melee_once_per_swing() const override { return sh::config::settings().meleeOncePerSwing != 0; }
@@ -237,6 +241,7 @@ public:
         }
     }
     void player_hit(int target, int attack, const cb::Vec3& point, std::int32_t damage, const cb::Vec3& push) override {
+        set_partner_strike(target, nullptr);
         if (const auto hit = sh::coop::link().player_hit; hit != nullptr) {
             const std::int32_t p[3] = {point.x, point.y, point.z};
             const std::int32_t s[3] = {push.x, push.y, push.z};
@@ -271,12 +276,33 @@ public:
 
     // EnemyHost
     bool player_visible(int slot, std::int32_t mode, std::int32_t distance, std::int32_t angle) override {
-        return wg::sees_player(*chara(slot), mode, distance, angle);
+        const bool seen = wg::sees_player(*chara(slot), mode, distance, angle);
+        const auto senses = sh::coop::link().monster_senses;
+        return senses != nullptr ? senses(slot, seen) : seen;
     }
     std::int32_t player_noise(int slot, std::int32_t distance, std::int32_t angle) override {
-        return wg::player_loudness(*chara(slot), distance, static_cast<std::int16_t>(angle));
+        const std::int32_t loudness = wg::player_loudness(*chara(slot), distance, static_cast<std::int16_t>(angle));
+        // Only a sound heard counts as found; a hunted player is found by sight (player_visible).
+        if (const auto senses = sh::coop::link().monster_senses; senses != nullptr && loudness != 0) {
+            (void)senses(slot, true);
+        }
+        return loudness;
     }
     bool player_blocked(int slot) override { return wg::wall_toward_character(*chara(slot), cg::slots().player); }
+    bool remote_monster(int slot) override { return monster_copy(slot); }
+    bool partner_strike(int slot, std::int32_t* x, std::int32_t* z) override {
+        if (slot < 0 || slot > ent::kNpcSlotCount || !partner_strike_[slot].from) {
+            return false;
+        }
+        *x = partner_strike_[slot].x;
+        *z = partner_strike_[slot].z;
+        return true;
+    }
+    void set_partner_strike(int slot, const std::int32_t* from) {
+        if (slot >= 0 && slot <= ent::kNpcSlotCount) {
+            partner_strike_[slot] = from != nullptr ? PartnerStrike{true, from[0], from[2]} : PartnerStrike{};
+        }
+    }
     bool path_blocked(int slot, std::int32_t distance, std::int32_t angle) override {
         return wg::wall_ahead(*chara(slot), distance, static_cast<std::int16_t>(angle));
     }
@@ -368,6 +394,12 @@ public:
 
 private:
     ent::CharacterRecord* chara(int slot) const { return record(slot); }
+
+    struct PartnerStrike {
+        bool from = false;
+        std::int32_t x = 0, z = 0;
+    };
+    std::array<PartnerStrike, ent::kNpcSlotCount + 1> partner_strike_{};
 };
 
 GameCombatView& view() {
@@ -396,10 +428,11 @@ int PcCombat_NpcIndexOf(const _SubCharacter* chara) {
 }
 
 void PcCombat_RemoteStrike(int slot, int attack, const std::int32_t* point, std::int32_t damage,
-                           const std::int32_t* push) {
+                           const std::int32_t* push, const std::int32_t* from) {
     if (view().record(slot) == nullptr) {
         return;
     }
+    view().set_partner_strike(slot, from);
     cb::remote_strike(view(), slot, attack, cb::Vec3{point[0], point[1], point[2]}, damage,
                       cb::Vec3{push[0], push[1], push[2]});
 }

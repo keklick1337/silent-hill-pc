@@ -216,6 +216,21 @@ local function init(c)
     c.flags = c.flags | 0x104
 end
 
+-- Whether the jaws open toward a point (x, z), as shape_update judges it for Harry without its hold: the two upper
+-- jaw tips on either side of the line from the head to the point, far enough apart.
+local function jaws_toward(c, px, pz)
+    local p0, tl, tr = bone_vec(c, 2, 0, -69, 251), bone_vec(c, 19, -36, 5, 113), bone_vec(c, 23, 36, 5, 113)
+    local dx, dz = asr(px - c.pos_x, 6), asr(pz - c.pos_z, 6)
+    local dist = s32(sh.math.sqrt(s32(s32(dx * dx) + s32(dz * dz))) << 6)
+    local base = s16(sh.math.atan2(px - p0.x, pz - p0.z))
+    local left = s16(angle_signed(sh.math.atan2(tl.x - p0.x, tl.z - p0.z) - base))
+    local right = s16(angle_signed(sh.math.atan2(tr.x - p0.x, tr.z - p0.z) - base))
+    if left >= 1024 or right <= -1024 or math.abs(left - right) < 114 then
+        return false
+    end
+    return (left >= 0 and right <= 0) or (dist > 11264 and left >= -64 and right <= 64)
+end
+
 local function damage_take(c)
     local dead = sh.entity.player_damage_disable(c.health == 0 and 1 or 0)
     if c.damage_amount == 0 or c.health == 0 then
@@ -229,8 +244,17 @@ local function damage_take(c)
     if damage == 0 then
         damage = 1
     end
-    if has(c, F_MOUTH_OPEN) then
-        if difficulty ~= DIFFICULTY_HARD and sh.player.weapon_attack() == WEAPON_SHOTGUN_TAP then
+    -- In a multiplayer session a partner's hit is judged from where he stands, with his attack: the mouth flag and the
+    -- held weapon are this game's player's.
+    local mouth, attack = has(c, F_MOUTH_OPEN), nil
+    local sx, sz = sh.entity.partner_strike(c.slot)
+    if sx ~= nil then
+        mouth, attack = jaws_toward(c, sx, sz), c.attack_received
+    else
+        attack = sh.player.weapon_attack()
+    end
+    if mouth then
+        if difficulty ~= DIFFICULTY_HARD and attack == WEAPON_SHOTGUN_TAP then
             damage = s32(damage << 5)
         else
             damage = s32(damage << 4)
@@ -258,7 +282,7 @@ local function damage_take(c)
             clear(c, F_FORWARD)
         end
         c.control_state = 6
-    elseif has(c, F_MOUTH_OPEN) then
+    elseif mouth then
         set(c, F_HURT | F_VOCAL_2)
     end
     damage_clear(c)
@@ -1057,7 +1081,8 @@ local function bite_update(c)
                     reach = player.cylinder_radius
                 end
             end
-            if upper.d < reach and lower.d < reach and not has(c, F_BITTEN) then
+            local copy = sh.entity.monster_copy(c.slot) ~= 0
+            if upper.d < reach and lower.d < reach and not has(c, F_BITTEN) and not copy then
                 player.attack_received = ATTACK_SWALLOW
                 set(c, F_SWALLOWED | F_BITTEN)
                 sh.sfx_flags_play(sound(c, "bite_hit", 1473), player.pos_x, player.pos_y, player.pos_z, 255, 2)

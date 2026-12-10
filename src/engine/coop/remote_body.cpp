@@ -86,6 +86,13 @@ void RemoteBody::push(const BodyState& state) {
     while (states_.size() > kKept) states_.pop_front();
 }
 
+const BodyState* RemoteBody::first_after(std::uint64_t ms) const {
+    for (const BodyState& s : states_) {
+        if (s.at_ms > ms) return &s;
+    }
+    return nullptr;
+}
+
 bool RemoteBody::sample(std::uint64_t now_ms, int delay_ms, BodyState& out) const {
     if (states_.empty()) return false;
     const std::uint64_t at = now_ms > static_cast<std::uint64_t>(delay_ms) ? now_ms - delay_ms : 0;

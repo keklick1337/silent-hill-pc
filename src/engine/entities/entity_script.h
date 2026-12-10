@@ -52,6 +52,12 @@ struct EnemyHost {
     virtual bool player_visible(int slot, std::int32_t mode, std::int32_t distance, std::int32_t angle) = 0;
     virtual std::int32_t player_noise(int slot, std::int32_t distance, std::int32_t angle) = 0;
     virtual bool player_blocked(int slot) = 0;
+    // A multiplayer game's copy of a monster another game runs: its script deals no blow of its own here.
+    virtual bool remote_monster(int /*slot*/) { return false; }
+    // Where (Q12 x, z) the partner stood whose hit the monster in `slot` took last in this game; false when its
+    // last hit was this game's player's, or it took none. A weak point that depends on the side a shot comes from
+    // (Split Head's open mouth) is judged from his place, so every game counts the hit the same.
+    virtual bool partner_strike(int /*slot*/, std::int32_t* /*x*/, std::int32_t* /*z*/) { return false; }
     virtual bool path_blocked(int slot, std::int32_t distance, std::int32_t angle) = 0;
     virtual bool path_hit(int slot, std::int32_t distance, std::int32_t angle) = 0;
     virtual std::int32_t clear_heading(int slot, std::int32_t distance, std::int32_t angle) = 0;

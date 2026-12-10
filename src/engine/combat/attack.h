@@ -133,6 +133,8 @@ public:
     virtual bool game_over() const = 0;
     virtual bool room_fading_in() const = 0;         // the reveal after a load: no hit lands
     virtual bool no_target_cheat() const = 0;        // nothing hits the player
+    // A multiplayer game's copy of a monster another game runs: it strikes nobody here.
+    virtual bool monster_copy(int /*slot*/) const { return false; }
     virtual bool alternate_camera() const = 0;       // a third/first person camera (shots are capped)
     virtual bool bullet_fat_hitbox() const = 0;      // options
     virtual bool melee_once_per_swing() const = 0;   // GAMEPLAY CHANGE option

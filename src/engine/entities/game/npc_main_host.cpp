@@ -416,13 +416,9 @@ void Chara_KillCountUpdate(void* chara) {
     }
 }
 
-void Game_NpcRoomInitSpawn(unsigned int cond) {
-    GameNpcHost host;
-    if (cond == false) {
-        radio().forget(host);
-        link::overlay_npc_spawn_event();
-    }
+namespace {
 
+void spawn_rows(GameNpcHost& host, bool inner_ring) {
     // The two groups of sixteen rows are one run of 32.
     std::array<ent::SpawnRow, ent::NpcDirector::kRowCount> rows;
     for (int i = 0; i < ent::NpcDirector::kRowCount; i++) {
@@ -435,11 +431,27 @@ void Game_NpcRoomInitSpawn(unsigned int cond) {
         row.rotation_y = info.rotation_y;
         row.difficulty_min = info.difficulty_min;
     }
-    director().spawn_pass(host, cond != 0, rows, sh::maps::map_runtime().group_chara(0),
+    director().spawn_pass(host, inner_ring, rows, sh::maps::map_runtime().group_chara(0),
                           sh::maps::map_runtime().group_chara(1));
+}
+
+}  // namespace
+
+void Game_NpcRoomInitSpawn(unsigned int cond) {
+    GameNpcHost host;
+    if (cond == false) {
+        radio().forget(host);
+        link::overlay_npc_spawn_event();
+    }
+    spawn_rows(host, cond != 0);
     if (cond == false) {
         ent::game::remains::room_entered();
     }
+}
+
+void Game_NpcRoomSpawnAround() {
+    GameNpcHost host;
+    spawn_rows(host, false);
 }
 
 void Game_NpcUpdate(void) {

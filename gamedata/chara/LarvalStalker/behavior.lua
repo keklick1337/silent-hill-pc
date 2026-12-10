@@ -473,7 +473,7 @@ local function control(c)
             c.larval_anim_time = c.anim_time
             c.move_speed = 0
             c.larval_timer = c.larval_timer + dt
-            if c.larval_timer > 7372 then
+            if c.larval_timer > 7372 and sh.entity.monster_copy(c.slot) == 0 then
                 if rng_int(0, 7) == 0 then
                     sh.entity.sfx_3d(c.slot, 0, 128, 0)
                     c.larval_timer = 0
