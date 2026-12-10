@@ -197,15 +197,6 @@ const char* refuse_key(net::RefuseReason r) {
     return "ui.coop.error.malformed";
 }
 
-// Commands that change the game beyond what a player can do: off in a session unless its host allowed cheats.
-bool cheat_group(const std::string& group) {
-    static const char* const kGroups[] = {"cheats", "items", "characters", "story", "world", "debug", "camera"};
-    for (const char* g : kGroups) {
-        if (group == g) return true;
-    }
-    return false;
-}
-
 }  // namespace
 
 // The STUN server of coop_stun_server when it is empty: public, free, and answering from near most players.
@@ -398,7 +389,7 @@ Result<void> Session::open_host(std::unique_ptr<net::RouteSource> source, const 
             a.refuse = net::Refuse{net::RefuseReason::Closed, "the host closed the lobby"};
             return a;
         }
-        // A game in progress takes players too: they arrive beside the host (late_start).
+        // A game in progress takes players too: they arrive where the host stands (late_start).
         if (phase_ != Phase::Hosting && phase_ != Phase::Playing) {
             a.refuse = net::Refuse{net::RefuseReason::InProgress, "the game has started"};
             return a;
@@ -689,6 +680,7 @@ void Session::close_all(const std::string& why_key, const std::string& detail) {
     pending_events_.clear();
     allowed_events_.clear();
     scene_.reset();
+    ended_scene_.reset();
     skip_in_.reset();
     skip_taken_step_ = -1;
     page_in_.reset();
@@ -710,6 +702,8 @@ void Session::close_all(const std::string& why_key, const std::string& detail) {
     hosting_ = false;
     ready_ = false;
     dead_ = false;
+    all_down_ = false;
+    game_over_again_ = false;
     watching_ = -1;
     spectate_sent_ = -2;
     spectating_.clear();
@@ -735,6 +729,7 @@ void Session::close_all(const std::string& why_key, const std::string& detail) {
     paper_maps_sent_ = 0;
     own_pickup_ = {};
     ghosts_.clear();
+    pickup_claims_.clear();
     skip_asked_step_ = -1;
     skip_mode_ = net::SkipMode::Host;
     friendly_fire_ = false;
@@ -760,7 +755,14 @@ void Session::close_all(const std::string& why_key, const std::string& detail) {
 
 void Session::fail(const std::string& key, const std::string& detail) {
     const bool was_playing = phase_ == Phase::Playing;
+    // A player who is out has no game of his own to go on with: his game over comes now, as alone.
+    const bool out =
+        was_playing && dead_ && gs::game_state() == gs::GameState::InGame && gs::sys_state() != gs::SysState::GameOver;
     close_all(key, detail);
+    if (out) {
+        SH_LOG_INFO(GAME, "[COOP] the session ended while this player was out: his game is over");
+        gs::set_sys_state_next(gs::SysState::GameOver);
+    }
     phase_ = Phase::Failed;
     notice(key.c_str(), detail);
     // A joiner whose host is gone plays on alone: the world stays as it was, nothing of the session is kept.
@@ -1060,6 +1062,17 @@ void Session::on_event_joined(int peer) {
         for (const net::PeerInfo& info : net_->peers()) {
             if (info.index == peer && !info.mesh) partners_[peer].player_id = info.player_id;
         }
+        // A player who comes back to the game in progress is the character he was (his Start follows this lobby).
+        if (phase_ == Phase::Playing) {
+            Partner& p = partners_[peer];
+            const auto back = dropped_of(p);
+            if (back != dropped_.end() && !back->second.character.empty() && back->second.character != p.character &&
+                free_character(back->second.character, peer) == back->second.character) {
+                SH_LOG_INFO(GAME, "[COOP] player %d comes back as %s", peer, back->second.character.c_str());
+                if (p.name == p.character) p.name = back->second.character;
+                p.character = back->second.character;
+            }
+        }
         broadcast_lobby();
         if (phase_ == Phase::Playing) late_start(peer);
         return;
@@ -1078,7 +1091,8 @@ void Session::on_event_left(int peer, const std::string& why, net::LeaveReason l
             fail(leave == net::LeaveReason::Banned ? "ui.coop.error.banned" : "ui.coop.error.kicked", "");
             return;
         }
-        fail("ui.coop.error.host_left", why);
+        // After a game over for everyone the host's session ends with it: the same end as this game's own.
+        fail(all_down_ ? "ui.coop.game_over" : "ui.coop.error.host_left", all_down_ ? std::string() : why);
         return;
     }
     if (forget_mod_guest(peer, why)) return;
@@ -1088,17 +1102,29 @@ void Session::on_event_left(int peer, const std::string& why, net::LeaveReason l
     if (leave != net::LeaveReason::Kicked && leave != net::LeaveReason::Banned) notice("ui.coop.left", it->second.name);
     SH_LOG_INFO(GAME, "[COOP] player %d (%s) left: %s", peer, it->second.name.c_str(), why.c_str());
     // What he had stays with the host: a player who comes back (the same game, else the same name) gets it again.
-    if (hosting_ && phase_ == Phase::Playing && !it->second.items.empty()) {
+    // His story items go to the host at once, so the story never waits for a player who may not come back.
+    if (hosting_ && phase_ == Phase::Playing && (!it->second.items.empty() || !it->second.alive)) {
         sh::coop::SavedPartner kept;
         kept.name = it->second.name;
         kept.character = it->second.character;
-        kept.health = it->second.health;
-        for (const net::KitEntry& k : it->second.items) kept.items.push_back({k.item, k.count});
-        dropped_[it->second.player_id.empty() ? "name:" + kept.name : it->second.player_id] = std::move(kept);
+        // A player who left while down comes back down (his last health is from before he fell).
+        kept.health = it->second.alive && it->second.health > 0 ? it->second.health : sh::coop::SavedPartner::kDown;
+        for (const net::KitEntry& k : it->second.items) {
+            if (item_role(k.item) == sh::coop::ItemRole::Story) {
+                take_give(peer, net::Give{static_cast<std::uint8_t>(peer), static_cast<std::uint8_t>(local_index_),
+                                          k.item, k.count});
+                continue;
+            }
+            kept.items.push_back({k.item, k.count});
+        }
         SH_LOG_INFO(GAME, "[COOP] kept player %d's inventory (%d items, health %d) for his return", peer,
-                    static_cast<int>(it->second.items.size()), it->second.health);
+                    static_cast<int>(kept.items.size()), it->second.health);
+        dropped_[it->second.player_id.empty() ? "name:" + kept.name : it->second.player_id] = std::move(kept);
     }
     for (auto g = ghosts_.begin(); g != ghosts_.end();) g = g->second.player == peer ? ghosts_.erase(g) : std::next(g);
+    for (auto c = pickup_claims_.begin(); c != pickup_claims_.end();) {
+        c = c->second.player == peer ? pickup_claims_.erase(c) : std::next(c);
+    }
     partners_.erase(it);
     for (auto& [slot, e] : enemies_) {
         if (e.owner == peer) e.owner = 0;
@@ -1108,6 +1134,7 @@ void Session::on_event_left(int peer, const std::string& why, net::LeaveReason l
         set_spectating(peer, -1);
         broadcast_lobby();
     }
+    if (phase_ == Phase::Playing) check_all_down();
 }
 
 void Session::on_message(int peer, const net::Message& m) {
@@ -1134,6 +1161,8 @@ void Session::on_message(int peer, const net::Message& m) {
                     next[p.index] = std::move(q);
                 }
                 partners_ = std::move(next);
+                // The last living partner may have left.
+                if (phase_ == Phase::Playing) check_all_down();
                 if (!body.room_name.empty()) room_name_ = body.room_name;
                 difficulty_ = body.difficulty;
                 story_ = body.story;
@@ -1218,6 +1247,8 @@ void Session::on_message(int peer, const net::Message& m) {
                 take_down(peer, body);
             } else if constexpr (std::is_same_v<T, net::Revive>) {
                 take_revive(peer, body);
+            } else if constexpr (std::is_same_v<T, net::Cheat>) {
+                take_cheat(peer, body);
             } else if constexpr (std::is_same_v<T, net::Checksum>) {
                 take_checksum(peer, body);
             } else if constexpr (std::is_same_v<T, net::RepairRequest>) {
@@ -1272,6 +1303,13 @@ void Session::frame() {
     }
     if (!net_) return;
     network_frame(now);
+    if (!net_) return;
+    // The game over of a game everyone lost has played out (this game is at the title): the session ends for all.
+    if (phase_ == Phase::Playing && all_down_ &&
+        static_cast<int>(gs::game_state()) <= static_cast<int>(gs::GameState::MainMenu)) {
+        fail("ui.coop.game_over", "");
+        return;
+    }
     if (hosting_ && listed_) report_host_ping();
     // The pings each player shows beside the others' names come with the lobby.
     if (net_ && hosting_ && !partners_.empty() && now - lobby_sent_ms_ > kLobbyPingsMs) broadcast_lobby(false);
@@ -1929,7 +1967,7 @@ std::string Session::describe() const {
                       p.path.c_str());
         out += line;
     }
-    if (phase_ == Phase::Playing) out += comms_describe();
+    if (phase_ == Phase::Playing) out += debug_describe() + comms_describe();
     return out;
 }
 
@@ -1967,7 +2005,7 @@ bool Session::cheats_blocked() {
 
 void register_commands(sh::console::Registry& registry) {
     registry.gate = [](const sh::console::CommandSpec& spec, sh::console::Output& out) {
-        if (!Session::cheats_blocked() || !cheat_group(spec.group)) return true;
+        if (!Session::cheats_blocked() || !sh::coop::cheat_group(spec.group)) return true;
         out.error(std::string(spec.name) + ": " + sh::i18n::ui_text("ui.coop.cheats_off"));
         return false;
     };
@@ -2007,10 +2045,14 @@ void register_commands(sh::console::Registry& registry) {
             if (!r) ctx.out.error("coop_download: " + r.error());
             return r;
         });
-    add(registry, "coop_leave", "coop", "leave the multiplayer session", {}, [](Context&, const Args&) {
-        session().leave();
-        return done();
-    });
+    add(registry, "coop_leave", "coop",
+        "leave the multiplayer session (from a game: back to the title, as the menu's Leave)", {},
+        [](Context&, const Args&) {
+            const bool playing = session().playing();
+            session().leave();
+            if (playing) gs::request_warm_reset();
+            return done();
+        });
     add(registry, "coop_status", "coop", "the multiplayer session: players, pings, the path, traffic", {},
         [](Context& ctx, const Args&) {
             ctx.out.info(session().describe());
@@ -2177,13 +2219,6 @@ void register_commands(sh::console::Registry& registry) {
             }
             return done();
         });
-    add(registry, "coop_give", "coop", "hand an item to the nearest partner (as Give in the inventory)",
-        {arg("item", ArgType::String, false, "item name"), arg("count", ArgType::Int, true, "default 1")},
-        [](Context& ctx, const Args& args) -> Result<void> {
-            const Result<void> r = session().give(args.str(0), static_cast<int>(args.integer(1, 1)));
-            if (!r) ctx.out.error("coop_give: " + r.error());
-            return r;
-        });
     add(registry, "coop_give_window", "coop", "open the inventory's Give window for an item (the inventory is open)",
         {arg("item", ArgType::String, false, "item name")}, [](Context& ctx, const Args& args) -> Result<void> {
             const Result<void> r = session().open_give_window(args.str(0));
@@ -2226,6 +2261,7 @@ void register_commands(sh::console::Registry& registry) {
             return r;
         });
     register_comms_commands(registry);
+    register_debug_commands(registry);
 }
 
 }  // namespace sh::features::coop

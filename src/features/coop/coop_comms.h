@@ -17,6 +17,8 @@ namespace sh::features::coop {
 // At start: the Options rows of the voice settings (setting.coop_voice, ...). Nothing runs.
 void install_comms();
 void register_comms_commands(sh::console::Registry& registry);
+// The coop_* debug commands (coop_debug.cpp): gated by the room's cheats like the console's other cheats.
+void register_debug_commands(sh::console::Registry& registry);
 
 // The partner of player index `player` is heard now (his name marker shows a speaker).
 bool voice_talking(int player);

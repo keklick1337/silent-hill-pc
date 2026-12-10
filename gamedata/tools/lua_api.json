@@ -1205,6 +1205,14 @@
       "signature": "sh.entity.model_bones_show(slot)",
       "description": "Draws every bone node of the character type's model again (undoes sh.entity.model_bone_hide for all characters of that type)."
     },
+    "sh.entity.monster_copy": {
+      "signature": "sh.entity.monster_copy(slot) -> 1 or 0",
+      "description": "1 while another game of a multiplayer session runs the monster (it goes for that game's player): this game's copy only shows it, and a script's own blow on Harry (written into his record, not through sh.entity.attack, which already spares him) must not land. Always 0 in a game alone."
+    },
+    "sh.entity.partner_strike": {
+      "signature": "sh.entity.partner_strike(slot) -> x, z or nil",
+      "description": "Where (Q12 x, z) the multiplayer partner stood whose hit the monster in slot took last in this game; nil when its last hit was this game's player's (and always in a game alone). A weak point that depends on the side a hit comes from (Split Head's open mouth) is judged from that place, with c.attack_received for his weapon, so every game counts the partner's hit the same."
+    },
     "sh.entity.monster_cybil_anim_step": {
       "signature": "sh.entity.monster_cybil_anim_step(slot, part, bone_mask)",
       "description": "Plays one tick of the boss's clip for one half: part 0 the legs (the character's own model), 1 the upper body model, limited to the bones set in bone_mask. Internal: part of Monster Cybil's script; mods should not rely on it."

@@ -49,7 +49,7 @@ In a build without multiplayer every call that acts answers `nil, "this build ha
 | `coop_join <address[:port] code \| lan:<n> code \| public:<n> \| code>` | join |
 | `coop_leave` | leave |
 | `coop_download` | fetch the host's mods it offered on joining, then restart with them and join again |
-| `coop_status` | players, pings, the path to each player (`direct`, `relay <address>:<port>`, or `via host` for a joiner's partner without a mesh link), traffic, checksum counters; on the host the states relayed and those the mesh spared |
+| `coop_status` | players, pings, the path to each player (`direct`, `relay <address>:<port>`, or `via host` for a joiner's partner without a mesh link), traffic, checksum counters; on the host the states relayed and those the mesh spared; in play each player's map, place (metres), health and whom a player who is out watches, and the flags' checksums: this game's, the host's (a joiner) or each joiner's (the host) |
 | `coop_ready [0\|1]`, `coop_character <id>` | the lobby |
 | `coop_difficulty <easy\|normal\|hard>`, `coop_story [id]`, `coop_cheats <0\|1>`, `coop_skip <host\|anyone>`, `coop_friendly_fire <0\|1>` | the host's choices |
 | `coop_start [map]` | start; another first map only with `coop_cheats 1` (tests) |
@@ -61,7 +61,7 @@ In a build without multiplayer every call that acts answers `nil, "this build ha
 | `coop_join_code <code>` | join a private room by its invitation code |
 | `coop_join_address <address> [password]` | join a host by its address, without an invitation code |
 | `coop_relays [1]` | the master's relays and their pings; `1` measures again |
-| `coop_give <item> [count]` | hand an item over |
+| `coop_give <item> [count]` | hand an item to the nearest partner, as the Give window does; `coop_give <player> <item> [n]` is a cheat ([section 5](#5-debug-commands)) |
 | `coop_give_window <item>` | with the inventory open, select the item and open its Give window (scripted tests) |
 | `coop_nickname [name]` | set `coop_player_name`; in a lobby the new name shows at once for everyone (`Rename`, [protocol.md](protocol.md)) |
 | `coop_say <text>` | send a line to the chat |
@@ -104,3 +104,25 @@ The chat key opens a line at the lower left (on a phone the system keyboard); th
 A joiner sees his own ping at the lower left; the list of partners at the upper left gives each one's ping and a speaker beside a partner who is heard. The session's messages (joined, left, errors) are the game's toasts. In the inventory's Give window the count has ◀◀ ◀ ▶ ▶▶ (−10, −1, +1, +10) to click or tap; L1/R1 step by 10, and a held left or right repeats faster the longer it is held. The inventory shows what was given or received at once. The debug commands `pointer <x|off> [y] [up|down]` (the pointer at fractions of the window) and `keypress <key> [ctrl] [shift]` or `keypress text <text>` drive them in scripted tests.
 
 The pause button opens the session's own menu over the running game: the menu `multiplayer.pause` of `gamedata/menus/multiplayer.lua`, in the look of the single player's pause menu (`src/features/coop/coop_pause.cpp` only hosts it over the game, so the world is never paused). Its rows: Continue, Controls (the controls reference), the host's Lobby Settings (Close / Open the game to new players, a small dialog), Options and Leave the game (asked again). Options opens the game's Options screen as the inventory's Option does, the world going on under it, and the menu comes back when it closes; while a game is played its *Voice Chat* page holds each other player's voice volume (0–200 %) and mute, and the microphone's mode (`coop_voice`). Keyboard, controller, mouse and touch all work.
+
+## 5. Debug commands
+
+Cheats for testing a session from the console (`src/features/coop/coop_debug.cpp`, group `coop_debug`; `help coop_debug` lists them in the game). While a session runs they work only when the host allowed cheats (*Allow cheats* in the room's settings, `coop_cheats 1`); otherwise each answers that the room does not allow cheats, like the console's other cheats. A command that changes another player's game sends him a `Cheat` ([protocol.md](protocol.md), message 42) through the host; a game whose session allows no cheats drops it, so a modified game cannot force one on the others. A player is named by his index or his shown name (any case) as `coop_status` lists them; `all` is every other player.
+
+| Command | What |
+| --- | --- |
+| `coop_tp <player>` | go to the player's place; only on the same map (moving between maps would load a map for one player only) |
+| `coop_bring <player\|all>` | bring the player to this player's place; a player on another map or out stays where he is |
+| `coop_kill <player\|all>` | strike the player down (this player too), as the console's `kill` does to Harry |
+| `coop_revive <player\|all>` | revive a player who is out, at this player's place as a save point does (`Revive`); this player himself gets up where he fell |
+| `coop_hp <player\|all> <1-100>` | set the player's health |
+| `coop_give <player\|all> <item> [n]` | an item from nowhere, as the console's `give` gives it (a gun comes with its rounds) |
+| `coop_spectate <player>` | a player who is out watches that partner (as left and right pick one) |
+| `coop_flags_diff` | the flags' checksums; a joiner also asks the host's whole set, which repairs his, and the next `coop_flags_diff` names every flag that differed (as the host has it now) |
+| `coop_event [handler]` | start an event of this map by its handler's name or slot as its trigger would, through the session's rules (a gathered scene starts for everyone); without one, list the map's handlers |
+| `coop_enemy_info` | the monsters within 50 m: slot, type, distance, health, the player whose game runs it and whom it goes for (the same player), and who hurt it last (the host) |
+
+`spawn <character>` puts a monster in front of Harry under the same gate, but in this game only: the other games have no monster of that slot. Not made, as too costly for what they give: moving a player to another map, and dummy local players (bots).
+
+A phone is driven with `tools/android/shdbg.sh` ([DEVELOPMENT.md](../DEVELOPMENT.md)): `shdbg.sh -s <serial> cmd "coop_status"` runs a command in the game on the phone and prints its reply.
+

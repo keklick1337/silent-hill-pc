@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 
 #include "engine/game_state/game_state.h"
@@ -69,7 +70,7 @@ std::string location_key(int location) {
 }
 
 // The session's own save files: what the load screen of each game loads.
-fs::path session_file(const char* name) { return sv::active_store().root() / "coop" / name; }
+fs::path session_file(const std::string& name) { return sv::active_store().root() / "coop" / name; }
 
 Result<void> write_session_file(const fs::path& path, const sv::SlotRecord& record) {
     std::error_code ec;
@@ -206,7 +207,7 @@ std::string Session::joiner_save_file(std::uint32_t blob) {
         fail("ui.coop.error.snapshot", host.error());
         return {};
     }
-    sv::PartnerStart own = sv::partner_start(host.value(), name_, local_index_, rules().late_distance);
+    sv::PartnerStart own = sv::partner_start(host.value(), name_);
     restore_items_.reset();
     if (own.saved) {
         std::vector<net::KitEntry> items;
@@ -222,7 +223,9 @@ std::string Session::joiner_save_file(std::uint32_t blob) {
     record.summary.sequence = 1;
     record.summary.play_time = own.game.play_time;
     record.summary.save_count = static_cast<std::uint16_t>(own.game.save_count);
-    const fs::path path = session_file("joiner.sav");
+    // Named by the player's place in the room: games that share one save folder (a machine running several) do not
+    // write over each other's start.
+    const fs::path path = session_file("joiner" + std::to_string(local_index_) + ".sav");
     if (const Result<void> w = write_session_file(path, record); !w) {
         fail("ui.coop.error.snapshot", w.error());
         return {};

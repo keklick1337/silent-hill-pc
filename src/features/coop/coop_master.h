@@ -115,6 +115,8 @@ private:
     void on_text(const std::string& text);
 
     void parse_relays(const sh::json::Value& list);
+    // (Joiner in a session) the connection broke: connect and join again, true while that is still tried.
+    bool rejoin();
 
     std::shared_ptr<sh::net::SignalSocket> socket_;
     std::shared_ptr<Shared> shared_;
@@ -141,6 +143,11 @@ private:
     std::vector<sh::coop::Api::Region> regions_;
     bool ice_known_ = false;
     bool joined_ = false;
+    std::string url_, version_;
+    std::string join_verifier_;
+    std::uint64_t rejoin_since_ms_ = 0;
+    std::uint64_t rejoin_try_ms_ = 0;
+    bool rejoining_ = false;
 };
 
 // Joiners from two places at once: the host's own port and the master.

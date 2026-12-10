@@ -5,11 +5,13 @@
 #include <chrono>
 #include <deque>
 #include <mutex>
+#include <set>
 
 #include "engine/config/pc_config.h"
 #include "engine/log/sh_log.h"
 #include "formats/common/json.h"
 #include "net/protocol/messages.h"
+#include "net/session/net_session.h"
 #include "net/signaling/signal_socket.h"
 
 // The master server a build ships with (CMake option SH_COOP_MASTER_URL).
@@ -35,8 +37,18 @@ struct MasterClient::Shared {
     std::mutex mutex;
     std::map<std::string, std::deque<std::string>> inbox;  // by peer id ("host" for a joiner)
     std::map<std::string, bool> gone;
+    std::map<std::string, std::uint64_t> gone_at;
     std::vector<std::string> new_peers;  // a host's joiners not yet taken
     std::vector<std::string> outbox;
+    // (Joiner) his route's token (net::route_text), and the master connection being made again after it broke.
+    std::string token;
+    bool resuming = false;
+    int resumed = 0;
+    // (Host) the joiners' route tokens and their ids; a joiner who came back after his connection broke has a new id:
+    // `moved` leads from the old one to it, and `claimed` keeps the new one from coming as a new joiner.
+    std::map<std::string, std::string> tokens;
+    std::map<std::string, std::string> moved;
+    std::set<std::string> claimed;
 };
 
 namespace {
@@ -117,44 +129,125 @@ sh::coop::FoundGame room_of(const json::Value& i) {
     return g;
 }
 
-// One peer's signaling over the master: what it sends is wrapped as {"op":"signal","to":peer}.
+// One peer's signaling over the master: what it sends is wrapped as {"op":"signal","to":peer}. A joiner's route to
+// the host is resumable: his master connection is made again after a break (MasterClient::update), and the host's
+// end follows him to his new id.
 class MasterRoute final : public net::SignalRoute {
 public:
     MasterRoute(std::shared_ptr<MasterClient::Shared> shared, std::string peer)
         : shared_(std::move(shared)), peer_(std::move(peer)) {}
+    ~MasterRoute() override {
+        // (Host) a joiner the session let go is not taken back: his resume will hear bye.
+        if (peer_ == "host") return;
+        std::lock_guard<std::mutex> lock(shared_->mutex);
+        const std::string& id = current();
+        for (auto it = shared_->tokens.begin(); it != shared_->tokens.end();) {
+            it = it->second == id ? shared_->tokens.erase(it) : std::next(it);
+        }
+    }
     bool send(const std::string& text) override {
         std::lock_guard<std::mutex> lock(shared_->mutex);
         shared_->outbox.push_back(
-            json::write(object({{"op", str("signal")}, {"to", str(peer_)}, {"data", str(text)}})));
+            json::write(object({{"op", str("signal")}, {"to", str(current())}, {"data", str(text)}})));
         return true;
     }
     std::vector<std::string> take() override {
         std::lock_guard<std::mutex> lock(shared_->mutex);
-        std::deque<std::string>& q = shared_->inbox[peer_];
+        std::deque<std::string>& q = shared_->inbox[current()];
         std::vector<std::string> out(q.begin(), q.end());
         q.clear();
         return out;
     }
     bool alive() const override {
         std::lock_guard<std::mutex> lock(shared_->mutex);
-        const auto it = shared_->gone.find(peer_);
-        return it == shared_->gone.end() || !it->second;
+        return alive_locked();
     }
-    std::string id() const override { return peer_ == "host" ? std::string() : peer_; }
+    bool resuming() const override {
+        std::lock_guard<std::mutex> lock(shared_->mutex);
+        if (peer_ == "host") return shared_->resuming;
+        const std::string& id = current();
+        const auto it = shared_->gone.find(id);
+        return it != shared_->gone.end() && it->second && alive_locked();
+    }
+    int resumed() const override {
+        std::lock_guard<std::mutex> lock(shared_->mutex);
+        if (peer_ == "host") return shared_->resumed;
+        current();
+        return moves_;
+    }
+    bool resumable() const override {
+        if (peer_ == "host") return false;
+        std::lock_guard<std::mutex> lock(shared_->mutex);
+        const std::string& id = current();
+        for (const auto& [token, who] : shared_->tokens) {
+            if (who == id) return true;
+        }
+        return false;
+    }
+    void make_resumable(const std::string& token) override {
+        if (peer_ != "host") return;
+        {
+            std::lock_guard<std::mutex> lock(shared_->mutex);
+            if (!shared_->token.empty()) return;
+            shared_->token = token;
+        }
+        send(net::route_text(token, false));
+    }
+    std::string id() const override {
+        std::lock_guard<std::mutex> lock(shared_->mutex);
+        return peer_ == "host" ? std::string() : current();
+    }
 
 private:
+    // The peer's id now (a joiner who came back has a new one). The mutex is held.
+    const std::string& current() const {
+        for (auto it = shared_->moved.find(peer_); it != shared_->moved.end(); it = shared_->moved.find(peer_)) {
+            peer_ = it->second;
+            ++moves_;
+        }
+        return peer_;
+    }
+    bool alive_locked() const {
+        const std::string& id = current();
+        const auto it = shared_->gone.find(id);
+        if (it == shared_->gone.end() || !it->second) return true;
+        if (peer_ == "host") return false;
+        // A joiner who announced a token is waited for: he may come back with a new id.
+        bool resumable = false;
+        for (const auto& [token, who] : shared_->tokens) resumable = resumable || who == id;
+        const auto at = shared_->gone_at.find(id);
+        return resumable && at != shared_->gone_at.end() && now_ms() - at->second < net::kRouteGraceMs;
+    }
+
     std::shared_ptr<MasterClient::Shared> shared_;
-    std::string peer_;
+    mutable std::string peer_;
+    mutable int moves_ = 0;
 };
 
 class MasterSource final : public net::RouteSource {
 public:
     explicit MasterSource(std::shared_ptr<MasterClient::Shared> shared) : shared_(std::move(shared)) {}
+    // A new member is handed out with his first signaling text: one that resumes an old route is no new joiner.
     std::vector<std::shared_ptr<net::SignalRoute>> take_new() override {
+        constexpr std::uint64_t kHoldMs = 5000;
+        const std::uint64_t now = now_ms();
         std::vector<std::string> ids;
         {
             std::lock_guard<std::mutex> lock(shared_->mutex);
-            ids.swap(shared_->new_peers);
+            for (std::string& id : shared_->new_peers) held_.emplace_back(std::move(id), now);
+            shared_->new_peers.clear();
+            for (auto it = held_.begin(); it != held_.end();) {
+                const std::string& id = it->first;
+                const bool gone = shared_->gone.count(id) != 0 && shared_->gone[id];
+                if (shared_->claimed.count(id) != 0 || gone) {
+                    it = held_.erase(it);
+                } else if (!shared_->inbox[id].empty() || now - it->second >= kHoldMs) {
+                    ids.push_back(id);
+                    it = held_.erase(it);
+                } else {
+                    ++it;
+                }
+            }
         }
         std::vector<std::shared_ptr<net::SignalRoute>> out;
         for (std::string& id : ids) out.push_back(std::make_shared<MasterRoute>(shared_, std::move(id)));
@@ -163,6 +256,7 @@ public:
 
 private:
     std::shared_ptr<MasterClient::Shared> shared_;
+    std::vector<std::pair<std::string, std::uint64_t>> held_;
 };
 
 class CombinedSource final : public net::RouteSource {
@@ -203,7 +297,9 @@ std::unique_ptr<MasterClient> MasterClient::create(const std::string& url, const
     while (!ws.empty() && ws.back() == '/') ws.pop_back();
     std::unique_ptr<MasterClient> m(new MasterClient());
     m->shared_ = std::make_shared<Shared>();
-    m->socket_ = net::SignalSocket::connect(ws + "/api/v1/ws");
+    m->url_ = ws + "/api/v1/ws";
+    m->version_ = game_version;
+    m->socket_ = net::SignalSocket::connect(m->url_);
     if (!m->socket_) {
         SH_LOG_WARN(GAME, "[COOP] master server %s: cannot open a connection", ws.c_str());
         return nullptr;
@@ -228,7 +324,16 @@ bool MasterClient::closed() const { return !socket_ || socket_->state() == net::
 
 void MasterClient::close() {
     if (socket_) {
-        if (socket_->state() == net::SignalSocket::State::Open) socket_->send(R"({"op":"leave"})");
+        if (socket_->state() == net::SignalSocket::State::Open && !rejoining_) {
+            // The routes' last texts (their bye) before the leave.
+            std::vector<std::string> routed;
+            {
+                std::lock_guard<std::mutex> lock(shared_->mutex);
+                routed.swap(shared_->outbox);
+            }
+            for (const std::string& t : routed) socket_->send(t);
+            socket_->send(R"({"op":"leave"})");
+        }
         socket_->close();
     }
     socket_.reset();
@@ -246,6 +351,7 @@ void MasterClient::send(const std::string& text) {
 void MasterClient::update() {
     if (!socket_) return;
     const net::SignalSocket::State state = socket_->state();
+    if (state == net::SignalSocket::State::Closed && rejoin()) return;
     if (state == net::SignalSocket::State::Closed) {
         if (error_.empty()) {
             error_ = welcomed_ ? "the master server closed the connection" : "no connection";
@@ -259,7 +365,8 @@ void MasterClient::update() {
     for (const std::string& t : outbox_) socket_->send(t);
     outbox_.clear();
     std::vector<std::string> routed;
-    {
+    if (!rejoining_) {
+        // While a joiner joins again his signaling waits: it must reach the host after the text that resumes his route.
         std::lock_guard<std::mutex> lock(shared_->mutex);
         routed.swap(shared_->outbox);
     }
@@ -271,6 +378,43 @@ void MasterClient::update() {
         last_ping_ms_ = now;
         socket_->send(R"({"op":"ping"})");
     }
+}
+
+bool MasterClient::rejoin() {
+    std::string token;
+    {
+        std::lock_guard<std::mutex> lock(shared_->mutex);
+        token = shared_->token;
+    }
+    // Only a joiner in a session: one still looking for a room just fails.
+    if (!joined_ || !found_ || token.empty()) return false;
+    const std::uint64_t now = now_ms();
+    if (rejoin_since_ms_ == 0) {
+        rejoin_since_ms_ = now;
+        rejoin_try_ms_ = 0;
+        SH_LOG_WARN(GAME, "[COOP] master server: the connection broke; connecting again");
+        std::lock_guard<std::mutex> lock(shared_->mutex);
+        shared_->resuming = true;
+    }
+    if (now - rejoin_since_ms_ >= net::kRouteGraceMs) {
+        std::lock_guard<std::mutex> lock(shared_->mutex);
+        shared_->resuming = false;
+        rejoining_ = false;
+        return false;
+    }
+    if (now - rejoin_try_ms_ < net::kRouteRetryMs) return true;
+    rejoin_try_ms_ = now;
+    std::shared_ptr<net::SignalSocket> s = net::SignalSocket::connect(url_);
+    if (!s) return true;
+    socket_ = std::move(s);
+    rejoining_ = true;
+    outbox_.clear();
+    outbox_.push_back(json::write(object(
+        {{"op", str("hello")}, {"version", str(version_)}, {"protocol", json::Value::from_integer(kMasterProtocol)}})));
+    json::Value join = object({{"op", str("join")}, {"lobby", str(*found_)}});
+    if (!join_verifier_.empty()) join.set("password_verifier", str(join_verifier_));
+    outbox_.push_back(json::write(join));
+    return true;
 }
 
 void MasterClient::parse_relays(const json::Value& list) {
@@ -305,12 +449,31 @@ void MasterClient::on_text(const std::string& text) {
         error_retry_s_ = int_of(m, "retry_s");
         if (const std::string salt = text_of(m, "password_salt"); !salt.empty()) password_salt_ = salt;
         SH_LOG_WARN(GAME, "[COOP] master server: %s", error_.c_str());
+        if (rejoining_) {
+            // The join again was refused (the room still counts his old place, say): tried again until the grace ends.
+            clear_error();
+            socket_->close();
+            return;
+        }
     } else if (op == "welcome") {
         welcomed_ = true;
     } else if (op == "created") {
         lobby_ = text_of(m, "lobby");
     } else if (op == "found") {
         found_ = text_of(m, "lobby");
+    } else if (op == "joined" && rejoining_) {
+        rejoining_ = false;
+        rejoin_since_ms_ = 0;
+        std::string token;
+        {
+            std::lock_guard<std::mutex> lock(shared_->mutex);
+            token = shared_->token;
+            shared_->resuming = false;
+            ++shared_->resumed;
+        }
+        socket_->send(json::write(
+            object({{"op", str("signal")}, {"to", str("host")}, {"data", str(net::route_text(token, true))}})));
+        SH_LOG_INFO(GAME, "[COOP] master server: connected again, the route to the host resumes");
     } else if (op == "joined") {
         found_ = text_of(m, "lobby");
         joined_ = true;
@@ -330,9 +493,42 @@ void MasterClient::on_text(const std::string& text) {
         shared_->new_peers.push_back(text_of(m, "peer"));
     } else if (op == "peer_left") {
         std::lock_guard<std::mutex> lock(shared_->mutex);
-        shared_->gone[text_of(m, "peer")] = true;
+        const std::string peer = text_of(m, "peer");
+        shared_->gone[peer] = true;
+        shared_->gone_at[peer] = now_ms();
     } else if (op == "signal") {
         std::lock_guard<std::mutex> lock(shared_->mutex);
+        const std::string from = text_of(m, "from");
+        if (net::is_route_bye(text_of(m, "data"))) {
+            // He leaves on purpose: his place is not kept for him. The host's bye: he does not take this joiner back.
+            for (auto it = shared_->tokens.begin(); it != shared_->tokens.end();) {
+                it = it->second == from ? shared_->tokens.erase(it) : std::next(it);
+            }
+            if (from == "host") {
+                shared_->gone["host"] = true;
+                shared_->gone_at["host"] = now_ms();
+            }
+            return;
+        }
+        bool resume = false;
+        if (const std::string token = net::parse_route_text(text_of(m, "data"), resume);
+            !token.empty() && from != "host") {
+            // (Host) a joiner names his route, or comes back with a new id after his connection broke.
+            const auto known = shared_->tokens.find(token);
+            if (!resume && known == shared_->tokens.end()) {
+                shared_->tokens[token] = from;
+            } else if (resume && known != shared_->tokens.end() && known->second != from) {
+                shared_->moved[known->second] = from;
+                shared_->claimed.insert(from);
+                known->second = from;
+            } else if (resume && known == shared_->tokens.end()) {
+                // Nobody waits for him any more (he was dropped): he hears so instead of trying until his grace ends.
+                shared_->claimed.insert(from);
+                shared_->outbox.push_back(json::write(
+                    object({{"op", str("signal")}, {"to", str(from)}, {"data", str(net::route_bye_text())}})));
+            }
+            return;
+        }
         // Texts of a member nobody routes yet (a mesh partner's offer before the host named him) wait, a few only.
         std::deque<std::string>& q = shared_->inbox[text_of(m, "from")];
         if (q.size() < 512) q.push_back(text_of(m, "data"));
@@ -422,6 +618,7 @@ void MasterClient::find(const std::string& lookup) {
 }
 
 void MasterClient::join_public(const std::string& lobby, const std::string& verifier) {
+    join_verifier_ = verifier;
     json::Value v = object({{"op", str("join")}, {"lobby", str(lobby)}});
     if (!verifier.empty()) v.set("password_verifier", str(verifier));
     send(json::write(v));

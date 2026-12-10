@@ -86,8 +86,15 @@ struct SharedEnemy {
     int hurt_by = -1;
     std::uint64_t hurt_ms = 0;
     sh::net::EnemyState state;  // the owner's newest report
+    bool health_rose = false;   // the owner's health rose since his report before: the copy takes it as it is
+    bool lived = false;         // a report gave it health: one with none since is dead, not one not yet set up
     std::uint64_t at_ms = 0;
+    std::uint64_t since_ms = 0;       // when this game first had it
+    std::uint64_t sensed_ms = 0;      // (owner) its AI last saw or heard this game's player
+    std::uint64_t hunt_until_ms = 0;  // (owner) taken over from a hunt: it finds this game's player until then
 };
+
+struct DebugCommands;
 
 class Session final : public sh::coop::Api {
 public:
@@ -224,7 +231,12 @@ public:
     static void player_hit_hook(int slot, int attack, const std::int32_t* point, std::int32_t damage,
                                 const std::int32_t* push);
     static int partner_blow_hook();
+    static bool monster_copy_hook(int slot);
+    static bool monster_senses_hook(int slot, bool sensed);
+    // The monster passes to this game from an owner whose report says it hunted: it goes on hunting here.
+    void take_over(SharedEnemy& e, const sh::net::EnemyState& last, std::uint64_t now);
     static float pickup_ghost_hook(const char* flag);
+    static int pickup_clearance_hook(int flag);
     static bool scene_text_skipped_hook();
     static int scene_text_advance_hook(bool pressed);
     static void scene_page_turned_hook();
@@ -236,8 +248,12 @@ public:
     void take_inventory(int peer, const sh::net::Inventory& m);
     void restore_items(const std::vector<sh::net::KitEntry>& items);
     void send_restore(int peer);
+    using Dropped = std::map<std::string, sh::coop::SavedPartner, std::less<>>;
+    Dropped::iterator dropped_of(const Partner& p);
 
 private:
+    // The console's coop_* debug commands (coop_debug.cpp, docs/coop/api.md section 5).
+    friend struct DebugCommands;
     enum class Phase { Off, Hosting, Connecting, Lobby, Mods, Playing, Failed };
 
     Result<void> open_host(std::unique_ptr<sh::net::RouteSource> source, const std::string& lobby_id, bool listed);
@@ -308,8 +324,10 @@ private:
     void send_player_state();
     sh::net::PlayerState own_state() const;
     std::vector<int> watchable() const;
+    void follow_to_map(std::uint64_t now_ms);
     void spectate_frame(std::uint64_t now_ms);
     void stop_watching();
+    void check_all_down();
     // The watched player's view (docs/coop/architecture.md section 4): whom this player watches told to the host, the
     // host's count of who watches whom, this player's view sent while someone watches him, a watched one's taken.
     void tell_spectating();
@@ -321,9 +339,14 @@ private:
     void view_inventory_frame();
     void late_start(int peer);
     std::vector<sh::net::KitEntry> late_kit() const;
+    static int own_count(int item);
+    static bool load_gun(int item, int rounds);
+    static void hand_from_slots();
     void take_player_state(int peer, const sh::net::PlayerState& s, std::uint64_t now_ms);
     void on_flag(const std::string& name, bool value);
     void take_flags(int peer, const sh::net::Flags& f);
+    // The flags of coop.json's own_flags become this player's own (kept out of what the games share).
+    void adopt_own_flags();
     void on_pickup(sh::hooks::Event& ev);
     void take_give(int peer, const sh::net::Give& g);
     // Hands `count` of `item` to player `to` (a partner near enough), from the Give window or coop_give.
@@ -340,13 +363,6 @@ private:
     // The partners as the story gates see them: every living one on this map within `radius` of this player.
     bool everyone_here(std::int32_t radius) const;
     void scene_frame();
-    // Free places for players beside (x, z) facing `yaw`, `spacing` apart: ground at about the same height, no wall
-    // between, clear of `taken` and of each other; the nearest first, at most `count`.
-    struct Spot {
-        std::int32_t x = 0, z = 0;
-    };
-    std::vector<Spot> free_spots(std::int32_t x, std::int32_t z, std::int16_t yaw, std::int32_t spacing,
-                                 const std::vector<Spot>& taken, int count) const;
     bool gate(int event, int sys_state, int param);
     void run_pending_events();
     void enemies_frame(std::uint64_t now_ms);
@@ -358,6 +374,10 @@ private:
     void overlap_frame(const sh::entities::Vec3& me, const std::string& map);
     void checksum_frame();
     void take_checksum(int peer, const sh::net::Checksum& c);
+    // A cheat another player's console did to this game (coop_debug.cpp); the host passes on those for others.
+    void take_cheat(int peer, const sh::net::Cheat& c);
+    // coop_status in play: each player's place, health and whom he watches, and the flags' checksums.
+    std::string debug_describe() const;
     void send_full_flags(int peer);
     void on_death();
     void take_down(int peer, const sh::net::PlayerDown& d);
@@ -416,6 +436,13 @@ private:
     int sent_host_ping_ = -1;   // the host's ping to it as last told to the master
     bool host_pinged_ = false;  // the host measured its relays once
     int checks_ = 0, checks_matched_ = 0, repairs_ = 0;  // the host's checksums a joiner compared
+    // The flags' checksums as last heard (coop_status): the host's (a joiner), each joiner's answer (the host).
+    std::optional<std::uint32_t> host_flags_crc_;
+    std::map<int, std::uint32_t> peer_flags_crc_;
+    // coop_flags_diff: a joiner asked the host's whole set; the flags that differed when it came, and when.
+    bool flags_diff_asked_ = false;
+    std::string flags_diff_;
+    std::uint64_t flags_diff_ms_ = 0;
     std::string notice_text_;  // the newest notice, on screen for a few seconds
     std::uint64_t notice_ms_ = 0;
     std::uint64_t lobby_sent_ms_ = 0;
@@ -455,6 +482,9 @@ private:
     std::string worn_model_;  // the as_player model this player wears (empty: Harry's own)
     std::string worn_portrait_;  // Harry's portrait path while the worn character's stands in for it ("" none)
     bool dead_ = false;
+    // Every player is down (or the last living one left): the game over runs for all, and its end ends the session.
+    bool all_down_ = false;
+    bool game_over_again_ = false;  // the game over was asked for once more (world_frame)
     bool closing_screen_ = false;  // he is dying under a screen, which was asked to close
     // A dead player watches a living partner: whom, and where he fell (what the others are told while he is out).
     static constexpr int kWatchingNobody = 1000;  // out, and no living partner on this map to watch
@@ -490,8 +520,17 @@ private:
         std::string map;
         int event = 0;
         std::uint64_t until_ms = 0;
+        int by = -1;               // the player whose trigger started it
+        bool sequel = false;       // a scene's second part (net::kSceneSequel): runs when this game's first part ended
+        std::uint64_t got_ms = 0;  // when the start arrived
     };
     std::deque<PendingEvent> pending_events_;
+    // (Host) events on maps he is not on that he started for the players there, until when a request again is the
+    // same start.
+    std::map<std::pair<std::string, int>, std::uint64_t> forwarded_events_;
+    // Whether this game's player may turn the pages of the shared scene on `map` and skip it for everyone: the host
+    // when he watches it, anyone when the room says so or when the host is not on that map.
+    bool leads_scene(const std::string& map) const;
     std::set<int> allowed_events_;  // events the host started that this game runs now (the gate lets them through)
     // The scene every player watches now (a gathered event) and a skip of it the host sent, kept until this game's
     // script has reached the host's step.
@@ -503,6 +542,14 @@ private:
         int target = 0;        // the page every player's text goes on to (the furthest asked for)
     };
     std::optional<SharedScene> scene_;
+    // The gathered scene whose script last returned to play here, and when (a scene in two parts: see gate()).
+    struct EndedScene {
+        std::string map;
+        int event = -1;
+        std::uint64_t at_ms = 0;
+    };
+    std::optional<EndedScene> ended_scene_;
+    std::optional<EndedScene> sequel_ran_;  // (joiner) a scene's second part this game started itself
     std::optional<sh::net::SceneSkip> skip_in_;
     int skip_taken_step_ = -1;  // (joiner) the step at which the host's skip was last given to this game's script
     std::optional<sh::net::SceneSkip> page_in_;  // a page of a shared scene asked for before its scene began here
@@ -512,6 +559,8 @@ private:
     std::map<std::string, sh::coop::EventPlay, std::less<>> script_event_play_;  // sh.coop.set_event_play
     // Where this game's player stood after the last collision step (players cannot walk into each other).
     bool has_last_spot_ = false;
+    bool was_in_scene_ = false;
+    std::uint64_t follow_ms_ = 0;  // when a player who is out last went after the others to their map  // a scene, a screen or a map change held play the frame before
     std::int32_t last_x_ = 0, last_z_ = 0;
     std::string last_map_;
     // The flags a new game of the session starts with, set by the game when it wipes the save (Link::new_game_flags):
@@ -534,8 +583,17 @@ private:
         int flag = -1;
         std::string item;
         bool sent = false;
+        int clearance = 1;  // pickup_clearance: 0 while a joiner waits for the host's word, -1 refused
+        std::uint64_t asked_ms = 0;
     };
     OwnPickup own_pickup_;
+    // The host's word on items taken once that a player reaches for: by pickup flag, who holds it (the first whose
+    // pickup the host heard; until his Took or Left).
+    struct PickupClaim {
+        int player = 0;
+        std::uint64_t since_ms = 0;
+    };
+    std::map<int, PickupClaim> pickup_claims_;
     struct Ghost {
         int player = 0;
         std::uint64_t since_ms = 0;
@@ -543,13 +601,13 @@ private:
     std::map<int, Ghost> ghosts_;
     // A partner who dropped out of the game: what he had (by his game's id, else his name), given back when he comes
     // again.
-    std::map<std::string, sh::coop::SavedPartner, std::less<>> dropped_;
+    Dropped dropped_;
     std::optional<std::int32_t> restore_health_;  // (joiner) his health as the host kept it, set once he plays
     std::string enemies_map_;
     std::uint32_t repair_requested_tick_ = 0;
     std::uint64_t last_flag_sent_ms_ = 0;
     bool start_sync_ = false;  // a joiner asked for the host's flags at the start and waits for them
-    // A player who joined a game in progress: where he arrives (beside the host) and what he is given.
+    // A player who joined a game in progress: where he arrives (on the host) and what he is given.
     bool late_ = false;
     std::vector<sh::net::KitEntry> late_kit_;
     std::int32_t late_x_ = 0, late_z_ = 0;

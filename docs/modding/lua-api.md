@@ -6,7 +6,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 
 **Units.** Positions and lengths are Q12 integers (4096 = 1 m, Y grows downwards), angles Q12 (4096 = a full turn), times Q12 seconds, health Q12 (409600 = 100), unless a line says otherwise. A character is its slot number: 0 the player, 1 and up the others. Items, flags, characters, sounds and messages are given by name.
 
-**Coverage.** 1166 functions are listed, 1166 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
+**Coverage.** 1168 functions are listed, 1168 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
 
 ## Contents
 
@@ -26,7 +26,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 - [`sh.cutscene`](#shcutscene) — 14 of 14 described
 - [`sh.effects`](#sheffects) — 23 of 23 described
 - [`sh.engine`](#shengine) — 1 of 1 described
-- [`sh.entity`](#shentity) — 242 of 242 described
+- [`sh.entity`](#shentity) — 244 of 244 described
 - [`sh.event`](#shevent) — 34 of 34 described
 - [`sh.flag`](#shflag) — 4 of 4 described
 - [`sh.game`](#shgame) — 31 of 31 described
@@ -697,6 +697,7 @@ Characters as the behaviour scripts of `gamedata/chara/` see them: spawning, bon
 | `sh.entity.mod_attack(attack) -> weapon, input, gun` | Decodes a weapon attack: the weapon number a mod's weapon row belongs to (-1: an attack of the original game), its input (0 tap, 1 hold, 2 multitap) and 1 when it is a gun's row, else 0. |
 | `sh.entity.model_bone_hide(slot, node)` | Stops drawing bone node node (0..55) of the character type's model, for every character of that type, until sh.entity.model_bones_show. Used by the Twinfeeler behaviour to hide segments under the floor. |
 | `sh.entity.model_bones_show(slot)` | Draws every bone node of the character type's model again (undoes sh.entity.model_bone_hide for all characters of that type). |
+| `sh.entity.monster_copy(slot) -> 1 or 0` | 1 while another game of a multiplayer session runs the monster (it goes for that game's player): this game's copy only shows it, and a script's own blow on Harry (written into his record, not through sh.entity.attack, which already spares him) must not land. Always 0 in a game alone. |
 | `sh.entity.monster_cybil_anim_step(slot, part, bone_mask)` | Plays one tick of the boss's clip for one half: part 0 the legs (the character's own model), 1 the upper body model, limited to the bones set in bone_mask. Internal: part of Monster Cybil's script; mods should not rely on it. |
 | `sh.entity.monster_cybil_upper(name) -> value` | A field of Monster Cybil's upper body model by name: "control_state", "state_step", "anim_status", "anim_flags", "anim_time" or "anim_keyframe". Internal: part of Monster Cybil's script; mods should not rely on it. |
 | `sh.entity.monster_cybil_walk_durations(keyframe, wander, fight)` | Stores one row (keyframe 0..23, the clip's first keyframe) of Monster Cybil's walk speeds (keyframes per second, Q12) while wandering and while fighting; the call for keyframe 0 also points the clip table's variable-speed entries at them. Internal: part of Monster Cybil's script; mods should not rely on it. |
@@ -709,6 +710,7 @@ Characters as the behaviour scripts of `gamedata/chara/` see them: spawning, bon
 | `sh.entity.overlay_anim_start(trigger)` | Starts the reaction clip of the current map's row whose trigger is `trigger` on both halves of Harry's model and remembers the row as his weapon clip, once per state (nothing while a reaction is under way). |
 | `sh.entity.overlay_row(i) -> status, trigger, time, last` | Row i of the current map's table of Harry's reaction clips: its clip status, trigger id, start keyframe and last keyframe; zeros when there is no such row. |
 | `sh.entity.param(slot, name[, fallback_q12]) -> value` | A parameter of the character's data ("params") as Q12. |
+| `sh.entity.partner_strike(slot) -> x, z or nil` | Where (Q12 x, z) the multiplayer partner stood whose hit the monster in slot took last in this game; nil when its last hit was this game's player's (and always in a game alone). A weak point that depends on the side a hit comes from (Split Head's open mouth) is judged from that place, with c.attack_received for his weapon, so every game counts the partner's hit the same. |
 | `sh.entity.path_blocked(slot, distance, heading) -> blocked` | 1 when level geometry lies within `distance` ahead of the character along `heading` at its own height, else 0 (characters are ignored; see sh.entity.path_hit). |
 | `sh.entity.path_hit(slot, distance, heading) -> blocked` | 1 when anything, level geometry or another character, lies within `distance` ahead of the character along `heading` at its own height, else 0. |
 | `sh.entity.pin_point(x, z, angle) -> x, z` | Where an attacker that pins Harry down at (x, z) facing angle ends up, with Harry's own collision taken into account by the map's player code; maps without it return the point unchanged. Used by the Romper behaviour. |

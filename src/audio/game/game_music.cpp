@@ -19,6 +19,7 @@
 
 #include "audio/game/game_sound_driver.h"
 #include "engine/audio/music_change.h"
+#include "engine/coop/coop_link.h"
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/game_state_ui.h"
 #include "engine/game_state/session_audio.h"
@@ -104,7 +105,12 @@ gf::MusicFrame make_frame(std::int32_t flags, std::int32_t fade_speed, const std
     f.fade_speed = fade_speed;
     f.limits = limits;
     f.delta = gs::delta_time_raw();
-    f.player_dead_or_game_over = gs::chara_health(0) <= 0 || gs::sys_state() == gs::SysState::GameOver;
+    // A multiplayer player who is out and watches a partner hears the game's music as that partner does (the
+    // story's scenes and the staff roll wait for theirs); his own game over fades it as alone.
+    const auto watching = sh::coop::link().player_hidden;
+    const bool out_watching = watching != nullptr && watching();
+    f.player_dead_or_game_over =
+        (gs::chara_health(0) <= 0 && !out_watching) || gs::sys_state() == gs::SysState::GameOver;
     f.radio_noise = sa::radio_noise() && gs::radio_on();
     return f;
 }
