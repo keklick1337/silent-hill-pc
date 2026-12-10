@@ -170,7 +170,7 @@ The game writes it (the mods screen, the console); it can be edited by hand and 
 
 ### The mods screen and the console
 
-*Options > Mods* lists the mods in load order with state (active, disabled, error and why), version, authors, description, the counts of replaced, added and overridden files and the marks GAMEPLAY CHANGE and "runs scripts". The same page enables, disables and moves a mod. Every change is written to `load_order.json` at once and **takes effect after a restart**; when leaving the page after such a change the game offers to restart itself. The exception is a mod with `"requires_restart": false`, which is applied at once.
+*Options > Mods* is a table of the mods in load order: the number, the name, the version, the authors and the state (active, disabled, error). The arrows at the right end of a row (or Left and Right) move a mod up and down the load order; the buttons at the bottom import, enable or disable the selected mod and open its details (why it fails, the description, the counts of replaced, added and overridden files and the marks GAMEPLAY CHANGE and "runs scripts"). Every change is written to `load_order.json` at once and **takes effect after a restart**; when leaving the page after such a change the game offers to restart itself. The exception is a mod with `"requires_restart": false`, which is applied at once.
 
 Mods can be changed only in the *Options* opened from the title screen.
 

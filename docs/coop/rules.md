@@ -10,12 +10,13 @@ What a shared game does differently is data, not code: `gamedata/config/coop.jso
 | `characters` | whom a player can be: `id`, `chara` (a folder of `chara/` whose `as_player` model and portrait he wears; Harry's controls, animations and sounds stay), `label` (a text key), `unique` (two players may not both pick it) |
 | `host_character`, `joiner_character` | what the host and a new joiner start as |
 | `starting_kit` | `{item, count}` every player holds when the story starts |
-| `base_story_map` | where the base story starts (`map0_s01`, the cafe, as after the alley) |
+| `new_game` | where a shared game of the base story starts: `map` and `point` (`map2_s00` point 1, the cafe door where Harry stands when he leaves the cafe), `flags` set before the map loads (the alley and the cafe done), `paper_maps` the pages every player holds (`OldTown`, the map Harry takes in the cafe), `spacing_m` between the players placed beside the host at free places (ground at the same height, no wall between) |
 | `roles_by_group`, `default_role` | what an item of each `group` of `items/<Name>.json` is in a shared game (section 2) |
 | `hand_over_radius_m` | how near a partner must be for Give |
-| `player_radius_m` | the radius players collide with |
+| `player_radius_m` | how wide a player is to the others: nobody walks into a partner; two who stand inside each other (placed or pushed so) can step apart but not closer |
+| `friendly_fire_percent` | with friendly fire on, the share in percent of an attack's power (as an enemy takes it) that a partner loses; 10 by default |
 | `events.by_shape`, `events.by_handler` | how a map event plays (section 3), by the shape of its handler (`cutscene`, `item`, `script`) or by its name |
-| `events.map_door` | a map change: `{"play": "door", "radius_m": 5.0}` |
+| `events.map_door` | a map change: `{"play": "local"}` in the base data (each player goes through doors on his own; `door` with `radius_m` would make everyone gather first) |
 | `events.hide_partners_in_scenes` | partners are not drawn in a gathered scene (the scene is the host's player alone, as in the original) |
 | `events.wait_message` | the text key shown while a door waits for partners |
 | `revive` | `question` (the text key a save point asks when a partner is dead) and `distance_m` (how far from the reviver the revived player appears) |
@@ -29,6 +30,8 @@ What a shared game does differently is data, not code: `gamedata/config/coop.jso
 | `weapon` | each player takes his own | kept | no |
 | `story` | once | goes to the nearest living player in the room, else the host | yes |
 | `tool` | each player has his own | kept | no |
+
+**Give.** In a session the inventory adds a Give row under the item's commands while a partner stands within `hand_over_radius_m` and the item's role allows it. Choosing it (keys, pad, mouse or a tap) opens the Give window over the inventory, a box in the middle of the screen (`multiplayer.give` of `gamedata/menus/multiplayer.lua`): the partner, picked from the names of those within reach (the nearest first), and for a consumable the count, up to what the player carries; Give hands it over, Cancel goes back. The world goes on while it is open.
 
 An item's own key `"coop": "<role>"` in `items/<Name>.json` wins over its group. The base data maps `ammo` and `health` to consumable, `guns` and `melee` to weapon, `keys` and `puzzle` to story, `portable` (the flashlight, the radio) to tool; anything else is story.
 
@@ -51,12 +54,20 @@ An item's own key `"coop": "<role>"` in `items/<Name>.json` wins over its group.
 }
 ```
 
-Lookup order: the map's file (event id, then handler name), then `by_handler`, then `by_shape`, then `map_door` for an event that loads another map, else `local`.
+Lookup order: the map's file (event id, then handler name), then `by_handler`, then `by_shape`, then `map_door` for an event that loads another map, else `local`. Then the game's Lua has the last word: the event `coop.event` ([../modding/events.md](../modding/events.md)) carries the map, the handler, the kind (`door`, `scene`, `event`) and how it plays, and a handler may change `play` and `radius` or cancel it (it does not start this frame; the trigger asks again).
 
-## 4. Arrows on the map, joining late, the host's save
+**The story's gates.** Players go through doors, change maps and stand at save points on their own and spread out over different puzzles; scenes are watched by the players on the same map. The moments the story needs everyone are gated in the base game's Lua, `gamedata/scripts/game.lua`: a table of map and handler names with a radius, and a `coop.event` handler that cancels the moment while `sh.coop.gather(radius)` is false (it tells the player now and then that the others are awaited). The base data gates the starts of the Twinfeeler's fight (`map4_s03`), of Cybil's (`map6_s04`) and of the last one (`map7_s03`). A mod adds its own the same way. A game alone never sends the event.
+
+## 4. Arrows on the map, joining late, the host's save, shared play
+
+- **Flags and the paper map.** Story and event flags, the marks drawn on the paper map (flags too) and the pages of the paper map any player found are every player's ([architecture.md](architecture.md), section 4).
+- **Shots, swings, steps.** Every player sees and hears the others: a partner's gunshot, swing and footsteps sound where his body is, his gun flashes in his hand, and his bullets mark the walls (`Effects`, [protocol.md](protocol.md)).
+- **Friendly fire** is the host's choice, off by default (`sh.coop.set_friendly_fire`). Aiming never takes a partner for a target; with it on, a shot or swing that passes through a partner hurts him by `friendly_fire_percent` of the power an enemy would take (10 by default: a handgun shot takes 10 of 100 health), at most once in 0.3 s.
+- **Pickups.** While a player's question for an item taken once (a drink, ammunition, a key) is open, the others see the item where it lay as a flickering ghost; the player himself sees the item turn as in a game alone, over the running world. A weapon or tool lying on a map is each player's own, also when a script hands it over (the steel pipe): a world object named as the item keeps its `flags_clear` flags for each player.
+- **A player who comes back.** The host keeps what a joiner had when his link dropped (his inventory with the rounds in each gun, his health), by his game's id (`coop_player_id`), else by his name; when he joins the same game again he gets it back beside the host.
 
 - Every player's arrow is on the paper map and on Harry's drawn map. Harry's is the game's own; another character's is the same arrow with its hue turned by `map_hue` (0 to 359 degrees) of his entry in `characters`. His name above his head takes the same colour.
-- `late_join` says what a player who joins a game in progress gets: `weapons` (copies of the host's weapons, a gun with one full magazine and no spare ammunition), `tools` (copies of the host's tools: flashlight, radio and the like), and `distance_m`, how far beside the host he appears. Consumables are never copied; story items stay with whoever holds them. He takes the host's map and flags.
+- `late_join` says what a player who joins a game in progress gets: `weapons` (copies of the host's weapons, a gun with one full magazine and no spare ammunition), `tools` (copies of the host's tools: flashlight, radio and the like), and `distance_m`, how far beside the host he appears. Consumables are never copied; story items stay with whoever holds them. He takes the host's map and flags: the flags come with his `Start` and are set before his map loads, so its one-time scenes count as seen and nothing plays again for the others; until his game has the host's flags it starts no event. The host picks a free place beside himself for him.
 - The host's save keeps every other player by name: his character, health and inventory (`partners` in the save's JSON, written only in a shared game). When the host loads that save in a session, each player of that name gets his inventory back, and so does one who joins later under that name. A session can also begin from one of the host's saves (the lobby's *Begin from*, `coop_start_save`): every joiner starts in that world beside the host, with his health and inventory from the save when it has his name, else with full health and the starting kit.
 - A dead player watches a living one: the camera follows him, left/right (or a click, or a tap) switches to another, and a line says whom he watches and that a save point can bring him back.
 

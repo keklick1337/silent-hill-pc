@@ -4415,7 +4415,7 @@
     },
     "sh.coop.status": {
       "signature": "sh.coop.status() -> table",
-      "description": "The session: state (off, connecting, lobby, mods, playing, failed), host, code, address, path, error, ping_ms, difficulty, story, max_players, public, cheats, relay, master, sent, received, players (index, name, character, ready, local, alive, ping_ms, map), and for a joiner whose mods differ from the host's (state mods) mods (the host's in load order: id, version, bytes, have), mods_stage (\"\" until the list came, offer, download, restart, manual), mods_bytes and mods_received; session_mods is true when this start runs a session's mods from multiplayer/."
+      "description": "The session: state (off, connecting, lobby, mods, playing, failed), host, code, address, path, error, ping_ms, difficulty, story, max_players, public, cheats, relay, master, sent, received, players (index, name, character, ready, local, alive, ping_ms, map, path: how this game reaches him), closed (the host's room takes no new players), banned (the names of the players the host banned), skip_mode (\"host\" or \"anyone\": who skips a scene every player watches), friendly_fire, and for a joiner whose mods differ from the host's (state mods) mods (the host's in load order: id, version, bytes, have, received: the bytes downloaded so far), mods_stage (\"\" until the list came, offer, download, restart, manual), mods_bytes and mods_received; session_mods is true when this start runs a session's mods from multiplayer/."
     },
     "sh.coop.active": {
       "signature": "sh.coop.active() -> bool",
@@ -4552,6 +4552,70 @@
     "sh.coop.set_lobby_closed": {
       "signature": "sh.coop.set_lobby_closed(closed) -> ok, why",
       "description": "The host closes (true) or opens (false) the running game to new players: a closed one is off the lists and refuses joiners."
+    },
+    "sh.coop.rename_room": {
+      "signature": "sh.coop.rename_room(name) -> ok, why",
+      "description": "The host gives the room a new name (at most 32 characters): in the players' lobby, on the local network and in the master server's list. Config coop_room_name keeps it for the next Create."
+    },
+    "sh.coop.kick": {
+      "signature": "sh.coop.kick(index[, ban]) -> ok, why",
+      "description": "The host sends player index away. With ban he cannot come back while the room lasts: his game's id (coop_player_id) and, when he joined directly or on the local network, his address are refused (docs/coop/security.md)."
+    },
+    "sh.coop.unban": {
+      "signature": "sh.coop.unban(name) -> ok, why",
+      "description": "The host lets a banned player (by the name in status().banned) join again."
+    },
+    "sh.coop.clear_error": {
+      "signature": "sh.coop.clear_error()",
+      "description": "Forgets why the last session ended or failed (status().error), so the room browser shows it only once."
+    },
+    "sh.coop.give_offer": {
+      "signature": "sh.coop.give_offer() -> {table}",
+      "description": "The Give window over the inventory: item (\"\" while none is open), label (the text key of its name), max (how many may go at once) and players (index, name, character: the partners near enough, the nearest first)."
+    },
+    "sh.coop.give_to": {
+      "signature": "sh.coop.give_to(index, count) -> true | nil, error",
+      "description": "Hands count of the Give window's item to player index, a partner near enough."
+    },
+    "sh.coop.close_give": {
+      "signature": "sh.coop.close_give()",
+      "description": "Closes the Give window (after its hand-over)."
+    },
+    "sh.coop.playing": {
+      "signature": "sh.coop.playing() -> bool",
+      "description": "Whether a shared game is being played (false alone, in a lobby and on the title): what a game script asks before it does anything only a shared game needs."
+    },
+    "sh.coop.local_player": {
+      "signature": "sh.coop.local_player() -> integer",
+      "description": "This game's player in a shared game: 0 the host, 1.. the joiners (0 when no shared game is played)."
+    },
+    "sh.coop.scene_shared": {
+      "signature": "sh.coop.scene_shared() -> bool",
+      "description": "Whether the running event is a scene every player of the shared game watches (a gathered event): its skip is the host's, for everyone (with skip_mode \"anyone\" any player's skip asks the host to skip it for everyone); sh.input_action(\"skip\") is true for a joiner once the skip came and his script reached the step it was skipped at, and his open text boxes of the scene close."
+    },
+    "sh.coop.skip_scene": {
+      "signature": "sh.coop.skip_scene() -> ok, why",
+      "description": "Skips the scene every player watches, as the skip button does: the host's skip goes to every partner's game; a joiner's asks the host to skip it for everyone when the room lets anyone skip (refused otherwise). Refused outside such a scene."
+    },
+    "sh.coop.set_event_play": {
+      "signature": "sh.coop.set_event_play(name[, play]) -> ok, why",
+      "description": "How a script's own event plays in the running shared game, by its handler's name or a mod event's \"<mod id>:<name>\": \"local\" (only the player who starts it, as a pickup), \"gather\" (every player is put into it, a scene), \"door\" (everyone must stand near first). Without play the data's rule (coop.json, maps/<map>/coop.json) applies again. Lasts until the session ends."
+    },
+    "sh.coop.set_skip_mode": {
+      "signature": "sh.coop.set_skip_mode(mode) -> ok, why",
+      "description": "The host's choice (lobby or Lobby Settings) of who skips a scene every player watches: \"host\" (only the host, for everyone; the default) or \"anyone\" (any player's skip ends it for everyone). Text scenes, movies and scripted scenes alike. status().skip_mode says the room's choice."
+    },
+    "sh.coop.set_friendly_fire": {
+      "signature": "sh.coop.set_friendly_fire(on) -> ok, why",
+      "description": "The host's friendly fire (off by default): on, a stray shot or a swing that passes through a partner hurts him; aiming never takes a partner for a target either way. status().friendly_fire says the room's choice."
+    },
+    "sh.coop.all_players_near": {
+      "signature": "sh.coop.all_players_near(radius) -> bool",
+      "description": "Whether every living player of the shared game stands on this map within radius metres of this player (true alone and outside a shared game): the story's gates ask it before a moment that needs everyone."
+    },
+    "sh.coop.gather": {
+      "signature": "sh.coop.gather(radius[, message]) -> bool",
+      "description": "As all_players_near, and when not every player is near, tells this player now and then that the others are awaited (message, a text key; by default coop.json's events.wait_message). The base game's story gates (scripts/game.lua, the event coop.event) cancel the moment while it is false."
     },
     "sh.coop.characters": {
       "signature": "sh.coop.characters() -> {table}",

@@ -6,7 +6,7 @@ Available to the menu scripts (`gamedata/menus/`) and the game scripts. The lobb
 
 | Function | What |
 | --- | --- |
-| `sh.coop.status()` | the session: `state` (`off`, `connecting`, `lobby`, `mods`, `playing`, `failed`), `host`, `code`, `address`, `path` (`direct 192.168.1.5`, `relay <address>`), `error` (a text key, then `|` and a detail), `ping_ms`, `difficulty`, `story`, `max_players`, `public`, `cheats`, `relay`, `master` (a master server is configured), `room_name`, `locked` (the room has a password), `save` (the host's picked save, or empty), `sent`, `received`, `players` (`index`, `name`, `character`, `ready`, `local`, `alive`, `ping_ms`, `map`); for a joiner whose mods differ (`mods`) `mods` (the host's in load order: `id`, `version`, `bytes`, `have`), `mods_stage` (`""` until the list came, `offer`, `download`, `restart`, `manual`), `mods_bytes`, `mods_received`; `session_mods`: this start runs a session's mods from `multiplayer/` |
+| `sh.coop.status()` | the session: `state` (`off`, `connecting`, `lobby`, `mods`, `playing`, `failed`), `host`, `code`, `address`, `path` (`direct 192.168.1.5`, `relay <address>`), `error` (a text key, then `|` and a detail), `ping_ms`, `difficulty`, `story`, `max_players`, `public`, `cheats`, `relay`, `master` (a master server is configured), `room_name`, `locked` (the room has a password), `save` (the host's picked save, or empty), `sent`, `received`, `players` (`index`, `name`, `character`, `ready`, `local`, `alive`, `ping_ms`, `map`, `path`: how this game reaches him, `direct`, `relay <address>` or `via host`), `closed` (the host's room takes no new players), `banned` (the names of the players the host banned), `skip_mode` (`host` or `anyone`: who skips a scene every player watches), `friendly_fire`; for a joiner whose mods differ (`mods`) `mods` (the host's in load order: `id`, `version`, `bytes`, `have`, `received`: the bytes of it downloaded so far), `mods_stage` (`""` until the list came, `offer`, `download`, `restart`, `manual`), `mods_bytes`, `mods_received`; `session_mods`: this start runs a session's mods from `multiplayer/` |
 | `sh.coop.active()` | a session is open |
 | `sh.coop.host([listed])` | host from the title with the defaults; `listed` puts the lobby in the master's list |
 | `sh.coop.host_room{name, public, password, max_players, relay, story, difficulty, save}` | host as *Create* does: the room's name (32 characters), public (listed, an optional password of 1–64 bytes) or private (an invitation code), 2–16 players (up to `coop.json`'s `max_players`), the relay to prefer (`"auto"` the lowest ping, or a relay's id; every session gets the TURN of two relays whatever is chosen, `""` is taken as `"auto"`), and `save`, a save's number to begin from |
@@ -16,7 +16,8 @@ Available to the menu scripts (`gamedata/menus/`) and the game scripts. The lobb
 | `sh.coop.relays()`, `sh.coop.measure_relays()` | the master's relays (`id`, `name`, `region`, `load`, `ping_ms`: the STUN round trip this game measured, -1 before, `measuring`) and a new measurement |
 | `sh.coop.pick_save()`, `sh.coop.picked_save()`, `sh.coop.clear_picked_save()` | open the game's own load screen to pick the save a room begins from (the menu comes back to `multiplayer.create`), the number picked (`""` none) |
 | `sh.coop.nickname()` | the name the others see now (the setting, else the character's name) |
-| `sh.coop.setting(key)`, `sh.coop.set_setting(key, value)` | the settings of Multiplayer > Settings: `nickname`, `master_url`, `relay_only`, `port` (and, read-only, `default_master_url`: the build's master server); a value is checked and cleaned, then saved to `config.cfg` |
+| `sh.coop.setting(key)`, `sh.coop.set_setting(key, value)` | the settings of Multiplayer > Settings: `nickname`, `master_url`, `relay_only`, `port` (and, read-only, `default_master_url`: the build's master server, and `room_name`: the name the host last gave a room, which *Create* offers); a value is checked and cleaned, then saved to `config.cfg` |
+| `sh.coop.clear_error()` | forgets why the last session ended or failed (`status().error`): the browser clears it when it opens and on Refresh, so only the action of this visit that failed shows in red |
 | `sh.coop.leave()` | leave (a host ends the session) |
 | `sh.coop.download_mods()` | state `mods`, stage `offer`: fetch the host's mods into `multiplayer/`, restart with exactly them and join again ([architecture.md](architecture.md), section 5.1) |
 | `sh.coop.ready(on)`, `sh.coop.character(id)` | the lobby: ready, the character |
@@ -27,9 +28,16 @@ Available to the menu scripts (`gamedata/menus/`) and the game scripts. The lobb
 | `sh.coop.relay([choice])`, `sh.coop.regions()` | the relay of the next session: `""` none, `"auto"`, or a region id; the regions the master offers (`id`, `name`, `online`) |
 | `sh.coop.stories()` | the stories of the active mods (`id`, `title`) |
 | `sh.coop.give(item[, count])`, `sh.coop.can_give(item)` | hand an item to the nearest partner within `hand_over_radius_m` |
+| `sh.coop.give_offer()`, `sh.coop.give_to(index, count)`, `sh.coop.close_give()` | the inventory's Give window (`multiplayer.give`, hosted over the inventory by `src/features/coop/coop_give.cpp`): `item` (`""` while none is open), `label`, `max` (how many may go at once), `players` (`index`, `name`, `character`: the partners within reach, the nearest first); the hand-over to one of them; the window's end |
+| `sh.coop.playing()`, `sh.coop.local_player()` | a shared game is being played (not alone, not in a lobby); this game's player in it (0 the host, 1.. the joiners) |
+| `sh.coop.scene_shared()`, `sh.coop.skip_scene()` | the running event is a scene every player watches; skip it for everyone, as the skip button does: the host's skip goes to all, a joiner's asks the host when the room lets anyone skip (else it does nothing). A joiner's `sh.input_action("skip")` is true once the skip came and his script reached the step it was skipped at; his open text boxes of the scene close. Movies follow the same skip |
+| `sh.coop.set_skip_mode(mode)`, `sh.coop.set_friendly_fire(on)` | the host's lobby choices (also during the game): `host` (only the host skips scenes, for everyone; the default) or `anyone` (any player's skip ends a scene for everyone); friendly fire, off by default (a stray shot or swing that passes through a partner hurts him; aiming never takes a partner for a target) |
+| `sh.coop.all_players_near(radius)`, `sh.coop.gather(radius[, message])` | the story's gates ([rules.md](rules.md), section 3): whether every living player stands on this map within `radius` metres of this player (true alone); `gather` also tells this player now and then that the others are awaited (`message`, a text key; by default `events.wait_message`) |
+| `sh.coop.set_event_play(name[, play])` | how a script's own event plays in this session, by handler name or `"<mod id>:<name>"`: `local`, `gather` or `door`; without `play` the data's rule applies again |
 | `sh.coop.clipboard()`, `sh.coop.copy(text)` | the system clipboard (the code and address are shared through it) |
 | `sh.coop.voices()`, `sh.coop.set_voice(name, volume, muted)` | in a game of a session: every other player's voice here (`index`, `name`, `character`, `volume` in percent 0–200, `muted`, `talking`), kept by his name in `coop_voices.txt`; its change |
-| `sh.coop.lobby_closed()`, `sh.coop.set_lobby_closed(closed)` | the host's running game closed to new players (off the lists, joiners refused), and its change |
+| `sh.coop.lobby_closed()`, `sh.coop.set_lobby_closed(closed)` | the host's room closed to new players (off the lists, joiners refused), in the lobby or during the game, and its change |
+| `sh.coop.rename_room(name)`, `sh.coop.kick(index[, ban])`, `sh.coop.unban(name)` | the host's Lobby Settings: a new name for the room (in the master's list, on the LAN and in the joiners' lobby; kept as `coop_room_name`), a player sent away, and with `ban` kept out while the room lasts ([security.md](security.md), section 3); `unban` lets a banned player (by his name in `status().banned`) come back |
 
 In a build without multiplayer every call that acts answers `nil, "this build has no multiplayer"` and `status().state` is `off`.
 
@@ -43,7 +51,7 @@ In a build without multiplayer every call that acts answers `nil, "this build ha
 | `coop_download` | fetch the host's mods it offered on joining, then restart with them and join again |
 | `coop_status` | players, pings, the path to each player (`direct`, `relay <address>:<port>`, or `via host` for a joiner's partner without a mesh link), traffic, checksum counters; on the host the states relayed and those the mesh spared |
 | `coop_ready [0\|1]`, `coop_character <id>` | the lobby |
-| `coop_difficulty <easy\|normal\|hard>`, `coop_story [id]`, `coop_cheats <0\|1>` | the host's choices |
+| `coop_difficulty <easy\|normal\|hard>`, `coop_story [id]`, `coop_cheats <0\|1>`, `coop_skip <host\|anyone>`, `coop_friendly_fire <0\|1>` | the host's choices |
 | `coop_start [map]` | start; another first map only with `coop_cheats 1` (tests) |
 | `coop_start_save [slot]` | without a slot, list the saves a session can begin from; with one (`q1`, or a save's number), start from it |
 | `coop_search` | look for games |
@@ -54,9 +62,13 @@ In a build without multiplayer every call that acts answers `nil, "this build ha
 | `coop_join_address <address> [password]` | join a host by its address, without an invitation code |
 | `coop_relays [1]` | the master's relays and their pings; `1` measures again |
 | `coop_give <item> [count]` | hand an item over |
+| `coop_give_window <item>` | with the inventory open, select the item and open its Give window (scripted tests) |
+| `coop_nickname [name]` | set `coop_player_name`; in a lobby the new name shows at once for everyone (`Rename`, [protocol.md](protocol.md)) |
 | `coop_say <text>` | send a line to the chat |
 | `coop_voice_test [seconds]` | send a tone in place of the microphone (default 3 s); the others hear it and `coop_status` counts it on both sides |
 | `coop_voice_volume <name> <0-200> [muted]` | a partner's voice here, kept by his name in `coop_voices.txt` beside the game |
+| `coop_kick <player>`, `coop_ban <player>`, `coop_unban <name>` | the host sends a player (by his index in `coop_status`) away; `coop_ban` keeps him out while the room lasts; `coop_unban` lets him back |
+| `coop_rename <name>` | the host gives the room a new name |
 | `coop_lobby <0\|1>` | the host closes (0) or opens (1) the lobby to new players |
 | `coop_pause` | open the session's pause menu, as the pause button does |
 
@@ -70,6 +82,8 @@ While a session runs, the console's cheats, the debug menu and the editor work o
 | `coop_player_name` | empty (the character's name) | the nickname the others see (Multiplayer > Settings, 20 characters); equal names get numbers: `Harry 1`, `Harry 2` |
 | `coop_master_url` | empty | the master server (`https://master.example.org`); empty means the build's default (`SH_COOP_MASTER_URL`, the project's `https://shpcmasterserver.trustcrypt.com`), `off` means none: no public games and no joining by code alone |
 | `coop_stun_server` | empty | the STUN server (`host:port`) of a session whose master names none (a master's relays all answer STUN and are used first) or that has no master; empty is `stun.cloudflare.com:3478`, `off` none |
+| `coop_room_name` | empty | the name the host last gave a room; *Create* offers it again |
+| `coop_player_id` | empty (made at the first session) | this game's random id in sessions (32 hex digits); a host's ban holds on to it |
 | `coop_port` | 37017 | the TCP port a host listens on for direct and LAN joins; LAN announcements use UDP 37018 |
 | `coop_relay_only` | 0 | 1 sends everything through a TURN relay, never directly (hides the players' addresses from each other) |
 | `coop_debug_delay_ms`, `coop_debug_jitter_ms`, `coop_debug_loss_percent` | 0 | test only: delay, jitter and loss added to everything this game sends |
@@ -85,6 +99,8 @@ Two environment variables exist for tests of the relays on one machine and are r
 
 Nothing of them runs outside a game of a session: no microphone, no sound of their own, no keys taken. The voice is Opus at 16 kHz mono, 20 ms frames at about 20 kbit/s, on the unreliable channel; each partner has a jitter buffer of 60 ms and losses are concealed by the decoder. The decoded voice is mixed into the game's sound after its own mix, at the volume set for that partner. While the microphone sends, a speaker shows at the lower right; a partner who is heard gets a speaker beside his name marker. On a phone, `coop_voice` other than `off` asks for the microphone once; without a microphone or the permission the voice stays off with one log line. Touch screens get a chat button and, in push to talk, a talk button.
 
-The chat key opens a line at the lower left (on a phone the system keyboard); the game gets no keys while it is open. Lines show for nine seconds with the sender's name in his character's colour, and the last ones show again while typing.
+The chat key opens a line at the lower left (on a phone the system keyboard); the game gets no keys while it is open. Lines show for nine seconds with the sender's name in his character's colour, and the last ones show again while typing. The line edits as a text field: Left/Right, Home/End, Backspace/Delete, Ctrl with an arrow or Backspace/Delete by words, Shift to select, Ctrl+A/C/X/V; held keys repeat. A touch screen's line has a Paste button.
+
+A joiner sees his own ping at the lower left; the list of partners at the upper left gives each one's ping and a speaker beside a partner who is heard. The session's messages (joined, left, errors) are the game's toasts. In the inventory's Give window the count has ◀◀ ◀ ▶ ▶▶ (−10, −1, +1, +10) to click or tap; L1/R1 step by 10, and a held left or right repeats faster the longer it is held. The inventory shows what was given or received at once. The debug commands `pointer <x|off> [y] [up|down]` (the pointer at fractions of the window) and `keypress <key> [ctrl] [shift]` or `keypress text <text>` drive them in scripted tests.
 
 The pause button opens the session's own menu over the running game: the menu `multiplayer.pause` of `gamedata/menus/multiplayer.lua`, in the look of the single player's pause menu (`src/features/coop/coop_pause.cpp` only hosts it over the game, so the world is never paused). Its rows: Continue, Controls (the controls reference), the host's Lobby Settings (Close / Open the game to new players, a small dialog), Options and Leave the game (asked again). Options opens the game's Options screen as the inventory's Option does, the world going on under it, and the menu comes back when it closes; while a game is played its *Voice Chat* page holds each other player's voice volume (0–200 %) and mute, and the microphone's mode (`coop_voice`). Keyboard, controller, mouse and touch all work.

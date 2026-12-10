@@ -42,6 +42,7 @@ The same holds for every other link of a session ([protocol.md](protocol.md), se
 - **A malicious host.** The host is the authority of the shared world; joining someone means trusting him with that game.
 - **Denial of service.** Rate limits slow abuse of the master; they do not stop a flood.
 - **Who someone is.** Player names are whatever a player typed.
+- **Bans that cannot be evaded.** The host's Lobby Settings kick a player (he may join again) or ban him for as long as the room lasts. A ban holds on to what can be bound without accounts: the player's `coop_player_id` (a random id his game makes once and sends in `Hello`, covered by the handshake's MAC, so nobody can send another player's id without the code, but the banned player can make a new one by clearing the key) and, when he joined directly or on the LAN, his IP address (without the port; everyone behind the same NAT is banned with him). Through the master the host does not see the joiner's address, so there the id alone holds. A ban refuses the `Hello` (`Refuse` `Banned`) before the mods are compared, so a banned player cannot fetch the host's mods either. It ends with the room; nothing of it is stored.
 
 ## 4. Mods from the host
 

@@ -244,6 +244,17 @@ end
 
 local function browser_rows(st, rows, source)
     local b = sh.coop.browser()
+    -- A start with a session's mods says so above the search and the table, never among the rooms.
+    if st.session_mods then
+        rows[#rows + 1] = note("ui.coop.session_mods")
+        rows[#rows + 1] = {
+            kind = "action", id = "restart_own", label = "ui.coop.restart_own", help = "ui.coop.restart_own.help",
+            activate = function()
+                message = answer_of(sh.mods.restart())
+                rebuild()
+            end,
+        }
+    end
     rows[#rows + 1] = {
         kind = "text", id = "filter", label = "ui.coop.browser.filter", help = "ui.coop.browser.search.help",
         placeholder = "ui.coop.browser.search.placeholder", max_length = MAX_NAME,
@@ -266,16 +277,6 @@ local function browser_rows(st, rows, source)
         rows[#rows + 1] = note(key, { error = detail }, { id = "error", value_tone = "warning" })
     end
     message_rows(rows, message)
-    if st.session_mods then
-        rows[#rows + 1] = note("ui.coop.session_mods")
-        rows[#rows + 1] = {
-            kind = "action", id = "restart_own", label = "ui.coop.restart_own", help = "ui.coop.restart_own.help",
-            activate = function()
-                message = answer_of(sh.mods.restart())
-                rebuild()
-            end,
-        }
-    end
     local listed = b.source == source
     if source == "internet" and listed and b.state == "failed" then
         rows[#rows + 1] = note("ui.coop.browser.unreachable", { error = b.error },
@@ -338,6 +339,8 @@ local function browser_buttons(source)
             id = "refresh", label = "ui.coop.browser.refresh", help = "ui.coop.browser.refresh.help",
             activate = function()
                 message = nil
+                -- Why an old session ended is not news on a new list.
+                sh.coop.clear_error()
                 sh.coop.browse(source, browse.query)
                 sh.coop.measure_relays()
                 rebuild()
@@ -545,6 +548,13 @@ local function create_now(listed)
 end
 
 define_create = function()
+    -- The name the host gave his last room is offered again, also when he renamed it in the lobby since, unless
+    -- something else was typed here.
+    local remembered = sh.coop.setting("room_name")
+    if remembered ~= create.remembered then
+        if create.name == "" or create.name == create.remembered then create.name = remembered end
+        create.remembered = remembered
+    end
     local master = has_master()
     -- Without a master server a room can only be private; the choice is kept for when one is set.
     local listed = master and create.public
@@ -748,24 +758,6 @@ end
 
 local define_voices
 
-local function define_lobby()
-    local closed = sh.coop.lobby_closed()
-    sh.menu.define{
-        id = PAUSE .. ".lobby", title = "ui.coop.pause.lobby_settings", dialog = true, buttons = { BACK },
-        rows = {
-            {
-                kind = "action", id = "lobby", help = "ui.coop.pause.lobby.help",
-                label = closed and "ui.coop.pause.open_lobby" or "ui.coop.pause.close_lobby",
-                activate = function()
-                    sh.coop.set_lobby_closed(not sh.coop.lobby_closed())
-                    define_lobby()
-                end,
-            },
-            note(closed and "ui.coop.pause.lobby_closed" or "ui.coop.pause.lobby_open", nil, { id = "lobby_state" }),
-        },
-    }
-end
-
 define_pause = function()
     pause_shown = pause_key()
     local rows = {
@@ -774,9 +766,8 @@ define_pause = function()
         { id = "controls", label = "ui.pause.controls", native = "coop.pause.controls", mobile = false },
     }
     if sh.coop.status().host then
-        define_lobby()
         rows[#rows + 1] = {
-            kind = "submenu", id = "lobby", label = "ui.coop.pause.lobby_settings", submenu = PAUSE .. ".lobby",
+            kind = "submenu", id = "lobby", label = "ui.coop.pause.lobby_settings", submenu = ID .. ".lobby_settings",
         }
     end
     rows[#rows + 1] = { id = "option", label = "ui.pause.option", native = "coop.pause.option" }
@@ -855,8 +846,6 @@ local function leave_session()
     rebuild()
 end
 
-local LEAVE = { id = "leave", label = "ui.coop.leave", help = "ui.coop.leave.help", activate = leave_session }
-
 local function own_ready()
     for _, p in ipairs(sh.coop.status().players) do
         if p["local"] then return p.ready end
@@ -864,60 +853,160 @@ local function own_ready()
     return false
 end
 
--- A joiner whose mods differ from the host's: the host's list, the offer to download it, the progress.
+-- A joiner whose mods differ from the host's: a table of the host's mods (and of his own that this session leaves
+-- off), a short line, a bar for each mod while it downloads; the action is a button of the bar.
+local MOD_WIDTHS = { 52, 56, 76 }
+
+local function mod_status(st, m)
+    if st.mods_stage == "download" and not m.have and m.received < m.bytes then
+        return "@accent:" .. (m.received * 100 // math.max(1, m.bytes)) .. "%"
+    end
+    if m.have or (m.bytes > 0 and m.received >= m.bytes) then return "ui.coop.mods.status.have" end
+    return "@accent:ui.coop.mods.status.get"
+end
+
+-- The player's own running mods that the host does not play with: off for this session.
+local function own_mods_off(st)
+    local hosts = {}
+    for _, m in ipairs(st.mods) do
+        hosts[m.id] = true
+    end
+    local off = {}
+    for _, m in ipairs(sh.mods.list()) do
+        if m.running and not hosts[m.id] then off[#off + 1] = m end
+    end
+    return off
+end
+
 local function mods_rows(st, rows)
-    rows[#rows + 1] = { kind = "info", id = "state", label = "ui.coop.state.mods" }
     message_rows(rows, message)
     if st.mods_stage == "" then
         rows[#rows + 1] = note("ui.coop.mods.waiting")
-    elseif st.mods_stage == "offer" then
-        rows[#rows + 1] = note(#st.mods == 0 and "ui.coop.mods.none" or
-            (st.mods_bytes == 0 and "ui.coop.mods.have_all" or "ui.coop.mods.explain"))
-        for i, m in ipairs(st.mods) do
-            rows[#rows + 1] = note(m.have and "ui.coop.mods.row.have" or "ui.coop.mods.row.get",
-                { id = m.id, version = m.version, size = size_text(m.bytes) }, { id = "mod." .. i })
-        end
-        -- Nothing to download when the host has no mods, or every one of his is here already: only the restart.
-        local label, help = "ui.coop.mods.download", "ui.coop.mods.download.help"
-        if #st.mods == 0 then
-            label, help = "ui.coop.mods.restart_without", "ui.coop.mods.restart_without.help"
-        elseif st.mods_bytes == 0 then
-            label, help = "ui.coop.mods.restart_with", "ui.coop.mods.restart_with.help"
-        end
+        return
+    end
+    local off = own_mods_off(st)
+    -- What the table cannot say: the restart that comes. The download's progress is in each mod's row, what the
+    -- offer means in the help of its button.
+    if st.mods_stage == "restart" then
+        rows[#rows + 1] = note("ui.coop.mods.restart", nil, { id = "line" })
+    elseif st.mods_stage == "manual" then
+        rows[#rows + 1] = note("ui.coop.mods.manual", nil, { id = "line" })
+    end
+    rows[#rows + 1] = {
+        kind = "header", id = "columns", label = "ui.coop.mods.col.mod", cell_widths = MOD_WIDTHS,
+        cells = { "ui.coop.mods.col.version", "ui.coop.mods.col.size", "ui.coop.mods.col.status" },
+    }
+    for i, m in ipairs(st.mods) do
         rows[#rows + 1] = {
-            kind = "action", id = "download", label = label, help = help,
-            args = { size = size_text(st.mods_bytes) },
+            kind = "info", id = "mod." .. i, label = m.id, cut = "end", cell_widths = MOD_WIDTHS,
+            cells = { m.version ~= "" and m.version or "-", size_text(m.bytes), mod_status(st, m) },
+        }
+    end
+    for i, m in ipairs(off) do
+        rows[#rows + 1] = {
+            kind = "info", id = "own." .. i, label = m.name, cut = "end", cell_widths = MOD_WIDTHS,
+            cells = { m.version ~= "" and m.version or "-", "", "@dim:ui.coop.mods.status.off" },
+        }
+    end
+    if #st.mods == 0 and #off == 0 then
+        rows[#rows + 1] = note("ui.coop.room.no_mods", nil, { id = "no_mods" })
+    end
+end
+
+local function mods_buttons(st)
+    local buttons = {
+        {
+            id = "cancel", label = "ui.coop.nav.cancel", help = "ui.coop.mods.cancel.help",
+            activate = function() leave_session() end,
+        },
+    }
+    if st.mods_stage == "offer" then
+        -- Nothing to download when the host has no mods, or every one of his is here already: only the restart.
+        local label, help = "ui.coop.mods.download_button", "ui.coop.mods.download.help"
+        if #st.mods == 0 then
+            label, help = "ui.coop.mods.restart_button", "ui.coop.mods.restart_without.help"
+        elseif st.mods_bytes == 0 then
+            label, help = "ui.coop.mods.restart_button", "ui.coop.mods.restart_with.help"
+        end
+        buttons[#buttons + 1] = {
+            id = "download", label = label, help = help,
             activate = function()
+                -- He comes back from the restart ready: the download was his choice to play.
+                sh.coop.ready(true)
                 message = answer_of(sh.coop.download_mods())
                 rebuild()
             end,
         }
-    elseif st.mods_stage == "download" then
-        rows[#rows + 1] = note("ui.coop.mods.progress",
-            { done = size_text(st.mods_received), total = size_text(st.mods_bytes) })
-    elseif st.mods_stage == "restart" then
-        rows[#rows + 1] = note("ui.coop.mods.restart")
-    else
-        rows[#rows + 1] = note("ui.coop.mods.manual")
     end
-    if st.mods_stage == "offer" or st.mods_stage == "download" then
-        -- Kept through the restart: the lobby he comes back to has him ready or not, as said here.
-        rows[#rows + 1] = {
-            kind = "toggle", id = "ready", label = "ui.coop.ready", help = "ui.coop.mods.ready.help",
-            get = own_ready,
-            set = function(on)
-                message = answer_of(sh.coop.ready(on))
-                rebuild()
-            end,
+    return buttons
+end
+
+-- The table of players: the name, then character, ready, ping and how this game reaches him, from the right.
+local PLAYER_WIDTHS = { 60, 60, 44, -80 }
+
+local function character_label(id)
+    for _, c in ipairs(sh.coop.characters()) do
+        if c.id == id then return c.label end
+    end
+    return map_text(id)
+end
+
+-- "direct", "relay 1.2.3.4:3478", "via host" -> the column's word.
+local function path_text(path)
+    if path == nil or path == "" then return "-" end
+    if string.sub(path, 1, 5) == "relay" then return "ui.coop.path.relay" end
+    if path == "via host" then return "ui.coop.path.via_host" end
+    if path == "direct" then return "ui.coop.path.direct" end
+    return path
+end
+
+local function player_cells(st, p)
+    local ready
+    if p.index == 0 then
+        ready = "ui.coop.lobby.host"
+    else
+        ready = p.ready and "@check" or "@dim:ui.coop.lobby.not_ready"
+    end
+    local ping = p["local"] and "-" or (p.ping_ms .. " ms")
+    local path = p["local"] and "-" or path_text(p.path)
+    if not st.host and p.index == 0 then path = path_text(st.path) end
+    return { character_label(p.character), ready, ping, path }
+end
+
+local define_lobby_settings
+
+local function players_table(st, rows, for_host_actions)
+    rows[#rows + 1] = {
+        kind = "header", id = "players", label = "ui.coop.lobby.col.name", cell_widths = PLAYER_WIDTHS,
+        cells = { "ui.coop.lobby.col.character", "ui.coop.lobby.col.ready", "ui.coop.lobby.col.ping",
+                  "ui.coop.lobby.col.path" },
+    }
+    for _, p in ipairs(st.players) do
+        local row = {
+            kind = "action", id = "player." .. p.index, label = p["local"] and "ui.coop.lobby.you" or p.name,
+            args = p["local"] and { name = p.name } or nil, cut = "end", help = "ui.coop.lobby.player.help",
+            cell_widths = PLAYER_WIDTHS, cells = player_cells(st, p),
         }
+        -- The host opens another player's row to kick or ban him; a row is a stop of the cursor either way, so
+        -- the list scrolls on a phone as the keys move through it.
+        if for_host_actions and st.host and not p["local"] then
+            row.help = "ui.coop.lobby.player.host_help"
+            row.activate = function()
+                define_lobby_settings()
+                sh.menu.enter(ID .. ".lobby_settings")
+                sh.menu.focus(ID .. ".lobby_settings", "kick." .. p.index)
+            end
+        else
+            row.activate = function() end
+        end
+        rows[#rows + 1] = row
     end
 end
 
 local function session_rows(st, rows)
     local connecting = st.state == "connecting"
-    rows[#rows + 1] = { kind = "info", id = "state", label = "ui.coop.state." .. st.state }
-    if st.room_name ~= "" and st.host then
-        rows[#rows + 1] = { kind = "info", id = "room", label = "ui.coop.room.name", text = st.room_name }
+    if connecting then
+        rows[#rows + 1] = { kind = "info", id = "state", label = "ui.coop.state.connecting" }
     end
     if st.code ~= "" then
         rows[#rows + 1] = {
@@ -933,26 +1022,15 @@ local function session_rows(st, rows)
             activate = function() sh.coop.copy(st.address) end,
         }
     end
-    if st.host and st.public then
-        rows[#rows + 1] = note(st.locked and "ui.coop.lobby.public_locked" or "ui.coop.lobby.public")
-    end
-    if st.path ~= "" then
-        rows[#rows + 1] = note("ui.coop.path", { path = st.path })
-    end
-    if not st.host and not connecting then
-        rows[#rows + 1] = note("ui.coop.ping", { ms = st.ping_ms })
+    if st.host and st.closed then
+        rows[#rows + 1] = note("ui.coop.pause.lobby_closed", nil, { id = "closed", value_tone = "accent" })
+    elseif st.host and st.public then
+        rows[#rows + 1] = note(st.locked and "ui.coop.lobby.public_locked" or "ui.coop.lobby.public", nil,
+                               { id = "public" })
     end
     message_rows(rows, message)
     if connecting then return end
-    rows[#rows + 1] = { kind = "header", id = "players", label = "ui.coop.players" }
-    for _, p in ipairs(st.players) do
-        local label = p["local"] and "ui.coop.player.you" or (p.ready and "ui.coop.player.ready" or
-            "ui.coop.player.waiting")
-        rows[#rows + 1] = {
-            kind = "info", id = "player." .. p.index, label = label,
-            args = { name = p.name, character = p.character, ms = p.ping_ms },
-        }
-    end
+    players_table(st, rows, true)
     rows[#rows + 1] = { kind = "header", id = "game", label = "ui.coop.game_header" }
     local characters = {}
     for _, c in ipairs(sh.coop.characters()) do
@@ -988,24 +1066,58 @@ local function session_rows(st, rows)
             get = function() return sh.coop.status().cheats end,
             set = function(on) message = answer_of(sh.coop.cheats(on)) end,
         }
-    else
         rows[#rows + 1] = {
-            kind = "toggle", id = "ready", label = "ui.coop.ready", help = "ui.coop.ready.help",
-            get = own_ready,
-            set = function(on)
-                message = answer_of(sh.coop.ready(on))
-                rebuild()
-            end,
+            kind = "choice", id = "skip_mode", label = "ui.coop.skip_mode", help = "ui.coop.skip_mode.help",
+            choices = {
+                { value = "host", label = "ui.coop.skip_mode.host" },
+                { value = "anyone", label = "ui.coop.skip_mode.anyone" },
+            },
+            get = function() return sh.coop.status().skip_mode end,
+            set = function(v) message = answer_of(sh.coop.set_skip_mode(v)) end,
         }
+        rows[#rows + 1] = {
+            kind = "toggle", id = "friendly_fire", label = "ui.coop.friendly_fire",
+            help = "ui.coop.friendly_fire.help",
+            get = function() return sh.coop.status().friendly_fire end,
+            set = function(on) message = answer_of(sh.coop.set_friendly_fire(on)) end,
+        }
+    else
         local level = ({ [-1] = "easy", [0] = "normal", [1] = "hard" })[st.difficulty] or "normal"
         rows[#rows + 1] = note("ui.coop.difficulty_is." .. level)
         rows[#rows + 1] = note(st.cheats and "ui.coop.cheats_on_note" or "ui.coop.cheats_off_note")
+        rows[#rows + 1] = note(st.skip_mode == "anyone" and "ui.coop.skip_mode.anyone_note" or
+                               "ui.coop.skip_mode.host_note")
+        rows[#rows + 1] = note(st.friendly_fire and "ui.coop.friendly_fire.on_note" or
+                               "ui.coop.friendly_fire.off_note")
     end
 end
 
+local SETTINGS_BUTTON = {
+    id = "settings", label = "ui.coop.browser.settings", help = "ui.coop.browser.settings.help",
+    activate = function()
+        settings_message = nil
+        define_settings()
+        sh.menu.enter(ID .. ".settings")
+    end,
+}
+
 local function session_buttons(st)
-    local buttons = { BACK, LEAVE }
-    if st.host and st.state ~= "connecting" then
+    local buttons = {
+        {
+            id = "leave", label = "ui.coop.leave", help = "ui.coop.leave.help", confirm = "ui.coop.leave.confirm",
+            activate = leave_session,
+        },
+    }
+    if st.state == "connecting" then return buttons end
+    buttons[#buttons + 1] = SETTINGS_BUTTON
+    if st.host then
+        buttons[#buttons + 1] = {
+            id = "lobby_settings", label = "ui.coop.lobby.settings", help = "ui.coop.lobby.settings.help",
+            activate = function()
+                define_lobby_settings()
+                sh.menu.enter(ID .. ".lobby_settings")
+            end,
+        }
         buttons[#buttons + 1] = {
             id = "start", label = "ui.coop.start", help = "ui.coop.start.help", close = true,
             activate = function()
@@ -1018,8 +1130,216 @@ local function session_buttons(st)
                 if message then rebuild() end
             end,
         }
+    else
+        local ready = own_ready()
+        buttons[#buttons + 1] = {
+            id = "ready", label = ready and "ui.coop.lobby.unready" or "ui.coop.ready",
+            help = ready and "ui.coop.lobby.unready.help" or "ui.coop.ready.help",
+            activate = function()
+                message = answer_of(sh.coop.ready(not own_ready()))
+                rebuild()
+            end,
+        }
     end
     return buttons
+end
+
+-- ---- the host's Lobby Settings (from the lobby and from the session's pause menu) ---------------------------------
+
+local LOBBY_SETTINGS = ID .. ".lobby_settings"
+local lobby_message
+
+local function lobby_key()
+    local st = sh.coop.status()
+    local parts = { tostring(st.closed), st.room_name, tostring(st.host), st.state,
+                    lobby_message and lobby_message[1] or "" }
+    for _, p in ipairs(st.players) do
+        parts[#parts + 1] = p.index .. "/" .. p.name .. "/" .. p.character
+    end
+    for _, b in ipairs(st.banned) do
+        parts[#parts + 1] = "ban/" .. b
+    end
+    return table.concat(parts, "|")
+end
+local lobby_shown
+
+define_lobby_settings = function()
+    lobby_shown = lobby_key()
+    local st = sh.coop.status()
+    local rows = {}
+    rows[#rows + 1] = {
+        kind = "toggle", id = "open", label = "ui.coop.lobby.open", help = "ui.coop.lobby.open.help",
+        get = function() return not sh.coop.lobby_closed() end,
+        set = function(on)
+            lobby_message = answer_of(sh.coop.set_lobby_closed(not on))
+            define_lobby_settings()
+        end,
+    }
+    -- Typed in the lobby; the session's pause menu over the game has no line to type into.
+    rows[#rows + 1] = {
+        kind = "text", id = "name", label = "ui.coop.lobby.name", help = "ui.coop.lobby.name.help",
+        placeholder = st.room_name, max_length = MAX_NAME,
+        visible = function() return sh.coop.status().state ~= "playing" end,
+        get = function() return sh.coop.status().room_name end,
+        set = function(v)
+            lobby_message = answer_of(sh.coop.rename_room(v))
+            define_lobby_settings()
+        end,
+    }
+    message_rows(rows, lobby_message)
+    rows[#rows + 1] = { kind = "header", id = "group.players", label = "ui.coop.players" }
+    -- Each other player: his line, then Kick and Ban (each asked again).
+    local others = 0
+    for _, p in ipairs(st.players) do
+        if not p["local"] then
+            others = others + 1
+            local index = p.index
+            rows[#rows + 1] = {
+                kind = "info", id = "player." .. index, label = p.name, cut = "end", cell_widths = PLAYER_WIDTHS,
+                cells = player_cells(st, p),
+            }
+            rows[#rows + 1] = {
+                kind = "action", id = "kick." .. index, label = "ui.coop.lobby.kick", args = { name = p.name },
+                help = "ui.coop.lobby.kick.help", confirm = "ui.coop.lobby.kick.confirm", cut = "end",
+                activate = function()
+                    lobby_message = answer_of(sh.coop.kick(index, false))
+                    define_lobby_settings()
+                end,
+            }
+            rows[#rows + 1] = {
+                kind = "action", id = "ban." .. index, label = "ui.coop.lobby.ban", args = { name = p.name },
+                help = "ui.coop.lobby.ban.help", confirm = "ui.coop.lobby.ban.confirm", cut = "end",
+                activate = function()
+                    lobby_message = answer_of(sh.coop.kick(index, true))
+                    define_lobby_settings()
+                end,
+            }
+        end
+    end
+    if others == 0 then rows[#rows + 1] = note("ui.coop.pause.nobody", nil, { id = "nobody" }) end
+    if #st.banned > 0 then
+        rows[#rows + 1] = { kind = "header", id = "group.banned", label = "ui.coop.lobby.banned" }
+        for i, name in ipairs(st.banned) do
+            rows[#rows + 1] = {
+                kind = "action", id = "unban." .. i, label = "ui.coop.lobby.unban", args = { name = name },
+                help = "ui.coop.lobby.unban.help", cut = "end",
+                activate = function()
+                    lobby_message = answer_of(sh.coop.unban(name))
+                    define_lobby_settings()
+                end,
+            }
+        end
+    end
+    sh.menu.define{
+        id = LOBBY_SETTINGS, title = "ui.coop.lobby.settings", buttons = { BACK },
+        -- Black in the lobby like the other pages; over the game (the session's pause menu) the game stays seen.
+        background = st.state ~= "playing" and BACKGROUND or nil,
+        rows = rows,
+        on_open = function()
+            lobby_message = nil
+            define_lobby_settings()
+        end,
+        on_update = function()
+            if lobby_key() ~= lobby_shown then define_lobby_settings() end
+        end,
+    }
+end
+
+-- ---- the Give window over the inventory (src/features/coop/coop_give.cpp hosts it) ------------------------------
+
+local GIVE = ID .. ".give"
+-- The count's row: its cells (the arrows and the number) and what a click on each column does.
+local GIVE_COUNT_WIDTHS = { 26, 14, 30, 14, 26 }
+local GIVE_COUNT_STEPS = { [1] = -10, [2] = -1, [4] = 1, [5] = 10 }
+local give = { player = -1, count = 1, message = nil }
+
+local function give_key(o)
+    local parts = { o.item, tostring(o.max), give.message and give.message[1] or "" }
+    for _, p in ipairs(o.players) do
+        parts[#parts + 1] = p.index .. "/" .. p.name
+    end
+    return table.concat(parts, "|")
+end
+local give_shown
+
+local define_give
+define_give = function()
+    local o = sh.coop.give_offer()
+    give_shown = give_key(o)
+    local rows = {}
+    local present = false
+    local choices = {}
+    for _, p in ipairs(o.players) do
+        choices[#choices + 1] = { value = tostring(p.index), label = p.name }
+        if p.index == give.player then present = true end
+    end
+    if not present then give.player = #o.players > 0 and o.players[1].index or -1 end
+    give.count = math.max(1, math.min(give.count, math.max(1, o.max)))
+    if #o.players == 0 then
+        rows[#rows + 1] = note("ui.coop.give.nobody", nil, { id = "nobody", value_tone = "warning" })
+    else
+        rows[#rows + 1] = {
+            kind = "choice", id = "player", label = "ui.coop.give.player", help = "ui.coop.give.player.help",
+            choices = choices,
+            get = function() return tostring(give.player) end,
+            set = function(v) give.player = tonumber(v) end,
+        }
+    end
+    if o.max > 1 then
+        -- The count between its arrows, each a button for a click or a tap: one less, one more, and ten at the
+        -- ends. Left and Right step it too (held: faster and faster), Q and E or the shoulder buttons by ten.
+        local function by(n)
+            local count = math.max(1, math.min(o.max, give.count + n))
+            if count == give.count then return false end
+            give.count = count
+            define_give()
+            return true
+        end
+        local function arrow(text, n)
+            local stuck = (n < 0 and give.count <= 1) or (n > 0 and give.count >= o.max)
+            return stuck and "@dim:" .. text or text
+        end
+        rows[#rows + 1] = {
+            kind = "setting", id = "count", label = "ui.coop.give.count", help = "ui.coop.give.count.help",
+            cells = { arrow("◀◀", -10), arrow("◀", -1), tostring(give.count), arrow("▶", 1), arrow("▶▶", 10) },
+            cell_widths = GIVE_COUNT_WIDTHS,
+            step = function(dir) by(dir) end,
+            on_cell = function(column)
+                local n = GIVE_COUNT_STEPS[column]
+                if n then by(n) end
+                return n ~= nil
+            end,
+        }
+    end
+    message_rows(rows, give.message)
+    sh.menu.define{
+        id = GIVE, title = o.label ~= "" and o.label or "ui.coop.give", dialog = true, rows = rows,
+        buttons = {
+            CANCEL,
+            {
+                id = "give", label = "ui.coop.give", help = "ui.coop.give.help",
+                enabled = function() return give.player >= 0 end,
+                activate = function()
+                    local ok, err = sh.coop.give_to(give.player, give.count)
+                    if ok then
+                        sh.coop.close_give()
+                    else
+                        give.message = answer_of(ok, err)
+                        define_give()
+                    end
+                end,
+            },
+        },
+        on_open = function()
+            give.message = nil
+            give.count = 1
+            define_give()
+            sh.menu.focus(GIVE, #sh.coop.give_offer().players > 0 and "player" or "nobody")
+        end,
+        on_update = function()
+            if give_key(sh.coop.give_offer()) ~= give_shown then define_give() end
+        end,
+    }
 end
 
 -- ---- the root pages ------------------------------------------------------------------------------------------------
@@ -1028,9 +1348,11 @@ end
 local function key_of(st)
     local parts = { st.state, st.code, st.path, st.error, tostring(st.cheats), tostring(st.difficulty), st.story,
                     message and message[1] or "", st.mods_stage, tostring(#st.mods), tostring(percent(st)),
-                    tostring(st.session_mods), st.save, sort.column, tostring(sort.down) }
+                    tostring(st.session_mods), st.save, sort.column, tostring(sort.down), st.room_name,
+                    tostring(st.closed), tostring(#st.banned), st.skip_mode, tostring(st.friendly_fire) }
     for _, p in ipairs(st.players) do
-        parts[#parts + 1] = p.name .. "/" .. p.character .. "/" .. tostring(p.ready) .. "/" .. (p.ping_ms // 50)
+        parts[#parts + 1] = p.name .. "/" .. p.character .. "/" .. tostring(p.ready) .. "/" .. (p.ping_ms // 50) ..
+            "/" .. p.path
     end
     if st.state ~= "off" and st.state ~= "failed" then
         parts[#parts + 1] = tostring(st.ping_ms // 50)
@@ -1074,7 +1396,7 @@ local function define_page(id, source, stage, st)
         else
             session_rows(st, rows)
         end
-        buttons = stage == "mods" and { BACK, LEAVE } or session_buttons(st)
+        buttons = stage == "mods" and mods_buttons(st) or session_buttons(st)
     end
     local function check()
         if key_of(sh.coop.status()) ~= shown_key then
@@ -1092,7 +1414,8 @@ local function define_page(id, source, stage, st)
         background = BACKGROUND,
         -- The browser's two tabs; the lobby has none.
         tabs = (stage == "browser" and id == ID) and TABS or nil,
-        dense = stage == "browser",
+        -- The browser's and the lobby's tables fit one screen at an even, smaller size (a phone's too).
+        dense = true,
         buttons = buttons,
         rows = rows,
         on_open = function()
@@ -1102,6 +1425,12 @@ local function define_page(id, source, stage, st)
                 sh.menu.focus(id, room_focused[id] and "room.1" or "columns")
             end
             local now = sh.coop.status()
+            if stage == "browser" and (now.state == "off" or now.state == "failed") then
+                -- A browser opened anew shows no error of a session before it: only an action of this visit
+                -- (a join that failed) puts one there.
+                sh.coop.clear_error()
+                message = nil
+            end
             if now.state == "off" or now.state == "failed" then
                 -- The tab shown is the list asked for.
                 if browse.source ~= source or sh.coop.browser().source ~= source then
@@ -1164,6 +1493,8 @@ rebuild = function()
 end
 
 rebuild()
+define_lobby_settings()
+define_give()
 define_room()
 define_create()
 define_connect()

@@ -25,8 +25,8 @@
 --   sh.player_pos()        x, y, z of the player, world units (4096 = 1 m)
 --   sh.map_name()          the active map's name, e.g. "map1_s02"
 
--- The base game ships no scripted behaviour: this file exists so the hook points are
--- exercised with the shipped data and as a starting point for mods. A minimal mod:
+-- The base game ships no scripted behaviour of its own but the story's gates of a
+-- multiplayer game (below); this file is also a starting point for mods. A minimal mod:
 --
 --     local seen = {}
 --     function on_map_load(map)
@@ -35,3 +35,22 @@
 --             sh.log("entered " .. map)
 --         end
 --     end
+
+-- Multiplayer (docs/coop/rules.md): players go through doors and change maps on their own
+-- and spread out; the moments the story needs every player together wait here until every
+-- living player stands near (sh.coop.gather shows the others are awaited). The keys are a
+-- map and the name of its event's handler; the values the radius in metres. Alone, or in a
+-- game without a session, the hook never runs.
+local STORY_GATES = {
+    map4_s03 = {Cutscene_TwinfeelerAttack = 10},  -- the Twinfeeler's fight
+    map6_s04 = {Cutscene_CybilBossIntro = 10},     -- Cybil possessed
+    map7_s03 = {Cutscene_FinalBossIntro = 10},     -- the last fight
+}
+
+sh.hooks.on("coop.event", function(ev)
+    local gates = STORY_GATES[ev.map]
+    local radius = gates and gates[ev.handler]
+    if radius and not sh.coop.gather(radius) then
+        ev:cancel()
+    end
+end, {id = "story_gates"})

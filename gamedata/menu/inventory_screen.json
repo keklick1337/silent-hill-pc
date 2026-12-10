@@ -20,6 +20,7 @@
         "upper_row_y": -42,
         "lower_row_y": -26,
         "row_height": 16,
+        "row_height_touch": 26,
         "bar_left": 56,
         "bar_right": 136,
         "bar_half": 6,
