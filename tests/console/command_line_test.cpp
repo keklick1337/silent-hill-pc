@@ -29,6 +29,8 @@ SH_TEST(command_line_defaults_and_values) {
     SH_CHECK(!none.reimport && !none.quit_after_import && !none.dialogs_to_console && !none.skip_to_game);
     SH_CHECK(!none.setup && !none.setup_script);
     SH_CHECK(parse({"--setup-script", "s.txt"}).setup_script == "s.txt");
+    SH_CHECK(!none.command_inbox);
+    SH_CHECK(parse({"--command-inbox", "/sdcard/x/debug"}).command_inbox == "/sdcard/x/debug");
 
     const CommandLine all =
         parse({"--data-dir", "/d", "--image", "a b.cue", "--reimport", "--quit-after-import", "--dialogs-to-console",
@@ -72,7 +74,7 @@ SH_TEST(command_line_actions) {
     const std::string usage = sh::app::usage_text();
     for (const char* option : {"--data-dir", "--image", "--reimport", "--quit-after-import", "--skip-title",
                                "--renderer", "--console-script", "--dialogs-to-console", "--install-desktop",
-                               "--uninstall-desktop", "--version", "--help"}) {
+                               "--uninstall-desktop", "--version", "--help", "--command-inbox"}) {
         SH_CHECK(usage.find(option) != std::string::npos);
     }
 }
@@ -100,4 +102,17 @@ SH_TEST(command_script_lines) {
     // No play time is negative: such a line is due at once.
     SH_CHECK(ScriptLine::parse("@+-5 quit", line));
     SH_CHECK(line.wait == ScriptLine::Wait::Seconds && line.seconds == 0.0f && line.command == "quit");
+}
+
+SH_TEST(command_inbox_requests_and_replies) {
+    sh::app::InboxRequest r;
+    SH_CHECK(sh::app::parse_inbox("#42\r\ncoop_status\n\n# a note\ngive HealthDrink 2  \n", r));
+    SH_CHECK(r.id == "42" && r.commands == (std::vector<std::string>{"coop_status", "give HealthDrink 2"}));
+    SH_CHECK(sh::app::parse_inbox("#7", r) && r.id == "7" && r.commands.empty());
+    // A file without its id line is no request.
+    SH_CHECK(!sh::app::parse_inbox("coop_status\n", r));
+    SH_CHECK(!sh::app::parse_inbox("#\ncoop_status\n", r));
+    SH_CHECK(!sh::app::parse_inbox("", r));
+    SH_CHECK(sh::app::inbox_reply("9", {"a", "b c"}) == "#9\na\nb c\n#end\n");
+    SH_CHECK(sh::app::inbox_reply("9", {}) == "#9\n#end\n");
 }

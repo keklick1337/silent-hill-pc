@@ -19,8 +19,14 @@ static_assert(sizeof(PackedAngles) == 8);
 
 bool FrameRecords::canonical(const void* p) {
     // Widened so a 32-bit build compares the same bounds (there the upper one always holds).
-    const std::uint64_t a = reinterpret_cast<std::uintptr_t>(p);
-    return a >= 0x10000ULL && a < 0x0000800000000000ULL;
+    std::uint64_t a = reinterpret_cast<std::uintptr_t>(p);
+#if defined(__aarch64__)
+    // The hardware ignores the top byte, where Android puts the heap's pointer tags.
+    a &= 0x00FFFFFFFFFFFFFFULL;
+#endif
+    // User space ends at bit 47 only with 4-level x86-64 paging: AArch64 kernels with 48-bit addresses (a Pixel 6 on
+    // Android 17 maps its stacks and libraries at 0xc2dc...) and 5-level paging go up to bit 56.
+    return a >= 0x10000ULL && a < (1ULL << 56);
 }
 
 FrameHost::Frame FrameRecords::parent(Frame f) {

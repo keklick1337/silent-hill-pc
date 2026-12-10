@@ -855,6 +855,9 @@ int main(int argc, char* argv[]) {
     if (args.command_file) {
         sh::app::set_command_script(*args.command_file);
     }
+    if (args.command_inbox) {
+        sh::app::set_command_inbox(*args.command_inbox);
+    }
     // Before any window: the window class and the Wayland app id the desktop entry is matched by.
     sh::desktop::set_app_identity(std::string(sh::version::kText).c_str());
     sh::desktop::prepare_video_driver();
@@ -893,6 +896,8 @@ int main(int argc, char* argv[]) {
     connect_shader_overrides();
     load_names_and_items(gamedata);
     start_scripts(gamedata);
+    // A run a tool drives through the command inbox keeps its log too (shdbg log reads it), whatever log_file says.
+    if (args.command_inbox) ShLog_ConfigKey("log_file", "1");
     start_log_file(config);
     apply_picture_settings();
     route_standard_output();

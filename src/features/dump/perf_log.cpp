@@ -43,7 +43,7 @@ double gpu_clock_mhz() {
     static double mhz = 0.0;
     static int source = -1;  // index into kFiles, -2: none found
     static constexpr const char* kFiles[] = {
-        "/sys/kernel/gpu/gpu_clock",          // Exynos (Mali): kHz
+        "/sys/kernel/gpu/gpu_clock",          // Samsung: kHz on Exynos (Mali), MHz on Snapdragon (Adreno)
         "/sys/class/kgsl/kgsl-3d0/gpuclk",    // Snapdragon (Adreno): Hz
         "/sys/class/misc/mali0/device/cur_freq",  // other Mali kernels: Hz or kHz
     };
@@ -62,7 +62,8 @@ double gpu_clock_mhz() {
         std::fclose(f);
         if (!ok) continue;
         source = i;
-        mhz = v > 1e7 ? v / 1e6 : v / 1e3;  // Hz or kHz
+        // A GPU runs between about 100 MHz and 2 GHz, so the size of the number tells its unit.
+        mhz = v > 1e7 ? v / 1e6 : v > 1e4 ? v / 1e3 : v;  // Hz, kHz or MHz
         return mhz;
     }
     if (source < 0) source = -2;

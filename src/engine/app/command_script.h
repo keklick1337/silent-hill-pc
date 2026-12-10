@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace sh::app {
 
@@ -52,6 +53,45 @@ struct ScriptLine {
         return true;
     }
 };
+
+// The command inbox of --command-inbox <dir> (tools/android/shdbg.sh, docs/DEVELOPMENT.md): a tool writes
+// <dir>/command.txt, a first line "#<id>" and a command a line; the game runs them, deletes the file and writes
+// <dir>/reply.txt: "#<id>", what the commands printed, and "#end". Nothing listens on a port; without the option the
+// game never looks there, and Android passes the option only to a debuggable build.
+struct InboxRequest {
+    std::string id;
+    std::vector<std::string> commands;
+};
+// False for a text that is no request (no "#<id>" first line). Empty lines and further # lines are skipped.
+inline bool parse_inbox(std::string_view text, InboxRequest& out) {
+    out = InboxRequest{};
+    bool first = true;
+    while (!text.empty()) {
+        const std::size_t end = text.find('\n');
+        std::string_view line = text.substr(0, end);
+        text = end == std::string_view::npos ? std::string_view{} : text.substr(end + 1);
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) {
+            line.remove_suffix(1);
+        }
+        if (first) {
+            if (line.size() < 2 || line.front() != '#') return false;
+            out.id = std::string(line.substr(1));
+            first = false;
+            continue;
+        }
+        if (line.empty() || line.front() == '#') continue;
+        out.commands.emplace_back(line);
+    }
+    return !first;
+}
+
+inline std::string inbox_reply(const std::string& id, const std::vector<std::string>& lines) {
+    std::string out = "#" + id + "\n";
+    for (const std::string& line : lines) out += line + "\n";
+    return out + "#end\n";
+}
+
+void set_command_inbox(const std::string& dir);
 
 // The file to run; none by default. Set once, before the game loop starts.
 void set_command_script(const std::string& file);

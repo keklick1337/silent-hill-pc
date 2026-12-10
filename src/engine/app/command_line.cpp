@@ -17,6 +17,7 @@ constexpr ValueOption kValueOptions[] = {
     {"--data-dir", &CommandLine::data_dir},         {"--image", &CommandLine::image},
     {"--renderer", &CommandLine::renderer},         {"--console-script", &CommandLine::command_file},
     {"--setup-script", &CommandLine::setup_script}, {"--import-script", &CommandLine::import_script},
+    {"--command-inbox", &CommandLine::command_inbox},
 };
 
 struct SwitchOption {
@@ -98,6 +99,8 @@ const char* usage_text() {
            "Automation and tests\n"
            "  --console-script <file>  run the console commands of a file, one a line (@N waits N seconds,\n"
            "                           @+N waits N sixtieths of play time)\n"
+           "  --command-inbox <dir>    run console commands a tool leaves in <dir>/command.txt and write\n"
+           "                           what they print to <dir>/reply.txt (tools/android/shdbg.sh)\n"
            "  --setup-script <file>    drive the quick setup from the commands of a file\n"
            "  --import-script <file>   drive the disc import screen from the commands of a file\n"
            "  --dialogs-to-console     print error dialogs to stderr instead of opening them\n"

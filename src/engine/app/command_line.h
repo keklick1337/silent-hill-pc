@@ -24,6 +24,7 @@ struct CommandLine {
     std::optional<std::string> image;          // --image <file>
     std::optional<std::string> renderer;       // --renderer <name>
     std::optional<std::string> command_file;   // --console-script <file>
+    std::optional<std::string> command_inbox;  // --command-inbox <dir>
     bool reimport = false;                     // --reimport
     bool quit_after_import = false;            // --quit-after-import
     bool dialogs_to_console = false;           // --dialogs-to-console

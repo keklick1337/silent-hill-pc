@@ -2,11 +2,14 @@
 #include "engine/app/command_script.h"
 
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <initializer_list>
+#include <sstream>
 
 #include <SDL3/SDL.h>
 
+#include "engine/console/instance.h"
 #include "engine/debug/console_host.h"
 #include "engine/log/sh_log.h"
 #include "engine/app/loop/frame_loop.h"
@@ -149,10 +152,88 @@ CommandScript& script() {
     return s;
 }
 
+// What the inbox's commands print: kept for the reply, shown in the console and logged as a typed line's is.
+class InboxOutput final : public sh::console::Output {
+public:
+    void print(sh::console::Level, std::string_view line) override {
+        lines.emplace_back(line);
+        const std::string text(line);
+        ConsoleHost_PushLine(text.c_str(), 0);
+        SH_LOG_INFO(CONSOLE, "%s", text.c_str());
+    }
+    std::vector<std::string> lines;
+};
+
+class CommandInbox {
+public:
+    void set_dir(const std::string& dir) { dir_ = dir; }
+
+    void step() {
+        constexpr std::uint64_t kEveryMs = 200;
+        if (dir_.empty()) return;
+        const std::uint64_t now = SDL_GetTicks();
+        if (now - last_ms_ < kEveryMs) return;
+        last_ms_ = now;
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        if (!created_) {
+            fs::create_directories(dir_, ec);
+            created_ = true;
+            SH_LOG_INFO(CONSOLE, "[INBOX] console commands from %s/command.txt", dir_.c_str());
+        }
+        const fs::path in = fs::path(dir_) / "command.txt";
+        if (!fs::exists(in, ec)) return;
+        std::string text;
+        {
+            std::ifstream file(in, std::ios::binary);
+            std::ostringstream all;
+            all << file.rdbuf();
+            text = all.str();
+        }
+        fs::remove(in, ec);
+        InboxRequest request;
+        if (!parse_inbox(text, request)) {
+            SH_LOG_WARN(CONSOLE, "[INBOX] command.txt without its #<id> line ignored");
+            return;
+        }
+        InboxOutput out;
+        sh::console::Output* const outer = sh::console::active_output();
+        sh::console::set_active_output(&out);
+        for (const std::string& command : request.commands) {
+            SH_LOG_INFO(CONSOLE, "> %s", command.c_str());
+            ConsoleHost_PushLine(("> " + command).c_str(), 0);
+            if (!sh::console::global_registry().execute(command, out)) break;
+        }
+        sh::console::set_active_output(outer);
+        const fs::path part = fs::path(dir_) / "reply.tmp";
+        {
+            std::ofstream file(part, std::ios::binary | std::ios::trunc);
+            file << inbox_reply(request.id, out.lines);
+        }
+        fs::rename(part, fs::path(dir_) / "reply.txt", ec);
+        if (ec) SH_LOG_WARN(CONSOLE, "[INBOX] cannot write the reply: %s", ec.message().c_str());
+    }
+
+private:
+    std::string dir_;
+    std::uint64_t last_ms_ = 0;
+    bool created_ = false;
+};
+
+CommandInbox& inbox() {
+    static CommandInbox i;
+    return i;
+}
+
 }  // namespace
 
+void set_command_inbox(const std::string& dir) { inbox().set_dir(dir); }
+
 void set_command_script(const std::string& file) { script().set_file(file); }
-void command_script_frame() { script().step(false); }
+void command_script_frame() {
+    script().step(false);
+    inbox().step();
+}
 void command_script_present() { script().step(true); }
 
 }  // namespace sh::app

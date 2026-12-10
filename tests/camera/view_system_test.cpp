@@ -1,5 +1,7 @@
 // The view system's state and step order (engine/camera/view_system.h) on the neutral camera host.
 
+#include <cstdint>
+
 #include "engine/camera/camera_host.h"
 #include "engine/camera/view_system.h"
 
@@ -64,4 +66,28 @@ SH_TEST(view_system_frame_walk_stops_at_wild_links) {
     const cam::Matrix w = cam::frame_world(&orphan);
     SH_CHECK(w.t[2] == 5);
     SH_CHECK(!cam::FrameRecords::canonical(nullptr));
+}
+
+SH_TEST(view_frames_accept_addresses_of_48_bit_and_tagged_user_space) {
+    using cam::FrameRecords;
+    SH_CHECK(!FrameRecords::canonical(nullptr));
+    SH_CHECK(!FrameRecords::canonical(reinterpret_cast<const void*>(std::uintptr_t{0x8001})));
+    SH_CHECK(FrameRecords::canonical(reinterpret_cast<const void*>(std::uintptr_t{0x80012340})));
+    if constexpr (sizeof(void*) == 8) {
+        // A Pixel 6 on Android 17 maps the stacks and the game's library above bit 47.
+        SH_CHECK(
+            FrameRecords::canonical(reinterpret_cast<const void*>(static_cast<std::uintptr_t>(0xc2dc727a7000ULL))));
+        SH_CHECK(
+            FrameRecords::canonical(reinterpret_cast<const void*>(static_cast<std::uintptr_t>(0x7fff12345678ULL))));
+        SH_CHECK(!FrameRecords::canonical(
+            reinterpret_cast<const void*>(static_cast<std::uintptr_t>(0xffff800012345678ULL))));
+#if defined(__aarch64__)
+        // Android's heap tags the top byte.
+        SH_CHECK(
+            FrameRecords::canonical(reinterpret_cast<const void*>(static_cast<std::uintptr_t>(0xb400007123456780ULL))));
+#endif
+    }
+    // A frame on the stack walks like any other.
+    cam::FrameRecord frame{};
+    SH_CHECK(FrameRecords::canonical(&frame));
 }

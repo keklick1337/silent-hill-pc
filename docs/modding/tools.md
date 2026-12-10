@@ -167,6 +167,7 @@ Switching mods on and off and their order always need a restart.
 | `map [name]` | enter a map, or show the current one and the list |
 | `give <item> [count]`, `give @<set>` | give an item by its name of `items/` (a gun comes with its rounds, `config/give_kits.json`), or a set (`@ammo`, `@arsenal`, `@healing`) |
 | `equip <weapon>` | take a held weapon in hand |
+| `inventory` | list what Harry carries: each item and its count (scripted checks of pickups and hand-overs) |
 | `areamap [name\|list\|all]` | give an area map |
 | `spawn [character]` | put a character in front of Harry, or list them |
 | `charas` | the characters in the world: slot, type, health, position |

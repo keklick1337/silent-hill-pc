@@ -46,6 +46,7 @@ The first start imports the image into `build/gamedata/` and then starts the gam
 | `--data-dir <dir>` (or `gamedata_dir`) | another game data directory |
 | `--skip-title` | start on the map named by the config key `map`, past the title |
 | `--console-script <file>` | run console commands from a file |
+| `--command-inbox <dir>` | run the console commands a tool leaves in `<dir>/command.txt` (first line `#<id>`) and write what they printed to `<dir>/reply.txt` (`#<id>` … `#end`); also writes the log file |
 | `--dialogs-to-console` | print error dialogs instead of showing them |
 
 Settings are in `config.cfg` beside the executable; the defaults and the explanation of every key are [assets/config.cfg](../assets/config.cfg). The importer is also a tool of its own: `build/tools/sh-import/sh-import <image.cue> --out <dir>`.
@@ -155,6 +156,11 @@ Notes:
 | `tools/ci/gate.sh` | the whole verification of section 4 in one run |
 | `tools/ci/local_ci.sh` | the GitHub workflows in Docker, as section 5 says |
 | `tools/ci/` | packaging and the package check |
+| `tools/android/build.sh`, `tools/android/shdbg.sh` | build the APK; debug the game on a test phone over adb (below) |
+
+### Debugging on a phone
+
+`tools/android/shdbg.sh -s <serial> <subcommand>` drives a phone over adb only (no network): `start [args]` and `stop`, `status` (running, version, the `coop_status` line), `cmd "<console command>"` (prints only what the command printed), `shot <out.jpg> [width]` (a screenshot scaled down with ImageMagick, ffmpeg or Pillow), `log [n] [pattern]` (the end of the game's newest log, filtered with `grep -E`), `cfg-backup` and `cfg-restore` (`config.cfg` and `mods/load_order.json` byte for byte, kept in `.tmp/shdbg/<serial>/`), `tap`, `swipe`, `key` and `install <apk>`. `cmd` goes through the command inbox: `start` launches the game with `--command-inbox <files>/debug`, the script pushes `command.txt` there and reads `reply.txt`. Nothing listens on a port; the game looks at the folder only when started with the option, Android hands the launching intent's arguments only to a debuggable build, and the folder is the app's own, which other apps cannot write. A phone that is not a test phone is refused by name in the script.
 
 ## 7. Working with the specification
 
