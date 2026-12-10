@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // partner_start (src/engine/save/partner_start.h): a joiner's start from the host's save keeps the host's world,
-// takes the joiner's own health and things by his name, leaves out the host's and stands him beside the host.
+// takes the joiner's own health and things by his name, leaves out the host's and stands him where the host stands.
 #include "framework/sh_test.h"
 #include "engine/save/partner_start.h"
 
@@ -42,7 +42,7 @@ SaveGame host_save() {
 
 SH_TEST(partner_start_keeps_the_world_and_drops_the_hosts_own) {
     const SaveGame host = host_save();
-    const PartnerStart s = sh::save::partner_start(host, "Bob", 1, 2 * kMetre);
+    const PartnerStart s = sh::save::partner_start(host, "Bob");
     SH_CHECK(s.game.map == host.map);
     SH_CHECK(s.game.flags == host.flags);
     SH_CHECK(s.game.difficulty == 1);
@@ -56,30 +56,25 @@ SH_TEST(partner_start_keeps_the_world_and_drops_the_hosts_own) {
 
 SH_TEST(partner_start_finds_the_joiner_by_name) {
     const SaveGame host = host_save();
-    const PartnerStart ann = sh::save::partner_start(host, "Ann", 1, kMetre);
+    const PartnerStart ann = sh::save::partner_start(host, "Ann");
     SH_CHECK(ann.saved.has_value());
     SH_CHECK(ann.saved->items.size() == 2);
     SH_CHECK(ann.game.health == 60 << 12);
 
-    const PartnerStart bob = sh::save::partner_start(host, "Bob", 1, kMetre);
+    const PartnerStart bob = sh::save::partner_start(host, "Bob");
     SH_CHECK(!bob.saved.has_value());
     SH_CHECK(bob.game.health == sh::save::kPartnerFullHealth);  // a new player starts whole
 }
 
-SH_TEST(partner_start_places_joiners_on_both_sides_of_the_host) {
+SH_TEST(partner_start_places_every_joiner_on_the_host) {
     SaveGame host = host_save();
-    const PartnerStart first = sh::save::partner_start(host, "A", 1, 2 * kMetre);
-    SH_CHECK(first.game.position_x == host.position_x + 2 * kMetre);
-    SH_CHECK(first.game.position_z == host.position_z);
-    const PartnerStart second = sh::save::partner_start(host, "B", 2, 2 * kMetre);
-    SH_CHECK(second.game.position_x == host.position_x - 2 * kMetre);
-    const PartnerStart third = sh::save::partner_start(host, "C", 3, 2 * kMetre);
-    SH_CHECK(third.game.position_x == host.position_x + 4 * kMetre);
-
-    host.rotation_y = 1024;  // a quarter turn: the side is along z
-    const PartnerStart turned = sh::save::partner_start(host, "A", 1, 2 * kMetre);
-    SH_CHECK(turned.game.position_x == host.position_x);
-    SH_CHECK(turned.game.position_z == host.position_z - 2 * kMetre);
+    host.rotation_y = 1024;
+    for (const char* name : {"A", "B", "C"}) {
+        const PartnerStart s = sh::save::partner_start(host, name);
+        SH_CHECK(s.game.position_x == host.position_x);
+        SH_CHECK(s.game.position_z == host.position_z);
+        SH_CHECK(s.game.rotation_y == host.rotation_y);
+    }
 }
 
 }  // namespace

@@ -28,8 +28,9 @@ struct SavedPartner {
     };
     std::string name;
     std::string character;  // coop.json playable id
-    std::int32_t health = 0;  // Q12
+    std::int32_t health = 0;  // Q12; 0 unknown (he takes the game's own), kDown: he was down
     std::vector<Item> items;
+    static constexpr std::int32_t kDown = -1;
     bool operator==(const SavedPartner&) const = default;
 };
 
@@ -102,10 +103,20 @@ struct Link {
     // Harry's damage script asks whether the hit it takes is a multiplayer partner's blow (friendly fire): the
     // partner's facing (Q12 angle, 0..4095), taken once, or -1.
     int (*partner_blow)() = nullptr;
+    // Another game runs the monster in NPC slot `slot` (it goes for that game's player): this game's copy of it
+    // strikes nobody here, neither by its attacks nor by the direct blows of its script (sh.entity.monster_copy).
+    bool (*monster_copy)(int slot) = nullptr;
+    // A monster's sight or hearing found this game's player (`sensed`), or did not: the answer its AI gets. A
+    // monster this game took over from a player it hunted a moment ago finds this player while it is near.
+    bool (*monster_senses)(int slot, bool sensed) = nullptr;
     // A map item another player is taking now (its pickup flag's full id): the share of its pixels left out this
     // frame (0..1; its ghost shows where it lay, fading in and out, though its flag says it is taken), or below 0
     // when no ghost is drawn.
     float (*pickup_ghost)(const char* flag) = nullptr;
+    // This player's pickup of an item taken once (its pickup flag's number) asks before its question opens: 1 it goes
+    // on, 0 it waits for the host's word (two players may reach for it at once), -1 another player was first: the
+    // pickup ends without the item.
+    int (*pickup_clearance)(int flag) = nullptr;
     // A scene every player watches was skipped for everyone and its script has not come to the skip yet: its text
     // boxes close as by this player's own button.
     bool (*scene_text_skipped)() = nullptr;

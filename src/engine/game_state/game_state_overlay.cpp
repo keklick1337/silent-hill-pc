@@ -64,6 +64,7 @@ MapEvent map_event(int idx) {
     m.sound_pair = e.sound_pair();
     m.required_flag = e.required_flag;
     m.disabled_flag = e.disabled_flag;
+    m.map = e.map();
     return m;
 }
 

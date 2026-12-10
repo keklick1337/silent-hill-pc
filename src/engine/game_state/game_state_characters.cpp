@@ -17,6 +17,7 @@
 #include <cstring>
 
 extern "C" void Vc_CameraFollowTeleport(const sh::camera::Vec3* chr_pos, std::int16_t chr_ang_y);
+extern "C" void Game_NpcRoomSpawnAround();
 
 namespace sh::game_state {
 
@@ -143,6 +144,8 @@ void place_player(std::int32_t x, std::int32_t z, const std::int32_t* y) {
     const sh::camera::Vec3 at{p.position.x, p.position.y, p.position.z};
     Vc_CameraFollowTeleport(&at, p.rotation.y);
 }
+
+void spawn_room_npcs_around_player() { Game_NpcRoomSpawnAround(); }
 
 // ---- debug spawn and removal (the console's SPAWN) ----
 

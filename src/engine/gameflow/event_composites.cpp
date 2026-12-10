@@ -275,10 +275,18 @@ void item_take(CompositeHost& h, int item, int count, std::int16_t flag, int mes
         commands::item(h, ItemCommand::Load, item, 0, false);
         steps::advance(h, 1);
         [[fallthrough]];
-    case 1:
+    case 1: {
         h.pickup_hold_world();
-        commands::item(h, ItemCommand::AwaitLoad, item, 0, true);
+        const int clearance = h.pickup_clearance(flag);
+        if (clearance < 0) {
+            h.unfreeze_player();
+            h.pickup_end();
+            h.resume_gameplay();
+            break;
+        }
+        if (clearance > 0) commands::item(h, ItemCommand::AwaitLoad, item, 0, true);
         break;
+    }
     case 2:
         if (h.pickup_animate(item)) {
             steps::message(h, true, message, 3, kNoChoice, 0, true);

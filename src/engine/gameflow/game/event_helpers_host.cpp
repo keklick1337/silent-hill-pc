@@ -209,6 +209,10 @@ public:
     bool pickup_starting(int item, int count, int flag) override { return link::hook_item_pickup(item, count, flag); }
     void pickup_count(int item, int flag, int& count) override { count = link::hook_item_pickup_count(item, flag, count); }
     void pickup_added(int item, int count, int flag) override { link::hook_item_picked(item, count, flag); }
+    int pickup_clearance(int flag) override {
+        const auto clearance = sh::coop::link().pickup_clearance;
+        return clearance != nullptr ? clearance(flag) : 1;
+    }
     void pickup_begin() override {
         // The prompt freezes the world on a capture of the pose Harry had when it opened; the freeze zeroes his
         // sub-states, which showed as a hop on the first live frame. Keep them to give them back afterwards.

@@ -230,6 +230,10 @@ struct GroundSample {
 GroundSample ground_sample(std::int32_t x, std::int32_t z);
 // Puts the player at (x, z) on the ground there, or at height *y when `y` is given; the fall stops.
 void place_player(std::int32_t x, std::int32_t z, const std::int32_t* y);
+// The room's spawn rows looked at again as on entering it, without its entry hooks: a player put down somewhere in
+// the room after it loaded (a late joiner on the host) gets the monsters standing about him, which a pass during play
+// leaves out on the ground he sees. A row whose monster is live already stays as it is.
+void spawn_room_npcs_around_player();
 
 // Debug view of the player's animation (the debug overlay's animation panel).
 // The player's animation state (packed status, flags, control state and step, upper-body state).
@@ -314,6 +318,7 @@ struct MapEvent {
     int sound_pair = 0;  // the door sounds of a room load
     int required_flag = 0;
     int disabled_flag = 0;
+    int map = 0;  // the map a map load (SysState::LoadOverlay) goes to, by its number
 };
 bool map_events_loaded();
 int map_event_count();  // entries before the end mark (at most 256, the game's cap)

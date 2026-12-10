@@ -90,6 +90,8 @@ public:
         log.push_back("added " + std::to_string(item) + " x" + std::to_string(count));
     }
     void pickup_hold_world() override {}
+    int clearance = 1;
+    int pickup_clearance(int) override { return clearance; }
     bool pickup_animate(int) override { return animate; }
     void pickup_end() override { log.push_back("pose back"); }
     int ammo_pickup_count(int) override { return 15; }
@@ -167,6 +169,22 @@ SH_TEST(composites_item_take_no_clears_the_flag) {
     h.s[1] = -1;
     gf::composites::item_take(h, 3, 1, 77, 5);
     SH_CHECK((h.log == Log{"unflag 77", "unfreeze", "pose back", "gameplay"}));
+}
+
+SH_TEST(composites_item_take_waits_for_clearance_and_ends_when_refused) {
+    Host h;
+    h.s[1] = 1;
+    h.clearance = 0;  // the host has not answered: the model's load is not awaited, the step stays
+    gf::composites::item_take(h, 3, 1, 77, 5);
+    SH_CHECK(h.s[1] == 1 && h.log.empty());
+    h.clearance = 1;
+    gf::composites::item_take(h, 3, 1, 77, 5);
+    SH_CHECK(h.s[1] == 2 && !h.log.empty() && h.log.back() == "pickup 3");
+    h.log.clear();
+    h.s[1] = 1;
+    h.clearance = -1;  // another player was first: no question, no item, the flag is left alone
+    gf::composites::item_take(h, 3, 1, 77, 5);
+    SH_CHECK((h.log == Log{"unfreeze", "pose back", "gameplay"}));
 }
 
 SH_TEST(composites_common_pickup_ammo_scales_by_the_multiplier) {

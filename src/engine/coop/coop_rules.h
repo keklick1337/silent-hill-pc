@@ -31,7 +31,7 @@ struct Playable {
 
 struct KitItem {
     std::string item;
-    int count = 1;
+    int count = 0;  // 0: none given, the item's own: a gun with a full magazine, else one
 };
 
 // What an item is in a shared game (items/<Name>.json key "coop", else its "group" by roles_by_group).
@@ -58,6 +58,47 @@ struct EventRule {
     bool hide_partners = false;  // the partners are not drawn while it plays
 };
 
+// Whom a monster goes for (coop.json "monster_target"): each living player on its map who plays gets a score, the
+// lowest wins. The score is the distance times distance_weight, less wounded_bonus in proportion to the health he
+// lost (all of it at no health left) and less attacker_bonus when he hurt the monster in the last attacker_ms.
+struct TargetRule {
+    double distance_weight = 1.0;
+    std::int32_t wounded_bonus = 2 * 4096;   // Q12 metres
+    std::int32_t attacker_bonus = 4 * 4096;  // Q12 metres
+    int attacker_ms = 8000;
+    // Hysteresis: another player takes the monster only when his score is switch_margin lower than its target's, and
+    // not sooner than hold_ms after it last changed hands.
+    std::int32_t switch_margin = 2 * 4096;  // Q12 metres
+    int hold_ms = 1500;
+    // A monster whose AI saw or heard its player within hunt_ms hunts: the game it passes to has it find that game's
+    // player within hunt_radius at once, for hunt_ms, instead of starting its rounds again.
+    int hunt_ms = 3000;
+    std::int32_t hunt_radius = 12 * 4096;  // Q12 metres
+};
+
+struct TargetCandidate {
+    int player = 0;
+    std::int32_t x = 0, z = 0;  // Q12 metres
+    std::int32_t health = 0;    // Q12, 100 full
+    bool hurt_it = false;       // hurt the monster within the rule's attacker_ms
+    bool busy = false;          // in a scene: taken only when nobody else plays
+};
+
+// The score of a player for a monster standing at `x`, `z` (lower goes first).
+double target_score(const TargetRule& rule, std::int32_t x, std::int32_t z, const TargetCandidate& player);
+
+// The player a monster at `x`, `z` goes for now, `current` its target until now (-1 none), `ms_held` how long it has
+// had him. A target who is no longer among `players` gives it up at once; one it holds (`current_held`: a grab, a
+// reaction to its blow) keeps it. -1 when there is nobody and it had nobody.
+int pick_target(const TargetRule& rule, std::int32_t x, std::int32_t z, const std::vector<TargetCandidate>& players,
+                int current, std::uint64_t ms_held, bool current_held);
+
+// The health a monster's copy takes from its owner's newest report: the lower of the two, as the hits on the copy
+// land here ahead of the owner's report, unless the owner's health rose since his report before (a script that sets
+// a boss's health after its spawn, a new phase), which the copy takes as it is. Before any report gave it health
+// (`lived`) a report of none is a monster not yet set up, not a dead one: the copy keeps its own.
+std::int32_t copy_health(std::int32_t local, std::int32_t reported, bool rose, bool lived);
+
 struct Rules {
     int max_players = 4;
     std::vector<Playable> characters;
@@ -65,12 +106,14 @@ struct Rules {
     std::string joiner_character = "Cybil";
     std::vector<KitItem> starting_kit;
     // Where a shared new game of the base story starts: the map, the map point the players stand at, the flags of
-    // the story before it (what the alley and the cafe left done), and how far apart the players are placed.
+    // the story before it (what the alley and the cafe left done). Every player stands on that one point.
     std::string start_map = "map2_s00";
     int start_point = 1;
     std::vector<std::string> start_flags;
     std::vector<std::string> start_paper_maps;  // the paper map pages they hold (the town's, as the cafe gave it)
-    std::int32_t start_spacing = 1 * 4096;
+    // Flags each player keeps for himself, never sent to the others: the steps of his own way through a ladder, a
+    // hatch or a lift, whose tick events would otherwise move every partner on the map with him.
+    std::vector<std::string> own_flags;
 
     std::map<std::string, ItemRole> roles_by_group;
     ItemRole default_role = ItemRole::Story;
@@ -86,10 +129,9 @@ struct Rules {
     // Death and revival.
     std::string revive_question = "ui.coop.revive_question";
     // A player who joins a game in progress: copies of the host's weapons (guns with one full magazine and no
-    // spare ammunition) and of his tools; no consumables, no story items. He appears this far beside the host.
+    // spare ammunition) and of his tools; no consumables, no story items. He appears where the host stands.
     bool late_weapons = true;
     bool late_tools = true;
-    std::int32_t late_distance = 1 * 4096;
 
     // What the peers send, in logic ticks (30 a second).
     int pose_every_ticks = 2;
@@ -106,6 +148,7 @@ struct Rules {
     // With friendly fire on: the share of an attack's power (as an enemy takes it) a partner loses, in percent. A
     // handgun shot is 100, all of Harry's health.
     int friendly_fire_percent = 10;
+    TargetRule monster_target;
 
     const Playable* playable(std::string_view id) const;
 };
@@ -137,5 +180,15 @@ bool everyone_near(const std::vector<PlayerSpot>& players, std::int32_t x, std::
 // " 2"... in that order, so two players who kept their character's name are Harry 1 and Harry 2; a name nobody
 // shares stays as it is. A numbered name is cut first to stay within `max_bytes`, between UTF-8 characters.
 std::vector<std::string> numbered_names(const std::vector<std::string>& names, std::size_t max_bytes);
+
+// Whether console commands of `group` change the game beyond what a player can do: in a session they run only when
+// its host allowed cheats ("cheats", "items", "characters", "story", "world", "debug", "camera", "coop_debug").
+bool cheat_group(std::string_view group);
+
+// The players a debug command names (docs/coop/api.md section 5): a player's index, his shown name (any case of ASCII
+// letters) or, with `all_allowed`, "all" for every player but `self`. Empty when nobody matches. `players`: index and
+// name.
+std::vector<int> named_players(std::string_view word, const std::vector<std::pair<int, std::string>>& players, int self,
+                               bool all_allowed);
 
 }  // namespace sh::coop

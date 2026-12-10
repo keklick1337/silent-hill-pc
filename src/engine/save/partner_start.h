@@ -21,9 +21,9 @@ struct PartnerStart {
 };
 
 // The joiner `name`'s start from the host's save `host`. His health is his saved one (else full) and his inventory
-// is empty: the caller hands him what he carried or the starting kit. He stands beside the host: `place` 1, 3, ...
-// to his right, 2, 4, ... to his left, each pair `distance` (Q12 metres) further out. The host's options and
+// is empty: the caller hands him what he carried or the starting kit. He stands where the host stands, facing as he
+// does (the session draws the players placed together as ghosts until they step apart). The host's options and
 // partners stay out.
-PartnerStart partner_start(const SaveGame& host, std::string_view name, int place, std::int32_t distance);
+PartnerStart partner_start(const SaveGame& host, std::string_view name);
 
 }  // namespace sh::save

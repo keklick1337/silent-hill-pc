@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "engine/coop/coop_rules.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include "formats/common/json.h"
@@ -61,6 +62,17 @@ struct Reader {
             return fallback;
         }
         return static_cast<std::int32_t>(v->number() * 4096.0);
+    }
+
+    // Seconds in the file, milliseconds inside.
+    int milliseconds(const Value& object, const char* key, int fallback) {
+        const Value* v = object.find(key);
+        if (v == nullptr) return fallback;
+        if (!v->is_number() || v->number() < 0 || v->number() > 60) {
+            fail(*v, std::string("\"") + key + "\" must be seconds from 0 to 60");
+            return fallback;
+        }
+        return static_cast<int>(std::lround(v->number() * 1000.0));
     }
 
     bool boolean(const Value& object, const char* key, bool fallback) {
@@ -135,7 +147,7 @@ Result<Rules> parse_rules(std::string_view text) {
     r.keys(root,
            {"format", "max_players", "characters", "host_character", "joiner_character", "starting_kit", "new_game",
             "roles_by_group", "default_role", "hand_over_radius_m", "events", "revive", "network", "player_radius_m",
-            "late_join", "friendly_fire_percent"},
+            "late_join", "friendly_fire_percent", "own_flags", "monster_target"},
            "coop.json");
     Rules rules;
     rules.max_players = r.integer(root, "max_players", rules.max_players, 1, 16);
@@ -167,16 +179,15 @@ Result<Rules> parse_rules(std::string_view text) {
             r.keys(k, {"item", "count"}, "starting_kit entry");
             KitItem item;
             item.item = r.text(k, "item", "");
-            item.count = r.integer(k, "count", 1, 1, 999);
+            item.count = k.find("count") != nullptr ? r.integer(k, "count", 1, 1, 999) : 0;
             if (item.item.empty()) r.fail(k, "a kit entry needs an \"item\"");
             rules.starting_kit.push_back(std::move(item));
         }
     }
     if (const Value* start = root.find("new_game")) {
-        r.keys(*start, {"description", "map", "point", "flags", "paper_maps", "spacing_m"}, "new_game");
+        r.keys(*start, {"description", "map", "point", "flags", "paper_maps"}, "new_game");
         rules.start_map = r.text(*start, "map", rules.start_map);
         rules.start_point = r.integer(*start, "point", rules.start_point, -1, 255);
-        rules.start_spacing = r.metres(*start, "spacing_m", rules.start_spacing);
         if (const Value* flags = start->find("flags")) {
             if (!flags->is_array()) r.fail(*flags, "\"flags\" is a list of flag names");
             for (const Value& f : flags->array()) {
@@ -196,6 +207,16 @@ Result<Rules> parse_rules(std::string_view text) {
                 }
                 rules.start_paper_maps.push_back(p.string());
             }
+        }
+    }
+    if (const Value* own = root.find("own_flags")) {
+        if (!own->is_array()) r.fail(*own, "\"own_flags\" is a list of flag names");
+        for (const Value& f : own->array()) {
+            if (!f.is_string() || f.string().empty()) {
+                r.fail(f, "a flag is a name of gamedata/flags");
+                continue;
+            }
+            rules.own_flags.push_back(f.string());
         }
     }
     if (const Value* groups = root.find("roles_by_group")) {
@@ -219,6 +240,28 @@ Result<Rules> parse_rules(std::string_view text) {
     rules.hand_over_radius = r.metres(root, "hand_over_radius_m", rules.hand_over_radius);
     rules.player_radius = r.metres(root, "player_radius_m", rules.player_radius);
     rules.friendly_fire_percent = r.integer(root, "friendly_fire_percent", rules.friendly_fire_percent, 0, 100);
+    if (const Value* mt = root.find("monster_target")) {
+        r.keys(*mt,
+               {"distance_weight", "wounded_m", "attacker_m", "attacker_s", "switch_margin_m", "hold_s", "hunt_s",
+                "hunt_m"},
+               "monster_target");
+        TargetRule& t = rules.monster_target;
+        if (const Value* w = mt->find("distance_weight")) {
+            // Without the distance a monster would cross the town for a wounded player.
+            if (!w->is_number() || w->number() < 0.1 || w->number() > 10) {
+                r.fail(*w, "\"distance_weight\" must be a number from 0.1 to 10");
+            } else {
+                t.distance_weight = w->number();
+            }
+        }
+        t.wounded_bonus = r.metres(*mt, "wounded_m", t.wounded_bonus);
+        t.attacker_bonus = r.metres(*mt, "attacker_m", t.attacker_bonus);
+        t.switch_margin = r.metres(*mt, "switch_margin_m", t.switch_margin);
+        t.attacker_ms = r.milliseconds(*mt, "attacker_s", t.attacker_ms);
+        t.hold_ms = r.milliseconds(*mt, "hold_s", t.hold_ms);
+        t.hunt_ms = r.milliseconds(*mt, "hunt_s", t.hunt_ms);
+        t.hunt_radius = r.metres(*mt, "hunt_m", t.hunt_radius);
+    }
     if (const Value* ev = root.find("events")) {
         r.keys(*ev, {"by_shape", "by_handler", "map_door", "hide_partners_in_scenes", "wait_message"}, "events");
         if (const Value* by = ev->find("by_shape"); by != nullptr && by->is_object()) {
@@ -236,10 +279,9 @@ Result<Rules> parse_rules(std::string_view text) {
         rules.wait_message = r.text(*ev, "wait_message", rules.wait_message);
     }
     if (const Value* late = root.find("late_join")) {
-        r.keys(*late, {"weapons", "tools", "distance_m"}, "late_join");
+        r.keys(*late, {"weapons", "tools"}, "late_join");
         rules.late_weapons = r.boolean(*late, "weapons", rules.late_weapons);
         rules.late_tools = r.boolean(*late, "tools", rules.late_tools);
-        rules.late_distance = r.metres(*late, "distance_m", rules.late_distance);
     }
     if (const Value* rv = root.find("revive")) {
         r.keys(*rv, {"question"}, "revive");
@@ -321,6 +363,50 @@ EventRule event_rule(const Rules& rules, const MapRules* map, std::string_view n
     return out;
 }
 
+double target_score(const TargetRule& rule, std::int32_t x, std::int32_t z, const TargetCandidate& player) {
+    constexpr double kFullHealth = 100.0 * 4096;
+    const double dx = static_cast<double>(player.x) - x;
+    const double dz = static_cast<double>(player.z) - z;
+    double score = std::sqrt(dx * dx + dz * dz) * rule.distance_weight;
+    const double lost = 1.0 - std::clamp(static_cast<double>(player.health), 0.0, kFullHealth) / kFullHealth;
+    score -= lost * rule.wounded_bonus;
+    if (player.hurt_it) score -= rule.attacker_bonus;
+    return score;
+}
+
+std::int32_t copy_health(std::int32_t local, std::int32_t reported, bool rose, bool lived) {
+    if (!lived && reported <= 0) return local;
+    return rose ? reported : std::min(local, reported);
+}
+
+int pick_target(const TargetRule& rule, std::int32_t x, std::int32_t z, const std::vector<TargetCandidate>& players,
+                int current, std::uint64_t ms_held, bool current_held) {
+    // Those in a scene count only when nobody else plays: a scene has no world running under its player.
+    for (const bool busy_too : {false, true}) {
+        double best = 0, now = 0;
+        int chosen = -1;
+        bool current_here = false;
+        for (const TargetCandidate& p : players) {
+            if (p.busy && !busy_too) continue;
+            const double s = target_score(rule, x, z, p);
+            if (p.player == current) {
+                current_here = true;
+                now = s;
+            }
+            if (chosen < 0 || s < best) {
+                best = s;
+                chosen = p.player;
+            }
+        }
+        if (chosen < 0) continue;
+        if (!current_here) return chosen;
+        if (current_held || chosen == current) return current;
+        const bool clearly = best + rule.switch_margin < now;
+        return clearly && ms_held >= static_cast<std::uint64_t>(rule.hold_ms) ? chosen : current;
+    }
+    return current;
+}
+
 bool everyone_near(const std::vector<PlayerSpot>& players, std::int32_t x, std::int32_t z, std::int32_t radius) {
     for (const PlayerSpot& p : players) {
         if (!p.alive) continue;
@@ -361,6 +447,43 @@ std::vector<std::string> numbered_names(const std::vector<std::string>& names, s
             } while (!base.empty() && (c & 0xC0) == 0x80);
         }
         out.push_back(base + suffix);
+    }
+    return out;
+}
+
+bool cheat_group(std::string_view group) {
+    static constexpr std::string_view kGroups[] = {"cheats", "items", "characters", "story",
+                                                   "world",  "debug", "camera",     "coop_debug"};
+    for (const std::string_view g : kGroups) {
+        if (group == g) return true;
+    }
+    return false;
+}
+
+std::vector<int> named_players(std::string_view word, const std::vector<std::pair<int, std::string>>& players, int self,
+                               bool all_allowed) {
+    std::vector<int> out;
+    if (word.empty()) return out;
+    const auto same = [](std::string_view a, std::string_view b) {
+        if (a.size() != b.size()) return false;
+        for (std::size_t i = 0; i < a.size(); ++i) {
+            const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+            if (lower(a[i]) != lower(b[i])) return false;
+        }
+        return true;
+    };
+    if (all_allowed && same(word, "all")) {
+        for (const auto& [index, name] : players) {
+            if (index != self) out.push_back(index);
+        }
+        return out;
+    }
+    const bool digits = std::all_of(word.begin(), word.end(), [](char c) { return c >= '0' && c <= '9'; });
+    for (const auto& [index, name] : players) {
+        if ((digits && word.size() <= 2 && std::to_string(index) == word) || (!digits && same(word, name))) {
+            out.push_back(index);
+            return out;
+        }
     }
     return out;
 }

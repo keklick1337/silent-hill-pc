@@ -628,8 +628,11 @@ local J_TRACK39 = { 128, 128, 128, 128, 128, 0, 0, 0 }
 local J_OTHER = { 128, 128, 128, 0, 0, 0, 0, 0 }
 local J_WATER_X, J_WATER_Z = -65536, -262144 -- the water layer's source (room 3)
 
+-- The arena's door is each player's own in a shared game (config/coop.json, own_flags): one who joins while the fight
+-- is on stands in it without having gone through, so the fight's start, a shared flag, counts too.
 function map_music.map6_s04_track()
-    sh.sound.bgm_change(flag("M6S04_CybilBossArenaEntered") and 39 or 37)
+    local in_arena = flag("M6S04_CybilBossArenaEntered") or flag("M6S04_CybilBossIntroCutsceneDone")
+    sh.sound.bgm_change(in_arena and 39 or 37)
 end
 
 function map_music.map6_s04_mix()

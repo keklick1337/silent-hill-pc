@@ -82,6 +82,9 @@ public:
     virtual bool pickup_starting(int item, int count, int flag) { (void)item, (void)count, (void)flag; return true; }
     // The count about to be added (a hook may have changed it when the pickup started).
     virtual void pickup_count(int item, int flag, int& count) { (void)item, (void)flag, (void)count; }
+    // Before the question opens: 1 go on, 0 wait (a multiplayer host decides who of two players gets the item), -1
+    // another player was first (the pickup ends; the flag is left as it is).
+    virtual int pickup_clearance(int flag) { (void)flag; return 1; }
     virtual void pickup_added(int item, int count, int flag) { (void)item, (void)count, (void)flag; }
 
     // Paper maps.

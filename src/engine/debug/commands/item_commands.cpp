@@ -7,6 +7,7 @@
 #include "engine/debug/commands/command_groups.h"
 #include "engine/debug/commands/command_kit.h"
 #include "engine/game_state/game_state.h"
+#include "engine/game_state/save_record.h"
 #include "engine/ids/game_numbers.h"
 #include "engine/ids/ids.h"
 #include "engine/inventory/game/inventory_host.h"
@@ -168,6 +169,22 @@ Result<void> run_give(Context& ctx, const Args& args) {
     return done();
 }
 
+// What Harry carries, slot by slot (scripted checks of pickups and hand-overs read it from the log).
+Result<void> run_inventory(Context& ctx, const Args&) {
+    const sh::game::SaveRecord& save = sh::game::save_record();
+    std::string line;
+    int kinds = 0;
+    for (const sh::game::SaveItem& it : save.items) {
+        if (it.item == 0xFF || it.count <= 0) continue;
+        const char* name = sh::ids::item_name(it.item);
+        line += std::string(kinds++ == 0 ? "" : ", ") + (name != nullptr ? name : std::to_string(it.item)) + " x" +
+                std::to_string(it.count);
+    }
+    say(ctx, "inventory (%d of %d slots): %s", kinds, static_cast<int>(save.slot_count),
+        kinds == 0 ? "empty" : line.c_str());
+    return done();
+}
+
 Result<void> run_equip(Context& ctx, const Args& args) {
     const std::string name = args.joined(0);
     const sh::items::ItemDef* item = item_named(name);
@@ -289,6 +306,8 @@ void register_item_commands(Registry& registry) {
         run_give, {},
         "A gun comes with a box of its rounds (give_kits.json, with). Health, ammo and portable items add up; any\n"
         "other item is given only when Harry does not hold it. 'give @ammo', '@arsenal', '@healing' hand out sets.");
+
+    add(registry, "inventory", "items", "list what Harry carries: each item and its count", {}, run_inventory);
 
     add(registry, "equip", "items", "take a weapon Harry holds in hand",
         {arg("weapon", ArgType::String, false, "the weapon's item name", {}, complete_weapons)}, run_equip);
