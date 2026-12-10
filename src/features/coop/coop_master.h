@@ -72,6 +72,8 @@ public:
     void set_ping(int ms);
     // The host closed or opened the lobby during the game: a closed one is off the list and refuses joiners.
     void set_closed(bool closed);
+    // The host renamed the room (a master older than the rename keeps the old name in its list).
+    void set_name(const std::string& name);
     // The joiners who came through the master, each a signaling route of its own.
     std::unique_ptr<sh::net::RouteSource> host_routes();
 

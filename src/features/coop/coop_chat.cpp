@@ -5,11 +5,13 @@
 // everyone show a few seconds in the lower left corner, each with its sender's name in his character's colour, and
 // the last ones again while typing. A line is plain text: what a partner sends is cleaned of control characters and
 // drawn as it is.
+#include <SDL3/SDL_clipboard.h>
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_timer.h>
 
 #include <algorithm>
+#include <array>
 #include <deque>
 
 #include "engine/config/pc_config.h"
@@ -26,8 +28,10 @@
 #include "i18n/localization.h"
 #include "input/pad.h"
 #include "input/pc_actions.h"
+#include "input/touch/touch_controls.h"
 #include "net/protocol/messages.h"
 #include "net/session/net_session.h"
+#include "platform/sh_platform.h"
 #include "render/overlay/overlay.h"
 
 namespace sh::features::coop {
@@ -51,11 +55,27 @@ struct Line {
     std::uint64_t at_ms = 0;
 };
 
+// The keys that edit the line, each repeating while held (the system's own repeat reaches only the typed text).
+constexpr std::array<SDL_Scancode, 9> kEditKeys = {SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_HOME,
+                                                   SDL_SCANCODE_END,  SDL_SCANCODE_DELETE, SDL_SCANCODE_A,
+                                                   SDL_SCANCODE_C,    SDL_SCANCODE_V,      SDL_SCANCODE_X};
+constexpr std::uint64_t kRepeatDelayMs = 400;
+constexpr std::uint64_t kRepeatEveryMs = 35;
+
+struct KeyRepeat {
+    std::uint32_t presses = 0;
+    std::uint64_t next_ms = 0;
+};
+
 struct State {
     bool attached = false;
     bool typing = false;
     bool keys_held = false;  // the keys that closed the line are still down: they stay away from the game
-    std::string line;
+    ChatEdit line{net::kChatMax};
+    std::size_t view_from = 0;  // the first byte of the line shown: the field follows the caret along a long line
+    std::array<KeyRepeat, kEditKeys.size()> edit_keys{};
+    bool pointer_was_down = false;  // the mouse or a finger as the pointer (the phone's Paste button)
+    float paste_x0 = 0.f, paste_y0 = 0.f, paste_x1 = 0.f, paste_y1 = 0.f;  // the Paste button drawn last
     std::deque<Line> lines;
     sh::input::TextInputHandler previous_handler = nullptr;
     bool chat_key_was = false;
@@ -71,18 +91,31 @@ State& st() {
 
 std::uint64_t now_ms() { return SDL_GetTicks(); }
 
+bool ctrl_held() { return (SDL_GetModState() & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) != 0; }
+bool shift_held() { return (SDL_GetModState() & SDL_KMOD_SHIFT) != 0; }
+
 void on_text(const char* text) {
     State& s = st();
     if (!s.typing) return;
     if (text == nullptr) {
-        erase_last_character(s.line);
+        s.line.erase_back(ctrl_held());
         return;
     }
-    const std::string typed = s.line + text;
-    s.line = clean_chat_text(typed, net::kChatMax);
-    // The cleaning drops a space at the end, which while typing is only the gap before the next word.
-    const bool gap = typed.ends_with(' ') || typed.ends_with('\t') || typed.ends_with("\xE3\x80\x80");
-    if (gap && !s.line.empty() && s.line.size() < net::kChatMax) s.line += ' ';
+    s.line.insert(text);
+}
+
+void paste() {
+    State& s = st();
+    if (!SDL_HasClipboardText()) return;
+    char* text = SDL_GetClipboardText();
+    if (text == nullptr) return;
+    s.line.insert(text);
+    SDL_free(text);
+}
+
+void copy_selection() {
+    const State& s = st();
+    if (s.line.has_selection()) SDL_SetClipboardText(s.line.selection().c_str());
 }
 
 bool key_down(SDL_Scancode sc) {
@@ -114,6 +147,69 @@ bool chat_pressed() {
     return pressed;
 }
 
+// The edit key `index` went down since the last frame, or is held past the repeat delay.
+bool key_fires(std::size_t index, std::uint64_t now) {
+    KeyRepeat& r = st().edit_keys[index];
+    const SDL_Scancode sc = kEditKeys[index];
+    const std::uint32_t presses = sh::input::key_presses(sc);
+    if (presses != r.presses) {
+        r.presses = presses;
+        r.next_ms = now + kRepeatDelayMs;
+        return true;
+    }
+    if (!key_down(sc) || now < r.next_ms) return false;
+    r.next_ms = now + kRepeatEveryMs;
+    return true;
+}
+
+// The line's editing keys of this frame: the caret by character (Ctrl: by word), Home, End, Delete, with Shift a
+// selection; Ctrl+A, C, X and V.
+void edit_frame() {
+    State& s = st();
+    const std::uint64_t now = now_ms();
+    const bool ctrl = ctrl_held(), shift = shift_held();
+    for (std::size_t i = 0; i < kEditKeys.size(); ++i) {
+        if (!key_fires(i, now)) continue;
+        switch (kEditKeys[i]) {
+            case SDL_SCANCODE_LEFT: s.line.move(-1, ctrl, shift); break;
+            case SDL_SCANCODE_RIGHT: s.line.move(1, ctrl, shift); break;
+            case SDL_SCANCODE_HOME: s.line.home(shift); break;
+            case SDL_SCANCODE_END: s.line.end(shift); break;
+            case SDL_SCANCODE_DELETE: s.line.erase_forward(ctrl); break;
+            case SDL_SCANCODE_A:
+                if (ctrl) s.line.select_all();
+                break;
+            case SDL_SCANCODE_C:
+                if (ctrl) copy_selection();
+                break;
+            case SDL_SCANCODE_X:
+                if (ctrl && s.line.has_selection()) {
+                    copy_selection();
+                    s.line.erase_back(false);
+                }
+                break;
+            case SDL_SCANCODE_V:
+                if (ctrl) paste();
+                break;
+            default: break;
+        }
+    }
+    // The Paste button of a touch screen's field: a tap (the finger as the pointer) on it.
+    int wx = 0, wy = 0;
+    const bool down = (Sh_MouseState(&wx, &wy) & SDL_BUTTON_LMASK) != 0;
+    if (down && !s.pointer_was_down && s.paste_x1 > s.paste_x0 && g_window != nullptr) {
+        int ww = 0, wh = 0;
+        SDL_GetWindowSize(g_window, &ww, &wh);
+        const sh::overlay::Overlay& o = sh::overlay::overlay();
+        if (ww > 0 && wh > 0) {
+            const float x = static_cast<float>(wx) * o.width() / static_cast<float>(ww);
+            const float y = static_cast<float>(wy) * o.height() / static_cast<float>(wh);
+            if (x >= s.paste_x0 && x <= s.paste_x1 && y >= s.paste_y0 && y <= s.paste_y1) paste();
+        }
+    }
+    s.pointer_was_down = down;
+}
+
 bool closing_keys_down() {
     return key_down(SDL_SCANCODE_RETURN) || key_down(SDL_SCANCODE_KP_ENTER) || key_down(SDL_SCANCODE_ESCAPE) ||
            key_down(SDL_SCANCODE_AC_BACK);
@@ -123,6 +219,10 @@ void open_line() {
     State& s = st();
     s.typing = true;
     s.line.clear();
+    s.view_from = 0;
+    for (std::size_t i = 0; i < kEditKeys.size(); ++i) s.edit_keys[i].presses = sh::input::key_presses(kEditKeys[i]);
+    s.pointer_was_down = true;  // the tap that opened the line is not a press of its Paste button
+    s.paste_x0 = s.paste_x1 = 0.f;
     s.opened_ms = now_ms();
     s.enter_presses = sh::input::key_presses(SDL_SCANCODE_RETURN) + sh::input::key_presses(SDL_SCANCODE_KP_ENTER);
     s.escape_presses = sh::input::key_presses(SDL_SCANCODE_ESCAPE) + sh::input::key_presses(SDL_SCANCODE_AC_BACK);
@@ -204,8 +304,9 @@ bool chat_take_input() {
     const bool escape = escapes != s.escape_presses;
     s.enter_presses = enters;
     s.escape_presses = escapes;
+    if (!enter && !escape) edit_frame();
     if (enter) {
-        const std::string text = s.line;
+        const std::string text = s.line.text();
         close_line();
         if (!text.empty()) {
             const Result<void> r = session().say(text);
@@ -308,7 +409,7 @@ void chat_draw() {
     }
 
     if (!s.typing) return;
-    // The line being typed, under the others, with its caret.
+    // The line being typed, under the others, with its selection and caret.
     const float ly = bottom + px * 0.5f;
     const std::string prompt = sh::i18n::ui_text("ui.coop.chat.prompt");
     const bool caret = (now / 500) % 2 == 0;
@@ -319,18 +420,54 @@ void chat_draw() {
            {0.85f, 0.72f, 0.35f, 0.9f});
     float x = left + text.draw(prompt, px, left, ly, {0.85f, 0.72f, 0.35f, 1.f});
     x += text.measure(" ", px).width;
-    const float room = left + field_w - x - px;
-    std::string shown = s.line;
-    // A long line shows its end, where the typing is.
-    while (!shown.empty() && text.measure(shown, px).width > room) {
-        std::size_t cut = 1;
-        while (cut < shown.size() && (static_cast<unsigned char>(shown[cut]) & 0xC0) == 0x80) ++cut;
-        shown.erase(0, cut);
+    // A touch screen's field has a Paste button at its end (a phone's keyboard may have no paste of its own).
+    float right = left + field_w - px;
+    s.paste_x0 = s.paste_x1 = 0.f;
+    if (sh::input::touch::controls_enabled()) {
+        const std::string label = sh::i18n::ui_text("ui.coop.chat.paste");
+        const float lw = text.measure(label, px * 0.85f).width;
+        const float bx1 = left - px * 0.4f + field_w - px * 0.2f, bx0 = bx1 - lw - px * 1.2f;
+        const float by0 = ly - px * 0.2f, by1 = ly + pitch - px * 0.2f;
+        o.rect(sh::overlay::Space::Picture, {bx0, by0, bx1 - bx0, by1 - by0}, {0.85f, 0.72f, 0.35f, 0.35f});
+        text.draw(label, px * 0.85f, bx0 + px * 0.6f, ly + px * 0.05f, {1.f, 1.f, 1.f, 1.f});
+        // A finger's target: the button and a margin round it.
+        s.paste_x0 = bx0 - px * 0.5f;
+        s.paste_x1 = bx1 + px * 0.5f;
+        s.paste_y0 = by0 - px;
+        s.paste_y1 = by1 + px;
+        right = bx0 - px * 0.4f;
     }
-    const float typed = shown.empty() ? 0.f : text.draw(shown, px, x, ly, {1.f, 1.f, 1.f, 1.f});
-    if (caret)
-        o.rect(sh::overlay::Space::Picture, {x + typed + 1.f, ly + px * 0.1f, std::max(1.f, px * 0.1f), px},
+    const float room = std::max(px, right - x);
+    // The part of a long line shown keeps the caret in sight.
+    const std::string& line = s.line.text();
+    const std::size_t caret_at = s.line.caret();
+    if (s.view_from > caret_at) s.view_from = caret_at;
+    const auto width = [&](std::size_t from, std::size_t to) {
+        return to > from ? text.measure(line.substr(from, to - from), px).width : 0.f;
+    };
+    const auto next = [&](std::size_t at) {
+        ++at;
+        while (at < line.size() && (static_cast<unsigned char>(line[at]) & 0xC0) == 0x80) ++at;
+        return at;
+    };
+    while (s.view_from < caret_at && width(s.view_from, caret_at) > room) s.view_from = next(s.view_from);
+    std::size_t shown_end = s.view_from;
+    while (shown_end < line.size() && width(s.view_from, next(shown_end)) <= room) shown_end = next(shown_end);
+    const std::size_t sel_a = std::clamp(std::min(caret_at, s.line.anchor()), s.view_from, shown_end);
+    const std::size_t sel_b = std::clamp(std::max(caret_at, s.line.anchor()), s.view_from, shown_end);
+    if (sel_b > sel_a) {
+        const float sx = x + width(s.view_from, sel_a);
+        o.rect(sh::overlay::Space::Picture, {sx, ly - px * 0.1f, width(sel_a, sel_b), px * 1.2f},
+               {0.35f, 0.5f, 0.85f, 0.75f});
+    }
+    if (shown_end > s.view_from) {
+        text.draw(line.substr(s.view_from, shown_end - s.view_from), px, x, ly, {1.f, 1.f, 1.f, 1.f});
+    }
+    if (caret) {
+        o.rect(sh::overlay::Space::Picture,
+               {x + width(s.view_from, caret_at) + 1.f, ly + px * 0.1f, std::max(1.f, px * 0.1f), px},
                {1.f, 1.f, 1.f, 0.9f});
+    }
     const std::string hint = sh::i18n::ui_text("ui.coop.chat.hint");
     text.draw(hint, px * 0.75f, left, ly + pitch + px * 0.3f, {0.75f, 0.75f, 0.75f, 0.85f});
 }

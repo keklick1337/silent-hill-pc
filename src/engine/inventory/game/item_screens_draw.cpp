@@ -10,15 +10,19 @@
 #include <string>
 
 #include "engine/camera/view_system.h"
+#include "engine/coop/coop_link.h"
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/game_state_inventory.h"
 #include "engine/game_state/save_record.h"
 #include "engine/game_state/session.h"
+#include "engine/inventory/game/inventory_host.h"
 #include "engine/inventory/game/item_stage.h"
 #include "engine/inventory/item_carousel.h"
 #include "engine/inventory/item_catalog.h"
+#include "engine/inventory/inventory_menu.h"
 #include "engine/inventory/item_view.h"
 #include "engine/inventory/pickup_anim.h"
+#include "engine/math/geometry_state.h"
 #include "engine/text/game_text.h"
 #include "render/gpu/render_state.h"
 
@@ -36,6 +40,7 @@ void Inventory_PlayerItemScroll(std::uint32_t* selection);
 void Gfx_Inventory_ItemDescriptionDraw(std::int32_t* selection);
 void Gfx_Inventory_2dBackgroundDraw(std::int32_t* selection);
 void Gfx_Inventory_HealthStatusReset(void);
+void Gfx_Inventory_HealthStatusDraw(void);
 void Gfx_ItemScreen_RectDraw(void);
 void Results_DisplayInfo(std::uint32_t* selection);
 void Gfx_Results_ItemsPosition(void);
@@ -56,6 +61,13 @@ constexpr std::int32_t kWhiteText = 7;  // the game's text colour id
 inv::PickupAnim s_pickup = inv::pickup_begin();
 
 bool in_inventory() { return sh::game::session().game.game_steps[1] < kResultsStep; }
+
+// A shared game's Give window is open over the screen. The screen's texts, lines and arrows lie in front of the
+// menus' layers and would show through it: only the models and the portrait stay under it.
+bool give_window_open() {
+    const auto open = sh::coop::link().give_open;
+    return open != nullptr && open();
+}
 
 void pack_link(int place, int item) { inv::item_stage().link_from_pack(place, item); }
 
@@ -131,8 +143,9 @@ void Gfx_ItemScreens_DrawInit(std::uint32_t* selection) {
     const inv::ItemView& view = inv::item_view();
     sh::text::game_text().set_color(kWhiteText);
 
+    const bool under_window = give_window_open();
     if (in_inventory()) {
-        Gfx_ItemScreens_LabelsDraw();
+        if (!under_window) Gfx_ItemScreens_LabelsDraw();
         Inventory_PlayerItemScroll(selection);
 
         // The row, then the item in hand.
@@ -146,6 +159,10 @@ void Gfx_ItemScreens_DrawInit(std::uint32_t* selection) {
             stage.draw(i, inv::StageDraw::Screen);
         }
 
+        if (under_window) {
+            Gfx_Inventory_HealthStatusDraw();
+            return;
+        }
         Gfx_Inventory_ItemDescriptionDraw(reinterpret_cast<std::int32_t*>(selection));
         Gfx_Inventory_2dBackgroundDraw(reinterpret_cast<std::int32_t*>(selection));
     } else {
@@ -199,13 +216,20 @@ void Gfx_Items_PickupInit(int item) {
 }
 
 std::int32_t Gfx_PickupItemAnimate(int item) {
+    // A multiplayer game keeps the world running and drawn: the item turns over it, and the view of the world is
+    // given back after it.
+    const auto keep_running = sh::coop::link().keep_world_running;
+    const bool shared = keep_running != nullptr && keep_running();
+    const sh::math::GeometryState world_view = sh::math::geometry();
     inv::ItemStage& stage = inv::item_stage();
     // The world is frozen behind the item (the pause flag holds the world's draw, the last frame is presented again)
     // and the item is the scene's only model: its own front faces hide its back faces. Set every frame (the main
     // loop clears them).
-    sh::game::session().system.process.music_status |= sh::game::music_status::kPause;
-    sh::render::feedback_control().present_last_frame = 1;
-    g_pickupShowing = 1;
+    if (!shared) {
+        sh::game::session().system.process.music_status |= sh::game::music_status::kPause;
+        sh::render::feedback_control().present_last_frame = 1;
+        g_pickupShowing = 1;
+    }
 
     inv::StagePlace& p = stage.place(inv::kPickupModel);
     p.frame.local.t[0] = 0;
@@ -227,10 +251,43 @@ std::int32_t Gfx_PickupItemAnimate(int item) {
     // The game's own projection (H = the frame height), whatever the alternate cameras' field of view set.
     const std::int16_t saved = sh::camera::projection_now().h;
     sh::camera::set_projection_distance(static_cast<std::int16_t>(sh::game::session().game.screen_height));
-    stage.draw(inv::kPickupModel, inv::StageDraw::Pickup);
+    stage.draw(inv::kPickupModel, shared ? inv::StageDraw::PickupOverWorld : inv::StageDraw::Pickup);
     sh::camera::set_projection_distance(saved);
+    if (shared) sh::math::geometry() = world_view;
 
     return s_pickup.state > 0 ? 1 : 0;
 }
 
 }  // extern "C"
+
+namespace sh::inventory::game {
+
+bool refresh_open_screen() {
+    if (sh::game_state::game_state() != sh::game_state::GameState::InventoryScreen || !in_inventory()) return true;
+    // An action's animation (an equip, a use) runs on the slots it began with: the ring is laid out again after it.
+    if (sh::game::session().game.game_steps[1] != static_cast<std::int32_t>(inv::ScreenStep::Browse)) return false;
+    sh::game::SaveRecord& save = sh::game::save_record();
+    const std::int32_t count = sh::game_state::inventory_shown_slots();
+    if (count <= 0) return true;
+    std::uint8_t& selected = sh::game::session().system.inventory_selected;
+    if (selected >= count) selected = static_cast<std::uint8_t>(count - 1);
+    inv::ItemView& view = inv::item_view();
+    inv::ItemStage& stage = inv::item_stage();
+    const inv::Slots slots = sh::game_state::inventory_slots();
+    inv::open_carousel(view, selected, count);
+    for (int i = 0; i < inv::kCarouselModels; ++i) {
+        stage.unlink(i);
+        const int item = slots[static_cast<std::size_t>(view.shown[i])].item;
+        if (item != kEmptyItem) pack_link(i, item);
+    }
+    view.equipped() = inv::slot_of_item(slots, count, save.equipped_weapon);
+    inv::ItemScreenState& screen = inv::item_screen();
+    screen.carousel.timer = 0;
+    screen.carousel.shown_slot = selected;
+    screen.description.last_group = 0xFF;
+    screen.description.last_index = 0xFF;
+    assign_commands();
+    return true;
+}
+
+}  // namespace sh::inventory::game

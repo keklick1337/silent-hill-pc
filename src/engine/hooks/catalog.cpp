@@ -89,6 +89,15 @@ constexpr FieldInfo kMapEvent[] = {
     {"event", "string", false, "the event's name: \"event_<n>\" for one of the map's own, the id of a mod's"},
 };
 
+constexpr FieldInfo kCoopEvent[] = {
+    {"map", "string", false, "map name"},
+    {"handler", "string", false, "the handler's name (handlers.json, a mod's event), \"\" for a door"},
+    {"event", "int", false, "the event's index in the map's table"},
+    {"kind", "string", false, "door (a way to another map), scene (a cutscene) or event (anything else)"},
+    {"play", "string", true, "local, gather or door: how it plays, as the data said"},
+    {"radius", "int", true, "Q12 metres every living player must stand within for door; 0 none"},
+};
+
 constexpr std::array kEvents = {
     EventInfo{"game.boot", false, std::span<const FieldInfo>{}, "the game and mod scripts were loaded"},
     EventInfo{"game.new_game", false, kNewGame, "a new game starts, before its first map loads"},
@@ -121,6 +130,8 @@ constexpr std::array kEvents = {
     EventInfo{"cutscene.end", false, kCutscene, "control is back after a cutscene"},
     EventInfo{"input.action", true, kAction, "an input action was pressed; cancel swallows the press"},
     EventInfo{"map.event", true, kMapEvent, "a map event handler is about to run; cancel skips it"},
+    EventInfo{"coop.event", true, kCoopEvent,
+              "multiplayer only: a map event this player starts in a shared game; cancel holds it this frame"},
     EventInfo{"radio.static", true, kRadioStatic,
               "every tick the radio is switched on, before its noise sounds; cancel keeps the radio's own noise "
               "silent this tick (a script sounds its own)"},

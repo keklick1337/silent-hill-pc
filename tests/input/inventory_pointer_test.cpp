@@ -169,6 +169,16 @@ SH_TEST(inventory_pointer_commands_are_modal) {
     SH_CHECK(!a.command_row.has_value() && a.press == Press::Enter);
     v.y = -154;
     SH_CHECK(p.update(v).press == Press::None);
+    // Two rows and a shared game's Give: three rows from -162, the last one a tap away.
+    v.command_count = 3;
+    v.y = -128;
+    v.command_row = 0;
+    a = p.update(v);
+    SH_CHECK(a.command_row == 2 && a.press == Press::Enter);
+    v.y = -162;
+    v.command_row = 2;
+    a = p.update(v);
+    SH_CHECK(a.command_row == 0 && a.press == Press::Enter);
 }
 
 SH_TEST(inventory_pointer_empty_inventory) {

@@ -151,14 +151,19 @@ extern "C" void WorldGfx_CharaModelDraw(std::int32_t chara, void* bones, std::in
 }
 
 // A multiplayer partner (features/coop): his own bone frames on the player's skeleton, drawn with the model of the
-// character he plays. No held item, no flashlight beam and no smoothing of the root, which belong to the local player.
-extern "C" void WorldGfx_PartnerDraw(void* bones, const char* glb, std::int32_t shift) {
+// character he plays, the item in his hand (`held_item`, -1 none) and, with `light`, his flashlight's beam (lit
+// from the next frame's lights). No smoothing of the root, which belongs to the local player.
+extern "C" void WorldGfx_PartnerDraw(void* bones, const char* glb, std::int32_t shift, std::int32_t held_item,
+                                     std::int32_t light) {
     const void* skeleton = sh::world_scene::source::chara_skeleton(kPlayerChara);
     if (skeleton == nullptr || bones == nullptr) return;
     // Model keys are relative to gamedata/models, as CharaModels::model_glb gives them.
     std::string_view key(glb != nullptr ? glb : "");
     if (key.starts_with("models/")) key.remove_prefix(7);
     sh::render::set_skeleton_model_override(std::string(key).c_str());
+    sh::frame::state().beam_holder = light != 0 ? sh::effects::carried_flashlight_holder(bones) : 0;
     Pc_GltfChara_Draw(skeleton, bones, nullptr, shift, 0);
+    sh::frame::state().beam_holder = 0;
     sh::render::set_skeleton_model_override(nullptr);
+    if (held_item > 0) sh::world_scene::draw_held_item_on(bones, held_item);
 }

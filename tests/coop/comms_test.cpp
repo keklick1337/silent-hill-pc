@@ -121,6 +121,39 @@ SH_TEST(coop_chat_text_is_cleaned) {
     SH_CHECK(empty.empty());
 }
 
+SH_TEST(coop_chat_line_edits_as_a_text_field) {
+    coop::ChatEdit e(12);
+    e.insert("hello world");
+    SH_CHECK(e.text() == "hello world" && e.caret() == 11);
+    e.move(-1, true, false);  // Ctrl+Left: to the start of "world"
+    SH_CHECK(e.caret() == 6);
+    e.move(1, true, true);  // Ctrl+Shift+Right selects the word
+    SH_CHECK(e.selection() == "world");
+    e.insert("there!!");  // typed over the selection, cut at the limit
+    SH_CHECK(e.text() == "hello there!");
+    e.home(false);
+    e.erase_forward(false);  // Delete
+    SH_CHECK(e.text() == "ello there!");
+    e.end(false);
+    e.home(true);  // Shift+Home from the end: the whole line
+    SH_CHECK(e.selection() == "ello there!");
+    e.select_all();
+    e.erase_back(false);
+    SH_CHECK(e.text().empty() && e.caret() == 0);
+    // A paste: line breaks become one space, control characters go, letters are never cut in half.
+    coop::ChatEdit p(9);
+    p.insert("a\r\nb\x1B\xD0\x96\xD0\x96\xD0\x96");
+    SH_CHECK(p.text() == "a b\xD0\x96\xD0\x96\xD0\x96");
+    p.move(-1, false, false);
+    SH_CHECK(p.caret() == 7);
+    p.erase_back(false);
+    SH_CHECK(p.text() == "a b\xD0\x96\xD0\x96");
+    p.home(false);
+    p.move(1, false, true);
+    p.move(1, false, false);  // an arrow on a selection lands at its end
+    SH_CHECK(p.caret() == 1 && !p.has_selection());
+}
+
 SH_TEST(coop_voice_prefs_read_back) {
     std::map<std::string, coop::VoicePrefs> p;
     p["Heather"] = {40, false};

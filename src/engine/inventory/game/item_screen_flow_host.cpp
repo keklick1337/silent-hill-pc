@@ -10,6 +10,7 @@
 #include <string>
 
 #include "audio/game/game_sound_driver.h"
+#include "engine/coop/coop_link.h"
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/save_record.h"
 #include "engine/game_state/session.h"
@@ -46,6 +47,12 @@ void Game_TimerUpdate(void);
 }
 
 namespace {
+
+bool give_window_open()
+{
+    const auto open = sh::coop::link().give_open;
+    return open != nullptr && open();
+}
 
 namespace inv = sh::inventory;
 namespace link = sh::gameflow::game;
@@ -178,7 +185,12 @@ public:
     }
 
     void run_menu() override { Inventory_Logic(); }
-    void draw_commands() override { Gfx_Inventory_CmdOptionsDraw(); }
+    // Not under a shared game's Give window (item_screens_draw.cpp).
+    void draw_commands() override
+    {
+        if (!give_window_open())
+            Gfx_Inventory_CmdOptionsDraw();
+    }
 
     void show_notice(inv::Notice notice) override
     {
@@ -293,6 +305,8 @@ public:
 
     void draw_scroll_arrows() override
     {
+        if (give_window_open())
+            return;
         Gfx_Inventory_ScrollArrowsDraw(reinterpret_cast<std::int32_t*>(&inv::inventory_menu().selection));
         sh::input::mouse_pointer().show();
     }

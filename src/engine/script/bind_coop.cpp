@@ -2,6 +2,7 @@
 
 #include "engine/script/bind_coop.h"
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -84,6 +85,7 @@ int l_status(lua_State* L) {
         set_bool(L, "alive", p.alive);
         set_int(L, "ping_ms", p.ping_ms);
         set_string(L, "map", p.map);
+        set_string(L, "path", p.path);
         lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
     }
     lua_setfield(L, -2, "players");
@@ -95,6 +97,7 @@ int l_status(lua_State* L) {
         set_string(L, "version", m.version);
         set_int(L, "bytes", static_cast<lua_Integer>(m.bytes));
         set_bool(L, "have", m.have);
+        set_int(L, "received", static_cast<lua_Integer>(m.received));
         lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
     }
     lua_setfield(L, -2, "mods");
@@ -102,6 +105,15 @@ int l_status(lua_State* L) {
     set_int(L, "mods_bytes", static_cast<lua_Integer>(s.mods_bytes));
     set_int(L, "mods_received", static_cast<lua_Integer>(s.mods_received));
     set_bool(L, "session_mods", s.session_mods);
+    set_bool(L, "closed", s.closed);
+    set_string(L, "skip_mode", s.skip_mode);
+    set_bool(L, "friendly_fire", s.friendly_fire);
+    lua_createtable(L, static_cast<int>(s.banned.size()), 0);
+    for (std::size_t i = 0; i < s.banned.size(); ++i) {
+        lua_pushlstring(L, s.banned[i].data(), s.banned[i].size());
+        lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+    }
+    lua_setfield(L, -2, "banned");
     return 1;
 }
 
@@ -464,6 +476,124 @@ int l_set_lobby_closed(lua_State* L) {
     return api != nullptr ? answer(L, api->set_lobby_closed(lua_toboolean(L, 1) != 0)) : no_session(L);
 }
 
+int l_rename_room(lua_State* L) {
+    Api* api = sh::coop::api();
+    return api != nullptr ? answer(L, api->rename_room(luaL_checkstring(L, 1))) : no_session(L);
+}
+
+int l_kick(lua_State* L) {
+    Api* api = sh::coop::api();
+    return api != nullptr
+               ? answer(L, api->kick(static_cast<int>(luaL_checkinteger(L, 1)), lua_toboolean(L, 2) != 0))
+               : no_session(L);
+}
+
+int l_unban(lua_State* L) {
+    Api* api = sh::coop::api();
+    return api != nullptr ? answer(L, api->unban(luaL_checkstring(L, 1))) : no_session(L);
+}
+
+int l_clear_error(lua_State*) {
+    if (Api* api = sh::coop::api()) api->clear_error();
+    return 0;
+}
+
+int l_give_offer(lua_State* L) {
+    const Api* api = sh::coop::api();
+    const sh::coop::GiveOffer o = api != nullptr ? api->give_offer() : sh::coop::GiveOffer{};
+    lua_newtable(L);
+    set_string(L, "item", o.item);
+    set_string(L, "label", o.label);
+    set_int(L, "max", o.max);
+    lua_createtable(L, static_cast<int>(o.players.size()), 0);
+    for (std::size_t i = 0; i < o.players.size(); ++i) {
+        lua_newtable(L);
+        set_int(L, "index", o.players[i].index);
+        set_string(L, "name", o.players[i].name);
+        set_string(L, "character", o.players[i].character);
+        lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+    }
+    lua_setfield(L, -2, "players");
+    return 1;
+}
+
+int l_close_give(lua_State*) {
+    if (Api* api = sh::coop::api()) api->close_give();
+    return 0;
+}
+
+int l_give_to(lua_State* L) {
+    Api* api = sh::coop::api();
+    return api != nullptr ? answer(L, api->give_to(static_cast<int>(luaL_checkinteger(L, 1)),
+                                                   static_cast<int>(luaL_optinteger(L, 2, 1))))
+                          : no_session(L);
+}
+
+// The game scripts' side: whether a shared game is played, this game's player, the scene every player watches.
+int l_playing(lua_State* L) {
+    const Api* api = sh::coop::api();
+    lua_pushboolean(L, api != nullptr && api->playing());
+    return 1;
+}
+
+int l_local_player(lua_State* L) {
+    const Api* api = sh::coop::api();
+    lua_pushinteger(L, api != nullptr && api->playing() ? api->local_player() : 0);
+    return 1;
+}
+
+int l_scene_shared(lua_State* L) {
+    const Api* api = sh::coop::api();
+    lua_pushboolean(L, api != nullptr && api->scene_shared());
+    return 1;
+}
+
+int l_skip_scene(lua_State* L) {
+    Api* api = sh::coop::api();
+    return api != nullptr ? answer(L, api->skip_scene()) : no_session(L);
+}
+
+int l_set_event_play(lua_State* L) {
+    Api* api = sh::coop::api();
+    const std::string name = luaL_checkstring(L, 1);
+    const std::string play = luaL_optstring(L, 2, "");
+    return api != nullptr ? answer(L, api->set_event_play(name, play)) : no_session(L);
+}
+
+int l_set_skip_mode(lua_State* L) {
+    Api* api = sh::coop::api();
+    const std::string mode = luaL_checkstring(L, 1);
+    return api != nullptr ? answer(L, api->set_skip_mode(mode)) : no_session(L);
+}
+
+int l_set_friendly_fire(lua_State* L) {
+    Api* api = sh::coop::api();
+    const bool on = lua_toboolean(L, 1) != 0;
+    return api != nullptr ? answer(L, api->set_friendly_fire(on)) : no_session(L);
+}
+
+// A radius in metres as the game's Q12 (truncated, as Q12() is).
+std::int32_t radius_arg(lua_State* L, int arg) {
+    const lua_Number metres = luaL_checknumber(L, arg);
+    if (!(metres >= 0.0) || metres > 100000.0) luaL_argerror(L, arg, "a radius of 0 to 100000 metres");
+    return static_cast<std::int32_t>(metres * 4096.0);
+}
+
+int l_all_players_near(lua_State* L) {
+    const std::int32_t radius = radius_arg(L, 1);
+    const Api* api = sh::coop::api();
+    lua_pushboolean(L, api == nullptr || !api->playing() || api->all_players_near(radius));
+    return 1;
+}
+
+int l_gather(lua_State* L) {
+    const std::int32_t radius = radius_arg(L, 1);
+    const std::string message = luaL_optstring(L, 2, "");
+    Api* api = sh::coop::api();
+    lua_pushboolean(L, api == nullptr || !api->playing() || api->gather(radius, message));
+    return 1;
+}
+
 }  // namespace
 
 void open_coop_api(lua_State* L) {
@@ -486,6 +616,15 @@ void open_coop_api(lua_State* L) {
                                    {"set_setting", l_set_setting},
                                    {"voices", l_voices},         {"set_voice", l_set_voice},
                                    {"lobby_closed", l_lobby_closed}, {"set_lobby_closed", l_set_lobby_closed},
+                                   {"playing", l_playing},       {"local_player", l_local_player},
+                                   {"scene_shared", l_scene_shared}, {"skip_scene", l_skip_scene},
+                                   {"set_event_play", l_set_event_play},
+                                   {"set_skip_mode", l_set_skip_mode}, {"set_friendly_fire", l_set_friendly_fire},
+                                   {"all_players_near", l_all_players_near}, {"gather", l_gather},
+                                   {"rename_room", l_rename_room}, {"kick", l_kick},
+                                   {"unban", l_unban},           {"clear_error", l_clear_error},
+                                   {"give_offer", l_give_offer}, {"give_to", l_give_to},
+                                   {"close_give", l_close_give},
                                    {nullptr, nullptr}};
     luaL_newlib(L, fns);
     lua_setfield(L, -2, "coop");

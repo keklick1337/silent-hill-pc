@@ -78,6 +78,13 @@ struct Scratch {
 
 MenuInput press_confirm() { MenuInput i; i.confirm = true; return i; }
 MenuInput press_cancel() { MenuInput i; i.cancel = true; return i; }
+// The Mods page's bottom bar: 0 Import, 1 Enable / Disable, 2 Details, 3 Back.
+MenuInput click_button(int index) {
+    MenuInput i;
+    i.hover_button = index;
+    i.click = true;
+    return i;
+}
 
 std::vector<std::string> labels(const sh::menu::MenuDef& def) {
     std::vector<std::string> out;
@@ -192,30 +199,29 @@ SH_TEST(script_mods_screen_with_two_mods) {
     const auto* list = r.find("options.mods");
     SH_CHECK(list != nullptr);
     if (list == nullptr) return;
-    const auto* a = row(*list, "alpha");
-    const auto* b = row(*list, "beta");
+    const auto* a = row(*list, "mod.alpha");
+    const auto* b = row(*list, "mod.beta");
     SH_CHECK(a != nullptr && a->kind == RowKind::Submenu && a->submenu == "options.mods.alpha" &&
-             a->label == "Alpha Pack" && a->help == "ui.mods.row.active");
-    SH_CHECK(b != nullptr && b->label == "beta" && b->help == "ui.mods.row.error");
-    // The state stands in the value column: On for the running mod, Error in the warning colour for the broken one.
-    SH_CHECK(a != nullptr && a->text && a->text() == "ui.menu.on" && a->value_tone &&
-             a->value_tone() == sh::menu::ValueTone::Normal);
-    SH_CHECK(b != nullptr && b->text && b->text() == "ui.mods.value.error" && b->value_tone &&
-             b->value_tone() == sh::menu::ValueTone::Warning);
+             a->label == "Alpha Pack" && a->help == "ui.mods.row.help" && a->cells.size() == 6);
+    SH_CHECK(b != nullptr && b->label == "beta" && b->cells.size() == 6);
+    if (a == nullptr || b == nullptr || a->cells.size() != 6 || b->cells.size() != 6) return;
+    // The state stands in its column (On for the running mod, Error in red for the broken one); the first row has no
+    // arrow up, the last none down.
+    SH_CHECK(a->cells[0] == "1" && a->cells[3] == "ui.menu.on" && a->cells[4].empty() && a->cells[5] == "@move_down");
+    SH_CHECK(b->cells[0] == "2" && b->cells[3] == "@warning:ui.mods.value.error" && b->cells[4] == "@move_up" &&
+             b->cells[5].empty());
 
     const auto* alpha = r.find("options.mods.alpha");
     SH_CHECK(alpha != nullptr);
     if (alpha == nullptr) return;
-    SH_CHECK(alpha->title == "Alpha Pack");
+    SH_CHECK(alpha->title == "Alpha Pack" && alpha->dialog);
     const std::vector<std::string> al = labels(*alpha);
-    for (const char* key : {"ui.mods.enabled", "ui.mods.move_up", "ui.mods.move_down", "ui.mods.restart",
-                            "ui.mods.restart_pending", "ui.mods.state.active", "ui.mods.version", "ui.mods.loaded",
-                            "ui.mods.gameplay", "ui.mods.files_replaced", "ui.mods.files_added", "ui.mods.authors",
-                            "Ann, Bob", "ui.mods.description"}) {
+    for (const char* key :
+         {"ui.mods.restart", "ui.mods.state.active", "ui.mods.version", "ui.mods.loaded", "ui.mods.gameplay",
+          "ui.mods.files_replaced", "ui.mods.files_added", "ui.mods.authors", "Ann, Bob", "ui.mods.description"}) {
         SH_CHECK(has(al, key));
     }
     SH_CHECK(!has(al, "ui.mods.scripts"));
-    SH_CHECK(row(*alpha, "enabled")->kind == RowKind::Toggle);
 
     const auto* beta = r.find("options.mods.beta");
     SH_CHECK(beta != nullptr && has(labels(*beta), "ui.mods.problems") && has(labels(*beta), "ui.mods.state.error") &&
@@ -233,11 +239,32 @@ SH_TEST(script_mods_screen_with_two_mods) {
         SH_CHECK(mods > 0 && !options->rows[mods - 1].id.starts_with("tail."));
     }
 
-    // Switching alpha off through the screen saves at once and the open screen shows the pending state.
+    // The cursor's row is the mod the bar's buttons act on; Left / Right and the arrows move it.
     Controller c(r);
     SH_CHECK(c.open("options.mods"));
-    SH_CHECK(c.update(press_confirm()) == sh::menu::Event::Entered);  // into alpha
+    c.update(MenuInput{});
+    auto order = [&]() {
+        const std::string text = read_file(s.root / "mods" / "load_order.json");
+        return text.find("\"alpha\"") < text.find("\"beta\"") ? "alpha,beta" : "beta,alpha";
+    };
+    MenuInput right;
+    right.right = true;
+    SH_CHECK(c.update(right) == sh::menu::Event::Changed && order() == std::string("beta,alpha"));
+    // The table keeps the resolved order (the broken beta after alpha): a click on alpha's arrow down is heard, one
+    // on its name opens its details.
+    SH_CHECK(c.rows().size() > 2 && c.rows()[1].def->id == "mod.alpha" && c.selection() == 1);
+    MenuInput down_arrow;
+    down_arrow.hover_row = 1;
+    down_arrow.hover_cell = 6;
+    down_arrow.click = true;
+    SH_CHECK(c.update(down_arrow) == sh::menu::Event::Changed);
+    MenuInput name;
+    name.hover_row = 1;
+    name.hover_cell = 0;
+    name.click = true;
+    SH_CHECK(c.update(name) == sh::menu::Event::Entered);
     SH_CHECK(c.current() != nullptr && c.current()->id == "options.mods.alpha");
+    SH_CHECK(c.update(press_cancel()) == sh::menu::Event::Back);
     auto restart_note_shown = [&]() {
         for (const auto& v : c.rows()) {
             if (v.def->label == "ui.mods.restart_pending") return true;
@@ -245,15 +272,12 @@ SH_TEST(script_mods_screen_with_two_mods) {
         return false;
     };
     SH_CHECK(!restart_note_shown());
-    SH_CHECK(c.rows()[0].value == "ui.menu.on");
-    SH_CHECK(c.update(press_confirm()) == sh::menu::Event::Changed);
-    SH_CHECK(c.rows()[0].value == "ui.menu.off");
+    // Disable: saved at once, the open page shows the pending state.
+    SH_CHECK(c.update(click_button(1)) == sh::menu::Event::Activated);
     SH_CHECK(restart_note_shown());
-    SH_CHECK(has(labels(*c.current()), "ui.mods.state.disabled"));
+    const auto* off = row(*c.current(), "mod.alpha");
+    SH_CHECK(off != nullptr && off->cells.size() == 6 && off->cells[3] == "@accent:ui.mods.value.off_restart");
     SH_CHECK(read_file(s.root / "mods" / "load_order.json").find("\"enabled\": false") != std::string::npos);
-    SH_CHECK(c.update(press_cancel()) == sh::menu::Event::Back);
-    SH_CHECK(c.current()->id == "options.mods");
-    SH_CHECK(row(*c.current(), "alpha")->help == "ui.mods.row.disabled");
 }
 
 SH_TEST(script_mods_screen_texts_are_translated) {
@@ -266,7 +290,6 @@ SH_TEST(script_mods_screen_texts_are_translated) {
     }
     for (const char* state : {"active", "disabled", "error"}) {  // built as "ui.mods.state." .. state
         keys.insert(std::string("ui.mods.state.") + state);
-        keys.insert(std::string("ui.mods.row.") + state);
     }
     // The import page builds its keys from what the scan says (engine/mods/mod_import.h).
     for (const char* k : {"status.new", "status.update", "status.same", "status.older", "status.invalid",
@@ -275,6 +298,8 @@ SH_TEST(script_mods_screen_texts_are_translated) {
                           "error.broken_zip", "error.no_mods", "error.unreadable"}) {
         keys.insert(std::string("ui.mods.import.") + k);
     }
+    for (const char* k : {"new", "update", "same", "older", "invalid"})
+        keys.insert(std::string("ui.mods.import.short.") + k);
     std::erase_if(keys, [](const std::string& k) { return k.ends_with('.'); });
     SH_CHECK(keys.size() > 20);
     keys.insert("ui.mods.restart_now");
@@ -309,12 +334,11 @@ SH_TEST(script_mods_screen_locked_in_game_and_restart_offer) {
     Controller c(r);
     SH_CHECK(c.open("options.mods"));
     SH_CHECK(c.rows()[0].def->label == "ui.mods.locked.row");
+    c.update(MenuInput{});
     SH_CHECK(c.update(press_confirm()) == sh::menu::Event::Entered);  // the details stay readable
     SH_CHECK(c.current()->id == "options.mods.alpha");
-    SH_CHECK(!c.rows()[0].enabled && c.help() == "ui.mods.locked");
-    SH_CHECK(c.update(press_confirm()) == sh::menu::Event::Refused);
-    SH_CHECK(c.rows()[0].value == "ui.menu.on");
     SH_CHECK(c.update(press_cancel()) == sh::menu::Event::Back);
+    SH_CHECK(c.update(click_button(1)) == sh::menu::Event::Refused);
     SH_CHECK(c.update(press_cancel()) == sh::menu::Event::Closed);  // nothing changed: no question
     c.close();
 
@@ -322,11 +346,9 @@ SH_TEST(script_mods_screen_locked_in_game_and_restart_offer) {
     title = true;
     SH_CHECK(c.open("options.mods"));
     SH_CHECK(c.rows()[0].def->label != "ui.mods.locked.row");  // the note hides
-    SH_CHECK(c.update(press_confirm()) == sh::menu::Event::Entered);
-    SH_CHECK(c.rows()[0].enabled && c.help() == "ui.mods.enabled.help");
-    SH_CHECK(c.update(press_confirm()) == sh::menu::Event::Changed);  // alpha off
-    SH_CHECK(c.update(press_cancel()) == sh::menu::Event::Back);       // the mod's page: no question yet
-    SH_CHECK(c.update(press_cancel()) == sh::menu::Event::Entered);    // the Mods page asks
+    c.update(MenuInput{});
+    SH_CHECK(c.update(click_button(1)) == sh::menu::Event::Activated);  // alpha off
+    SH_CHECK(c.update(press_cancel()) == sh::menu::Event::Entered);     // the Mods page asks
     SH_CHECK(c.confirm_open() && c.confirm_question() == "ui.mods.restart_now" && !c.confirm_yes());
     SH_CHECK(c.update(press_cancel()) == sh::menu::Event::Back && !c.confirm_open());  // cancel stays
     SH_CHECK(c.current()->id == "options.mods");
@@ -337,14 +359,12 @@ SH_TEST(script_mods_screen_locked_in_game_and_restart_offer) {
 
     // Asked again after another change; Yes restarts.
     SH_CHECK(c.open("options.mods"));
-    SH_CHECK(c.update(press_confirm()) == sh::menu::Event::Entered);
-    SH_CHECK(c.update(press_confirm()) == sh::menu::Event::Changed);  // alpha on: the running set again
-    SH_CHECK(c.update(press_cancel()) == sh::menu::Event::Back);
-    SH_CHECK(c.update(press_cancel()) == sh::menu::Event::Closed);  // nothing to restart for
+    c.update(MenuInput{});
+    SH_CHECK(c.update(click_button(1)) == sh::menu::Event::Activated);  // alpha on: the running set again
+    SH_CHECK(c.update(press_cancel()) == sh::menu::Event::Closed);      // nothing to restart for
     SH_CHECK(c.open("options.mods"));
-    SH_CHECK(c.update(press_confirm()) == sh::menu::Event::Entered);
-    SH_CHECK(c.update(press_confirm()) == sh::menu::Event::Changed);  // alpha off again
-    SH_CHECK(c.update(press_cancel()) == sh::menu::Event::Back);
+    c.update(MenuInput{});
+    SH_CHECK(c.update(click_button(1)) == sh::menu::Event::Activated);  // alpha off again
     SH_CHECK(c.update(press_cancel()) == sh::menu::Event::Entered);
     MenuInput left;
     left.left = true;

@@ -177,6 +177,8 @@ struct Settings {
     char coopPlayerName[40];
     char coopMasterUrl[256];  // empty: the build's default; "off": none (features/coop master_url())
     char coopStunServer[256];  // empty: the public default (stun.cloudflare.com:3478); off: none
+    char coopRoomName[136];    // the name the host last gave a room (Create offers it again)
+    char coopPlayerId[40];     // this game's random id in sessions, made at the first one (a host's ban holds it)
     int coopPort;
     int coopRelayOnly;
     int coopDebugDelayMs;

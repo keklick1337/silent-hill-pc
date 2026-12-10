@@ -10,6 +10,7 @@
 
 #include "engine/chara/behavior_host.h"
 #include "engine/chara/runtime/chara_data.h"
+#include "engine/coop/coop_link.h"
 #include "engine/effects/combat_effects.h"
 #include "engine/entities/character_record.h"
 #include "engine/game_state/save_record.h"
@@ -274,6 +275,9 @@ int call(std::string_view fn, const Args& a, long long* out, char* err, int errC
         // Harry's bones.
         Combat_WeaponEffectSpawn(static_cast<std::int32_t>(a.integer(0)), static_cast<std::int16_t>(a.integer(1)),
                                  static_cast<std::int16_t>(a.integer(2)), slots.player_bones);
+        if (const auto flash = sh::coop::link().player_flash; flash != nullptr) {
+            flash(static_cast<int>(a.integer(0)), static_cast<int>(a.integer(1)), static_cast<int>(a.integer(2)));
+        }
         return 0;
     }
     if (fn == "weapon_beam") {

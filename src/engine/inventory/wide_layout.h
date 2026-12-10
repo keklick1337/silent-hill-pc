@@ -34,6 +34,7 @@ struct WideLayout {
     std::int32_t shift = 0;  // the side columns move out by this (screen units)
     std::int32_t extra = 0;  // room past the 4:3 frame on each side (screen units)
     float ring = 1.0f;       // the ring's sideways positions are multiplied by this
+    bool touch = false;      // the touch controls are on the screen (the command rows are further apart)
 
     std::int32_t x(Column column, std::int32_t x) const;
     bool wide() const { return shift != 0 || ring != 1.0f; }

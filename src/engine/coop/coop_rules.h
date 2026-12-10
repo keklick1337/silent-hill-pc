@@ -64,7 +64,13 @@ struct Rules {
     std::string host_character = "Harry";
     std::string joiner_character = "Cybil";
     std::vector<KitItem> starting_kit;
-    std::string base_story_map = "map0_s01";
+    // Where a shared new game of the base story starts: the map, the map point the players stand at, the flags of
+    // the story before it (what the alley and the cafe left done), and how far apart the players are placed.
+    std::string start_map = "map2_s00";
+    int start_point = 1;
+    std::vector<std::string> start_flags;
+    std::vector<std::string> start_paper_maps;  // the paper map pages they hold (the town's, as the cafe gave it)
+    std::int32_t start_spacing = 1 * 4096;
 
     std::map<std::string, ItemRole> roles_by_group;
     ItemRole default_role = ItemRole::Story;
@@ -96,8 +102,11 @@ struct Rules {
     // which it is put there at once.
     std::int32_t enemy_blend = 1024;
     std::int32_t enemy_snap_distance = 3 * 4096;
-    // Players push each other apart as characters do: the radius of each (Q12 metres).
+    // Players are solid to each other: the radius of each (Q12 metres).
     std::int32_t player_radius = 1228;  // 0.3 m
+    // With friendly fire on: the share of an attack's power (as an enemy takes it) a partner loses, in percent. A
+    // handgun shot is 100, all of Harry's health.
+    int friendly_fire_percent = 10;
 
     const Playable* playable(std::string_view id) const;
 };

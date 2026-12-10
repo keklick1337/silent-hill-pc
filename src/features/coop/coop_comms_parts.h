@@ -97,6 +97,39 @@ std::string clean_chat_text(std::string_view text, std::size_t max_bytes);
 // Takes the last character (not byte) off a line being typed.
 void erase_last_character(std::string& text);
 
+// The chat's line being typed, edited as a text field: a caret and a selection (from `anchor` to `caret`, byte
+// offsets on character boundaries), moves by character or by word, typing and pasting over the selection. What is
+// typed or pasted loses its control characters (a line break or a tab becomes a space) and stops at `max_bytes`.
+class ChatEdit {
+public:
+    explicit ChatEdit(std::size_t max_bytes) : max_(max_bytes) {}
+
+    const std::string& text() const { return text_; }
+    std::size_t caret() const { return caret_; }
+    std::size_t anchor() const { return anchor_; }
+    bool has_selection() const { return caret_ != anchor_; }
+    std::string selection() const;
+
+    void clear();
+    void insert(std::string_view typed);
+    // Backspace and Delete: the selection, else the character (by_word: the word) before or after the caret.
+    void erase_back(bool by_word);
+    void erase_forward(bool by_word);
+    // Left (-1) or Right (+1) by a character or a word; `select` moves the caret alone, keeping the anchor.
+    void move(int dir, bool by_word, bool select);
+    void home(bool select);
+    void end(bool select);
+    void select_all();
+
+private:
+    std::size_t step(std::size_t at, int dir, bool by_word) const;
+    void erase_selection();
+
+    std::size_t max_;
+    std::string text_;
+    std::size_t caret_ = 0, anchor_ = 0;
+};
+
 // How loud each partner's voice plays here, by his player name, kept for the next sessions: lines of
 // "<percent> <muted 0|1> <name>". A line that does not read is left out.
 struct VoicePrefs {

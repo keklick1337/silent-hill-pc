@@ -174,6 +174,13 @@ public:
     virtual void play_sound(std::string_view name, const Vec3& position, std::int32_t volume_q8) = 0;
     virtual void blood(int slot, const Vec3& position, int strength, int kind) = 0;
     virtual void bullet_impact(const Vec3& point, const Vec3& direction, const Vec3& origin) = 0;
+    // The stretch the player's shot or swing passes through (from its start, `offset` long) and the damage it deals
+    // (Q12): only a multiplayer game looks at it (friendly fire); nothing of the attack changes.
+    virtual void player_strike(const Vec3& from, const Vec3& offset, std::int32_t damage) {
+        (void)from;
+        (void)offset;
+        (void)damage;
+    }
     virtual void count_attack(AttackStat stat, bool hit, std::int32_t aim_time) = 0;
 
     // The gas weapon sound channels: the level (Q12, 256 + volume while audible) is kept by the game.

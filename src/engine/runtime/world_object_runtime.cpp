@@ -5,6 +5,7 @@
 
 #include "engine/app/map_info_tables.h"
 #include "engine/config/pc_config.h"
+#include "engine/coop/coop_link.h"
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/game_state_world.h"
 #include "engine/log/sh_log.h"
@@ -263,8 +264,16 @@ std::vector<std::size_t> WorldObjectRuntime::update_and_select() {
         };
     }
     const sh::entities::Vec3 player = gs::chara_position(0);
+    // In a multiplayer game an item another player is taking shows as his ghost: its flag reads as clear on the
+    // frames the ghost is drawn.
+    const auto ghost = sh::coop::link().pickup_ghost;
     const std::vector<std::size_t> selected = select_world_objects(
-        *table_, &states_, player.x, player.z, [this](const std::string& name) { return flag(name); }, near);
+        *table_, &states_, player.x, player.z,
+        [this, ghost](const std::string& name) {
+            if (ghost != nullptr && ghost(name.c_str())) return false;
+            return flag(name);
+        },
+        near);
     std::vector<std::size_t> out;
     out.reserve(selected.size());
     for (const std::size_t i : selected) {

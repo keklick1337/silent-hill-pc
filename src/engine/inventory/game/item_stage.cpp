@@ -218,14 +218,19 @@ void ItemStage::draw(int index, StageDraw mode) {
                                            static_cast<float>(proj.ofy) / 65536.0f};
     // Off-centre row models are darker.
     const std::int32_t dim = carousel_dim(index, p.frame.local.t[2], g_inventorySideDim);
-    const bool pickup = mode == StageDraw::Pickup;
+    const bool over_world = mode == StageDraw::PickupOverWorld;
+    const bool pickup = mode == StageDraw::Pickup || over_world;
     const scene::ItemModelDraw drawn = scene::add_item_model(
         *mesh, pose, projection, dim, 1, static_cast<int>(pickup ? kPickupTableEntries : kSceneTableEntries),
         resident_sheet);
     if (!drawn.drawn) return;
     // The pickup's own table hangs at the scene's slot 0; a slot draws the entry submitted last first, so the meshes
     // go in reverse to draw in list order.
-    const frame::OrderKey key{frame::Layer::World, pickup ? 0u : static_cast<std::uint32_t>(drawn.bucket)};
+    const std::uint32_t far_overlay = frame::slot_count(frame::Layer::Overlay) - 1;
+    const frame::OrderKey key = over_world
+                                    ? frame::OrderKey{frame::Layer::Overlay, far_overlay}
+                                    : frame::OrderKey{frame::Layer::World,
+                                                      pickup ? 0u : static_cast<std::uint32_t>(drawn.bucket)};
     for (auto it = drawn.meshes.rbegin(); it != drawn.meshes.rend(); ++it)
         frame::submit_keyed(frame::Kind::Scene, static_cast<std::uint32_t>(*it) + 1u, key);
 }

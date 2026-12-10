@@ -13,6 +13,7 @@
 #include "engine/game_state/session.h"
 #include "engine/gameflow/flow_data.h"
 #include "engine/gameflow/game/action_target.h"
+#include "engine/gameflow/title_menu.h"
 #include "engine/gameflow/state_names.h"
 #include "engine/game_state/game_state_inventory.h"
 #include "engine/game_state/game_state_ui.h"
@@ -279,9 +280,10 @@ bool back_shown(Mode mode) {
     // A menu with a Back button of its own: a second one in the corner would only cover its tabs.
     if (const State& s = st(); s.own_back_frame != 0 && s.frame - s.own_back_frame <= 2) return false;
     const gs::GameState g = gs::game_state();
-    // The title's own menu has nothing to go back to; boot screens and movies take no Back.
-    if (g == gs::GameState::MainMenu || g < gs::GameState::MainMenu || g == gs::GameState::MovieOpening ||
-        g == gs::GameState::ExitMovie) {
+    // The title's own rows have nothing to go back to (its lists under them do); boot screens and movies take no
+    // Back.
+    if ((g == gs::GameState::MainMenu && TitleMenu_SubListOpen() == 0) || g < gs::GameState::MainMenu ||
+        g == gs::GameState::MovieOpening || g == gs::GameState::ExitMovie) {
         return false;
     }
     // A message box or a dialogue line goes on with Cross (a tap anywhere); Back does nothing there. Only a question

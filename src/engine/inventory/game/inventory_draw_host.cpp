@@ -144,7 +144,6 @@ const inv::InventoryScreenData& screen_data()
 
 // The Give row's word: English, as the command words are; the text bridge draws the language's (ui.coop.give).
 constexpr const char* kGiveWord = "Give";
-constexpr std::int32_t kGiveCountGap = 6;
 
 const char* label_text(inv::CommandLabel label) { return screen_data().command_words[static_cast<int>(label)].c_str(); }
 
@@ -243,6 +242,11 @@ WideLayout wide_screen()
     return wide_layout(screen_data().wide, factor, touch);
 }
 
+std::int32_t command_pitch(const WideLayout& layout)
+{
+    return layout.touch ? screen_data().column.row_height_touch : screen_data().column.row_height;
+}
+
 }  // namespace sh::inventory
 
 extern "C" {
@@ -290,14 +294,16 @@ void Gfx_Inventory_CmdOptionsDraw(void)
     const bool on_off_hidden = session().system.environment.flashlight_unavailable && def != nullptr &&
                                def->inventory.switches == "flashlight";
 
-    // A shared game adds Give under the item's own commands (the equipped item has none): with a count to pick
-    // when there are more than one to hand over.
+    // A shared game adds Give under the item's own commands (the equipped item has none); the partner and the
+    // count are chosen in the session's Give window.
     const auto give_max_of = sh::coop::link().give_max;
     const bool item_row = selection != kSelectionEquipped && selection != kSelectionEquippedCmd;
     const int give_max = item_row && give_max_of != nullptr ? give_max_of(item.item, item.count) : 0;
-    const inv::CommandColumn column = inv::layout_command_column(screen_data(), item.command, on_off_hidden, active,
-                                                                 inv::inventory_menu().command, give_max > 0);
-    const std::int32_t shift = inv::wide_screen().x(inv::Column::Right, 0);
+    const inv::WideLayout wide = inv::wide_screen();
+    const inv::CommandColumn column =
+        inv::layout_command_column(screen_data(), item.command, on_off_hidden, active, inv::inventory_menu().command,
+                                   give_max > 0, inv::command_pitch(wide));
+    const std::int32_t shift = wide.x(inv::Column::Right, 0);
     for (int i = 0; i < column.label_count; i++)
     {
         game_text().set_position(column.labels[i].at.x + shift, column.labels[i].at.y);
@@ -307,11 +313,6 @@ void Gfx_Inventory_CmdOptionsDraw(void)
             continue;
         }
         game_text().draw(kGiveWord, 10);
-        if (give_max > 1)
-        {
-            game_text().cursor().x = static_cast<std::int16_t>(game_text().cursor().x + kGiveCountGap);
-            game_text().draw_int(std::clamp(inv::game::give_count(), 1, give_max));
-        }
     }
     if (!column.active)
         return;

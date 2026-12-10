@@ -40,10 +40,17 @@ SH_TEST(coop_base_rules_read) {
     SH_CHECK(r.roles_by_group.at("health") == coop::ItemRole::Consumable);
     SH_CHECK(r.roles_by_group.at("guns") == coop::ItemRole::Weapon);
     SH_CHECK(r.roles_by_group.at("keys") == coop::ItemRole::Story);
-    SH_CHECK(r.map_door.play == coop::EventPlay::Door);
-    SH_CHECK(r.map_door.radius == 5 * 4096);
+    // Players go through doors alone; the story's own gates are in the game's Lua (sh.coop.gather).
+    SH_CHECK(r.map_door.play == coop::EventPlay::Local);
     SH_CHECK(r.player_radius == 1228);  // 0.3 m truncated as Q12() is
     SH_CHECK(r.enemy_blend == 1024);
+    // A shared new game starts at the cafe door on the town's streets, with the cafe's story done.
+    SH_CHECK(r.start_map == "map2_s00");
+    SH_CHECK(r.start_point == 1);
+    SH_CHECK(!r.start_flags.empty());
+    SH_CHECK(r.start_paper_maps == std::vector<std::string>{"OldTown"});  // the map Harry takes in the cafe
+    SH_CHECK(r.start_spacing == 4096);
+    SH_CHECK(r.friendly_fire_percent == 10);
 }
 
 SH_TEST(coop_rules_refuse_typos_and_bad_values) {
@@ -55,6 +62,9 @@ SH_TEST(coop_rules_refuse_typos_and_bad_values) {
     SH_CHECK(!coop::parse_rules(std::string(base) + R"(, "roles_by_group": {"ammo": "food"}})"));
     SH_CHECK(!coop::parse_rules(std::string(base) + R"(, "events": {"map_door": {"play": "portal"}}})"));
     SH_CHECK(!coop::parse_rules(std::string(base) + R"(, "joiner_character": "Dahlia"})"));
+    SH_CHECK(!coop::parse_rules(std::string(base) + R"(, "new_game": {"flags": "M0S01_CafeCutsceneDone"}})"));
+    SH_CHECK(!coop::parse_rules(std::string(base) + R"(, "new_game": {"point": 300}})"));
+    SH_CHECK(!coop::parse_rules(std::string(base) + R"(, "base_story_map": "map0_s01"})"));
     SH_CHECK(!coop::parse_rules(R"({"characters": []})"));
     SH_CHECK(!coop::parse_rules("{"));
     // A description and keys starting with _ are notes, never refused.

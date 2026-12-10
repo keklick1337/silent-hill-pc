@@ -61,4 +61,11 @@ void pause_open_menu();
 bool pause_take_input();
 void pause_draw();
 
+// The Give window over the inventory (coop_give.cpp): opened by the inventory's Give row, closed by its own Give or
+// Cancel, or when the game leaves the screen.
+void give_window_open();
+void give_window_close();
+bool give_window_shown();
+void give_window_draw();
+
 }  // namespace sh::features::coop

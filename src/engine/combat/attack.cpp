@@ -608,6 +608,13 @@ std::int32_t run_attack(CombatView& view, int slot, AttackState& state) {
                     if (trace.hit && !trace.character && slot == kPlayerSlot) {
                         view.bullet_impact(trace.point, state.segment[0], state.origin);
                     }
+                    if (slot == kPlayerSlot) {
+                        const Vec3 reached = trace.hit ? Vec3{trace.point.x - state.origin.x,
+                                                              trace.point.y - state.origin.y,
+                                                              trace.point.z - state.origin.z}
+                                                       : state.segment[0];
+                        view.player_strike(state.origin, reached, static_cast<std::int32_t>(row.power) * kOne);
+                    }
                     if (trace.hit && trace.character) {
                         state.segment[1] = Vec3{d.x, d.y, d.z};
                         if (trace.target_slot >= 0) {
@@ -680,6 +687,10 @@ std::int32_t run_attack(CombatView& view, int slot, AttackState& state) {
             for (int i = 0; i < kSweepSteps && !stopped; ++i) {
                 state.origin = step_origin[i];
                 advance_segment(view, state, step_yaw[i], step_pitch[i]);
+                if (slot == kPlayerSlot) {
+                    view.player_strike(state.segment_start[0], state.segment[0],
+                                       mul_q12_unsigned(static_cast<std::uint32_t>(row.power) * kOne, scale));
+                }
                 if (sweep_step(view, slot, state, step_yaw[i], row, scale) != 0) {
                     stopped = stop_on_hit;
                     done = done || stopped;

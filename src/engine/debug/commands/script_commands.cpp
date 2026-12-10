@@ -16,7 +16,11 @@
 #include "engine/log/sh_log.h"
 #include "platform/sh_platform.h"
 
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_keyboard.h>
+#include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_timer.h>
+#include <SDL3/SDL_video.h>
 
 #include <algorithm>
 #include <cmath>
@@ -24,6 +28,8 @@
 #include <cstdlib>
 #include <string>
 #include <vector>
+
+extern SDL_Window* g_window;
 
 namespace sh::debug {
 
@@ -121,6 +127,70 @@ void register_script_commands(Registry& registry) {
             }
             s_held_buttons = held.value();
             say(ctx, "pad: holding 0x%04x", s_held_buttons);
+            return done();
+        });
+
+    add(registry, "pointer", "debug",
+        "scripted pointer for checks of what a click or a tap does: x y (fractions of the window) and down or up; "
+        "off gives the pointer back to the mouse",
+        {arg("x", ArgType::String, false, "0..1 of the window's width, or off"),
+         arg("y", ArgType::String, true, "0..1 of its height"),
+         arg("button", ArgType::Enum, true, "the left button", {"up", "down"})},
+        [](Context& ctx, const Args& args) {
+            if (args.str(0) == "off") {
+                Sh_ReleaseTouchPointer();
+                say(ctx, "pointer: off");
+                return done();
+            }
+            int w = 0, h = 0;
+            if (g_window != nullptr) SDL_GetWindowSize(g_window, &w, &h);
+            const double fx = std::strtod(args.str(0).c_str(), nullptr);
+            const double fy = std::strtod(args.str(1).c_str(), nullptr);
+            const int x = static_cast<int>(std::lround(std::clamp(fx, 0.0, 1.0) * w));
+            const int y = static_cast<int>(std::lround(std::clamp(fy, 0.0, 1.0) * h));
+            Sh_SetTouchPointer(x, y, args.str(2) == "down" ? SDL_BUTTON_LMASK : 0);
+            say(ctx, "pointer: %d %d %s", x, y, args.str(2) == "down" ? "down" : "up");
+            return done();
+        });
+
+    add(registry, "keypress", "debug",
+        "scripted key press for checks of a text field: a key by its SDL name (Left, Home, V, Return), held "
+        "modifiers ctrl and shift, or text \"...\" typed as the keyboard types it",
+        {arg("key", ArgType::String, false, "the key's name, or text"),
+         arg("rest", ArgType::Rest, true, "ctrl, shift; after text: what is typed")},
+        [](Context& ctx, const Args& args) {
+            static std::string s_typed;  // the text event points here until the event loop has read it
+            if (args.str(0) == "text") {
+                s_typed = args.joined(1);
+                SDL_Event e{};
+                e.type = SDL_EVENT_TEXT_INPUT;
+                e.text.windowID = g_window != nullptr ? SDL_GetWindowID(g_window) : 0;
+                e.text.text = s_typed.c_str();
+                SDL_PushEvent(&e);
+                say(ctx, "keypress: typed %s", s_typed.c_str());
+                return done();
+            }
+            const SDL_Scancode sc = SDL_GetScancodeFromName(args.str(0).c_str());
+            if (sc == SDL_SCANCODE_UNKNOWN) {
+                say(ctx, "keypress: no key named %s", args.str(0).c_str());
+                return done();
+            }
+            const std::string mods = args.joined(1);
+            SDL_Keymod mod = SDL_KMOD_NONE;
+            if (mods.find("ctrl") != std::string::npos) mod |= SDL_KMOD_LCTRL;
+            if (mods.find("shift") != std::string::npos) mod |= SDL_KMOD_LSHIFT;
+            SDL_SetModState(mod);
+            for (const Uint32 type : {SDL_EVENT_KEY_DOWN, SDL_EVENT_KEY_UP}) {
+                SDL_Event e{};
+                e.type = type;
+                e.key.windowID = g_window != nullptr ? SDL_GetWindowID(g_window) : 0;
+                e.key.scancode = sc;
+                e.key.key = SDL_GetKeyFromScancode(sc, mod, false);
+                e.key.mod = mod;
+                e.key.down = type == SDL_EVENT_KEY_DOWN;
+                SDL_PushEvent(&e);
+            }
+            say(ctx, "keypress: %s%s", args.str(0).c_str(), mods.empty() ? "" : (" + " + mods).c_str());
             return done();
         });
 

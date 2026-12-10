@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "engine/camera/camera_types.h"
@@ -266,9 +267,7 @@ struct CarriedAt {
 
 // False while the character or the bone is not there. What the script left out of a flashlight's place is the
 // player's flashlight rig: its offset in its bone, its direction turned by the rig's direction bone.
-bool place_carried(const sh::world::CarriedLight& l, CarriedAt* at) {
-    int count = 0;
-    sh::camera::FrameRecord* bones = bones_of_slot(l.slot, &count);
+bool place_on_bones(const sh::world::CarriedLight& l, sh::camera::FrameRecord* bones, int count, CarriedAt* at) {
     if (bones == nullptr) return false;
     const fx::LightRig& rig = fx::flashlight_rig();
     const bool rigged = l.flashlight;
@@ -296,6 +295,16 @@ bool place_carried(const sh::world::CarriedLight& l, CarriedAt* at) {
     return !rigged || at->spot;
 }
 
+bool place_carried(const sh::world::CarriedLight& l, CarriedAt* at) {
+    int count = 0;
+    sh::camera::FrameRecord* bones = bones_of_slot(l.slot, &count);
+    return place_on_bones(l, bones, count, at);
+}
+
+// The partners' flashlights of this frame (set_partner_flashlights): a flashlight on the player's rig each.
+std::vector<const void*> g_partner_lights;
+constexpr int kPartnerBones = 18;  // the player's skeleton, as a partner is posed
+
 // The lights the scripts gave characters to carry (sh.light.carry), each at its bone as the frame poses it. A
 // flashlight among them is the frame's own beam while the player's is not shown, a beam beside it otherwise; where
 // the flashlight is not drawn per pixel (the Classic per-vertex one, a place that is not dark) it is a light like
@@ -306,11 +315,23 @@ void describe_carried_lights(sh::scene::Frame& f) {
     const sh::render::Flashlight& player = sh::render::flashlight();
     const bool world = g_worldDrawnThisFrame != 0;
     const bool beams = player.per_pixel != 0 && fx::flashlight_room_dark();
-    int holder = 1;  // the flashlights number their holders from 2, in the order of the list
-    for (const sh::world::CarriedLight& l : sh::world::carried_lights()) {
+    int holder = 1;  // the flashlights number their holders from 2, in the order of the list, then the partners'
+    std::vector<sh::world::CarriedLight> lights = sh::world::carried_lights();
+    std::vector<sh::camera::FrameRecord*> posed(lights.size(), nullptr);
+    for (const void* bones : g_partner_lights) {
+        sh::world::CarriedLight l;
+        l.flashlight = true;
+        l.flare = true;
+        l.owner = "coop";
+        l.id = std::to_string(reinterpret_cast<std::uintptr_t>(bones));
+        lights.push_back(l);
+        posed.push_back(const_cast<sh::camera::FrameRecord*>(static_cast<const sh::camera::FrameRecord*>(bones)));
+    }
+    for (std::size_t li = 0; li < lights.size(); ++li) {
+        const sh::world::CarriedLight& l = lights[li];
         if (l.flashlight) ++holder;
         CarriedAt at;
-        if (!place_carried(l, &at)) continue;
+        if (posed[li] != nullptr ? !place_on_bones(l, posed[li], kPartnerBones, &at) : !place_carried(l, &at)) continue;
         // The flare is a picture of the world: no frame without the world gets one (a menu over the game).
         if (l.flare && at.spot && (l.flashlight || l.intensity > 0.0f) && world) {
             fx::carried_light_flare(std::hash<std::string>{}(l.owner + '\n' + l.id), at.position, at.axis,
@@ -363,8 +384,14 @@ int carried_flashlight_holder(const void* bones) {
         int count = 0;
         if (bones_of_slot(l.slot, &count) == bones) return holder;
     }
+    for (const void* partner : g_partner_lights) {
+        ++holder;
+        if (partner == bones) return holder;
+    }
     return 0;
 }
+
+void set_partner_flashlights(std::vector<const void*> bones) { g_partner_lights = std::move(bones); }
 
 void describe_map_lights() {
     sh::scene::Frame& f = sh::scene::current_frame();

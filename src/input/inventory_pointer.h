@@ -37,6 +37,7 @@ public:
         int item_count = 0;      // places in the ring
         int command_count = 0;   // rows of the open command list
         int command_row = 0;     // the highlighted one
+        int command_pitch = 16;  // screen units from one command row to the next (wider with the touch controls)
         bool has_equipped = false;
         // How far the ring's items move sideways from the centre (1 = not at all): below 1 when the picture is
         // stretched over a wide window, above 1 when the screen spreads over it.

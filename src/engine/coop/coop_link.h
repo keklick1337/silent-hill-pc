@@ -56,13 +56,37 @@ struct Link {
     std::vector<MapMarker> (*map_markers)() = nullptr;
     // True while this player is out and watches a partner: his own body is not drawn (it follows the partner).
     bool (*player_hidden)() = nullptr;
-    // The inventory's Give row: how many of item `item` (a stack of `count`) may go to the nearest partner now (0:
-    // no Give), and handing them over.
+    // The inventory's Give row: how many of item `item` (a stack of `count`) may go to a partner now (0: no Give);
+    // choosing it opens the session's Give window over the inventory (the player and the count), which owns the
+    // input while it is open (give_open).
     int (*give_max)(int item, int count) = nullptr;
-    void (*give)(int item, int count) = nullptr;
+    void (*give)(int item) = nullptr;
+    bool (*give_open)() = nullptr;
     // The host's save writes the partners of the session; a loaded save hands them back (empty: a game alone).
     std::vector<SavedPartner> (*save_partners)() = nullptr;
     void (*load_partners)(const std::vector<SavedPartner>& partners) = nullptr;
+    // A new game's save was just wiped, before its first map loads: the session sets the flags its start needs (the
+    // story done before the shared start, a late joiner's copy of the host's).
+    void (*new_game_flags)() = nullptr;
+    // A scene's script asks whether its skip was pressed (`pressed`: this player's own press): the session answers
+    // for a scene every player watches (the host's skip goes to everyone; a joiner's own press does nothing).
+    bool (*scene_skip)(bool pressed) = nullptr;
+    // What this player's body does that the partners see and hear where his body is drawn: a sound of his body (a
+    // shot, a swing, a footstep; `step`: a footstep's request), his gun's flash (the attack and the aim) and a bullet's
+    // mark on a wall (Q12 world points).
+    void (*player_sound)(int sound, int volume, int pitch, int flags, bool step) = nullptr;
+    void (*player_flash)(int attack, int yaw, int pitch) = nullptr;
+    void (*player_bullet_mark)(const std::int32_t* point, const std::int32_t* direction,
+                               const std::int32_t* origin) = nullptr;
+    // A stretch this player's attack shoots or sweeps through (Q12 world: its start and its length on each axis) and
+    // the damage it deals (Q12): with friendly fire on, a partner standing in it is hurt.
+    void (*player_strike)(const std::int32_t* from, const std::int32_t* offset, std::int32_t damage) = nullptr;
+    // A map item another player is taking now (its pickup flag's full id): true on the frames its ghost is drawn
+    // (the item shows where it lay, flickering, though its flag says it is taken).
+    bool (*pickup_ghost)(const char* flag) = nullptr;
+    // A scene every player watches was skipped for everyone and its script has not come to the skip yet: its text
+    // boxes close as by this player's own button.
+    bool (*scene_text_skipped)() = nullptr;
 };
 
 Link& link();

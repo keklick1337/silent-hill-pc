@@ -133,9 +133,9 @@ Result<Rules> parse_rules(std::string_view text) {
     const Value& root = parsed.value();
     Reader r;
     r.keys(root,
-           {"format", "max_players", "characters", "host_character", "joiner_character", "starting_kit",
-            "base_story_map", "roles_by_group", "default_role", "hand_over_radius_m", "events", "revive", "network",
-            "player_radius_m", "late_join"},
+           {"format", "max_players", "characters", "host_character", "joiner_character", "starting_kit", "new_game",
+            "roles_by_group", "default_role", "hand_over_radius_m", "events", "revive", "network", "player_radius_m",
+            "late_join", "friendly_fire_percent"},
            "coop.json");
     Rules rules;
     rules.max_players = r.integer(root, "max_players", rules.max_players, 1, 16);
@@ -172,7 +172,32 @@ Result<Rules> parse_rules(std::string_view text) {
             rules.starting_kit.push_back(std::move(item));
         }
     }
-    rules.base_story_map = r.text(root, "base_story_map", rules.base_story_map);
+    if (const Value* start = root.find("new_game")) {
+        r.keys(*start, {"description", "map", "point", "flags", "paper_maps", "spacing_m"}, "new_game");
+        rules.start_map = r.text(*start, "map", rules.start_map);
+        rules.start_point = r.integer(*start, "point", rules.start_point, -1, 255);
+        rules.start_spacing = r.metres(*start, "spacing_m", rules.start_spacing);
+        if (const Value* flags = start->find("flags")) {
+            if (!flags->is_array()) r.fail(*flags, "\"flags\" is a list of flag names");
+            for (const Value& f : flags->array()) {
+                if (!f.is_string() || f.string().empty()) {
+                    r.fail(f, "a flag is a name of gamedata/flags");
+                    continue;
+                }
+                rules.start_flags.push_back(f.string());
+            }
+        }
+        if (const Value* pages = start->find("paper_maps")) {
+            if (!pages->is_array()) r.fail(*pages, "\"paper_maps\" is a list of paper map pages");
+            for (const Value& p : pages->array()) {
+                if (!p.is_string() || p.string().empty()) {
+                    r.fail(p, "a paper map page is a name of paper_maps.json");
+                    continue;
+                }
+                rules.start_paper_maps.push_back(p.string());
+            }
+        }
+    }
     if (const Value* groups = root.find("roles_by_group")) {
         if (!groups->is_object()) r.fail(*groups, "\"roles_by_group\" is not an object");
         for (const Value::Member& m : groups->members()) {
@@ -193,6 +218,7 @@ Result<Rules> parse_rules(std::string_view text) {
     }
     rules.hand_over_radius = r.metres(root, "hand_over_radius_m", rules.hand_over_radius);
     rules.player_radius = r.metres(root, "player_radius_m", rules.player_radius);
+    rules.friendly_fire_percent = r.integer(root, "friendly_fire_percent", rules.friendly_fire_percent, 0, 100);
     if (const Value* ev = root.find("events")) {
         r.keys(*ev, {"by_shape", "by_handler", "map_door", "hide_partners_in_scenes", "wait_message"}, "events");
         if (const Value* by = ev->find("by_shape"); by != nullptr && by->is_object()) {

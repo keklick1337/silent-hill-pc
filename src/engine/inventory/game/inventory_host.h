@@ -28,6 +28,11 @@ std::int32_t tidy(sh::game::SaveRecord& save);
 // tidy() of the live save, stored as its slot count.
 void tidy_live();
 
+// The live save's slots changed while the item screen is open (a shared game's Give, an item a partner gave): its
+// ring of models, its texts and the slots' commands follow at once. False while an action's animation runs on the
+// old slots (asked again later); true when done or when no item screen is open.
+bool refresh_open_screen();
+
 // The live save's slot commands for the item in hand and the map.
 void assign_commands();
 
@@ -42,9 +47,6 @@ int unlock_function();
 
 // Whether the live save holds `item` in any of its slots.
 bool holds(int item);
-
-// How many the Give row of a shared game hands over (the menu's count, kept apart from the game's menu state).
-std::int32_t give_count();
 
 // The item screen leaves for the game as Cancel would, when it is browsing; false while it cannot (a fade, an item
 // being used or examined). A shared game closes it this way for a player who is dying under it.

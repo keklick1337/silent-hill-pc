@@ -295,7 +295,10 @@ void Session::take_mod_list(int peer, const net::ModList& m) {
                     m.mods[i].mod.version.c_str(), m.mods[i].files, static_cast<unsigned long long>(m.mods[i].bytes),
                     fetch_->have[i] ? ", already here" : "");
     }
-    notice("ui.coop.mods.offered");
+    // A host without mods, or with mods all here already, asks for a restart and no download.
+    notice(m.mods.empty() ? "ui.coop.mods.short.none"
+           : total == 0   ? "ui.coop.mods.short.have"
+                          : "ui.coop.mods.offered");
 }
 
 Result<void> Session::download_mods() {
@@ -411,9 +414,18 @@ void Session::mods_status(sh::coop::Status& s) const {
     s.mods_stage = fetch_->stage;
     s.mods_bytes = fetch_->total;
     s.mods_received = fetch_->stage == "download" ? fetch_->done + fetch_->rx.received() : fetch_->done;
+    // The mods are fetched one after another in the list's order: those before the current one are whole.
+    const bool done = fetch_->stage == "restart" || fetch_->stage == "manual";
     for (std::size_t i = 0; i < fetch_->offers.size(); ++i) {
         const net::ModOffer& o = fetch_->offers[i];
-        s.host_mods.push_back({o.mod.id, o.mod.version, o.bytes, static_cast<bool>(fetch_->have[i])});
+        const bool have = fetch_->have[i];
+        std::uint64_t received = 0;
+        if (have || done || (fetch_->stage == "download" && i < fetch_->current)) {
+            received = o.bytes;
+        } else if (fetch_->stage == "download" && i == fetch_->current && fetch_->fetching) {
+            received = std::min<std::uint64_t>(fetch_->rx.received(), o.bytes);
+        }
+        s.host_mods.push_back({o.mod.id, o.mod.version, o.bytes, have, received});
     }
 }
 

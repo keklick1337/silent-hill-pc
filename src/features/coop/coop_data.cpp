@@ -7,6 +7,7 @@
 #include <mutex>
 #include <optional>
 
+#include "engine/ids/game_numbers.h"
 #include "engine/log/sh_log.h"
 #include "engine/mods/registry.h"
 #include "engine/vfs/vfs_c.h"
@@ -96,6 +97,23 @@ const MapData& map_data(const std::string& map) {
                 if (const json::Value* n = h.find("name"); n != nullptr && n->is_string()) out.name = n->string();
                 if (const json::Value* s = h.find("shape"); s != nullptr && s->is_string()) out.shape = s->string();
                 data.handlers[static_cast<int>(index->integer())] = std::move(out);
+            }
+        }
+    }
+    if (const std::optional<std::string> text = ShVfs_ReadDataJsonText((base + "world_objects.json").c_str())) {
+        const Result<json::Value> doc = json::parse(*text);
+        const json::Value* list = doc ? doc.value().find("objects") : nullptr;
+        if (list != nullptr && list->is_array()) {
+            for (const json::Value& o : list->array()) {
+                const json::Value* name = o.find("name");
+                const json::Value* clear = o.find("flags_clear");
+                if (name == nullptr || !name->is_string() || clear == nullptr || !clear->is_array()) continue;
+                if (sh::ids::item_number(name->string().c_str()) < 0) continue;
+                const ItemRole role = item_role(name->string());
+                if (role != ItemRole::Weapon && role != ItemRole::Tool) continue;
+                for (const json::Value& f : clear->array()) {
+                    if (f.is_string()) data.own_flags.push_back(f.string());
+                }
             }
         }
     }

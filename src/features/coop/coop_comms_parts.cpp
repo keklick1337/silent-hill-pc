@@ -196,6 +196,113 @@ void erase_last_character(std::string& text) {
     }
 }
 
+namespace {
+
+std::size_t next_boundary(const std::string& s, std::size_t at) {
+    if (at >= s.size()) return s.size();
+    ++at;
+    while (at < s.size() && (static_cast<unsigned char>(s[at]) & 0xC0) == 0x80) ++at;
+    return at;
+}
+
+std::size_t previous_boundary(const std::string& s, std::size_t at) {
+    if (at == 0) return 0;
+    --at;
+    while (at > 0 && (static_cast<unsigned char>(s[at]) & 0xC0) == 0x80) --at;
+    return at;
+}
+
+}  // namespace
+
+std::string ChatEdit::selection() const {
+    const std::size_t a = std::min(caret_, anchor_), b = std::max(caret_, anchor_);
+    return text_.substr(a, b - a);
+}
+
+void ChatEdit::clear() {
+    text_.clear();
+    caret_ = anchor_ = 0;
+}
+
+void ChatEdit::erase_selection() {
+    const std::size_t a = std::min(caret_, anchor_), b = std::max(caret_, anchor_);
+    text_.erase(a, b - a);
+    caret_ = anchor_ = a;
+}
+
+void ChatEdit::insert(std::string_view typed) {
+    erase_selection();
+    std::string piece;
+    for (std::size_t i = 0; i < typed.size();) {
+        std::size_t length = 0;
+        const std::uint32_t cp = next_code_point(typed, i, length);
+        if (length == 0) {
+            ++i;
+            continue;
+        }
+        const std::string_view one = typed.substr(i, length);
+        i += length;
+        if (cp == '\n' || cp == '\r' || cp == '\t') {
+            if ((piece.empty() || piece.back() != ' ') && text_.size() + piece.size() < max_) piece += ' ';
+            continue;
+        }
+        if (control_character(cp)) continue;
+        if (text_.size() + piece.size() + one.size() > max_) break;
+        piece += one;
+    }
+    text_.insert(caret_, piece);
+    caret_ = anchor_ = caret_ + piece.size();
+}
+
+std::size_t ChatEdit::step(std::size_t at, int dir, bool by_word) const {
+    const auto space = [this](std::size_t i) { return text_[i] == ' '; };
+    if (dir < 0) {
+        if (!by_word) return previous_boundary(text_, at);
+        while (at > 0 && space(at - 1)) --at;
+        while (at > 0 && !space(at - 1)) at = previous_boundary(text_, at);
+        return at;
+    }
+    if (!by_word) return next_boundary(text_, at);
+    while (at < text_.size() && !space(at)) at = next_boundary(text_, at);
+    while (at < text_.size() && space(at)) ++at;
+    return at;
+}
+
+void ChatEdit::erase_back(bool by_word) {
+    if (!has_selection()) caret_ = step(caret_, -1, by_word);
+    erase_selection();
+}
+
+void ChatEdit::erase_forward(bool by_word) {
+    if (!has_selection()) caret_ = step(caret_, 1, by_word);
+    erase_selection();
+}
+
+void ChatEdit::move(int dir, bool by_word, bool select) {
+    if (!select && has_selection() && !by_word) {
+        // An arrow on a selection lands at its end that way.
+        caret_ = anchor_ = dir < 0 ? std::min(caret_, anchor_) : std::max(caret_, anchor_);
+        return;
+    }
+    caret_ = step(caret_, dir, by_word);
+    if (!select) anchor_ = caret_;
+}
+
+void ChatEdit::home(bool select) {
+    caret_ = 0;
+    if (!select) anchor_ = caret_;
+}
+
+void ChatEdit::end(bool select) {
+    caret_ = text_.size();
+    if (!select) anchor_ = caret_;
+}
+
+void ChatEdit::select_all() {
+    anchor_ = 0;
+    caret_ = text_.size();
+}
+
 // ---- the partners' voice volumes ----------------------------------------------------------------------------------
 
 std::map<std::string, VoicePrefs> parse_voice_prefs(std::string_view text) {

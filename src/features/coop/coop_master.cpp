@@ -407,6 +407,10 @@ void MasterClient::set_ping(int ms) {
     send(json::write(object({{"op", str("update")}, {"ping", json::Value::from_integer(std::clamp(ms, -1, 9999))}})));
 }
 
+void MasterClient::set_name(const std::string& name) {
+    send(json::write(object({{"op", str("update")}, {"name", str(name)}})));
+}
+
 void MasterClient::set_closed(bool closed) {
     send(json::write(object({{"op", str("update")}, {"closed", json::Value::from_bool(closed)}})));
 }

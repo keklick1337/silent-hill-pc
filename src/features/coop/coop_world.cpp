@@ -14,23 +14,29 @@
 
 #include "engine/chara/chara_library.h"
 #include "engine/chara/runtime/chara_data.h"
+#include "engine/chara/runtime/chara_models.h"
 #include "engine/config/gameplay_config.h"
 #include "engine/coop/coop_link.h"
+#include "engine/effects/map_lights.h"
 #include "render/gpu/render_state.h"
 #include "render/world/world_scene_source.h"
 #include "engine/entities/anim_bank.h"
 #include "engine/entities/character_record.h"
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/save_record.h"
+#include "engine/game_state/game_state_world.h"
 #include "engine/game_state/session.h"
+#include "engine/hooks/hook_bus.h"
 #include "engine/gameflow/game/world_under_screen.h"
 #include "engine/ids/game_numbers.h"
+#include "engine/ids/ids.h"
 #include "engine/inventory/game/inventory_host.h"
 #include "engine/inventory/item_catalog.h"
 #include "engine/log/sh_log.h"
 #include "engine/maps/map_runtime.h"
 #include "engine/math/geometry_state.h"
 #include "engine/player/player.h"
+#include "engine/world/held_item.h"
 #include "engine/screens/paper_map_view.h"
 #include "features/coop/coop_comms.h"
 #include "features/coop/coop_data.h"
@@ -42,11 +48,18 @@
 #include "input/touch/touch_controls.h"
 #include "net/session/net_session.h"
 #include "render/frame/frame.h"
+#include "render/decals/pc_decals.h"
 #include "render/overlay/overlay.h"
 #include "render/scene/scene.h"
 
-extern "C" void WorldGfx_PartnerDraw(void* bones, const char* glb, std::int32_t shift);
+extern "C" void WorldGfx_PartnerDraw(void* bones, const char* glb, std::int32_t shift, std::int32_t held_item,
+                                     std::int32_t light);
 extern "C" int Pc_Options_RequestLeave(void);
+extern "C" void Combat_WeaponEffectSpawn(std::int32_t attack, std::int16_t rot_y, std::int16_t rot_x,
+                                         sh::entities::BoneCoord* bones);
+extern "C" void Sfx_WithFlagsAndPitchPlay(int sfx, const std::int32_t* position, std::int32_t volume,
+                                          std::int32_t flags, std::int32_t pitch);
+extern "C" void Sfx_WithPitchPlay(int sfx, const std::int32_t* position, std::int32_t volume, std::int8_t pitch);
 
 namespace sh::features::coop {
 
@@ -57,8 +70,9 @@ using sh::coop::ItemRole;
 
 namespace {
 
-constexpr std::uint32_t kPerPlayerFlag = 0x80000000u;  // a FlagChange naming a flag each player keeps for himself
 constexpr int kNoticeEveryMs = 2000;
+// How long a scene the host started waits for this game to be in play (a slow load) before it is dropped.
+constexpr std::uint64_t kEventWaitMs = 60000;
 
 std::uint64_t now_ms() {
     return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -114,6 +128,14 @@ bool is_enemy(int chara_id) {
     return def != nullptr && def->enemy;
 }
 
+// The skeletons the partners are drawn with, kept from frame to frame: a partner's gun flash follows his hand. In
+// static storage, not on the heap: the frame walk takes a tagged heap address (Android arm64) for a wild link and
+// would pose the partner from the identity, out of sight.
+std::array<std::array<ent::BoneCoord, ent::kPlayerBoneCount>, net::kMaxPlayers>& puppets() {
+    static std::array<std::array<ent::BoneCoord, ent::kPlayerBoneCount>, net::kMaxPlayers> bones;
+    return bones;
+}
+
 std::int64_t dist2(std::int32_t ax, std::int32_t az, std::int32_t bx, std::int32_t bz) {
     const std::int64_t dx = static_cast<std::int64_t>(ax) - bx;
     const std::int64_t dz = static_cast<std::int64_t>(az) - bz;
@@ -136,8 +158,16 @@ void Session::attach_world() {
     l.player_hidden = &Session::player_hidden;
     l.give_max = &Session::give_max_hook;
     l.give = &Session::give_hook;
+    l.give_open = &Session::give_open_hook;
     l.save_partners = &Session::save_partners_hook;
     l.load_partners = &Session::load_partners_hook;
+    l.scene_skip = &Session::scene_skip_hook;
+    l.player_sound = &Session::player_sound_hook;
+    l.player_flash = &Session::player_flash_hook;
+    l.player_bullet_mark = &Session::player_bullet_mark_hook;
+    l.player_strike = &Session::player_strike_hook;
+    l.pickup_ghost = &Session::pickup_ghost_hook;
+    l.scene_text_skipped = &Session::scene_text_skipped_hook;
     sh::hooks::HandlerOptions o;
     o.owner = "silenthill";
     o.id = "coop";
@@ -162,8 +192,19 @@ void Session::detach_world() {
     l.player_hidden = nullptr;
     l.give_max = nullptr;
     l.give = nullptr;
+    l.give_open = nullptr;
+    if (!give_item_.empty()) give_window_close();
+    give_item_.clear();
     l.save_partners = nullptr;
     l.load_partners = nullptr;
+    l.scene_skip = nullptr;
+    l.new_game_flags = nullptr;
+    l.player_sound = nullptr;
+    l.player_flash = nullptr;
+    l.player_bullet_mark = nullptr;
+    l.player_strike = nullptr;
+    l.pickup_ghost = nullptr;
+    l.scene_text_skipped = nullptr;
     world_attached_ = false;
 }
 
@@ -177,6 +218,7 @@ std::string Session::local_map() const {
 void Session::world_frame(std::uint64_t now) {
     const sh::coop::Rules& r = rules();
     const std::uint32_t t = tick();
+    if (screen_refresh_) screen_refresh_ = !sh::inventory::game::refresh_open_screen();
     if (!in_play()) {
         // A screen over the game (inventory, map, options): the others' worlds do not wait for it, so this one does
         // not either. Its monsters come on and may kill him; the screen closes for a player who is dying.
@@ -185,6 +227,7 @@ void Session::world_frame(std::uint64_t now) {
                             g == gs::GameState::OptionScreen || g == gs::GameState::LoadStatusScreen;
         if (!screen || !gs::map_events_loaded() || !last_state_) return;
         world_under_screen();
+        effects_frame();
         if (t - last_pose_tick_ >= static_cast<std::uint32_t>(r.pose_every_ticks) || t < last_pose_tick_) {
             last_pose_tick_ = t;
             send_player_state();
@@ -204,13 +247,26 @@ void Session::world_frame(std::uint64_t now) {
     if (!kit_given_ && gs::game_state() == gs::GameState::InGame && gs::sys_state() == gs::SysState::Gameplay) {
         give_kit();
     }
+    // A script that gives the player back his own look (a story mod's sh.player.set_character(nil) as its main story
+    // runs) gives him the character he plays in this session; a look of its own it sets stays.
+    if (!worn_model_.empty() && sh::chara::CharaModels::model_override(sh::chara::kPlayerChara).empty()) {
+        sh::chara::CharaModels::set_model_override(sh::chara::kPlayerChara, worn_model_);
+    }
+    scene_frame();
+    pickup_frame();
+    effects_frame();
+    collide_with_partners();
     if (dead_) spectate_frame(now);
     if (kit_given_) inventory_frame(now);
-    if (!flag_out_.empty()) {
+    // The pages of the paper map this player found go to everyone, as the flags do.
+    const std::uint32_t pages = sh::game::save_record().paper_maps;
+    if (!flag_out_.empty() || (kit_given_ && (pages & ~paper_maps_sent_) != 0)) {
         last_flag_sent_ms_ = now;
         net::Flags f;
         f.changes = std::move(flag_out_);
         flag_out_.clear();
+        f.paper_maps = pages;
+        paper_maps_sent_ |= pages;
         if (hosting_) {
             net_->broadcast(f, t);
         } else {
@@ -220,7 +276,6 @@ void Session::world_frame(std::uint64_t now) {
     if (t - last_pose_tick_ >= static_cast<std::uint32_t>(r.pose_every_ticks) || t < last_pose_tick_) {
         last_pose_tick_ = t;
         send_player_state();
-        push_apart();
     }
     if (t - last_enemy_tick_ >= static_cast<std::uint32_t>(r.enemies_every_ticks) || t < last_enemy_tick_) {
         last_enemy_tick_ = t;
@@ -288,11 +343,8 @@ void Session::give_kit() {
             if (id < 0 || gs::inventory_has(id)) continue;
             gs::inventory_add(id, k.count);
         }
-        const double a = late_yaw_ * (2.0 * 3.14159265358979 / 4096.0);
-        const double d = rules().late_distance;
-        // To the host's right, so the two do not start inside each other.
-        gs::place_player(late_x_ + static_cast<std::int32_t>(std::cos(a) * d),
-                         late_z_ - static_cast<std::int32_t>(std::sin(a) * d), nullptr);
+        // The free place beside him the host chose.
+        gs::place_player(late_x_, late_z_, nullptr);
         gs::set_chara_rotation_y(0, late_yaw_);
         SH_LOG_INFO(GAME, "[COOP] joined a game in progress: %d items from the host", static_cast<int>(late_kit_.size()));
         if (restore_items_) restore_items(*std::exchange(restore_items_, std::nullopt));
@@ -309,6 +361,111 @@ void Session::give_kit() {
         gs::inventory_add(id, k.count);
     }
     SH_LOG_INFO(GAME, "[COOP] starting kit given (%d items)", static_cast<int>(rules().starting_kit.size()));
+    if (hosting_ || !start_story_flags_) return;
+    // Every game put its player on the same map point: the host stays there, each joiner takes his own free place
+    // beside it, by his rank among the joiners (the same list in every game).
+    int rank = 0;
+    for (const auto& [i, p] : partners_) {
+        if (i != 0 && i < local_index_) ++rank;
+    }
+    const ent::Vec3 at = gs::chara_position(0);
+    const auto yaw = static_cast<std::int16_t>(gs::chara_rotation(0).y);
+    const std::vector<Spot> spots = free_spots(at.x, at.z, yaw, rules().start_spacing, {{at.x, at.z}}, rank + 1);
+    if (rank < static_cast<int>(spots.size())) {
+        gs::place_player(spots[static_cast<std::size_t>(rank)].x, spots[static_cast<std::size_t>(rank)].z, nullptr);
+        gs::set_chara_rotation_y(0, yaw);
+        SH_LOG_INFO(GAME, "[COOP] placed beside the host's start (%.2f, %.2f), place %d",
+                    spots[static_cast<std::size_t>(rank)].x / 4096.0, spots[static_cast<std::size_t>(rank)].z / 4096.0,
+                    rank + 1);
+    } else {
+        SH_LOG_WARN(GAME, "[COOP] no free place beside the start for place %d", rank + 1);
+    }
+}
+
+// The flags of a session's new game, set as its save is wiped and before its map loads.
+void Session::new_game_flags_hook() {
+    sh::coop::link().new_game_flags = nullptr;  // this start only
+    Session& s = session();
+    if (!s.start_words_.empty()) {
+        sh::game::SaveRecord& save = sh::game::save_record();
+        const int words = std::min<int>(static_cast<int>(s.start_words_.size()), save.flag_words());
+        for (int w = 0; w < words; ++w) save.set_flag_word(w, s.start_words_[static_cast<std::size_t>(w)]);
+        const int end = sh::ids::flag_bit_end();
+        for (const std::uint32_t bit : s.start_own_) {
+            if (static_cast<int>(bit) < end) s.local_flags_.insert(static_cast<int>(bit));
+        }
+        SH_LOG_INFO(GAME, "[COOP] the host's flags set before the map loads (%d words, %d own)", words,
+                    static_cast<int>(s.start_own_.size()));
+        s.start_words_.clear();
+        s.start_own_.clear();
+        return;
+    }
+    if (!s.start_story_flags_) return;
+    int set = 0;
+    // Every game sets the same flags itself: none of them is news to the others.
+    s.applying_remote_ = true;
+    for (const std::string& name : rules().start_flags) {
+        const int bit = sh::ids::flag_number(name.c_str());
+        if (bit < 0) {
+            SH_LOG_WARN(GAME, "[COOP] new_game: no flag %s", name.c_str());
+            continue;
+        }
+        gs::set_event_flag(bit, true);
+        ++set;
+    }
+    s.applying_remote_ = false;
+    // The pages of the paper map the story before it gave (the town's, from the cafe): a shared start skips the
+    // scene that hands it over.
+    for (const std::string& page : rules().start_paper_maps) {
+        const int number = sh::ids::paper_map_number(page.c_str());
+        if (number < 0 || number >= 32) {
+            SH_LOG_WARN(GAME, "[COOP] new_game: no paper map %s", page.c_str());
+            continue;
+        }
+        gs::grant_paper_map(number);
+    }
+    SH_LOG_INFO(GAME, "[COOP] the shared start: %d flags of the story before it set, %d paper map pages held", set,
+                static_cast<int>(rules().start_paper_maps.size()));
+}
+
+std::vector<Session::Spot> Session::free_spots(std::int32_t x, std::int32_t z, std::int16_t yaw, std::int32_t spacing,
+                                               const std::vector<Spot>& taken, int count) const {
+    std::vector<Spot> out;
+    if (count <= 0 || spacing <= 0) return out;
+    const std::int32_t radius = std::max<std::int32_t>(rules().player_radius, 1);
+    const std::int32_t ground = gs::ground_height(x, z);
+    constexpr std::int32_t kStep = 2048;   // 0.5 m: a higher or lower ground is another floor or a ledge
+    constexpr std::int32_t kChest = 4096;  // the line of sight is tested 1 m above the ground (+Y is down)
+    // Turns from his facing (Q12): beside him first, then behind, then before him.
+    static constexpr std::int32_t kTurns[] = {1024, -1024, 1536, -1536, 2048, 512, -512, 0};
+    const auto clear_of = [&](std::int32_t cx, std::int32_t cz, const std::vector<Spot>& list) {
+        const std::int64_t min = static_cast<std::int64_t>(2 * radius + 410);  // and 0.1 m between them
+        for (const Spot& o : list) {
+            if (dist2(cx, cz, o.x, o.z) < min * min) return false;
+        }
+        return true;
+    };
+    for (int ring = 1; ring <= 4 && static_cast<int>(out.size()) < count; ++ring) {
+        for (const std::int32_t turn : kTurns) {
+            if (static_cast<int>(out.size()) >= count) break;
+            const std::int32_t a = yaw + turn;
+            const std::int32_t sx = gs::sin_q12(a), cz = gs::cos_q12(a);
+            const std::int64_t d = static_cast<std::int64_t>(spacing) * ring;
+            const std::int32_t px = x + static_cast<std::int32_t>((sx * d) >> 12);
+            const std::int32_t pz = z + static_cast<std::int32_t>((cz * d) >> 12);
+            const std::int32_t g = gs::ground_height(px, pz);
+            if (std::abs(g - ground) > kStep || !gs::cell_has_collision(px, pz)) continue;
+            // A wall between, or one he would stand in: the line reaches a body's radius past the place.
+            const std::int64_t reach = d + radius;
+            const std::array<std::int32_t, 3> from{x, ground - kChest, z};
+            const std::array<std::int32_t, 3> to{x + static_cast<std::int32_t>((sx * reach) >> 12), g - kChest,
+                                                 z + static_cast<std::int32_t>((cz * reach) >> 12)};
+            if (gs::ray_blocked(from, to)) continue;
+            if (!clear_of(px, pz, taken) || !clear_of(px, pz, out)) continue;
+            out.push_back({px, pz});
+        }
+    }
+    return out;
 }
 
 // ---- the inventories the host's save keeps -------------------------------------------------------------------------
@@ -329,10 +486,14 @@ void Session::inventory_frame(std::uint64_t now) {
     if (hosting_ || now - last_inventory_ms_ < 1000) return;
     last_inventory_ms_ = now;
     std::vector<net::KitEntry> items = own_items();
-    if (items == sent_items_) return;
+    // The host keeps what each joiner carries (his save, his return after a drop): the items with the rounds in each
+    // gun, and his health.
+    const std::int32_t health = gs::chara_health(0);
+    if (items == sent_items_ && health == sent_health_) return;
     sent_items_ = items;
+    sent_health_ = health;
     net::Inventory m;
-    m.health = gs::chara_health(0);
+    m.health = health;
     m.items = std::move(items);
     net_->send(0, m, tick());
 }
@@ -344,6 +505,7 @@ void Session::take_inventory(int peer, const net::Inventory& m) {
             it->second.health = m.health;
         }
     } else if (!hosting_ && m.restore && peer == 0) {
+        if (m.health > 0) restore_health_ = m.health;
         if (kit_given_) {
             restore_items(m.items);
         } else {
@@ -363,23 +525,42 @@ void Session::restore_items(const std::vector<net::KitEntry>& items) {
         if (id >= 0) gs::inventory_add(id, k.count);
     }
     sent_items_.clear();
-    SH_LOG_INFO(GAME, "[COOP] inventory restored from the host's save (%d items)", static_cast<int>(items.size()));
+    if (restore_health_) gs::set_chara_health(0, *std::exchange(restore_health_, std::nullopt));
+    SH_LOG_INFO(GAME, "[COOP] inventory restored as the host kept it (%d items, health %d)",
+                static_cast<int>(items.size()), gs::chara_health(0));
 }
 
 void Session::send_restore(int peer) {
     const auto p = partners_.find(peer);
     if (p == partners_.end()) return;
-    const auto saved = restore_.find(p->second.name);
-    if (saved == restore_.end()) return;
+    // A player who dropped out and came back (his game's id, else his name) gets what he had then; else what the
+    // host's loaded save kept under his name.
+    auto back = dropped_.find(p->second.player_id.empty() ? "name:" + p->second.name : p->second.player_id);
+    // A game that lost its id (a phone stopped before its settings were written) still has his name.
+    if (back == dropped_.end()) {
+        back = std::find_if(dropped_.begin(), dropped_.end(),
+                            [&](const auto& d) { return d.second.name == p->second.name; });
+    }
+    const bool returned = back != dropped_.end();
+    const auto from_save = restore_.find(p->second.name);
+    if (!returned && from_save == restore_.end()) return;
+    const sh::coop::SavedPartner kept = returned ? back->second : from_save->second;
+    if (returned) {
+        dropped_.erase(back);
+        SH_LOG_INFO(GAME, "[COOP] player %d (%s) is back: his inventory (%d items) and health %d given back", peer,
+                    p->second.name.c_str(), static_cast<int>(kept.items.size()), kept.health);
+    }
+    const sh::coop::SavedPartner* saved_partner = &kept;
     net::Inventory m;
     m.restore = true;
-    m.health = saved->second.health;
-    for (const sh::coop::SavedPartner::Item& it : saved->second.items) {
+    m.health = saved_partner->health;
+    for (const sh::coop::SavedPartner::Item& it : saved_partner->items) {
         if (static_cast<int>(m.items.size()) >= net::kMaxKit) break;
         m.items.push_back({it.item, static_cast<std::uint16_t>(std::clamp(it.count, 0, 0xFFFF))});
     }
     net_->send(peer, m, tick());
     p->second.items = m.items;
+    p->second.health = m.health;
 }
 
 std::vector<sh::coop::SavedPartner> Session::save_partners_hook() {
@@ -436,15 +617,31 @@ void Session::late_start(int peer) {
     s.map = local_map();
     s.late = true;
     const ent::Vec3 p = gs::chara_position(0);
-    s.x = p.x;
-    s.z = p.z;
     s.yaw = static_cast<std::int16_t>(gs::chara_rotation(0).y);
+    // A free place beside the host, clear of every player on this map.
+    std::vector<Spot> taken{{p.x, p.z}};
+    for (const auto& [i, q] : partners_) {
+        if (i != peer && q.body.known() && q.map == s.map) taken.push_back({q.body.newest().x, q.body.newest().z});
+    }
+    const std::vector<Spot> spots = free_spots(p.x, p.z, s.yaw, rules().late_distance, taken, 1);
+    s.x = spots.empty() ? p.x : spots.front().x;
+    s.z = spots.empty() ? p.z : spots.front().z;
     s.kit = late_kit();
-    // The flags follow when his game has started (give_kit asks for them): a warp would reset them before.
+    // The host's flags go with it: his game sets them before the map loads, so the map's one-time scenes count as
+    // seen there and nothing plays again. A flag each player keeps for himself goes cleared, by its number.
+    const sh::game::SaveRecord& save = sh::game::save_record();
+    for (int w = 0; w < save.flag_words(); ++w) s.flag_words.push_back(save.flag_word(w));
+    for (const int bit : local_flags_) {
+        if (bit / 32 < static_cast<int>(s.flag_words.size())) {
+            s.flag_words[static_cast<std::size_t>(bit / 32)] &= ~(1u << (bit % 32));
+        }
+        s.own_flags.push_back(static_cast<std::uint32_t>(bit));
+    }
     net_->send(peer, s, tick());
     send_restore(peer);
-    SH_LOG_INFO(GAME, "[COOP] player %d joins the game in progress on %s (%d kit items)", peer, s.map.c_str(),
-                static_cast<int>(s.kit.size()));
+    SH_LOG_INFO(GAME, "[COOP] player %d joins the game in progress on %s at (%.2f, %.2f) (%d kit items, %d flag words)",
+                peer, s.map.c_str(), s.x / 4096.0, s.z / 4096.0, static_cast<int>(s.kit.size()),
+                static_cast<int>(s.flag_words.size()));
 }
 
 // ---- bodies -------------------------------------------------------------------------------------------------------
@@ -472,7 +669,12 @@ net::PlayerState Session::own_state() const {
     if (in_scene()) flags |= net::player_flag::kInScene;
     if (gs::game_state() != gs::GameState::InGame || under_menu()) flags |= net::player_flag::kInMenu;
     if (gs::player_aiming()) flags |= net::player_flag::kAiming;
+    if (sh::game::session().system.environment.flashlight_on != 0) flags |= net::player_flag::kFlashlight;
     s.flags = flags;
+    const sh::world::HeldItemState& held = sh::world::held_item();
+    if (held.item() != sh::world::HeldItemState::kNone && !held.hidden()) {
+        if (const char* name = held.item() > 0 ? sh::ids::item_name(held.item()) : nullptr) s.held = name;
+    }
     const ent::BoneCoord* bones = slots().player_bones;
     s.pose_count = static_cast<std::uint8_t>(std::min(ent::kPlayerBoneCount, net::kPoseBones));
     for (int b = 0; b < s.pose_count; ++b) {
@@ -520,6 +722,7 @@ void Session::take_player_state(int peer, const net::PlayerState& s, std::uint64
     p.health = s.health;
     p.flags = s.flags;
     p.alive = (s.flags & net::player_flag::kDown) == 0;
+    p.held = s.held;
     p.last_state_ms = now;
 }
 
@@ -558,13 +761,16 @@ std::vector<sh::coop::MapMarker> Session::map_markers() {
 
 void Session::draw_partners() {
     Session& s = session();
-    if (s.playing()) s.draw_partner_bodies();
+    std::vector<const void*> lights;
+    if (s.playing()) s.draw_partner_bodies(lights);
+    sh::effects::set_partner_flashlights(std::move(lights));
 }
 
-void Session::draw_partner_bodies() {
+void Session::draw_partner_bodies(std::vector<const void*>& lights) {
     if (!in_play()) return;
-    if (rules().hide_partners_in_scenes && gs::sys_state() == gs::SysState::EventCallback) return;
-    static std::map<int, std::array<ent::BoneCoord, ent::kPlayerBoneCount>> puppets;
+    // A scene every player watches hides them; an event of this player alone (a pickup, a message) does not.
+    if (rules().hide_partners_in_scenes && scene_ && gs::sys_state() == gs::SysState::EventCallback) return;
+    auto& puppet_bones = puppets();
     const std::string map = local_map();
     const std::uint64_t now = now_ms();
     const ent::BoneCoord* own = slots().player_bones;
@@ -574,7 +780,8 @@ void Session::draw_partner_bodies() {
         if (b.map != map || (b.flags & net::player_flag::kVisible) == 0) continue;
         const std::string glb = glb_of(p.character);
         if (glb.empty()) continue;
-        std::array<ent::BoneCoord, ent::kPlayerBoneCount>& bones = puppets[index];
+        if (index < 0 || index >= static_cast<int>(puppet_bones.size())) continue;
+        std::array<ent::BoneCoord, ent::kPlayerBoneCount>& bones = puppet_bones[static_cast<std::size_t>(index)];
         for (int k = 0; k < ent::kPlayerBoneCount; ++k) {
             ent::BoneCoord& d = bones[static_cast<std::size_t>(k)];
             const ent::BoneCoord& src = own[k];
@@ -594,36 +801,64 @@ void Session::draw_partner_bodies() {
         bones[0].local.t[1] = b.y >> 4;
         bones[0].local.t[2] = b.z >> 4;
         sh::entities::anim_bank().posed_like(bones.data(), own);
-        WorldGfx_PartnerDraw(bones.data(), glb.c_str(), 1);
+        // His weapon in his hand and his flashlight, as his game shows them.
+        const int held = p.held.empty() ? -1 : sh::ids::item_number(p.held.c_str());
+        const bool light = (b.flags & net::player_flag::kFlashlight) != 0 && (b.flags & net::player_flag::kDown) == 0;
+        if (light) lights.push_back(bones.data());
+        WorldGfx_PartnerDraw(bones.data(), glb.c_str(), 1, held > 0 ? held : -1, light ? 1 : 0);
     }
 }
 
-// Players are as solid to each other as characters are: each game pushes its own player out of a partner by half the
-// overlap, so the two pushes together part them without either game moving the other's player.
-void Session::push_apart() {
-    if (dead_ || gs::sys_state() != gs::SysState::Gameplay) return;
-    const std::int32_t radius = rules().player_radius;
-    if (radius <= 0) return;
+// Players are solid to each other: nobody walks into a partner (as this game draws him), and two who stand inside
+// each other (placed or pushed so) can step apart but come no closer. Each game moves only its own player, each
+// frame, against where it left him the frame before.
+void Session::collide_with_partners() {
     const std::string map = local_map();
     ent::Vec3 me = gs::chara_position(0);
-    bool moved = false;
-    for (const auto& [index, p] : partners_) {
-        if (!p.body.known() || p.map != map || !p.alive) continue;
-        const sh::coop::BodyState& b = p.body.newest();
-        if (std::abs(b.y - me.y) > 2 * 4096) continue;  // another floor
-        const double dx = static_cast<double>(me.x) - b.x;
-        const double dz = static_cast<double>(me.z) - b.z;
-        const double d = std::sqrt(dx * dx + dz * dz);
+    const bool had = has_last_spot_ && last_map_ == map;
+    const std::int32_t radius = rules().player_radius;
+    if (radius > 0 && !dead_ && gs::game_state() == gs::GameState::InGame &&
+        gs::sys_state() == gs::SysState::Gameplay) {
         const double min = 2.0 * radius;
-        if (d >= min) continue;
-        const double push = (min - d) / 2.0;
-        const double nx = d > 1.0 ? dx / d : 1.0;
-        const double nz = d > 1.0 ? dz / d : 0.0;
-        me.x += static_cast<std::int32_t>(std::lround(nx * push));
-        me.z += static_cast<std::int32_t>(std::lround(nz * push));
-        moved = true;
+        const std::uint64_t now = now_ms();
+        bool moved = false;
+        for (const auto& [index, p] : partners_) {
+            if (!p.body.known() || p.map != map || !p.alive) continue;
+            sh::coop::BodyState b;
+            if (!p.body.sample(now, rules().interpolation_ms, b) || b.map != map) continue;
+            if (std::abs(b.y - me.y) > 2 * 4096) continue;  // another floor
+            const double dx = static_cast<double>(me.x) - b.x;
+            const double dz = static_cast<double>(me.z) - b.z;
+            const double d = std::sqrt(dx * dx + dz * dz);
+            if (d >= min) continue;
+            // The nearest he may be: outside, the two radii; inside already, where he was.
+            double allowed = min;
+            double px = dx, pz = dz, pd = d;
+            if (had) {
+                px = static_cast<double>(last_x_) - b.x;
+                pz = static_cast<double>(last_z_) - b.z;
+                pd = std::sqrt(px * px + pz * pz);
+                if (pd < min) allowed = pd;
+            }
+            if (d >= allowed) continue;
+            double nx = 1.0, nz = 0.0;
+            if (d > 1.0) {
+                nx = dx / d;
+                nz = dz / d;
+            } else if (pd > 1.0) {
+                nx = px / pd;
+                nz = pz / pd;
+            }
+            me.x = b.x + static_cast<std::int32_t>(std::lround(nx * allowed));
+            me.z = b.z + static_cast<std::int32_t>(std::lround(nz * allowed));
+            moved = true;
+        }
+        if (moved) gs::set_chara_position(0, me);
     }
-    if (moved) gs::set_chara_position(0, me);
+    has_last_spot_ = true;
+    last_x_ = me.x;
+    last_z_ = me.z;
+    last_map_ = map;
 }
 
 // ---- flags --------------------------------------------------------------------------------------------------------
@@ -633,15 +868,48 @@ void Session::on_flag(const std::string& name, bool value) {
     const int bit = sh::ids::flag_number(name.c_str());
     if (bit < 0) return;
     if (local_flags_.count(bit) != 0) return;
+    if (const auto echo = remote_flags_.find(bit); echo != remote_flags_.end()) {
+        const bool is_echo = echo->second.first == value && now_ms() - echo->second.second < 1000;
+        remote_flags_.erase(echo);
+        if (is_echo) return;
+    }
+    // A weapon or tool a script hands over where it lies (the steel pipe's question): each player takes his own.
+    if (value) {
+        for (const std::string& own : map_data(local_map()).own_flags) {
+            if (sh::ids::flag_number(own.c_str()) != bit) continue;
+            local_flags_.insert(bit);
+            flag_out_.push_back({static_cast<std::uint32_t>(bit), true, true});
+            return;
+        }
+    }
     flag_out_.push_back({static_cast<std::uint32_t>(bit), value});
 }
 
 void Session::take_flags(int peer, const net::Flags& f) {
     if (!hosting_ && peer != 0) return;
     const int end = sh::ids::flag_bit_end();
+    // The pages of the paper map any player found are every player's.
+    sh::game::SaveRecord& record = sh::game::save_record();
+    const std::uint32_t new_pages = f.paper_maps & ~record.paper_maps;
+    if (new_pages != 0) {
+        record.paper_maps |= new_pages;
+        SH_LOG_INFO(GAME, "[COOP] paper map pages 0x%x from player %d", new_pages, peer);
+    }
+    paper_maps_sent_ |= f.paper_maps;
     applying_remote_ = true;
+    // A partner's weapon or tool pickup makes its flag each player's own. A script may have set it as a shared flag
+    // first (the steel pipe's before its question): here it then stands only by the partner's pickup, since this
+    // player's own pickup would have made it his already, so the item lies here again.
+    const auto take_own = [&](std::uint32_t flag) {
+        const int bit = static_cast<int>(flag);
+        if (bit < end && local_flags_.insert(bit).second) gs::set_event_flag(bit, false);
+    };
     if (f.full) {
-        // The host's whole set (a repair): every shared flag as the host has it; each player's own stay.
+        // The host's whole set (a repair): every shared flag as the host has it; each player's own stay, those the
+        // host names among them too.
+        for (const net::FlagChange& c : f.changes) {
+            if (c.own) take_own(c.flag);
+        }
         sh::game::SaveRecord& save = sh::game::save_record();
         // Words past the shorter set count too: a flag beyond the original's words that only one game set would
         // otherwise part the sums for good while no repair touched it.
@@ -664,7 +932,12 @@ void Session::take_flags(int peer, const net::Flags& f) {
                             ((next >> b & 1u) != 0 ? "=1" : "=0");
                 ++named;
             }
-            if (next != now) save.set_flag_word(w, next);
+            if (next != now) {
+                save.set_flag_word(w, next);
+                for (int b = 0; b < 32; ++b) {
+                    if (((now ^ next) >> b & 1u) != 0) remote_flags_[w * 32 + b] = {(next >> b & 1u) != 0, now_ms()};
+                }
+            }
         }
         SH_LOG_INFO(GAME, "[COOP] flags %s from the host (%d words)%s%s", start_sync_ ? "taken" : "repaired", words,
                     differed.empty() ? "" : ": ", differed.c_str());
@@ -672,21 +945,24 @@ void Session::take_flags(int peer, const net::Flags& f) {
     }
     std::vector<net::FlagChange> forward;
     for (const net::FlagChange& c : f.changes) {
-        if ((c.flag & kPerPlayerFlag) != 0) {
-            const int bit = static_cast<int>(c.flag & ~kPerPlayerFlag);
-            if (bit >= 0 && bit < end) local_flags_.insert(bit);
+        if (c.own) {
+            take_own(c.flag);
             forward.push_back(c);
             continue;
         }
         if (c.flag >= static_cast<std::uint32_t>(end)) continue;  // a name this game does not know: refused
         if (local_flags_.count(static_cast<int>(c.flag)) != 0) continue;
-        gs::set_event_flag(static_cast<int>(c.flag), c.value);
+        if (gs::event_flag(static_cast<int>(c.flag)) != c.value) {
+            gs::set_event_flag(static_cast<int>(c.flag), c.value);
+            remote_flags_[static_cast<int>(c.flag)] = {c.value, now_ms()};
+        }
         forward.push_back(c);
     }
     applying_remote_ = false;
-    if (hosting_ && !forward.empty()) {
+    if (hosting_ && (!forward.empty() || new_pages != 0)) {
         net::Flags out;
         out.changes = std::move(forward);
+        out.paper_maps = record.paper_maps;
         net_->broadcast(out, tick(), peer);
     }
 }
@@ -741,9 +1017,12 @@ void Session::send_full_flags(int peer) {
     const sh::game::SaveRecord& save = sh::game::save_record();
     net::Flags f;
     f.full = true;
+    f.paper_maps = save.paper_maps;
     for (int w = 0; w < save.flag_words(); ++w) f.words.push_back(save.flag_word(w));
     for (const int bit : local_flags_) {
-        f.changes.push_back({kPerPlayerFlag | static_cast<std::uint32_t>(bit), true});
+        if (bit / 32 < static_cast<int>(f.words.size()))
+            f.words[static_cast<std::size_t>(bit / 32)] &= ~(1u << (bit % 32));
+        f.changes.push_back({static_cast<std::uint32_t>(bit), true, true});
     }
     net_->send(peer, f, tick());
 }
@@ -754,28 +1033,52 @@ void Session::on_pickup(sh::hooks::Event& ev) {
     const std::string item = ev.get_string("item");
     const std::string flag = ev.get_string("flag");
     const ItemRole role = item_role(item);
+    if (!flag.empty() && role != ItemRole::Weapon && role != ItemRole::Tool && playing()) {
+        // An item taken once: while his question is open the others see it where it lies, as a ghost.
+        const int bit = sh::ids::flag_number(flag.c_str());
+        if (bit >= 0) {
+            own_pickup_ = OwnPickup{bit, item, true};
+            net::Pickup m{static_cast<std::uint8_t>(local_index_), item, static_cast<std::uint32_t>(bit),
+                          net::PickupStage::Holds, local_map(),
+                          static_cast<std::int32_t>(ev.get_int("x")), static_cast<std::int32_t>(ev.get_int("y")),
+                          static_cast<std::int32_t>(ev.get_int("z"))};
+            if (m.map.empty()) m.map = "-";
+            if (hosting_) {
+                net_->broadcast(m, tick());
+            } else {
+                net_->send(0, m, tick());
+            }
+        }
+    }
     if (flag.empty() || (role != ItemRole::Weapon && role != ItemRole::Tool)) return;
     // A weapon or tool lies there for every player: its pickup flag is this player's alone.
     const int bit = sh::ids::flag_number(flag.c_str());
     if (bit < 0) return;
     local_flags_.insert(bit);
-    flag_out_.push_back({kPerPlayerFlag | static_cast<std::uint32_t>(bit), true});
+    flag_out_.push_back({static_cast<std::uint32_t>(bit), true, true});
 }
 
-bool Session::can_give(const std::string& item) const {
-    if (!playing() || dead_) return false;
-    const ItemRole role = item_role(item);
-    if (role == ItemRole::Weapon || role == ItemRole::Tool) return false;
+std::vector<int> Session::partners_in_reach() const {
+    std::vector<std::pair<std::int64_t, int>> near;
+    if (!playing() || dead_) return {};
     const std::string map = local_map();
     const ent::Vec3 me = gs::chara_position(0);
     const std::int64_t reach = static_cast<std::int64_t>(rules().hand_over_radius) * rules().hand_over_radius;
     for (const auto& [i, p] : partners_) {
-        if (p.alive && p.map == map && p.body.known() &&
-            dist2(me.x, me.z, p.body.newest().x, p.body.newest().z) <= reach) {
-            return true;
-        }
+        if (!p.alive || p.map != map || !p.body.known()) continue;
+        const std::int64_t d = dist2(me.x, me.z, p.body.newest().x, p.body.newest().z);
+        if (d <= reach) near.emplace_back(d, i);
     }
-    return false;
+    std::sort(near.begin(), near.end());
+    std::vector<int> out;
+    for (const auto& [d, i] : near) out.push_back(i);
+    return out;
+}
+
+bool Session::can_give(const std::string& item) const {
+    const ItemRole role = item_role(item);
+    if (role == ItemRole::Weapon || role == ItemRole::Tool) return false;
+    return !partners_in_reach().empty();
 }
 
 int Session::give_max_hook(int item, int count) {
@@ -785,33 +1088,80 @@ int Session::give_max_hook(int item, int count) {
     return item_role(name) == ItemRole::Consumable ? count : 1;
 }
 
-void Session::give_hook(int item, int count) {
-    if (const char* name = item > 0 ? sh::ids::item_name(item) : nullptr) {
-        const Result<void> r = session().give(name, count);
-        if (!r) session().notice("ui.coop.give.failed", r.error());
-    }
+// The inventory's Give row: the Give window opens over the screen to choose the partner and the count.
+void Session::give_hook(int item) {
+    Session& s = session();
+    const char* name = item > 0 ? sh::ids::item_name(item) : nullptr;
+    if (name == nullptr || !s.can_give(name)) return;
+    s.give_item_ = name;
+    give_window_open();
 }
 
+bool Session::give_open_hook() { return give_window_shown(); }
+
+Result<void> Session::open_give_window(const std::string& item) {
+    if (!playing() || gs::game_state() != gs::GameState::InventoryScreen) {
+        return Result<void>::fail("the inventory of a multiplayer game is not open");
+    }
+    const int id = sh::ids::item_number(item.c_str());
+    sh::game::SaveRecord& save = sh::game::save_record();
+    int slot = -1;
+    for (int i = 0; id >= 0 && i < save.slot_count && slot < 0; ++i) {
+        if (save.items[i].item == id) slot = i;
+    }
+    if (slot < 0) return Result<void>::fail("you do not have it");
+    if (!can_give(item)) return Result<void>::fail("it cannot be given now (nobody near, or each player has his own)");
+    // The ring turns to the item first, as the Give row of its commands would be reached.
+    sh::game::session().system.inventory_selected = static_cast<std::uint8_t>(slot);
+    sh::inventory::game::refresh_open_screen();
+    give_hook(id);
+    return Result<void>::ok();
+}
+
+sh::coop::GiveOffer Session::give_offer() const {
+    sh::coop::GiveOffer o;
+    if (give_item_.empty()) return o;
+    const int id = sh::ids::item_number(give_item_.c_str());
+    if (id < 0) return o;
+    o.item = give_item_;
+    o.label = "item." + std::string(sh::ids::display(give_item_)) + ".name";
+    int count = 0;
+    for (int i = 0; i < sh::game::save_record().slot_count; ++i) {
+        const sh::game::SaveItem& it = sh::game::save_record().items[i];
+        if (it.item == id) count += it.count;
+    }
+    o.max = item_role(give_item_) == ItemRole::Consumable ? count : std::min(count, 1);
+    for (const int i : partners_in_reach()) {
+        o.players.push_back({i, name_of(i), partners_.at(i).character});
+    }
+    return o;
+}
+
+Result<void> Session::give_to(int player, int count) {
+    if (give_item_.empty()) return Result<void>::fail("no Give window is open");
+    return hand_over(give_item_, player, count);
+}
+
+void Session::close_give() { give_item_.clear(); }
+
 Result<void> Session::give(const std::string& item, int count) {
+    const std::vector<int> near = partners_in_reach();
+    if (!playing()) return Result<void>::fail("not in a multiplayer game");
+    if (near.empty()) return Result<void>::fail(sh::i18n::ui_text("ui.coop.give.nobody"));
+    return hand_over(item, near.front(), count);
+}
+
+Result<void> Session::hand_over(const std::string& item, int to, int count) {
     if (!playing()) return Result<void>::fail("not in a multiplayer game");
     const int id = sh::ids::item_number(item.c_str());
     if (id < 0) return Result<void>::fail("no item " + item);
     const ItemRole role = item_role(item);
     if (role == ItemRole::Weapon || role == ItemRole::Tool) return Result<void>::fail("each player has his own");
     if (!gs::inventory_has(id)) return Result<void>::fail("you do not have it");
-    const std::string map = local_map();
-    const ent::Vec3 me = gs::chara_position(0);
-    int to = -1;
-    std::int64_t best = static_cast<std::int64_t>(rules().hand_over_radius) * rules().hand_over_radius;
-    for (const auto& [i, p] : partners_) {
-        if (!p.alive || p.map != map || !p.body.known()) continue;
-        const std::int64_t d = dist2(me.x, me.z, p.body.newest().x, p.body.newest().z);
-        if (d <= best) {
-            best = d;
-            to = i;
-        }
+    const std::vector<int> near = partners_in_reach();
+    if (std::find(near.begin(), near.end(), to) == near.end()) {
+        return Result<void>::fail(sh::i18n::ui_text("ui.coop.give.nobody"));
     }
-    if (to < 0) return Result<void>::fail(sh::i18n::ui_text("ui.coop.give.nobody"));
     int taken = 0;
     for (int k = 0; k < std::max(1, count); ++k) {
         if (!sh::inventory::game::take(id, 1)) break;
@@ -819,6 +1169,7 @@ Result<void> Session::give(const std::string& item, int count) {
     }
     sh::inventory::game::tidy_live();
     if (taken == 0) return Result<void>::fail("you do not have it");
+    screen_refresh_ = !sh::inventory::game::refresh_open_screen();
     net::Give g{static_cast<std::uint8_t>(local_index_), static_cast<std::uint8_t>(to), sh::ids::item_name(id),
                 static_cast<std::uint16_t>(taken)};
     if (hosting_) {
@@ -826,7 +1177,7 @@ Result<void> Session::give(const std::string& item, int count) {
     } else {
         net_->send(0, g, tick());
     }
-    notice("ui.coop.give.done", partners_[to].name);
+    notice("ui.coop.give.done", name_of(to));
     SH_LOG_INFO(GAME, "[COOP] gave %d x %s to player %d", taken, item.c_str(), to);
     return Result<void>::ok();
 }
@@ -844,6 +1195,7 @@ void Session::take_give(int peer, const net::Give& g) {
     const int id = sh::ids::item_number(g.item.c_str());
     if (id < 0 || g.count == 0) return;
     gs::inventory_add(id, g.count);
+    screen_refresh_ = !sh::inventory::game::refresh_open_screen();
     const auto it = partners_.find(from);
     notice("ui.coop.give.got", it != partners_.end() ? it->second.name : std::string());
     SH_LOG_INFO(GAME, "[COOP] got %d x %s from player %d", g.count, g.item.c_str(), from);
@@ -859,6 +1211,9 @@ bool Session::gate_event(int event, int sys_state, int param) {
 bool Session::gate(int event, int sys_state, int param) {
     // A player who is out watches; his body follows a partner, and nothing he passes starts.
     if (dead_ && watching_ >= 0) return false;
+    // A joiner starts nothing before his game has the host's flags: a scene the others saw long ago would ask to
+    // play again for everyone.
+    if (!hosting_ && (!kit_given_ || start_sync_)) return false;
     const std::string map = local_map();
     const MapData& md = map_data(map);
     std::string name, handler, shape;
@@ -897,8 +1252,34 @@ bool Session::gate(int event, int sys_state, int param) {
         return true;
     }
     const bool loads_map = sys_state == static_cast<int>(gs::SysState::LoadOverlay);
-    const sh::coop::EventRule rule =
+    sh::coop::EventRule rule =
         sh::coop::event_rule(rules(), md.has_rules ? &md.rules : nullptr, name, handler, shape, loads_map);
+    // A game script's own choice for its event (sh.coop.set_event_play), by the mod event's name or the handler.
+    for (const std::string& key : {name, handler}) {
+        if (key.empty()) continue;
+        if (const auto it = script_event_play_.find(key); it != script_event_play_.end()) {
+            rule.play = it->second;
+            rule.radius = it->second == sh::coop::EventPlay::Door ? rules().map_door.radius : 0;
+            break;
+        }
+    }
+    // The game's Lua decides the story's own moments (scripts/game.lua): how the event plays, or to hold it while the
+    // players it needs are not together (sh.coop.gather).
+    if (sh::hooks::bus().has("coop.event")) {
+        const char* plays[] = {"local", "gather", "door"};
+        sh::hooks::Event ev("coop.event", true);
+        ev.set("map", map, true)
+            .set("handler", handler, true)
+            .set("event", std::int64_t{event}, true)
+            .set("kind", std::string(loads_map ? "door" : shape == "cutscene" ? "scene" : "event"), true)
+            .set("play", std::string(plays[static_cast<int>(rule.play)]))
+            .set("radius", std::int64_t{rule.radius});
+        if (!sh::hooks::bus().emit(ev)) return false;
+        if (const std::optional<sh::coop::EventPlay> play = sh::coop::event_play_from_name(ev.get_string("play"))) {
+            rule.play = *play;
+        }
+        rule.radius = static_cast<std::int32_t>(std::clamp<std::int64_t>(ev.get_int("radius"), 0, INT32_MAX));
+    }
     if (rule.play == sh::coop::EventPlay::Local) return true;
     if (rule.radius > 0) {
         std::vector<sh::coop::PlayerSpot> spots;
@@ -926,6 +1307,7 @@ bool Session::gate(int event, int sys_state, int param) {
     net::EventStart e{map, static_cast<std::uint16_t>(event), handler, static_cast<std::uint8_t>(local_index_)};
     if (hosting_) {
         net_->broadcast(e, tick());
+        if (rule.play == sh::coop::EventPlay::Gather) scene_ = SharedScene{map, event, false};
         SH_LOG_INFO(GAME, "[COOP] %s event %d (%s) for everyone", map.c_str(), event,
                     handler.empty() ? (loads_map ? "map door" : "-") : handler.c_str());
         return true;
@@ -944,15 +1326,25 @@ void Session::take_event_start(int peer, const net::EventStart& e) {
         // A joiner's request: started for everyone when it is on the host's map (a scene) or everyone gathered (a
         // door, checked by the joiner who stands there).
         if (e.map != local_map()) return;
+        // Only what could start here now: an event this game already played (its done flag set) or one whose
+        // condition does not hold (a joiner whose flags are behind) is not played again for everyone.
+        if (e.event >= gs::map_event_count()) return;
+        const gs::MapEvent ev = gs::map_event(e.event);
+        if ((ev.disabled_flag != 0 && gs::event_flag(ev.disabled_flag)) ||
+            (ev.required_flag != 0 && !gs::event_flag(ev.required_flag))) {
+            SH_LOG_INFO(GAME, "[COOP] player %d asked for %s event %d, which cannot start here: refused", peer,
+                        e.map.c_str(), e.event);
+            return;
+        }
         net::EventStart out = e;
         out.by_player = static_cast<std::uint8_t>(peer);
         net_->broadcast(out, tick());
-        pending_events_.push_back({e.map, e.event, now_ms() + 10000});
+        pending_events_.push_back({e.map, e.event, now_ms() + kEventWaitMs});
         SH_LOG_INFO(GAME, "[COOP] player %d starts %s event %d for everyone", peer, e.map.c_str(), e.event);
         return;
     }
     if (peer != 0) return;
-    pending_events_.push_back({e.map, e.event, now_ms() + 10000});
+    pending_events_.push_back({e.map, e.event, now_ms() + kEventWaitMs});
 }
 
 void Session::run_pending_events() {
@@ -964,9 +1356,138 @@ void Session::run_pending_events() {
     pending_events_.pop_front();
     if (e.map != local_map() || e.event < 0 || e.event >= gs::map_event_count()) return;
     const gs::MapEvent ev = gs::map_event(e.event);
+    // A joiner's request the host's own trigger has played meanwhile is not played twice (a joiner's game follows
+    // the host's start, whose done flag may arrive before it runs).
+    if (hosting_ && ev.disabled_flag != 0 && gs::event_flag(ev.disabled_flag)) return;
     if (ev.sys_state == static_cast<int>(gs::SysState::LoadOverlay)) gs::map_event_place_player(e.event);
     gs::map_event_start(e.event);
+    if (ev.sys_state == static_cast<int>(gs::SysState::EventCallback)) scene_ = SharedScene{e.map, e.event, false};
     SH_LOG_INFO(GAME, "[COOP] runs %s event %d as the host started it", e.map.c_str(), e.event);
+}
+
+// ---- scenes every player watches: one skip for all ----------------------------------------------------------------
+
+void Session::scene_frame() {
+    if (!scene_) return;
+    if (scene_->map != local_map()) {
+        scene_.reset();
+        skip_in_.reset();
+        return;
+    }
+    const bool running = gs::game_state() == gs::GameState::InGame && gs::sys_state() == gs::SysState::EventCallback;
+    if (running) {
+        scene_->running = true;
+        return;
+    }
+    if (scene_->running && gs::sys_state() == gs::SysState::Gameplay) {
+        // The scene is over: a skip of it that did not land has nothing left to skip.
+        scene_.reset();
+        skip_in_.reset();
+        skip_sent_step_ = -1;
+    }
+}
+
+bool Session::scene_shared() const { return playing() && scene_ && gs::sys_state() == gs::SysState::EventCallback; }
+
+Result<void> Session::skip_scene() {
+    if (!scene_shared()) return Result<void>::fail("no scene every player watches is playing");
+    if (!hosting_ && skip_mode_ != net::SkipMode::Anyone) {
+        return Result<void>::fail("only the host skips a scene for everyone");
+    }
+    skip_requested_ = true;
+    return Result<void>::ok();
+}
+
+Result<void> Session::set_skip_mode(const std::string& mode) {
+    if (!hosting_) return Result<void>::fail("only the host chooses who skips scenes");
+    if (mode != "host" && mode != "anyone") {
+        return Result<void>::fail("scenes are skipped by host or anyone, not " + mode);
+    }
+    skip_mode_ = mode == "anyone" ? net::SkipMode::Anyone : net::SkipMode::Host;
+    broadcast_lobby();
+    SH_LOG_INFO(GAME, "[COOP] scenes are skipped by %s, for everyone", mode.c_str());
+    return Result<void>::ok();
+}
+
+Result<void> Session::set_friendly_fire(bool on) {
+    if (!hosting_) return Result<void>::fail("only the host chooses friendly fire");
+    friendly_fire_ = on;
+    broadcast_lobby();
+    SH_LOG_INFO(GAME, "[COOP] friendly fire %s", on ? "on" : "off");
+    return Result<void>::ok();
+}
+
+Result<void> Session::set_event_play(const std::string& name, const std::string& play) {
+    if (name.empty()) return Result<void>::fail("an event needs a name");
+    if (play.empty()) {
+        script_event_play_.erase(name);
+        return Result<void>::ok();
+    }
+    const std::optional<sh::coop::EventPlay> p = sh::coop::event_play_from_name(play);
+    if (!p) return Result<void>::fail("an event plays local, gather or door, not " + play);
+    script_event_play_[name] = *p;
+    return Result<void>::ok();
+}
+
+bool Session::scene_skip_hook(bool pressed) {
+    Session& s = session();
+    if (!s.scene_shared()) return pressed;
+    const int step = static_cast<int>(sh::game::session().system.flow.sys_steps[0]);
+    if (s.hosting_) {
+        pressed = pressed || std::exchange(s.skip_requested_, false);
+        if (pressed && s.skip_sent_step_ != step) {
+            s.skip_sent_step_ = step;
+            s.net_->broadcast(net::SceneSkip{s.scene_->map, static_cast<std::uint16_t>(s.scene_->event), step}, tick());
+            SH_LOG_INFO(GAME, "[COOP] the host skips %s event %d at step %d for everyone", s.scene_->map.c_str(),
+                        s.scene_->event, step);
+        }
+        return pressed;
+    }
+    // A joiner's scene follows the host's skip, once his own script has come as far. His own press asks the host to
+    // skip it for everyone when the room lets anyone skip; else it does nothing.
+    pressed = pressed || std::exchange(s.skip_requested_, false);
+    if (pressed && s.skip_mode_ == net::SkipMode::Anyone && s.skip_asked_step_ != step) {
+        s.skip_asked_step_ = step;
+        s.net_->send(0, net::SceneSkip{s.scene_->map, static_cast<std::uint16_t>(s.scene_->event), step}, tick());
+        SH_LOG_INFO(GAME, "[COOP] asks the host to skip %s event %d at step %d for everyone", s.scene_->map.c_str(),
+                    s.scene_->event, step);
+    }
+    if (s.skip_in_ && s.skip_in_->map == s.scene_->map && s.skip_in_->event == s.scene_->event &&
+        step >= s.skip_in_->step) {
+        s.skip_in_.reset();
+        SH_LOG_INFO(GAME, "[COOP] %s event %d skipped at step %d as the host skipped it", s.scene_->map.c_str(),
+                    s.scene_->event, step);
+        return true;
+    }
+    return false;
+}
+
+bool Session::scene_text_skipped_hook() {
+    const Session& s = session();
+    if (!s.playing() || !s.scene_) return false;
+    if (s.hosting_) return s.skip_requested_;
+    return s.skip_in_ && s.skip_in_->map == s.scene_->map && s.skip_in_->event == s.scene_->event;
+}
+
+void Session::take_scene_skip(int peer, const net::SceneSkip& m) {
+    if (hosting_) {
+        // A joiner's skip: for everyone when the room lets anyone skip. The host's own scene is skipped here (its skip
+        // goes to everyone); a scene the host does not watch is skipped by the others as the joiner asked.
+        if (peer == 0 || skip_mode_ != net::SkipMode::Anyone) {
+            SH_LOG_INFO(GAME, "[COOP] player %d asked to skip a scene: only the host skips", peer);
+            return;
+        }
+        SH_LOG_INFO(GAME, "[COOP] player %d skips %s event %d for everyone", peer, m.map.c_str(), m.event);
+        if (scene_shared() && scene_->map == m.map && scene_->event == m.event) {
+            skip_requested_ = true;
+        } else {
+            net_->broadcast(m, tick());
+        }
+        return;
+    }
+    if (peer != 0) return;
+    skip_in_ = m;
+    SH_LOG_INFO(GAME, "[COOP] the host skipped %s event %d at step %d", m.map.c_str(), m.event, m.step);
 }
 
 // ---- monsters -----------------------------------------------------------------------------------------------------
@@ -1278,10 +1799,7 @@ void Session::spectate_frame(std::uint64_t now) {
 
 void Session::draw_overlay() {
     Session& s = session();
-    if (!s.playing()) {
-        s.title_notice();
-        return;
-    }
+    if (!s.playing()) return;
     s.overlay();
     s.comms_overlay();
 }
@@ -1292,6 +1810,13 @@ namespace {
 std::string with_name(const char* key, const std::string& name) {
     std::string line = sh::i18n::ui_text(key);
     if (const std::size_t at = line.find("{name}"); at != std::string::npos) line.replace(at, 6, name);
+    return line;
+}
+
+// A text of the interface with a count of milliseconds in it ("{ms}").
+std::string with_ms(const char* key, int ms) {
+    std::string line = sh::i18n::ui_text(key);
+    if (const std::size_t at = line.find("{ms}"); at != std::string::npos) line.replace(at, 4, std::to_string(ms));
     return line;
 }
 
@@ -1311,31 +1836,6 @@ sh::overlay::Color character_colour(const std::string& character, float alpha) {
     return {kWhite + (1.0f - kWhite) * c[0], kWhite + (1.0f - kWhite) * c[1], kWhite + (1.0f - kWhite) * c[2], alpha};
 }
 
-void Session::title_notice() {
-    constexpr std::uint64_t kNoticeShownMs = 5000;
-    const bool shown = !notice_text_.empty() && now_ms() - notice_ms_ < kNoticeShownMs;
-    if (!shown) {
-        // A session that ended leaves the link once its last notice is gone: a game alone takes no branch of it.
-        if (!active()) sh::coop::link().draw_overlay = nullptr;
-        return;
-    }
-    sh::overlay::Overlay& o = sh::overlay::overlay();
-    const float w = o.width(), h = o.height();
-    if (w <= 0.f || h <= 0.f) return;
-    const float px = std::max(12.f, h / 36.f);
-    std::vector<std::string> lines = sh::hud::overlay_text().wrap(notice_text_, px, w * 0.9f);
-    if (lines.empty()) lines.push_back(notice_text_);
-    const float pitch = px * 1.25f;
-    const float top = px * 0.4f;
-    o.rect(sh::overlay::Space::Picture, {0.f, 0.f, w, top * 2.f + pitch * static_cast<float>(lines.size())},
-           {0.f, 0.f, 0.f, 0.7f});
-    float y = top;
-    for (const std::string& l : lines) {
-        sh::hud::overlay_text().draw(l, px, w * 0.5f, y, {0.95f, 0.95f, 0.95f, 1.f}, sh::hud::TextAlign::Centre);
-        y += pitch;
-    }
-}
-
 void Session::overlay() {
     sh::overlay::Overlay& o = sh::overlay::overlay();
     const float w = o.width(), h = o.height();
@@ -1352,17 +1852,18 @@ void Session::overlay() {
         return top;
     };
     constexpr std::uint64_t kNoticeShownMs = 4000;
-    float notice_bottom = 0.f;
-    if (!notice_text_.empty() && now_ms() - notice_ms_ < kNoticeShownMs) {
-        notice_bottom = centred(notice_text_, px, h * 0.82f, {0.95f, 0.95f, 0.95f, 0.9f});
-    }
     if (!in_play() || gs::game_state() != gs::GameState::InGame) return;
+    // A joiner's own ping to the host, small in the lower left corner.
+    if (const int own = hosting_ ? -1 : ping_of(0); own >= 0) {
+        sh::hud::overlay_text().draw(with_ms("ui.coop.ping", own), px * 0.6f, px * 0.5f, h - px * 0.9f,
+                                     {0.8f, 0.8f, 0.8f, 0.75f});
+    }
     if (dead_ && watching_ >= 0) {
         const auto it = partners_.find(watching_);
         const bool someone = it != partners_.end() && watching_ != kWatchingNobody;
         const std::string first =
             someone ? with_name("ui.coop.spectate.watching", it->second.name) : sh::i18n::ui_text("ui.coop.spectate.nobody");
-        const float y = std::max(h * 0.86f, notice_bottom);
+        const float y = h * 0.86f;
         const sh::overlay::Color c =
             someone ? character_colour(it->second.character, 0.95f) : sh::overlay::Color{0.85f, 0.85f, 0.85f, 0.9f};
         const float below = centred(first, px, y, c);
@@ -1391,6 +1892,14 @@ void Session::overlay() {
                           p.alive ? "" : sh::i18n::ui_text("ui.coop.down_mark"));
         }
         sh::hud::overlay_text().draw(line, px * 0.8f, px * 0.6f, row, {0.85f, 0.85f, 0.85f, 0.8f});
+        // His ping beside his name, and a speaker while he is heard.
+        float after = px * 0.6f + sh::hud::overlay_text().measure(line, px * 0.8f).width + px * 0.4f;
+        if (const int ping = ping_of(i); ping >= 0) {
+            const std::string ms = with_ms("ui.coop.ping.short", ping);
+            sh::hud::overlay_text().draw(ms, px * 0.65f, after, row + px * 0.1f, {0.7f, 0.7f, 0.7f, 0.75f});
+            after += sh::hud::overlay_text().measure(ms, px * 0.65f).width + px * 0.3f;
+        }
+        if (voice_talking(i)) voice_mark(after, row, px * 0.8f, character_colour(p.character, 0.95f));
         row += px;
         if (!here || gs::sys_state() != gs::SysState::Gameplay) continue;
         // The marker over the partner's head (about 1.9 m up), projected as the world pass draws.
@@ -1414,6 +1923,270 @@ void Session::overlay() {
             voice_mark(x + half + px * 0.2f, y - px, px * 0.7f, c);
         }
     }
+}
+
+// ---- what a player's body does: sounds, gun flashes, bullet marks ---------------------------------------------------
+
+namespace {
+
+constexpr std::size_t kMaxEffectsQueued = 64;
+// Effect::sound_flags: a footstep's request (the placement fades by distance).
+constexpr std::uint8_t kSoundStep = 0x80;
+
+}  // namespace
+
+void Session::player_sound_hook(int sound, int volume, int pitch, int flags, bool step) {
+    Session& s = session();
+    if (!s.playing() || sound <= 0 || sound > 0xFFFF || s.effects_out_.size() >= kMaxEffectsQueued) return;
+    net::Effect e;
+    e.kind = net::EffectKind::Sound;
+    e.sound = static_cast<std::uint16_t>(sound);
+    e.volume = static_cast<std::uint8_t>(std::clamp(volume, 0, 255));
+    e.pitch = static_cast<std::int8_t>(std::clamp(pitch, -128, 127));
+    e.sound_flags = static_cast<std::uint8_t>((flags & 0x7) | (step ? kSoundStep : 0));
+    s.effects_out_.push_back(e);
+}
+
+void Session::player_flash_hook(int attack, int yaw, int pitch) {
+    Session& s = session();
+    if (!s.playing() || s.effects_out_.size() >= kMaxEffectsQueued) return;
+    net::Effect e;
+    e.kind = net::EffectKind::Flash;
+    e.attack = attack;
+    e.yaw = static_cast<std::int16_t>(yaw);
+    e.aim_pitch = static_cast<std::int16_t>(pitch);
+    s.effects_out_.push_back(e);
+}
+
+void Session::player_bullet_mark_hook(const std::int32_t* point, const std::int32_t* direction,
+                                      const std::int32_t* origin) {
+    Session& s = session();
+    if (!s.playing() || s.effects_out_.size() >= kMaxEffectsQueued) return;
+    net::Effect e;
+    e.kind = net::EffectKind::Decal;
+    for (int c = 0; c < 3; ++c) {
+        e.point[static_cast<std::size_t>(c)] = point[c];
+        e.direction[static_cast<std::size_t>(c)] = direction[c];
+        e.origin[static_cast<std::size_t>(c)] = origin[c];
+    }
+    s.effects_out_.push_back(e);
+}
+
+void Session::effects_frame() {
+    if (effects_out_.empty()) return;
+    net::Effects m;
+    m.player = static_cast<std::uint8_t>(local_index_);
+    m.map = local_map();
+    if (m.map.empty()) {
+        effects_out_.clear();
+        return;
+    }
+    for (std::size_t at = 0; at < effects_out_.size(); at += net::kMaxEffects) {
+        const std::size_t n = std::min<std::size_t>(effects_out_.size() - at, net::kMaxEffects);
+        m.effects.assign(effects_out_.begin() + static_cast<std::ptrdiff_t>(at),
+                         effects_out_.begin() + static_cast<std::ptrdiff_t>(at + n));
+        if (hosting_) {
+            net_->broadcast(m, tick());
+        } else {
+            net_->send(0, m, tick());
+        }
+    }
+    effects_out_.clear();
+}
+
+// A partner's shot, swing or step, where this game draws his body: the same sound placed by distance and side, his
+// gun's flash in his hand and the mark his bullet left on the wall.
+void Session::take_effects(int peer, const net::Effects& m) {
+    const int who = hosting_ ? peer : m.player;
+    if (hosting_) {
+        net::Effects relayed = m;
+        relayed.player = static_cast<std::uint8_t>(peer);
+        net_->broadcast(relayed, tick(), peer);
+    } else if (peer != 0) {
+        return;
+    }
+    if (who == local_index_ || m.map != local_map() || !in_play()) return;
+    const auto it = partners_.find(who);
+    if (it == partners_.end() || !it->second.body.known()) return;
+    sh::coop::BodyState b;
+    if (!it->second.body.sample(now_ms(), rules().interpolation_ms, b)) b = it->second.body.newest();
+    const std::int32_t at[3] = {b.x, b.y, b.z};
+    int flashes = 0, marks = 0, sounds = 0;
+    for (const net::Effect& e : m.effects) {
+        switch (e.kind) {
+            case net::EffectKind::Sound:
+                if ((e.sound_flags & kSoundStep) != 0) {
+                    Sfx_WithPitchPlay(e.sound, at, e.volume, e.pitch);
+                } else {
+                    Sfx_WithFlagsAndPitchPlay(e.sound, at, e.volume, e.sound_flags & 0x7, e.pitch);
+                }
+                ++sounds;
+                break;
+            case net::EffectKind::Flash:
+                if (who >= 0 && who < static_cast<int>(puppets().size())) {
+                    Combat_WeaponEffectSpawn(e.attack, e.yaw, e.aim_pitch,
+                                             puppets()[static_cast<std::size_t>(who)].data());
+                }
+                ++flashes;
+                break;
+            case net::EffectKind::Decal:
+                sh::render::bullet_decal_add({e.point[0], e.point[1], e.point[2]},
+                                             {e.direction[0], e.direction[1], e.direction[2]},
+                                             {e.origin[0], e.origin[1], e.origin[2]});
+                ++marks;
+                break;
+        }
+    }
+    if (flashes + marks > 0) {
+        SH_LOG_INFO(GAME, "[COOP] player %d shot: %d flash, %d bullet marks, %d sounds at (%.2f, %.2f)", who, flashes,
+                    marks, sounds, b.x / 4096.0, b.z / 4096.0);
+    } else {
+        SH_LOG_DEBUG(GAME, "[COOP] player %d: %d sounds", who, sounds);
+    }
+}
+
+// ---- friendly fire ------------------------------------------------------------------------------------------------
+
+// The stretch this player's shot or swing passed through: a partner standing in it is hurt, when the host allows it.
+// Aiming never takes a partner for a target: only what the weapon really passes through counts.
+void Session::player_strike_hook(const std::int32_t* from, const std::int32_t* offset, std::int32_t damage) {
+    Session& s = session();
+    if (!s.playing() || !s.friendly_fire_ || s.dead_ || damage <= 0) return;
+    // An enemy takes the attack's power whole; a partner a share of it (a handgun shot's power is all his health).
+    damage = static_cast<std::int32_t>(static_cast<std::int64_t>(damage) * rules().friendly_fire_percent / 100);
+    if (damage <= 0) return;
+    constexpr std::int32_t kHeight = 7168;  // 1.75 m: a body from the feet up (+Y is down)
+    constexpr std::uint64_t kOncePerMs = 300;  // a swing's steps or a burst of pellets hurt him once
+    const double reach = static_cast<double>(rules().player_radius) + 410.0;
+    const double ox = offset[0], oy = offset[1], oz = offset[2];
+    const double flat = ox * ox + oz * oz;
+    const std::string map = s.local_map();
+    const std::uint64_t now = now_ms();
+    for (auto& [i, p] : s.partners_) {
+        if (!p.alive || p.map != map || !p.body.known() || now - p.struck_ms < kOncePerMs) continue;
+        sh::coop::BodyState b;
+        if (!p.body.sample(now, rules().interpolation_ms, b)) b = p.body.newest();
+        double t = 0.0;
+        if (flat > 1.0) t = std::clamp(((b.x - from[0]) * ox + (b.z - from[2]) * oz) / flat, 0.0, 1.0);
+        const double dx = from[0] + ox * t - b.x, dz = from[2] + oz * t - b.z;
+        const double y = from[1] + oy * t;
+        if (dx * dx + dz * dz > reach * reach || y < b.y - kHeight || y > b.y + 410) continue;
+        p.struck_ms = now;
+        const net::PlayerHit h{static_cast<std::uint8_t>(i), damage, 0, static_cast<std::uint8_t>(s.local_index_)};
+        if (s.hosting_ || i == 0) {
+            s.net_->send(i, h, tick());
+        } else {
+            s.net_->send(0, h, tick());
+        }
+        SH_LOG_INFO(GAME, "[COOP] friendly fire: this player's attack hit player %d (%s) for %d", i, p.name.c_str(),
+                    damage);
+    }
+}
+
+void Session::take_player_hit(int peer, const net::PlayerHit& h) {
+    const int by = hosting_ ? peer : h.attacker_slot;
+    if (hosting_ && h.player != local_index_) {
+        if (partners_.count(h.player) == 0) return;
+        net::PlayerHit relayed = h;
+        relayed.attacker_slot = static_cast<std::uint8_t>(peer);
+        net_->send(h.player, relayed, tick());
+        return;
+    }
+    if (h.player != local_index_ || !friendly_fire_ || dead_ || h.amount <= 0) return;
+    const std::int32_t health = gs::chara_health(0);
+    if (health <= 0) return;
+    gs::set_chara_health(0, std::max(0, health - std::min(h.amount, 1000 * 4096)));
+    SH_LOG_INFO(GAME, "[COOP] friendly fire: hit by player %d for %d (health %d)", by, h.amount, gs::chara_health(0));
+}
+
+// ---- pickups: a ghost of the item another player is taking --------------------------------------------------------
+
+void Session::take_pickup(int peer, const net::Pickup& m) {
+    const int who = hosting_ ? peer : m.player;
+    if (hosting_) {
+        net::Pickup relayed = m;
+        relayed.player = static_cast<std::uint8_t>(peer);
+        net_->broadcast(relayed, tick(), peer);
+    } else if (peer != 0) {
+        return;
+    }
+    if (who == local_index_) return;
+    if (m.stage == net::PickupStage::Holds) {
+        if (m.map != local_map()) return;
+        ghosts_[static_cast<int>(m.flag)] = Ghost{who, now_ms()};
+        SH_LOG_INFO(GAME, "[COOP] player %d is taking %s: its ghost shows here", who, m.item.c_str());
+        return;
+    }
+    if (ghosts_.erase(static_cast<int>(m.flag)) != 0) {
+        SH_LOG_INFO(GAME, "[COOP] player %d %s %s", who, m.stage == net::PickupStage::Took ? "took" : "left",
+                    m.item.c_str());
+    }
+}
+
+// This player's pickup question closed: the others hear whether he took the item.
+void Session::pickup_frame() {
+    if (own_pickup_.flag < 0) return;
+    if (gs::game_state() != gs::GameState::InGame || gs::sys_state() != gs::SysState::Gameplay) return;
+    const bool took = gs::event_flag(own_pickup_.flag);
+    net::Pickup m{static_cast<std::uint8_t>(local_index_), own_pickup_.item,
+                  static_cast<std::uint32_t>(own_pickup_.flag), took ? net::PickupStage::Took : net::PickupStage::Left,
+                  local_map().empty() ? std::string("-") : local_map(), 0, 0, 0};
+    if (hosting_) {
+        net_->broadcast(m, tick());
+    } else {
+        net_->send(0, m, tick());
+    }
+    own_pickup_ = {};
+}
+
+bool Session::pickup_ghost_hook(const char* flag) {
+    Session& s = session();
+    if (s.ghosts_.empty() || flag == nullptr) return false;
+    const auto it = s.ghosts_.find(sh::ids::flag_number(flag));
+    if (it == s.ghosts_.end()) return false;
+    const std::uint64_t now = now_ms();
+    constexpr std::uint64_t kLongestMs = 60000;  // a question nobody closes (a lost message) ends the ghost
+    if (now - it->second.since_ms > kLongestMs) {
+        s.ghosts_.erase(it);
+        return false;
+    }
+    // Drawn on two frames of three, a flicker that reads as half there.
+    return (now / 33) % 3 != 0;
+}
+
+// ---- the story's gates ----------------------------------------------------------------------------------------------
+
+bool Session::everyone_here(std::int32_t radius) const {
+    if (!playing()) return true;
+    const std::string map = local_map();
+    std::vector<sh::coop::PlayerSpot> spots;
+    const ent::Vec3 me = gs::chara_position(0);
+    spots.push_back({me.x, me.z, !dead_, true});
+    for (const auto& [i, p] : partners_) {
+        sh::coop::PlayerSpot spot;
+        spot.alive = p.alive;
+        spot.on_map = p.map == map && p.body.known();
+        if (spot.on_map) {
+            spot.x = p.body.newest().x;
+            spot.z = p.body.newest().z;
+        }
+        spots.push_back(spot);
+    }
+    return sh::coop::everyone_near(spots, me.x, me.z, radius);
+}
+
+bool Session::all_players_near(std::int32_t radius) const { return everyone_here(radius); }
+
+bool Session::gather(std::int32_t radius, const std::string& message) {
+    if (everyone_here(radius)) return true;
+    const std::uint64_t now = now_ms();
+    if (now - wait_notice_ms_ > kNoticeEveryMs) {
+        wait_notice_ms_ = now;
+        const std::string key = message.empty() ? rules().wait_message : message;
+        notice(key.c_str());
+        SH_LOG_INFO(GAME, "[COOP] the story waits for every player within %.1f m", radius / 4096.0);
+    }
+    return false;
 }
 
 }  // namespace sh::features::coop

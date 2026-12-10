@@ -20,6 +20,7 @@
 #include "engine/app/pc_paths.h"
 #include "engine/config/pc_config.h"
 #include "engine/coop/comms_link.h"
+#include "engine/coop/coop_link.h"
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/session.h"
 #include "engine/app/gameflow/demo_host.h"
@@ -104,8 +105,12 @@ bool scene_playing() {
 
 bool player_in_control() { return state_is(gs::GameState::InGame) && sys_is(gs::SysState::Gameplay); }
 
-// The console, the debug menu or the editor hold the game, unless a pause or a map message already holds it.
+// The console, the debug menu or the editor hold the game, unless a pause or a map message already holds it. A
+// multiplayer game's world is shared: nothing of this player's stops it.
 bool held_by_overlay() {
+    if (const auto keep_running = sh::coop::link().keep_world_running; keep_running != nullptr && keep_running()) {
+        return false;
+    }
     const sh::devtools::ToolMode& tool = sh::devtools::tool_mode();
     return (g_consoleTyping || g_PcDebugMenuActive || (tool.active && tool.run_frames == 0)) &&
            !session().music_status(sh::game::music_status::kPause) && !session().system.flow.message_shown;
@@ -565,14 +570,15 @@ void input_gate_after_pad() {
     // the game on the frame it closed.
     static bool s_coop_took = false;
     static std::uint32_t s_coop_held = 0;
-    if (const auto take = sh::coop::comms().take_input; take != nullptr || s_coop_took) {
+    const auto take_window = sh::coop::comms().take_window_input;
+    if (const auto take = sh::coop::comms().take_input; take != nullptr || take_window != nullptr || s_coop_took) {
         if (s_coop_took) {
             c.clicked = c.held & ~s_coop_held;
             c.pulsed &= c.clicked;
             c.pulsed_menu &= c.clicked;
         }
         const std::uint32_t held = c.held;
-        s_coop_took = take != nullptr && take();
+        s_coop_took = (take_window != nullptr && take_window()) || (take != nullptr && take());
         if (s_coop_took) {
             s_coop_held = held;
             PadState s = state_of(c);

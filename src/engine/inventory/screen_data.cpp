@@ -145,14 +145,15 @@ InventoryScreenData parse_data(std::string_view json_text) {
     }
 
     const json::Value& col = member(root, "command_column");
-    reject_unknown(col, {"label_x", "single_row_y", "upper_row_y", "lower_row_y", "row_height", "bar_left",
-                         "bar_right", "bar_half", "bar_top_two_rows", "bar_top_one_row", "bar_color"});
+    reject_unknown(col, {"label_x", "single_row_y", "upper_row_y", "lower_row_y", "row_height", "row_height_touch",
+                         "bar_left", "bar_right", "bar_half", "bar_top_two_rows", "bar_top_one_row", "bar_color"});
     CommandColumnSpec& c = data.column;
     c.label_x = int_of(col, "label_x", -4096, 4096);
     c.single_row_y = int_of(col, "single_row_y", -4096, 4096);
     c.upper_row_y = int_of(col, "upper_row_y", -4096, 4096);
     c.lower_row_y = int_of(col, "lower_row_y", -4096, 4096);
     c.row_height = int_of(col, "row_height", 0, 4096);
+    c.row_height_touch = col.find("row_height_touch") != nullptr ? int_of(col, "row_height_touch", 0, 4096) : c.row_height;
     c.bar_left = int_of(col, "bar_left", -4096, 4096);
     c.bar_right = int_of(col, "bar_right", -4096, 4096);
     c.bar_half = int_of(col, "bar_half", 0, 4096);
@@ -208,7 +209,7 @@ const InventoryScreenData& default_screen_data() {
             d.label_order[i] = static_cast<ScreenLabel>(i);
         }
         d.command_words = {"Use", "Equip", "Unequip", "Reload", "Detail", "On", "Off", "Look"};
-        d.column = {222, -34, -42, -26, 16, 56, 136, 6, -154, -146, {0, 192, 64}};
+        d.column = {222, -34, -42, -26, 16, 26, 56, 136, 6, -154, -146, {0, 192, 64}};
         d.arrows.triangles = {{{Point{-60, 12}, Point{-52, 4}, Point{-52, 20}},
                                {Point{-52, 12}, Point{-44, 4}, Point{-44, 20}},
                                {Point{52, 12}, Point{44, 4}, Point{44, 20}},
@@ -261,8 +262,15 @@ const std::array<ScreenLabelDraw, 8>& screen_labels() {
 }
 
 CommandColumn layout_command_column(const InventoryScreenData& data, std::uint8_t command, bool on_off_hidden,
-                                    bool active, int row, bool give) {
-    const CommandColumnSpec& s = data.column;
+                                    bool active, int row, bool give, std::int32_t pitch) {
+    CommandColumnSpec s = data.column;
+    if (pitch > 0 && pitch != s.row_height) {
+        // The same column with its rows `pitch` apart, still centred where the data centres them.
+        s.upper_row_y = s.single_row_y - pitch / 2;
+        s.lower_row_y = s.single_row_y + pitch / 2;
+        s.bar_top_two_rows = s.bar_top_one_row - pitch / 2;
+        s.row_height = pitch;
+    }
     CommandColumn column;
     column.active = active;
     auto one = [&](CommandLabel label) {

@@ -34,6 +34,7 @@ struct CommandColumnSpec {
     std::int32_t upper_row_y = 0;
     std::int32_t lower_row_y = 0;
     std::int32_t row_height = 0;
+    std::int32_t row_height_touch = 0;  // the pitch with the touch controls on: rows a finger can tell apart
     std::int32_t bar_left = 0;
     std::int32_t bar_right = 0;
     std::int32_t bar_half = 0;
@@ -67,8 +68,9 @@ Result<InventoryScreenData> parse_screen_data(std::string_view json_text);
 Result<InventoryScreenData> load_screen_data(const std::filesystem::path& gamedata_dir,
                                              const std::filesystem::path& mods_dir, std::string* source = nullptr);
 
+// `pitch`: the rows' pitch when it is not the data's own (the touch controls' wider one); 0 the data's.
 CommandColumn layout_command_column(const InventoryScreenData& data, std::uint8_t command, bool on_off_hidden,
-                                    bool active, int row, bool give = false);
+                                    bool active, int row, bool give = false, std::int32_t pitch = 0);
 std::array<GradientTriangle, 4> scroll_arrows(const InventoryScreenData& data, std::int32_t frame);
 
 }  // namespace sh::inventory

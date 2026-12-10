@@ -100,8 +100,12 @@ bool SkipWatch::requested() {
     const bool down = skip_keys_down();
     if (!armed_) {
         armed_ = !down;
+        // A movie every player of a multiplayer game watches ends when the host skips it (or anyone, by the room's
+        // choice), whatever this player's keys do.
+        if (const auto shared_skip = coop::link().scene_skip; shared_skip != nullptr) return shared_skip(false);
         return false;
     }
+    if (const auto shared_skip = coop::link().scene_skip; shared_skip != nullptr) return shared_skip(down);
     return down;
 }
 

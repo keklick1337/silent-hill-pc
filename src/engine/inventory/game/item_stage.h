@@ -51,6 +51,9 @@ enum class StageDraw : int {
     Screen = 0,   // the inventory row and the item in hand, the lock reels
     Pickup = 2,   // the world pickup: its own table under the scene's
     Results = 3,  // the results screen's awards
+    // The world pickup over a world that keeps running (a multiplayer game): drawn after the world, in the overlay's
+    // farthest slot, so the world's depth does not hide it.
+    PickupOverWorld = 4,
 };
 
 class ItemStage {

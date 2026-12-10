@@ -12,12 +12,14 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "engine/loader/map_list.h"
 #include "engine/app/pc_paths.h"
 #include "engine/config/pc_config.h"
 #include "engine/coop/coop_api.h"
+#include "engine/coop/coop_link.h"
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/session.h"
 #include "engine/gameflow/flow_data.h"
@@ -145,6 +147,7 @@ void new_game_boot(int map_id, std::int32_t base_difficulty, bool warp = false, 
     link::boot_map_load(link::saved_map());
     // Flags the console set (`ending`, `flag set`) were wiped with the savegame; they carry into the new game.
     link::console_apply_pending_flags();
+    if (const auto coop_flags = sh::coop::link().new_game_flags) coop_flags();
 }
 
 void new_game_player_place() {
@@ -524,6 +527,7 @@ public:
 int g_warp_map = -1;
 std::optional<std::string> g_warp_story;  // the story the next warp asks for; none: the running game's
 std::optional<std::int32_t> g_warp_difficulty;  // the difficulty the next warp asks for (-1, 0, 1); none: as below
+int g_warp_point = -1;                          // the map point the next warp puts the player on; -1: the game's choice
 
 }  // namespace
 
@@ -537,6 +541,13 @@ extern "C" void TitleMenu_PollSaves(void) {
 // The console's `options` on the title: the title picks its OPTION entry itself.
 extern "C" int TitleMenu_PickOptions(void) {
     return menu().request_pick(gf::TitleEntryKind::Options) ? 1 : 0;
+}
+
+// A list under the title's rows (the difficulties, the stories): Back goes up to the rows, so a phone shows its
+// Back button there.
+extern "C" int TitleMenu_SubListOpen(void) {
+    const gf::TitleMenu::State st = menu().state();
+    return st == gf::TitleMenu::State::Difficulty || st == gf::TitleMenu::State::StoryChoice ? 1 : 0;
 }
 
 extern "C" void MainMenu_SelectedOptionIdxReset(void) {
@@ -581,6 +592,9 @@ extern "C" void Pc_MapWarp_SetDifficulty(int difficulty) {
     g_warp_difficulty = static_cast<std::int32_t>(difficulty < -1 ? -1 : difficulty > 1 ? 1 : difficulty);
 }
 
+// A multiplayer start on a given map point (coop.json new_game), for the next warp only.
+extern "C" void Pc_MapWarp_SetPoint(int point) { g_warp_point = point; }
+
 extern "C" int Pc_MapWarp_Due(void) {
     return g_warp_map >= 0;
 }
@@ -611,6 +625,7 @@ extern "C" void Pc_MapWarp_Run(void) {
     // state, the same reset the pause menu's Exit runs.
     link::warm_boot();
     g_story_boot = {};
+    g_story_boot.point = std::exchange(g_warp_point, -1);
     new_game_boot(map_id, difficulty, true, story);
     link::screen_refresh();
     link::wait_file_queue();

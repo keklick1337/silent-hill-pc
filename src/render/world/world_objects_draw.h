@@ -23,6 +23,9 @@ std::int32_t held_item_set(std::int32_t item);
 std::int32_t held_item_weapon_set(std::int32_t weapon_attack);
 // Draws the held item at its hand bone once its model has loaded, unless hidden.
 void draw_held_item_in_hand();
+// The item `item` (a run-time item number) in the hand of a character posed by `bones` on the player's skeleton (a
+// multiplayer partner); the skeleton's model override, when one is set, decides where the hand is.
+void draw_held_item_on(const void* bones, std::int32_t item);
 
 // A pickup at (x, y, z) (Q12) is drawn although its cell is not the player's: indoors, on the player's storey, in
 // the 3x3 cells around the player.

@@ -57,6 +57,9 @@ namespace link = sh::gameflow::game;
 using sh::game::PlayerVar;
 namespace gs = sh::game_state;
 
+// A multiplayer game keeps the world going under this player's screens and messages (defined below).
+bool shared_world();
+
 // Game data of the state machine.
 constexpr std::int32_t kEventSoundBase = gs::kSfxBase;
 constexpr int kMapEventScripts = 64;  // the overlays' script tables are shorter; see run_event_script
@@ -163,6 +166,7 @@ public:
         link::hold_last_frame();
     }
     void release_world() override { link::release_frozen_frame(); }
+    bool shared_world() const override { return ::shared_world(); }
     bool screen_ready() const override { return gf::map_event_state().screen_ready != 0; }
     void clear_screen_ready() override { gf::map_event_state().screen_ready = 0; }
     bool chunks_idle() override { return link::map_chunks_idle(); }

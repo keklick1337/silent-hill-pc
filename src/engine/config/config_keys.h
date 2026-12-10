@@ -364,6 +364,8 @@ inline constexpr Setting kSettings[] = {
     keys::text("coop_master_url", &text_field<&keys::C::coopMasterUrl>, "",
                "multiplayer master server, empty = the build's, off = none"),
     keys::text("coop_stun_server", &text_field<&keys::C::coopStunServer>, "", "STUN server host:port, empty = public default, off = none"),
+    keys::text("coop_room_name", &text_field<&keys::C::coopRoomName>, "", "the multiplayer room's last name"),
+    keys::text("coop_player_id", &text_field<&keys::C::coopPlayerId>, "", "multiplayer identity, made at first use"),
     keys::whole("coop_port", &keys::C::coopPort, 37017, 1024, 65535, "port a multiplayer host listens on"),
     keys::flag("coop_relay_only", &keys::C::coopRelayOnly, 0, "multiplayer only through a relay (TURN)"),
     keys::whole("coop_debug_delay_ms", &keys::C::coopDebugDelayMs, 0, 0, 5000, "test: added multiplayer delay"),

@@ -299,6 +299,21 @@ void draw_held_item_in_hand() {
     draw_held_item(def->model, scene_pose(world), 1, &held_placement(*def));
 }
 
+void draw_held_item_on(const void* posed, std::int32_t item) {
+    if (posed == nullptr || item <= 0) return;
+    const world::HeldItemDef* def = held_entry(item);
+    if (def == nullptr || def->model.empty()) return;
+    const int bone = def->left_hand ? kLeftHandBone : kRightHandBone;
+    auto* bones = const_cast<cam::FrameRecord*>(static_cast<const cam::FrameRecord*>(posed));
+    cam::Matrix world = cam::frame_world(&bones[bone]);
+    constexpr int kPlayerChara = 1;
+    int shift[3];
+    if (Pc_GltfChara_BoneShift(source::chara_skeleton(kPlayerChara), bones, bone, shift) != 0) {
+        for (int c = 0; c < 3; ++c) world.t[c] += shift[c];
+    }
+    draw_held_item(def->model, scene_pose(world), 1, def->placed() ? &held_placement(*def) : nullptr);
+}
+
 bool common_pickup_in_range(std::int32_t x, std::int32_t y, std::int32_t z) {
     // Interiors only: rooms are short and first person sees across a cell edge within a few steps. Outdoors keeps
     // the original per-cell items.

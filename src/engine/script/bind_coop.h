@@ -21,6 +21,10 @@
 //   sh.coop.stories()           -> {{id, title}, ...} the mods' stories the host may pick ("" the game's own)
 //   sh.coop.give(item, count)   -> true | nil, error;  sh.coop.can_give(item) -> bool
 //   sh.coop.clipboard()         -> the clipboard text;  sh.coop.copy(text)
+//   sh.coop.rename_room(name), sh.coop.kick(index[, ban]), sh.coop.unban(name) -> true | nil, error (the host)
+//   sh.coop.clear_error()       forgets why the last session ended
+//   sh.coop.give_offer()        -> {item, label, max, players = {{index, name, character}, ...}} (the Give window)
+//   sh.coop.give_to(index, count) -> true | nil, error
 #pragma once
 
 struct lua_State;

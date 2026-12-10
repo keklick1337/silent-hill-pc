@@ -16,6 +16,9 @@ struct Comms {
     // The frame's input step, after the pad is built: what is open reads the pad (and a pause press opens the menu);
     // true takes the pad away from the game for this frame.
     bool (*take_input)() = nullptr;
+    // A window of the session over a screen of the game (the inventory's Give window) reads the input first while
+    // it is open, the same way.
+    bool (*take_window_input)() = nullptr;
 };
 
 Comms& comms();

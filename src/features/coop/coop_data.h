@@ -29,6 +29,9 @@ struct MapData {
     sh::coop::MapRules rules;
     bool has_rules = false;
     std::map<int, Handler> handlers;  // by handler slot
+    // The flags that keep a weapon or a tool lying on this map taken (a world object named as the item, its
+    // flags_clear): each player takes his own, however a script takes it up (the steel pipe's question).
+    std::vector<std::string> own_flags;
 };
 const MapData& map_data(const std::string& map);
 

@@ -19,6 +19,7 @@
 #include "engine/script/bind_world_pickups.h"
 #include "engine/script/caller_mod.h"
 
+#include "engine/coop/coop_link.h"
 #include "engine/ids/game_numbers.h"
 #include "engine/mods/mods.h"
 #include "engine/world/script_event.h"
@@ -417,7 +418,12 @@ int l_input_action(lua_State* L) {
     REQUIRE_API(input_action, "sh.input_action")
     const char* action = luaL_checkstring(L, 1);
     const lua_Integer mode = luaL_optinteger(L, 2, 1);  // default: clicked
-    lua_pushboolean(L, input_action(action, static_cast<int>(mode)) != 0);
+    bool pressed = input_action(action, static_cast<int>(mode)) != 0;
+    // A scene every player of a shared game watches is skipped by its host for all of them.
+    if (const auto skip = sh::coop::link().scene_skip; skip != nullptr && std::strcmp(action, "skip") == 0) {
+        pressed = skip(pressed);
+    }
+    lua_pushboolean(L, pressed);
     return 1;
 }
 

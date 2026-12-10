@@ -11,6 +11,7 @@
 
 #include "engine/app/pc_paths.h"
 #include "engine/camera/game_camera.h"
+#include "engine/coop/coop_link.h"
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/session.h"
 #include "engine/gameflow/composite_data.h"
@@ -44,6 +45,12 @@ public:
             CommandHost::add_item(item, given);
     }
 };
+
+// A multiplayer game: no pickup stops time or holds the picture, since the partners' worlds go on.
+bool shared_world() {
+    const auto keep_running = sh::coop::link().keep_world_running;
+    return keep_running != nullptr && keep_running();
+}
 
 // The prompt messages of the shared message table by name (pickups.json): their numbers in the table.
 int shared_message(const std::string& name) {
@@ -151,7 +158,9 @@ public:
     void unfreeze_player() override { link::overlay_unfreeze_player(); }
     void resume_gameplay() override { sh::game::session().set_sys_state_next(sh::game::sys_state::kGameplay); }
     bool hostile_npc_alive() const override { return link::hostile_npc_alive(); }
-    void stop_frame_time() override { link::set_delta_time(0); }
+    void stop_frame_time() override {
+        if (!shared_world()) link::set_delta_time(0);
+    }
     bool confirm_pressed() override {
         const auto& binds = sh::game::session().game.settings.binds;
         return (sh::game::session().game.pads[0].clicked & (binds.enter | binds.cancel)) != 0;
@@ -213,6 +222,8 @@ public:
         g_kept_pose.control[1] = p.get(PlayerVar::UpperControlState);
     }
     void pickup_hold_world() override {
+        // In a shared game the prompt is shown over the running world, without the item's close-up.
+        if (shared_world()) return;
         // The world stands from the first frame, not once the model has loaded: otherwise the camera eases toward its
         // target during the load and the freeze captures it mid-way.
         sh::game::session().system.process.music_status |= sh::game::music_status::kPause;

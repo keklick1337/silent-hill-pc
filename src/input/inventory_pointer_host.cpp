@@ -10,7 +10,9 @@
 #include <cstdint>
 
 #include "engine/config/pc_config.h"
+#include "engine/coop/coop_link.h"
 #include "engine/game_state/game_state.h"
+#include "engine/game_state/game_state_inventory.h"
 #include "engine/game_state/game_state_ui.h"
 #include "engine/inventory/game/wide_screen.h"
 #include "engine/inventory/item_view.h"
@@ -145,6 +147,11 @@ void update_inventory_pointer() {
     view.item_count = gs::inventory_slot_count();
     if (view.focus == InventoryFocus::ItemCommands) {
         view.command_count = gs::inventory_command_count(view.selected_item);
+        // A shared game's Give row under the item's own rows: the column is a row longer and moves up by half a row.
+        if (const auto give_max = sh::coop::link().give_max) {
+            const sh::inventory::Slot slot = gs::inventory_slot(view.selected_item);
+            if (give_max(slot.item, slot.count) > 0) ++view.command_count;
+        }
     } else if (view.focus == InventoryFocus::EquippedCommands) {
         view.command_count = gs::inventory_command_count(gs::inventory_equipped_item());
     }
@@ -153,6 +160,7 @@ void update_inventory_pointer() {
     const sh::inventory::WideLayout wide = sh::inventory::wide_screen();
     view.ring_scale = ring_scale() * wide.ring;
     view.column_shift = wide.shift;
+    view.command_pitch = sh::inventory::command_pitch(wide);
     view.touch = Sh_IsMobile() != 0 || touch::controls_enabled();
     if (view.touch) {
         // The ring follows a dragging finger itself, instead of the drag turning the wheel.

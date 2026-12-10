@@ -7,10 +7,14 @@
 
 #pragma once
 
+#include <cstdint>
+
 #include "engine/inventory/wide_layout.h"
 
 namespace sh::inventory {
 
 WideLayout wide_screen();
+// The command rows' pitch in `layout` (screen units): the data's own, wider with the touch controls on.
+std::int32_t command_pitch(const WideLayout& layout);
 
 }  // namespace sh::inventory

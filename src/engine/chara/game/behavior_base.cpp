@@ -21,6 +21,7 @@
 #include "engine/chara/runtime/chara_models.h"
 #include "engine/maps/map_runtime.h"
 #include "engine/chara/runtime/chara_spawn.h"
+#include "engine/coop/coop_link.h"
 #include "engine/entities/game/entity_host.h"
 #include "engine/game_state/game_ids.h"
 #include "engine/player/player.h"
@@ -308,11 +309,21 @@ int world_call(std::string_view fn, const Args& a, long long* out, char* err, in
     if (fn == "sfx_at" || fn == "sfx_pitched") {
         Sfx_WithPitchPlay(static_cast<int>(a.integer(1)), &r->position, static_cast<std::int32_t>(a.integer(2)),
                           static_cast<std::int8_t>(a.integer(3)));
+        // The player's steps and the like: his partners hear them where his body is.
+        if (const auto heard = sh::coop::link().player_sound; heard != nullptr && slot == 0) {
+            heard(static_cast<int>(a.integer(1)), static_cast<int>(a.integer(2)), static_cast<int>(a.integer(3)), 0,
+                  true);
+        }
         return 0;
     }
     if (fn == "sfx_flags") {
         Sfx_WithFlagsPlay(static_cast<int>(a.integer(1)), &r->position, static_cast<std::int32_t>(a.integer(2)),
                           static_cast<std::int32_t>(a.integer(3)));
+        if (const auto heard = sh::coop::link().player_sound;
+            heard != nullptr && slot == 0 && (a.integer(3) & 4) == 0) {
+            heard(static_cast<int>(a.integer(1)), static_cast<int>(a.integer(2)), 0,
+                  static_cast<int>(a.integer(3)), false);
+        }
         return 0;
     }
     if (fn == "effect_spawn") {

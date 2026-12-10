@@ -26,6 +26,7 @@
 #include "engine/combat/movement.h"
 #include "engine/combat/session_combat_view.h"
 #include "engine/config/pc_config.h"
+#include "engine/coop/coop_link.h"
 #include "engine/entities/entity_script.h"
 #include "engine/game_state/game_ids.h"
 #include "engine/ids/game_numbers.h"
@@ -219,6 +220,19 @@ public:
     void bullet_impact(const cb::Vec3& point, const cb::Vec3& direction, const cb::Vec3& origin) override {
         sh::render::bullet_decal_add({point.x, point.y, point.z}, {direction.x, direction.y, direction.z},
                                      {origin.x, origin.y, origin.z});
+        if (const auto mark = sh::coop::link().player_bullet_mark; mark != nullptr) {
+            const std::int32_t p[3] = {point.x, point.y, point.z};
+            const std::int32_t d[3] = {direction.x, direction.y, direction.z};
+            const std::int32_t o[3] = {origin.x, origin.y, origin.z};
+            mark(p, d, o);
+        }
+    }
+    void player_strike(const cb::Vec3& from, const cb::Vec3& offset, std::int32_t damage) override {
+        if (const auto strike = sh::coop::link().player_strike; strike != nullptr) {
+            const std::int32_t f[3] = {from.x, from.y, from.z};
+            const std::int32_t o[3] = {offset.x, offset.y, offset.z};
+            strike(f, o, damage);
+        }
     }
     void count_attack(cb::AttackStat stat, bool hit, std::int32_t aim_time) override {
         sh::screens::count_player_attack(static_cast<std::int8_t>(stat), hit, aim_time);
@@ -273,6 +287,10 @@ public:
     }
     void sfx_3d(int slot, int sfx, std::int32_t volume_q8, std::int32_t kind) override {
         Sfx_WithFlagsPlay(sfx, &chara(slot)->position, volume_q8, kind);
+        // A loop's update (flag 4) keeps a sound going; only its start is news to the partners.
+        if (const auto heard = sh::coop::link().player_sound; heard != nullptr && slot == 0 && (kind & 4) == 0) {
+            heard(sfx, volume_q8, 0, kind, false);
+        }
     }
     void sfx_falloff(int slot, int sfx, std::int32_t volume, std::int32_t falloff_q12, std::int32_t pitch) override {
         Sfx_WithFalloffAndPitchPlay(sfx, &chara(slot)->position, volume, falloff_q12, static_cast<std::int8_t>(pitch));

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "input/inventory_pointer.h"
 
+#include <algorithm>
+
 namespace sh::input {
 
 namespace {
@@ -28,12 +30,11 @@ constexpr Region kCommands{45, -204, 146, -68};
 constexpr int kRingSpan = 3;
 constexpr int kRingRightEdge[2 * kRingSpan + 1] = {-101, -80, -31, 31, 80, 101, 160};
 
-// The command rows: highlight bars one under another. A lone command is centred where two would meet.
+// The command rows: highlight bars one under another, the list centred on a lone command's place (two rows, or the
+// three of a shared game's Give row, move up by half a row each).
 constexpr int kRowLeft = 56;
 constexpr int kRowRight = 136;
-constexpr int kRowPitch = 16;
-constexpr int kRowHeight = 12;
-constexpr int kFirstRowOfTwo = -154;
+constexpr int kRowGap = 4;  // between one row's highlight and the next
 constexpr int kOnlyRow = -146;
 
 // The ring place under the pointer, counted from the selected item (-3..3).
@@ -51,14 +52,14 @@ std::optional<int> ring_offset_at(int x, int y, float scale) {
     return kRingSpan;
 }
 
-std::optional<int> command_row_at(int x, int y, int rows, int shift) {
+std::optional<int> command_row_at(int x, int y, int rows, int shift, int pitch) {
     if (x < kRowLeft + shift || x > kRowRight + shift) {
         return std::nullopt;
     }
-    const int first = rows >= 2 ? kFirstRowOfTwo : kOnlyRow;
+    const int first = kOnlyRow - (std::max(rows, 1) - 1) * pitch / 2;
     for (int row = 0; row < rows; ++row) {
-        const int top = first + row * kRowPitch;
-        if (y >= top && y < top + kRowHeight) {
+        const int top = first + row * pitch;
+        if (y >= top && y < top + pitch - kRowGap) {
             return row;
         }
     }
@@ -202,7 +203,7 @@ InventoryPointer::Action InventoryPointer::update(const View& view) {
             action.press = Press::Cancel;
             return action;
         }
-        const std::optional<int> row = command_row_at(view.x, view.y, view.command_count, view.column_shift);
+        const std::optional<int> row = command_row_at(view.x, view.y, view.command_count, view.column_shift, view.command_pitch);
         if (!row) {
             return action;
         }

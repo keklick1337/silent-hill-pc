@@ -27,6 +27,7 @@ std::int32_t WideLayout::x(Column column, std::int32_t x) const {
 
 WideLayout wide_layout(const WideRules& rules, float wide_factor, bool touch) {
     WideLayout out;
+    out.touch = touch;
     if (!rules.enabled || !(wide_factor > 1.0f)) return out;
     out.extra = static_cast<std::int32_t>(std::floor(static_cast<double>(kHalfFrame) * (wide_factor - 1.0)));
     const std::int32_t margin = touch ? rules.edge_margin_touch : rules.edge_margin;

@@ -30,7 +30,8 @@ struct ModRow {
     std::string id;
     std::string version;
     std::uint64_t bytes = 0;
-    bool have = false;  // already in multiplayer/ with the right hash: nothing to download
+    bool have = false;           // already in multiplayer/ with the right hash: nothing to download
+    std::uint64_t received = 0;  // of `bytes`, downloaded so far (all of them once it is done)
 };
 
 struct Status {
@@ -62,6 +63,25 @@ struct Status {
     std::uint64_t mods_bytes = 0, mods_received = 0;
     // This start runs the host's mods of a session from multiplayer/; the player's own come back with a restart.
     bool session_mods = false;
+    // The host's room: closed to new players, and the players it banned (by their names as they were shown).
+    bool closed = false;
+    std::vector<std::string> banned;
+    // The host's choices for the game: who skips a scene every player watches ("host": only the host, for everyone;
+    // "anyone": any player, for everyone) and friendly fire (a stray shot or swing hurts a partner).
+    std::string skip_mode = "host";
+    bool friendly_fire = false;
+};
+
+// The inventory's Give window (docs/coop/rules.md): the item, how many may go, and the partners near enough.
+struct GiveOffer {
+    struct Player {
+        int index = 0;
+        std::string name, character;
+    };
+    std::string item;   // the item's data name ("" while no Give window is asked for)
+    std::string label;  // the text key of its name
+    int max = 0;        // how many may go at once (a weapon's ammunition or a drink: the stack; else 1)
+    std::vector<Player> players;
 };
 
 // A game to join: on the local network or listed by the master server (docs/coop/protocol.md section 5.1).
@@ -207,8 +227,8 @@ public:
     virtual void clear_picked_save() = 0;
     // The name others see: the nickname, or the character's name without one.
     virtual std::string nickname() const = 0;
-    // Multiplayer > Settings: "nickname", "master_url", "relay_only" ("0"/"1"), "port"; set_setting cleans the value,
-    // keeps it in config.cfg and fails on a value it cannot take.
+    // Multiplayer > Settings: "nickname", "master_url", "relay_only" ("0"/"1"), "port" ("room_name", the host's last,
+    // is read only); set_setting cleans the value, keeps it in config.cfg and fails on a value it cannot take.
     virtual std::string setting(const std::string& key) const = 0;
     virtual Result<void> set_setting(const std::string& key, const std::string& value) = 0;
 
@@ -226,6 +246,35 @@ public:
     // The host's game during play: closed, it takes no new players and is off the lists.
     virtual bool lobby_closed() const = 0;
     virtual Result<void> set_lobby_closed(bool closed) = 0;
+    // The host's Lobby Settings: a new name for the room (the master's list, the LAN and the players' lobby), and a
+    // player sent away; `ban` keeps him out for the room's life (docs/coop/security.md), unban lets him back.
+    virtual Result<void> rename_room(const std::string& name) = 0;
+    virtual Result<void> kick(int index, bool ban) = 0;
+    virtual Result<void> unban(const std::string& name) = 0;
+    // Forgets why the last session ended or failed (Status::error): the browser shows it once, not forever.
+    virtual void clear_error() = 0;
+    // The Give window over the inventory: what it offers, the hand-over to one of its players, and its end.
+    virtual GiveOffer give_offer() const = 0;
+    virtual Result<void> give_to(int player, int count) = 0;
+    virtual void close_give() = 0;
+
+    // The game scripts' view of a shared game (docs/coop/api.md): whether one is played, this game's player index,
+    // whether the running scene plays for every player, the host's skip of it, and how a script's own event (a
+    // handler or a mod's event name) plays: "local" (only the one who starts it), "gather" (everyone) or "door".
+    virtual bool playing() const = 0;
+    virtual int local_player() const = 0;
+    virtual bool scene_shared() const = 0;
+    virtual Result<void> skip_scene() = 0;
+    virtual Result<void> set_event_play(const std::string& name, const std::string& play) = 0;
+    // The host's lobby (and Lobby Settings during the game): "host" or "anyone" skips scenes for everyone, and
+    // friendly fire on or off (off by default).
+    virtual Result<void> set_skip_mode(const std::string& mode) = 0;
+    virtual Result<void> set_friendly_fire(bool on) = 0;
+    // The story's gates (docs/coop/rules.md): whether every living player stands on this map within `radius` (Q12
+    // metres) of this player; gather() also tells this player, now and then, that the others are awaited (`message`,
+    // a text key; "" the rules' own).
+    virtual bool all_players_near(std::int32_t radius) const = 0;
+    virtual bool gather(std::int32_t radius, const std::string& message) = 0;
 };
 
 void set_api(Api* api);

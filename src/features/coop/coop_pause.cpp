@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "engine/config/pc_config.h"
+#include "engine/debug/console_host.h"
 #include "engine/coop/comms_link.h"
 #include "engine/version/engine_version.h"
 #include "engine/game_state/game_state.h"
@@ -123,7 +124,8 @@ void register_rows() {
     reg.native_action("coop.pause.option", [] { st().to_options = true; });
 }
 
-void open_menu() {
+// `sound`: off on the way back from Options, where the single player's pause is silent too.
+void open_menu(bool sound = true) {
     register_rows();
     st().blink = 0;
     if (!controller().open(kPauseMenu)) {
@@ -135,7 +137,7 @@ void open_menu() {
     PcActions_TakePauseFromBack();
     st().opening = true;
     sh::coop::comms().holds_screen = true;
-    cue(gs::sfx::kMenuConfirm);
+    if (sound) cue(gs::sfx::kMenuConfirm);
 }
 
 // A speaker, its sound in two arcs while `loud`.
@@ -183,6 +185,9 @@ void pause_open_menu() {
 bool pause_take_input() {
     State& s = st();
     if (!s.attached) return false;
+    // Keys typed into the console are the console's: Backspace there must not open or close the pause. The world
+    // runs on under the console, so this runs before the console's own gate clears the pad.
+    if (g_consoleTyping != 0 || g_consoleHoldsInput != 0) return controller().is_open();
     std::uint16_t binds[gs::kPadBindCount] = {};
     std::uint32_t clicked = 0;
     gs::pad_binds(binds);
@@ -191,7 +196,7 @@ bool pause_take_input() {
     sm::Controller& c = controller();
     if (s.from_options && in_play && gs::sys_state() == gs::SysState::Gameplay) {
         s.from_options = false;
-        open_menu();
+        open_menu(false);
         return true;
     }
     if (!c.is_open()) {
