@@ -81,9 +81,12 @@ public:
     // character.json "model" names while the type loads that model's skeleton file, else the glb of the file it
     // loads now ("CHARA/HERO.glb"). Empty: none (a mod's new type without a glb).
     static std::string model_glb(int chara);
+    // model_glb without a script's override: the glb the type's own data draws it from, what a chosen model that
+    // cannot be read falls back to (a multiplayer partner whose character's model this game lacks is Harry).
+    static std::string own_model_glb(int chara);
     // A script's glb for `chara` (sh.chara.model_override), below convert/models/ ("<mod>/CYBIL.glb"): model_glb
     // gives it instead of the data's until it is set empty. It must be bound to the skeleton of the file the type
-    // loads (its manifest names that file); a glb that cannot be read is drawn from the disc model as always. Not
+    // loads (its manifest names that file); a glb that cannot be read gives way to the type's own (own_model_glb). Not
     // saved: a script sets it again after a load.
     static void set_model_override(int chara, std::string glb);
     static const std::string& model_override(int chara);

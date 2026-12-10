@@ -22,6 +22,7 @@ A mod repeats the paths of `gamedata/`. What a file of a mod does depends on its
 | Items | `items/<Name>.json`; another mod's: `items/<mod>/<Name>.json` | patches an item of the game or adds `<mod>:<Name>` | [items and weapons](#items-and-weapons) |
 | Weapons | `weapons/<Name>.json`, `weapons/<mod>/<Name>.json` | patches (an attack row by its `input`) or adds | [items and weapons](#items-and-weapons) |
 | Characters | `chara/<Name>/character.json`; Lua: `chara/<Name>/behavior.lua`, `actions.lua`, `fallback_ai.lua`, the shared `chara/common.lua`, `combat.lua`, `fallbacks.lua` | `character.json` patches by keys (`null` removes a key) or adds a character; `state.json`, `part_variants.json` merge; Lua is a layer | [characters](#characters) |
+| Co-op characters | `chara/<Name>/character.json` with `as_player`, an entry in `config/coop.json` `characters` | merges (`characters` by `id`) | [co-op characters](#co-op-characters) |
 | Event flags | `flags.json`, `flags/*.json` | patches descriptions of the game's flags, adds flags `<mod>:<name>` | [flags](#flags) |
 | Sound names | `sounds/<any>.json` | patches the sound registry | [assets.md](assets.md#sound) |
 | Sound files | `convert/audio/...` | replaces a file | [assets.md](assets.md#sound) |
@@ -218,6 +219,62 @@ The engine does not branch on a particular character: everything that depends on
 | `acid_attack` | `0` | the attack by which Harry receives this type's acid |
 | `portrait` | — | the picture this type shows as the player's portrait on the inventory screen (`"convert/textures/ITEM/HEROPIC2.png"` for Harry), so it can be swapped |
 | `as_player` | — | how the player wears this type (`sh.player.set_character`): `{"model": "models/<mod>/<NAME>.glb", "portrait": "<file in the mod>"}`; the model is bound to the player's skeleton ([assets.md](assets.md#a-model-of-the-import-on-another-skeleton)) |
+
+
+## Co-op characters
+
+A mod adds a character players can pick in the multiplayer lobby the way the game adds its own (Cybil, Dahlia, Kaufmann, Lisa, the doctor): a character type with an `as_player` model and an entry in `characters` of `config/coop.json` ([docs/coop/rules.md](../coop/rules.md#5-characters-of-a-mod)). Nothing else is needed, and the engine treats the mod's character like the game's. A minimal mod with the import's bloodied Lisa as a player, `mods/nurse_player/`:
+
+`mod.json`:
+
+```json
+{ "id": "nurse_player", "name": "Nurse in multiplayer", "version": "1.0.0" }
+```
+
+`chara/Nurse/character.json`, the new type `nurse_player:Nurse` (only what multiplayer needs: it is never spawned as a monster or an actor):
+
+```json
+{
+  "description": "The bloodied nurse, only as a multiplayer player.",
+  "as_player": { "model": "models/nurse_player/NURSE.glb" }
+}
+```
+
+`convert/models/nurse_player/NURSE.model.json`, the import's model on the player's skeleton ([assets.md](assets.md#a-model-of-the-import-on-another-skeleton)); a glb of the mod's own, bound to Harry's bones, works the same way:
+
+```json
+{
+  "format": "sh-model/1",
+  "source": { "path": "CHARA/HERO.ILM", "kind": "ilm" },
+  "derive": {
+    "from": "CHARA/BLISA.glb",
+    "proportions": "model",
+    "rigid_bones": [18, 19, 20],
+    "parts": { "06LHAND": ["06LHAND", "06LHAND2"], "10RHAND": ["10RHAND", "10RHAND2", "10RHAND3", "10RHAND4"] }
+  }
+}
+```
+
+`config/coop.json`, a patch that holds only the new entry (`characters` merges by `id`: it is appended to the game's list, `"$after": "Lisa"` places it elsewhere):
+
+```json
+{
+  "characters": [
+    { "id": "nurse_player:Nurse", "chara": "nurse_player:Nurse", "label": "nurse_player.character.nurse", "map_hue": 330 }
+  ]
+}
+```
+
+`text/en/nurse_player.json` (and the other languages the mod speaks):
+
+```json
+{ "format": "sh-text", "version": 1, "lang": "en", "strings": { "nurse_player.character.nurse": "Bloodied nurse" } }
+```
+
+- `id` is what the lobby, the network and the host's save keep: write it with the mod's namespace so it never meets another mod's. `chara` names the type in full. `as_player` may also name a `portrait` for the inventory screen ([type properties](#type-properties); without it Harry's stays), `map_hue` turns the colour of the player's arrow and name (0: Harry's blue), `unique: true` lets only one player pick it.
+- The character moves with Harry's animations: the derive manifest keeps its own bone lengths (`"proportions": "model"`) and the game's clips turn them. A set of its own animations is not supported; Harry's controls, sounds and hit boxes stay.
+- The file changes no rule of the game alone, so such a mod needs no `"gameplay": true`. In a session every joiner plays with the host's mods (he downloads them, [docs/coop/architecture.md](../coop/architecture.md)); a game that still cannot read the character's model (an import without the file `from` names) draws Harry in its place.
+- An entry of the game can be patched the same way (`{"characters": [{"id": "Lisa", "map_hue": 90}]}`) or taken out (`{"id": "Lisa", "$remove": true}`).
 
 ## Maps
 

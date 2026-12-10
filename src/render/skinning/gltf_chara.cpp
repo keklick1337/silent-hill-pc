@@ -509,6 +509,7 @@ void submit(const Instance& in, const Model& m, bool hide_head, sh::frame::Order
         // The fade of the disc parts this mesh stands in for: the beam lights the character like the model it
         // replaces.
         mesh.fade = sh::frame::state().chara_fade;
+        mesh.see_through = sh::frame::state().see_through;
         mesh.casts_shadow = !sh::frame::state().no_shadow_cast;
         mesh.beam_holder = sh::frame::state().beam_holder;
         auto& prelit = sh::scene::current_frame().prelit;
@@ -546,6 +547,11 @@ bool begin(Instance& in, const void* skeleton, void* frames) {
         return false;
     }
     Model* m = find_model(sm.glb);
+    // A chosen model this game cannot read (a partner's character from a mod whose model it lacks): the
+    // character's own model instead of nothing.
+    if (m == nullptr && sm.fallback_glb[0] != '\0') {
+        m = find_model(sm.fallback_glb);
+    }
     if (m == nullptr) {
         return false;
     }
@@ -651,6 +657,9 @@ extern "C" int Pc_GltfChara_BoneShift(const void* skeleton, void* boneFrames, in
         return 0;
     }
     const Model* m = find_model(sm.glb);
+    if (m == nullptr && sm.fallback_glb[0] != '\0') {
+        m = find_model(sm.fallback_glb);
+    }
     if (m == nullptr || !m->skin->own_proportions || bone >= sm.bone_count || bone >= kMaxBones) {
         return 0;
     }

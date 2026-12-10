@@ -153,6 +153,12 @@ struct SkinEdit {
 struct SkinDerive {
     std::string from;  // below convert/models/: "CHARA/SIBYL.glb"
     bool own_proportions = false;
+    // "opaque": true draws every material solid, without the file's semi-transparency (a model the game only showed
+    // as a ghost, worn by a player).
+    bool opaque = false;
+    // "rigid_bones": [18, 19, 20]: bones of the file the wearer's skeleton does not have (Lisa's hair); their meshes
+    // are carried rigidly by the nearest parent bone instead of vanishing.
+    std::vector<int> rigid_bones;
     std::vector<std::pair<std::string, std::vector<std::string>>> parts;
     std::vector<SkinEdit> edits;
 };

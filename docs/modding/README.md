@@ -8,7 +8,7 @@ A mod is a folder with a `mod.json` and files laid out like the game's own `game
 | --- | --- |
 | [Getting started](getting-started.md) | install a mod, make your first one step by step, the example mods |
 | [mod.json](mod-json.md) | every key of the manifest, version ranges, dependencies, the load order, where mods live |
-| [Data](data.md) | how a mod's files apply (replace, patch, merge), names and namespaces, items, weapons, characters, maps, flags, game settings |
+| [Data](data.md) | how a mod's files apply (replace, patch, merge), names and namespaces, items, weapons, characters, co-op characters, maps, flags, game settings |
 | [Assets](assets.md) | textures and HD replacements, character models, animations, sounds, music, movies, shaders, text, languages, fonts |
 | [Scripting](scripting.md) | Lua in a mod: the sandbox, `scripts/main.lua`, script layers, menus and option pages, settings, console commands, talking to other mods |
 | [Events](events.md) | the event bus `sh.hooks` and the catalogue of game events |

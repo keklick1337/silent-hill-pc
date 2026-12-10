@@ -1,0 +1,25 @@
+{
+  "format": "sh-model/1",
+  "description": "The doctor in the white coat (chara/GhostDoctor, seen in Alessa's memories in Nowhere) as a multiplayer player: the import's CHARA/DOC.glb on the player's skeleton (CHARA/HERO.ILM) with his own bone lengths, drawn solid (the game only shows him see-through, as a ghost); his hands stand in for Harry's hand variants.",
+  "source": {
+    "path": "CHARA/HERO.ILM",
+    "kind": "ilm"
+  },
+  "derive": {
+    "from": "CHARA/DOC.glb",
+    "proportions": "model",
+    "opaque": true,
+    "parts": {
+      "06LHAND": [
+        "06LHAND",
+        "06LHAND2"
+      ],
+      "10RHAND": [
+        "10RHAND",
+        "10RHAND2",
+        "10RHAND3",
+        "10RHAND4"
+      ]
+    }
+  }
+}

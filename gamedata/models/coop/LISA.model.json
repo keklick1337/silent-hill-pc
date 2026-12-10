@@ -1,0 +1,25 @@
+{
+  "format": "sh-model/1",
+  "description": "Lisa as a multiplayer player (gamedata/config/coop.json): the import's CHARA/LISA.glb on the player's skeleton (CHARA/HERO.ILM) with her own bone lengths; her hands stand in for Harry's hand variants. Her hair hangs on three bones of her own (18 to 20) that the player's skeleton lacks, so it is carried rigidly by her head.",
+  "source": {
+    "path": "CHARA/HERO.ILM",
+    "kind": "ilm"
+  },
+  "derive": {
+    "from": "CHARA/LISA.glb",
+    "proportions": "model",
+    "rigid_bones": [18, 19, 20],
+    "parts": {
+      "06LHAND": [
+        "06LHAND",
+        "06LHAND2"
+      ],
+      "10RHAND": [
+        "10RHAND",
+        "10RHAND2",
+        "10RHAND3",
+        "10RHAND4"
+      ]
+    }
+  }
+}

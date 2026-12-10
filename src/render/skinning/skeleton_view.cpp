@@ -102,6 +102,11 @@ bool skeleton_model(const void* skeleton, SkeletonModel& out) {
         return false;
     }
     std::memcpy(out.glb, path.c_str(), path.size() + 1);
+    out.fallback_glb[0] = '\0';
+    if (const std::string own = sh::chara::CharaModels::own_model_glb(named->chara);
+        own != path && !own.empty() && own.size() < sizeof(out.fallback_glb)) {
+        std::memcpy(out.fallback_glb, own.c_str(), own.size() + 1);
+    }
     out.model = owner->lm;
     out.part_count = owner->lm->model_count;
     out.bone_count = 1;

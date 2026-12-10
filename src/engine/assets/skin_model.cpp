@@ -375,6 +375,22 @@ bool read_skin_derive(const fs::path& manifest, SkinDerive& out, std::string& er
     if (const sh::json::Value* p = derive->find("proportions"); p != nullptr && p->is_string()) {
         out.own_proportions = p->string() == "model";
     }
+    if (const sh::json::Value* o = derive->find("opaque"); o != nullptr && o->is_bool()) {
+        out.opaque = o->boolean();
+    }
+    if (const sh::json::Value* rigid = derive->find("rigid_bones"); rigid != nullptr) {
+        if (!rigid->is_array()) {
+            error = "\"derive\" \"rigid_bones\" is a list of bone numbers";
+            return false;
+        }
+        for (const sh::json::Value& b : rigid->array()) {
+            if (!b.is_number() || b.number() < 0 || b.number() >= 256) {
+                error = "\"derive\" \"rigid_bones\" is a list of bone numbers";
+                return false;
+            }
+            out.rigid_bones.push_back(static_cast<int>(b.number()));
+        }
+    }
     if (const sh::json::Value* parts = derive->find("parts"); parts != nullptr && parts->is_object()) {
         for (const auto& [mesh, names] : parts->members()) {
             std::vector<std::string> list;
@@ -470,6 +486,10 @@ Result<SkinModel> load_skin_model(const fs::path& file, const TextureResolver& r
                 own[j] = static_cast<int>(*b);
             }
         }
+        if (derive != nullptr && own[j] >= 0 &&
+            std::find(derive->rigid_bones.begin(), derive->rigid_bones.end(), own[j]) != derive->rigid_bones.end()) {
+            own[j] = -1;
+        }
     }
     std::vector<int> bone(nj, -1);
     std::vector<int> through(nj, -1);  // the joint whose inverse bind applies (the joint itself or its ancestor)
@@ -553,6 +573,10 @@ Result<SkinModel> load_skin_model(const fs::path& file, const TextureResolver& r
             } else {
                 warnings.push_back("material " + m.name + ": the stored image cannot be decoded");
             }
+        }
+        if (derive != nullptr && derive->opaque) {
+            out.semi_transparent = false;
+            out.alpha = SkinAlphaMode::Opaque;
         }
         model.materials.push_back(std::move(out));
     }

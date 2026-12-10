@@ -390,6 +390,13 @@ std::string CharaModels::model_glb(int chara) {
     if (const std::string& chosen = model_override(chara); !chosen.empty()) {
         return chosen;
     }
+    return own_model_glb(chara);
+}
+
+std::string CharaModels::own_model_glb(int chara) {
+    if (chara < 0 || chara >= sh::game_state::chara::kMaxTypes) {
+        return {};
+    }
     const CharacterDef* def = type_def(chara);
     const std::string_view data_model = def != nullptr ? std::string_view(def->model) : std::string_view();
     const std::int32_t data_file = sh::chara::game::chara_data_model_file(chara);

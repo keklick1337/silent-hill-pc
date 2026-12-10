@@ -114,5 +114,7 @@ void Skeleton_Init(sw::SkeletonRecord* skel, sw::SkeletonPart* parts, std::uint8
 // Set by the character draw only while it draws Harry with the first-person camera: the drawer leaves his head
 // out (render/skinning/gltf_chara.h).
 int g_firstPersonHidesBody = 0;
+// Whether the last draw of Harry left his head out: a multiplayer partner who watches him leaves it out too.
+int g_playerHeadHidden = 0;
 
 }  // extern "C"
