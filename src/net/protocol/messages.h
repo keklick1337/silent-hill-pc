@@ -21,7 +21,7 @@
 namespace sh::net {
 
 // Raised on any change of the wire format; peers with another number refuse each other.
-inline constexpr std::uint16_t kProtocolVersion = 9;
+inline constexpr std::uint16_t kProtocolVersion = 12;
 inline constexpr std::array<std::uint8_t, 4> kMagic = {'S', 'H', 'M', 'P'};
 
 // Hard limits of the format. The game's own limit of players (gamedata/config/coop.json max_players) is below
@@ -86,6 +86,7 @@ enum class MessageType : std::uint8_t {
     Watchers = 39,
     CameraView = 40,
     CameraCut = 41,
+    Cheat = 42,
 };
 
 // Why a host refuses a joiner (Refuse::reason); each has a text key of its own (ui.coop.error.*).
@@ -258,6 +259,8 @@ inline constexpr std::uint16_t kAiming = 1u << 3;
 inline constexpr std::uint16_t kInScene = 1u << 4;
 inline constexpr std::uint16_t kInMenu = 1u << 5;
 inline constexpr std::uint16_t kRunning = 1u << 6;
+// In a reaction to a monster (its grab, pin, throw or blow): the monster he owns keeps going for him.
+inline constexpr std::uint16_t kHeld = 1u << 7;
 }  // namespace player_flag
 struct PlayerState {
     std::uint8_t player = 0;
@@ -295,12 +298,14 @@ struct Give {
     std::uint8_t to = 0;
     std::string item;
     std::uint16_t count = 0;
+    bool back = false;  // what a full inventory could not take goes back to the one who handed it over
     bool operator==(const Give&) const = default;
 };
 
 // A player's pickup of an item lying on the map, by the flag that keeps it taken: he holds it (its question is open,
-// the others see a ghost of it where it lies), took it or left it.
-enum class PickupStage : std::uint8_t { Holds = 0, Took = 1, Left = 2 };
+// the others see a ghost of it where it lies), took it or left it. The host answers a joiner's Holds: Granted (his
+// question opens), or Refused when another player (`player`) holds it or took it first (his pickup ends without it).
+enum class PickupStage : std::uint8_t { Holds = 0, Took = 1, Left = 2, Granted = 3, Refused = 4 };
 struct Pickup {
     std::uint8_t player = 0;
     std::string item;
@@ -319,6 +324,10 @@ struct MapChange {
     std::int16_t yaw = 0;
     bool operator==(const MapChange&) const = default;
 };
+
+// by_player kSceneSequel: no player's trigger but the second part of a scene every game played, which its script
+// started again as it returned to play (each game runs it where its own first part ended).
+constexpr std::uint8_t kSceneSequel = 0xFF;
 
 struct EventStart {
     std::string map;
@@ -381,6 +390,8 @@ struct EnemyState {
     std::uint8_t anim_status = 0;
     std::int32_t anim_time = 0;
     std::uint8_t target = 0;  // the player it goes for
+    // The owner's monster saw or heard its player a moment ago: a game it passes to has it hunt that game's player.
+    bool alert = false;
     bool operator==(const EnemyState&) const = default;
 };
 struct EnemyStates {
@@ -552,11 +563,27 @@ struct CameraCut {
     bool operator==(const CameraCut&) const = default;
 };
 
+// A console cheat of a session that allows cheats (docs/coop/api.md section 5), done to another player's game: bring him
+// to the sender (map, x, y, z, yaw), strike him down, set his health (`amount`, Q12) or give him `amount` of `item`.
+// Sent to the host, who passes it to `to`; a game whose session allows no cheats drops it.
+enum class CheatKind : std::uint8_t { Bring = 0, Kill = 1, Health = 2, Give = 3 };
+struct Cheat {
+    CheatKind kind = CheatKind::Bring;
+    std::uint8_t from = 0;
+    std::uint8_t to = 0;
+    std::string map;
+    std::int32_t x = 0, y = 0, z = 0;
+    std::int16_t yaw = 0;
+    std::int32_t amount = 0;
+    std::string item;
+    bool operator==(const Cheat&) const = default;
+};
+
 using Body = std::variant<HostChallenge, Hello, Welcome, Refuse, Lobby, Ready, PickCharacter, BlobBegin, BlobChunk,
                           Start, PlayerState, Flags, Give, MapChange, EventStart, EventEnd, EnemyStates, EnemyHit,
                           PlayerHit, PlayerDown, Revive, Checksum, RepairRequest, Ping, Pong, Leave, ModRequest, Pickup,
                           Voice, Chat, Inventory, ModList, MeshPeers, MeshLinks, SceneSkip, Effects, Rename,
-                          Spectate, Watchers, CameraView, CameraCut>;
+                          Spectate, Watchers, CameraView, CameraCut, Cheat>;
 
 struct Message {
     std::uint16_t sequence = 0;

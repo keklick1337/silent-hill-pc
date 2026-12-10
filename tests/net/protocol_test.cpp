@@ -22,6 +22,14 @@ namespace net = sh::net;
 
 namespace {
 
+net::Cheat cheat_of(net::CheatKind kind, std::uint8_t from, std::uint8_t to) {
+    net::Cheat c;
+    c.kind = kind;
+    c.from = from;
+    c.to = to;
+    return c;
+}
+
 net::Message round_trip(const net::Body& body, std::uint16_t sequence = 7, std::uint32_t tick = 1234) {
     net::Message m;
     m.sequence = sequence;
@@ -195,6 +203,11 @@ SH_TEST(net_every_message_reads_back) {
              (net::SceneSkip{"map2_s00", 47, 2}));
     SH_CHECK(std::get<net::SceneSkip>(round_trip(net::SceneSkip{"map0_s01", 3, 14, 6}).body) ==
              (net::SceneSkip{"map0_s01", 3, 14, 6}));
+    // An event a player's trigger started, and a scene's second part, which no player's trigger started.
+    const net::EventStart by_player{"map7_s03", 8, "Cutscene_IncubusDeath", 2};
+    SH_CHECK(std::get<net::EventStart>(round_trip(by_player).body) == by_player);
+    const net::EventStart sequel{"map7_s03", 8, "", net::kSceneSequel};
+    SH_CHECK(std::get<net::EventStart>(round_trip(sequel).body) == sequel);
 
     // A partner's shot as the others replay it: its sound, the gun's flash and the mark on the wall.
     net::Effects fx;
@@ -249,12 +262,22 @@ SH_TEST(net_every_message_reads_back) {
     net::Message bad_pickup;
     bad_pickup.body = net::Pickup{1, "HealthDrink", 300, net::PickupStage::Took, "", 0, 0, 0};
     SH_CHECK(!net::decode(net::encode(bad_pickup)));
+    // The host's answer to a joiner's Holds: the stages a race of two pickups needs, and nothing past them.
+    const net::Pickup refused{2, "HealthDrink", 300, net::PickupStage::Refused, "map2_s00", 0, 0, 0};
+    SH_CHECK(std::get<net::Pickup>(round_trip(refused).body) == refused);
+    const net::Pickup granted{1, "HealthDrink", 300, net::PickupStage::Granted, "map2_s00", 0, 0, 0};
+    SH_CHECK(std::get<net::Pickup>(round_trip(granted).body) == granted);
+    bad_pickup.body = net::Pickup{1, "HealthDrink", 300, static_cast<net::PickupStage>(5), "map2_s00", 0, 0, 0};
+    SH_CHECK(!net::decode(net::encode(bad_pickup)));
 
     SH_CHECK(std::get<net::Give>(round_trip(net::Give{1, 0, "HealthDrink", 2}).body) ==
              (net::Give{1, 0, "HealthDrink", 2}));
+    SH_CHECK(std::get<net::Give>(round_trip(net::Give{0, 2, "Ampoule", 1, true}).body) ==
+             (net::Give{0, 2, "Ampoule", 1, true}));
     net::EnemyStates es;
     es.map = "map0_s01";
-    es.enemies.push_back({3, "AirScreamer", 1, 2, 3, 4, 409600, 9, 4096, 1});
+    es.enemies.push_back({3, "AirScreamer", 1, 2, 3, 4, 409600, 9, 4096, 1, false});
+    es.enemies.push_back({4, "Groaner", -5, 0, 7, -8, 1000, 0, 0, 2, true});
     SH_CHECK(std::get<net::EnemyStates>(round_trip(es).body) == es);
     SH_CHECK(std::get<net::Revive>(round_trip(net::Revive{2, 10, 20, 30}).body) == (net::Revive{2, 10, 20, 30}));
     net::Checksum ck;
@@ -280,6 +303,23 @@ SH_TEST(net_every_message_reads_back) {
     net::Message cm;
     cm.body = cam;
     SH_CHECK(net::encode(cm).size() == 7 + 1 + 4 + 12 + 8 + 2 + 1);
+    // The console's cheats on another player's game: each kind with the fields it uses.
+    net::Cheat bring = cheat_of(net::CheatKind::Bring, 1, 2);
+    bring.map = "map1_s02";
+    bring.x = -409600;
+    bring.y = 8192;
+    bring.z = 1103872;
+    bring.yaw = 1024;
+    SH_CHECK(std::get<net::Cheat>(round_trip(bring).body) == bring);
+    const net::Cheat kill = cheat_of(net::CheatKind::Kill, 0, 3);
+    SH_CHECK(std::get<net::Cheat>(round_trip(kill).body) == kill);
+    net::Cheat hp = cheat_of(net::CheatKind::Health, 2, 0);
+    hp.amount = 50 * 4096;
+    SH_CHECK(std::get<net::Cheat>(round_trip(hp).body) == hp);
+    net::Cheat gift = cheat_of(net::CheatKind::Give, 0, 1);
+    gift.item = "HealthDrink";
+    gift.amount = 3;
+    SH_CHECK(std::get<net::Cheat>(round_trip(gift).body) == gift);
     const net::Message header = round_trip(net::Ping{99}, 65535, 0xFFFFFFFFu);
     SH_CHECK(header.sequence == 65535 && header.tick == 0xFFFFFFFFu);
 }
@@ -320,6 +360,8 @@ SH_TEST(net_malformed_messages_are_refused) {
     bad.body = net::Give{0, 1, "HealthDrink", 0};
     SH_CHECK(!net::decode(net::encode(bad)));
     bad.body = net::EnemyHit{0, "Groaner", 10, 0};  // slot 0 is a player
+    SH_CHECK(!net::decode(net::encode(bad)));
+    bad.body = net::EventStart{"map7_s03", 8, "", net::kMaxPlayers};  // no such player, and not a scene's sequel
     SH_CHECK(!net::decode(net::encode(bad)));
     bad.body = net::EnemyHit{3, "Groaner", -10, 0};
     SH_CHECK(!net::decode(net::encode(bad)));
@@ -365,6 +407,26 @@ SH_TEST(net_malformed_messages_are_refused) {
     cam.projection = 0;
     bad.body = cam;
     SH_CHECK(!net::decode(net::encode(bad)));
+    // A cheat of an unknown kind, for a player past the limit, or without what its kind needs.
+    net::Cheat cheat = cheat_of(net::CheatKind::Kill, 0, 1);
+    bad.body = cheat;
+    SH_CHECK(net::decode(net::encode(bad)));
+    cheat.kind = static_cast<net::CheatKind>(4);
+    bad.body = cheat;
+    SH_CHECK(!net::decode(net::encode(bad)));
+    cheat = cheat_of(net::CheatKind::Kill, 0, net::kMaxPlayers);
+    bad.body = cheat;
+    SH_CHECK(!net::decode(net::encode(bad)));
+    cheat = cheat_of(net::CheatKind::Bring, 0, 1);
+    bad.body = cheat;
+    SH_CHECK(!net::decode(net::encode(bad)));
+    cheat = cheat_of(net::CheatKind::Health, 0, 1);
+    bad.body = cheat;
+    SH_CHECK(!net::decode(net::encode(bad)));
+    cheat = cheat_of(net::CheatKind::Give, 0, 1);
+    cheat.amount = 1;
+    bad.body = cheat;
+    SH_CHECK(!net::decode(net::encode(bad)));
 }
 
 SH_TEST(net_sequence_window_keeps_the_newest) {
@@ -391,6 +453,7 @@ SH_TEST(net_channel_types) {
     SH_CHECK(!net::unreliable(net::MessageType::Watchers));
     SH_CHECK(!net::unreliable(net::MessageType::Flags));
     SH_CHECK(!net::unreliable(net::MessageType::Give));
+    SH_CHECK(!net::unreliable(net::MessageType::Cheat));
     SH_CHECK(!net::unreliable(net::MessageType::Hello));
 }
 

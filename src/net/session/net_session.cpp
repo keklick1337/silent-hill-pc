@@ -3,9 +3,12 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <optional>
+#include <thread>
 
 #include "formats/common/json.h"
 #include "net/crypto/room_key.h"
@@ -49,43 +52,199 @@ std::string with_generation(const std::string& text, int gen) {
     return "{\"g\":" + std::to_string(gen) + "," + text.substr(1);
 }
 
+std::uint64_t clock_ms() {
+    return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                          std::chrono::steady_clock::now().time_since_epoch())
+                                          .count());
+}
+
+// A direct WebSocket. The joiner's end (`url` given) connects again after a resumable route broke; the host's end
+// waits for that connection (ServerSource::adopt).
 class SocketRoute final : public SignalRoute {
 public:
-    explicit SocketRoute(std::shared_ptr<SignalSocket> socket) : socket_(std::move(socket)) {}
+    SocketRoute(std::shared_ptr<SignalSocket> socket, std::string url = {})
+        : socket_(std::move(socket)), url_(std::move(url)) {}
     bool send(const std::string& text) override {
-        if (socket_->state() != SignalSocket::State::Open) {
-            // Texts of a link made before the socket opened wait for it.
+        if (!ready()) {
+            // Texts of a link made before the socket opened (or while it is made again) wait for it.
             if (queued_.size() < 256) queued_.push_back(text);
             return true;
         }
         return socket_->send(text);
     }
-    std::vector<std::string> take() override { return socket_->take(); }
-    bool alive() const override { return socket_->state() != SignalSocket::State::Closed; }
+    std::vector<std::string> take() override {
+        std::vector<std::string> out;
+        out.swap(early_);
+        std::vector<std::string> texts = socket_->take();
+        // The other end answered on the new connection: the break is over (a refused one closes without a word).
+        if (!texts.empty() && !reconnecting_) closed_ms_ = 0;
+        for (std::string& t : texts) {
+            if (is_route_bye(t)) {
+                ended_ = true;
+                continue;
+            }
+            bool resume = false;
+            std::string token = parse_route_text(t, resume);
+            if (token.empty()) {
+                out.push_back(std::move(t));
+            } else if (url_.empty() && !resume && token_.empty()) {
+                token_ = std::move(token);
+            }
+        }
+        return out;
+    }
+    bool alive() const override {
+        if (socket_->state() != SignalSocket::State::Closed) return true;
+        if (token_.empty() || !ever_open_ || ended_) return false;
+        return closed_ms_ == 0 || clock_ms() - closed_ms_ < kRouteGraceMs;
+    }
+    bool resuming() const override {
+        return reconnecting_ || (socket_->state() == SignalSocket::State::Closed && alive());
+    }
+    int resumed() const override { return resumed_; }
+    bool resumable() const override { return url_.empty() && !token_.empty() && !ended_; }
     std::string address() const override { return socket_->remote_address(); }
+    void make_resumable(const std::string& token) override {
+        if (url_.empty() || !token_.empty()) return;
+        token_ = token;
+        queued_.insert(queued_.begin(), route_text(token_, false));
+    }
+    void interrupt() override { socket_->close(); }
     void update() override {
-        if (socket_->state() == SignalSocket::State::Open && !queued_.empty()) {
+        if (ready()) return;
+        if (socket_->state() != SignalSocket::State::Closed || !ever_open_ || token_.empty() || ended_) return;
+        const std::uint64_t now = clock_ms();
+        if (closed_ms_ == 0) closed_ms_ = now;
+        if (url_.empty() || now - closed_ms_ >= kRouteGraceMs || now - last_try_ms_ < kRouteRetryMs) return;
+        last_try_ms_ = now;
+        if (std::shared_ptr<SignalSocket> s = SignalSocket::connect(url_)) {
+            // closed_ms_ stays: the grace runs from the first break, not from this attempt.
+            socket_ = std::move(s);
+            reconnecting_ = true;
+        }
+    }
+    const std::string& token() const { return token_; }
+    // (Host) the joiner's new connection takes this route's place.
+    void adopt(std::shared_ptr<SignalSocket> socket, std::vector<std::string> texts) {
+        socket_->close();
+        socket_ = std::move(socket);
+        early_.insert(early_.end(), std::make_move_iterator(texts.begin()), std::make_move_iterator(texts.end()));
+        closed_ms_ = 0;
+        ++resumed_;
+    }
+    void set_token(std::string token) { token_ = std::move(token); }
+    void set_early(std::vector<std::string> texts) { early_ = std::move(texts); }
+
+private:
+    // True once the socket is open and what waited for it (the route's own text first) has left.
+    bool ready() {
+        if (socket_->state() != SignalSocket::State::Open) return false;
+        if (!ever_open_ || reconnecting_) {
+            if (reconnecting_) {
+                socket_->send(route_text(token_, true));
+                ++resumed_;
+            } else {
+                closed_ms_ = 0;
+            }
+            ever_open_ = true;
+            reconnecting_ = false;
+        }
+        if (!queued_.empty()) {
             for (const std::string& t : queued_) socket_->send(t);
             queued_.clear();
         }
+        return true;
     }
 
-private:
     std::shared_ptr<SignalSocket> socket_;
+    std::string url_;  // the joiner's: where to connect again
+    std::string token_;
     std::vector<std::string> queued_;
+    std::vector<std::string> early_;  // (host) texts the source read before it handed the route out
+    bool ever_open_ = false;
+    bool ended_ = false;         // the other end said bye
+    bool reconnecting_ = false;  // (joiner) socket_ is a new connection that has not opened yet
+    std::uint64_t closed_ms_ = 0;
+    std::uint64_t last_try_ms_ = 0;
+    int resumed_ = 0;
 };
 
+// The host's port. A new connection is held until its first text: a joiner's connection made again names its old
+// route and takes that route's place instead of coming as a new joiner.
 class ServerSource final : public RouteSource {
 public:
     explicit ServerSource(std::unique_ptr<SignalServer> server) : server_(std::move(server)) {}
+    void update() override {
+        const std::uint64_t now = clock_ms();
+        for (std::shared_ptr<SignalSocket>& s : server_->take_clients()) held_.push_back({std::move(s), {}, now});
+        for (auto it = held_.begin(); it != held_.end();) {
+            for (std::string& t : it->socket->take()) it->texts.push_back(std::move(t));
+            const bool closed = it->socket->state() == SignalSocket::State::Closed;
+            if (it->texts.empty() && !closed && now - it->since_ms < kHoldMs) {
+                ++it;
+                continue;
+            }
+            if (!it->texts.empty() || !closed) place(*it);
+            it = held_.erase(it);
+        }
+        for (auto it = routes_.begin(); it != routes_.end();) {
+            it = it->second.expired() ? routes_.erase(it) : std::next(it);
+        }
+        for (auto it = closing_.begin(); it != closing_.end();) {
+            if (now - it->second < 1000) {
+                ++it;
+                continue;
+            }
+            it->first->close();
+            it = closing_.erase(it);
+        }
+    }
     std::vector<std::shared_ptr<SignalRoute>> take_new() override {
         std::vector<std::shared_ptr<SignalRoute>> out;
-        for (std::shared_ptr<SignalSocket>& s : server_->take_clients()) out.push_back(std::make_shared<SocketRoute>(s));
+        out.swap(ready_);
         return out;
     }
 
 private:
+    static constexpr std::uint64_t kHoldMs = 5000;
+    struct Held {
+        std::shared_ptr<SignalSocket> socket;
+        std::vector<std::string> texts;
+        std::uint64_t since_ms = 0;
+    };
+
+    void place(Held& h) {
+        bool resume = false;
+        std::string token = h.texts.empty() ? std::string() : parse_route_text(h.texts.front(), resume);
+        if (!token.empty()) h.texts.erase(h.texts.begin());
+        if (resume) {
+            const auto it = routes_.find(token);
+            if (it != routes_.end()) {
+                if (std::shared_ptr<SocketRoute> old = it->second.lock()) {
+                    old->adopt(std::move(h.socket), std::move(h.texts));
+                    return;
+                }
+            }
+            // Nothing waits for it any more (the player was dropped): he hears so, and the socket closes a moment
+            // later, or the bye could be lost with it.
+            h.socket->send(route_bye_text());
+            closing_.emplace_back(std::move(h.socket), clock_ms());
+            return;
+        }
+        auto route = std::make_shared<SocketRoute>(std::move(h.socket));
+        route->set_early(std::move(h.texts));
+        if (!token.empty() && routes_.count(token) == 0) {
+            route->set_token(token);
+            routes_[token] = route;
+        }
+        ready_.push_back(std::move(route));
+    }
+
     std::unique_ptr<SignalServer> server_;
+    std::vector<Held> held_;
+    std::vector<std::shared_ptr<SignalRoute>> ready_;
+    std::map<std::string, std::weak_ptr<SocketRoute>> routes_;
+    std::vector<std::pair<std::shared_ptr<SignalSocket>, std::uint64_t>> closing_;
 };
 
 }  // namespace
@@ -101,9 +260,46 @@ std::shared_ptr<SignalRoute> direct_route(const std::string& address, std::uint1
     // An IPv6 literal goes in brackets in a URL.
     const bool v6 = address.find(':') != std::string::npos && address.front() != '[';
     const std::string host = v6 ? "[" + address + "]" : address;
-    std::shared_ptr<SignalSocket> socket = SignalSocket::connect("ws://" + host + ":" + std::to_string(port));
+    const std::string url = "ws://" + host + ":" + std::to_string(port);
+    std::shared_ptr<SignalSocket> socket = SignalSocket::connect(url);
     if (!socket) return nullptr;
-    return std::make_shared<SocketRoute>(std::move(socket));
+    return std::make_shared<SocketRoute>(std::move(socket), url);
+}
+
+std::string route_text(const std::string& token, bool resume) {
+    sh::json::Value v = sh::json::Value::empty_object();
+    v.set("t", sh::json::Value::from_string(resume ? "resume" : "route"));
+    v.set("id", sh::json::Value::from_string(token));
+    return sh::json::write(v);
+}
+
+std::string parse_route_text(const std::string& text, bool& resume) {
+    resume = false;
+    // Cheap test first: every offer and candidate passes through here.
+    if (text.find("\"route\"") == std::string::npos && text.find("\"resume\"") == std::string::npos) return {};
+    const Result<sh::json::Value> v = sh::json::parse(text);
+    if (!v || !v.value().is_object()) return {};
+    const sh::json::Value* t = v.value().find("t");
+    const sh::json::Value* id = v.value().find("id");
+    if (t == nullptr || !t->is_string() || id == nullptr || !id->is_string()) return {};
+    if (t->string() != "route" && t->string() != "resume") return {};
+    const std::string& token = id->string();
+    if (token.empty() || token.size() > 64) return {};
+    for (char c : token) {
+        if (!std::isxdigit(static_cast<unsigned char>(c))) return {};
+    }
+    resume = t->string() == "resume";
+    return token;
+}
+
+std::string route_bye_text() { return R"({"t":"bye"})"; }
+
+bool is_route_bye(const std::string& text) { return text == route_bye_text(); }
+
+std::string new_route_token() {
+    std::uint8_t bytes[16];
+    room::random_bytes(bytes);
+    return room::hex(bytes);
 }
 
 std::string canonical_fingerprint(const std::string& text) {
@@ -163,6 +359,7 @@ struct NetSession::Impl {
         std::string last_path;
         // (host) the key this joiner proved when it is not the room's (Connect by address: the open key).
         std::optional<Digest> key;
+        int route_resumed = 0;  // the route's resumed() when last seen
     };
 
     const Digest& key_of(const Peer& p) const { return p.key ? *p.key : key; }
@@ -963,6 +1160,7 @@ Result<void> NetSession::join(std::shared_ptr<SignalRoute> route, const Digest& 
     impl_->local = local;
     impl_->ice = ice;
     impl_->netem = netem;
+    route->make_resumable(new_route_token());
     auto peer = std::make_unique<Impl::Peer>();
     peer->route = route;
     peer->link = impl_->make_link(route, true);
@@ -1002,6 +1200,20 @@ void NetSession::update(std::uint64_t now_ms, std::uint32_t tick) {
         if (p.created_ms == 0) p.created_ms = now_ms;
         if (p.last_heard_ms == 0) p.last_heard_ms = now_ms;
         s.route_signals(p);
+        if (p.route && p.route->resumed() != p.route_resumed) {
+            // The signaling came back after a break: the link (most likely gone with the network) is made anew at
+            // once, and the silence is counted from now.
+            p.route_resumed = p.route->resumed();
+            p.last_heard_ms = now_ms;
+            if (p.admitted && !p.mesh) {
+                s.link_event(p, "signaling made again");
+                if (p.offerer) {
+                    s.abandon(p, "the signaling broke");
+                    p.down = true;
+                    p.last_attempt_ms = 0;
+                }
+            }
+        }
         if (p.mesh) {
             s.mesh_frame(p, tick);
             continue;
@@ -1061,13 +1273,20 @@ void NetSession::update(std::uint64_t now_ms, std::uint32_t tick) {
         if (!p.admitted) continue;
         const std::uint64_t silent = now_ms - p.last_heard_ms;
         if (p.offerer && !p.next && (p.down || silent >= kRenewAfterMs) && s.route_alive(p) &&
-            now_ms - p.last_attempt_ms >= kRenewEveryMs) {
+            !p.route->resuming() && now_ms - p.last_attempt_ms >= kRenewEveryMs) {
             s.start_attempt(p);
         }
         if (silent > kSilenceMs || (p.down && !s.route_alive(p))) {
             // While the signaling works and a new link is on its way, the peer is waited for a while longer.
-            const bool waiting = s.route_alive(p) && silent < kRenewWindowMs && (p.offerer || p.next);
-            if (!waiting) s.fail_peer(p, NetEvent::Kind::Left, "silent", LeaveReason::Timeout);
+            // So is one whose signaling is being made again (his network went away for a while).
+            const bool waiting =
+                s.route_alive(p) && ((silent < kRenewWindowMs && (p.offerer || p.next || p.route->resumable())) ||
+                                     p.route->resuming());
+            if (!waiting) {
+                const bool closed = p.down && !s.route_alive(p);
+                s.fail_peer(p, NetEvent::Kind::Left, closed ? "closed" : "silent",
+                            closed ? LeaveReason::Quit : LeaveReason::Timeout);
+            }
         }
     }
     if (s.mesh_peers) {
@@ -1170,11 +1389,24 @@ void NetSession::drop(int peer, LeaveReason reason) {
 
 void NetSession::close(LeaveReason reason) {
     Impl& s = *impl_;
+    std::vector<std::shared_ptr<SignalRoute>> routes;
     for (auto& p : s.peers) {
         if (p->admitted && !p->gone && !p->down) s.send_raw(*p, Leave{reason}, 0);
+        if (p->route && !p->gone) {
+            p->route->send(route_bye_text());
+            routes.push_back(p->route);
+        }
         if (p->link) p->link->close();
         if (p->next) p->next->link->close();
         for (auto& [link, until] : p->retiring) link->close();
+    }
+    if (!routes.empty()) {
+        // A socket closed right after a text may lose it: the bye must arrive, or the other end waits for a route
+        // that will not come back. The routes are let go a moment later.
+        std::thread([kept = std::move(routes)]() mutable {
+            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+            kept.clear();
+        }).detach();
     }
     s.peers.clear();
     s.outboxes.clear();
@@ -1203,6 +1435,10 @@ std::vector<PeerInfo> NetSession::peers() const {
 
 void NetSession::break_link(int peer, bool mesh) {
     if (Impl::Peer* p = impl_->find(peer, mesh); p != nullptr && p->link) p->link->close();
+}
+
+void NetSession::break_route(int peer) {
+    if (Impl::Peer* p = impl_->find(peer); p != nullptr && p->route) p->route->interrupt();
 }
 
 std::size_t NetSession::buffered(int peer) const {

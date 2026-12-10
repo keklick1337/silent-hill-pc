@@ -39,7 +39,38 @@ public:
     virtual std::string id() const { return {}; }
     // The peer's network address on a direct route ("" on others): wrong room keys are counted by it.
     virtual std::string address() const { return {}; }
+
+    // A joiner's route that may be made again when its connection breaks (a phone whose Wi-Fi went away for a while
+    // closes its sockets, and the link cannot be renewed without signaling): `token` names the route to the host,
+    // whose end of it waits kRouteGraceMs for the new connection instead of dropping the player. Routes that cannot
+    // be made again ignore it.
+    virtual void make_resumable(const std::string& token) { (void)token; }
+    // The connection is being made again; alive() stays true meanwhile.
+    virtual bool resuming() const { return false; }
+    // How many times the connection was made again (the session renews its link after each).
+    virtual int resumed() const { return 0; }
+    // (Host) the joiner named his route: he may come back after a break the host cannot see (his end of a direct
+    // socket went away with his network), so his silence is waited out as a renewal's.
+    virtual bool resumable() const { return false; }
+    // Tests: the connection breaks as if the network had gone.
+    virtual void interrupt() {}
 };
+
+// How long a resumable route's broken connection is waited for, and how often a joiner tries to make it again.
+constexpr std::uint64_t kRouteGraceMs = 30000;
+constexpr std::uint64_t kRouteRetryMs = 2000;
+
+// The signaling texts of a resumable route (docs/coop/protocol.md section 4): {"t":"route","id":<token>} first on a
+// joiner's route, {"t":"resume","id":<token>} first on the connection that replaces it. Peers of older versions
+// ignore both.
+std::string route_text(const std::string& token, bool resume);
+// The token of such a text, with `resume` set for the second; "" for any other text.
+std::string parse_route_text(const std::string& text, bool& resume);
+// A new random token.
+std::string new_route_token();
+// {"t":"bye"}: the route ends on purpose (the player leaves, the host closes): its other end waits for nothing.
+std::string route_bye_text();
+bool is_route_bye(const std::string& text);
 
 // Where a host's new joiners come from.
 class RouteSource {
@@ -166,6 +197,8 @@ public:
     std::vector<PeerInfo> peers() const;
     // Tests: the link to `peer` breaks as if its network had gone (the renewal follows).
     void break_link(int peer, bool mesh = false);
+    // Tests: the signaling connection to `peer` breaks as well (a joiner's own network went away).
+    void break_route(int peer);
     // Bytes of the reliable channel to `peer` still waiting to leave.
     std::size_t buffered(int peer) const;
     // Bytes sent and received since the session started (statistics).

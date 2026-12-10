@@ -2,7 +2,8 @@
 // the direct signaling socket, ICE and DTLS open the link, the handshake checks the room key and both fingerprints,
 // messages arrive on both channels, a wrong code is refused, and a closed host is noticed. Through a master server
 // (here one in memory) the joiners link to each other for their own states, a joiner takes nothing of the world from
-// another, a broken link is made again and the host relays a pair whose mesh link is down.
+// another, a broken link is made again and the host relays a pair whose mesh link is down. A joiner whose signaling
+// socket broke too connects again and keeps his place.
 
 #include <chrono>
 #include <deque>
@@ -286,6 +287,53 @@ SH_TEST(net_session_loopback_handshake_and_messages) {
     SH_CHECK(p.first(p.join_events, net::NetEvent::Kind::Left) != nullptr);
 }
 
+SH_TEST(net_session_loopback_signaling_made_again_keeps_the_joiner) {
+    if (!net::transport_available()) SH_SKIP("no transport");
+    bool resume = false;
+    SH_CHECK(net::parse_route_text(net::route_text("00ff", true), resume) == "00ff" && resume);
+    SH_CHECK(net::parse_route_text(net::route_text("abcd", false), resume) == "abcd" && !resume);
+    SH_CHECK(net::parse_route_text(R"({"t":"offer","sdp":"route"})", resume).empty());
+    SH_CHECK(net::parse_route_text(R"({"t":"route","id":"not hex"})", resume).empty());
+    const std::string code = *net::room::normalize_code(net::room::new_code());
+    Pair p;
+    std::uint16_t port = 0;
+    auto source = net::direct_route_source(0, &port);
+    SH_CHECK(p.host.host(std::move(source), net::room::room_key(code, "direct"), "direct", info("Host"), {}));
+    SH_CHECK(p.join.join(net::direct_route("127.0.0.1", port), net::room::room_key(code, "direct"), info("Joiner"), {}));
+    for (int i = 0; i < 100 && !p.joined(); ++i) p.pump(100);
+    SH_CHECK(p.joined());
+    // The joiner's network goes away: his signaling socket and the link break together. He connects again, the
+    // host's end of the route takes the new socket, and a new link proves the key; nobody leaves.
+    p.join_events.clear();
+    p.host_events.clear();
+    p.join.break_route(0);
+    p.join.break_link(0);
+    bool again = false;
+    for (int i = 0; i < 250 && !again; ++i) {
+        p.pump(100);
+        for (const auto& e : p.join_events) again = again || e.text.find("link: made again") != std::string::npos;
+    }
+    SH_CHECK(again);
+    SH_CHECK(p.first(p.join_events, net::NetEvent::Kind::Left) == nullptr);
+    SH_CHECK(p.first(p.host_events, net::NetEvent::Kind::Left) == nullptr);
+    SH_CHECK(p.host.peers().size() == 1);
+    p.pump(300);
+    p.host_events.clear();
+    net::PlayerState s;
+    s.player = 1;
+    s.map = "map0_s01";
+    s.x = 8192;
+    p.join.send(0, s, 7);
+    p.pump(500);
+    bool state = false;
+    for (const auto& e : p.host_events) {
+        if (e.kind == net::NetEvent::Kind::Message && std::holds_alternative<net::PlayerState>(e.message.body)) {
+            state = std::get<net::PlayerState>(e.message.body).x == 8192;
+        }
+    }
+    SH_CHECK(state);
+}
+
 SH_TEST(net_session_loopback_wrong_code_is_refused) {
     if (!net::transport_available()) SH_SKIP("no transport");
     Pair p;
@@ -305,6 +353,34 @@ SH_TEST(net_session_loopback_wrong_code_is_refused) {
     SH_CHECK(p.first(p.host_events, net::NetEvent::Kind::Joined) == nullptr);
     const net::NetEvent* r = p.first(p.join_events, net::NetEvent::Kind::Refused);
     SH_CHECK(r != nullptr && r->reason == net::RefuseReason::BadKey);
+}
+
+// A joiner of another version, or with other base data, is refused with that reason (the version with the host's).
+SH_TEST(net_session_loopback_other_version_or_data_is_refused) {
+    if (!net::transport_available()) SH_SKIP("no transport");
+    const std::string code = *net::room::normalize_code(net::room::new_code());
+    for (const bool version : {true, false}) {
+        Pair p;
+        std::uint16_t port = 0;
+        auto source = net::direct_route_source(0, &port);
+        SH_CHECK(source != nullptr);
+        SH_CHECK(p.host.host(std::move(source), net::room::room_key(code, "direct"), "direct", info("Host"), {}));
+        net::LocalInfo me = info("J");
+        if (version) {
+            me.game_version = "1.0.1";
+        } else {
+            me.data_hash[0] = 1;
+        }
+        SH_CHECK(p.join.join(net::direct_route("127.0.0.1", port), net::room::room_key(code, "direct"), me, {}));
+        for (int i = 0; i < 100 && p.first(p.join_events, net::NetEvent::Kind::Refused) == nullptr; ++i) p.pump(100);
+        SH_CHECK(!p.joined());
+        SH_CHECK(p.first(p.host_events, net::NetEvent::Kind::Joined) == nullptr);
+        const net::NetEvent* r = p.first(p.join_events, net::NetEvent::Kind::Refused);
+        SH_CHECK(r != nullptr);
+        if (r == nullptr) continue;
+        SH_CHECK(r->reason == (version ? net::RefuseReason::VersionMismatch : net::RefuseReason::DataMismatch));
+        if (version) SH_CHECK(r->text == "1.0.0");
+    }
 }
 
 // The host bans a joiner: he hears he was banned, and a new join with his id is refused before anything else,

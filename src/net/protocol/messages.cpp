@@ -362,6 +362,7 @@ void put(Writer& w, const Give& m) {
     w.u8(m.to);
     w.str(m.item);
     w.u16(m.count);
+    w.u8(m.back ? 1 : 0);
 }
 Give get_give(Reader& r) {
     Give m;
@@ -369,7 +370,9 @@ Give get_give(Reader& r) {
     m.to = r.u8();
     m.item = r.str(kIdMax);
     m.count = r.u16();
-    if (m.from >= kMaxPlayers || m.to >= kMaxPlayers || m.from == m.to || m.item.empty() || m.count == 0 ||
+    const std::uint8_t back = r.u8();
+    m.back = back == 1;
+    if (back > 1 || m.from >= kMaxPlayers || m.to >= kMaxPlayers || m.from == m.to || m.item.empty() || m.count == 0 ||
         m.count > 999) {
         r.fail();
     }
@@ -396,7 +399,7 @@ Pickup get_pickup(Reader& r) {
     m.x = r.i32();
     m.y = r.i32();
     m.z = r.i32();
-    if (m.player >= kMaxPlayers || flag >= kMaxFlag || m.item.empty() || stage > 2 || m.map.empty()) r.fail();
+    if (m.player >= kMaxPlayers || flag >= kMaxFlag || m.item.empty() || stage > 4 || m.map.empty()) r.fail();
     m.flag = static_cast<std::uint32_t>(flag);
     m.stage = static_cast<PickupStage>(stage);
     return m;
@@ -432,7 +435,7 @@ EventStart get_event_start(Reader& r) {
     m.event = r.u16();
     m.handler = r.str(kIdMax);
     m.by_player = r.u8();
-    if (m.map.empty() || m.by_player >= kMaxPlayers || m.event >= 1024) r.fail();
+    if (m.map.empty() || (m.by_player >= kMaxPlayers && m.by_player != kSceneSequel) || m.event >= 1024) r.fail();
     return m;
 }
 
@@ -465,6 +468,7 @@ void put(Writer& w, const EnemyStates& m) {
         w.u8(e.anim_status);
         w.i32(e.anim_time);
         w.u8(e.target);
+        w.u8(e.alert ? 1 : 0);
     }
 }
 EnemyStates get_enemy_states(Reader& r) {
@@ -483,6 +487,9 @@ EnemyStates get_enemy_states(Reader& r) {
         e.anim_status = r.u8();
         e.anim_time = r.i32();
         e.target = r.u8();
+        const std::uint8_t alert = r.u8();
+        e.alert = alert == 1;
+        if (alert > 1) r.fail();
         if (e.slot < 1 || e.slot > 120 || e.chara.empty() || e.target >= kMaxPlayers) r.fail();
         m.enemies.push_back(std::move(e));
     }
@@ -819,6 +826,38 @@ Effects get_effects(Reader& r) {
     return m;
 }
 
+void put(Writer& w, const Cheat& m) {
+    w.u8(static_cast<std::uint8_t>(m.kind));
+    w.u8(m.from);
+    w.u8(m.to);
+    w.str(m.map);
+    w.i32(m.x);
+    w.i32(m.y);
+    w.i32(m.z);
+    w.i16(m.yaw);
+    w.i32(m.amount);
+    w.str(m.item);
+}
+Cheat get_cheat(Reader& r) {
+    Cheat m;
+    const std::uint8_t kind = r.u8();
+    m.kind = static_cast<CheatKind>(kind);
+    m.from = r.u8();
+    m.to = r.u8();
+    m.map = r.str(kNameMax);
+    m.x = r.i32();
+    m.y = r.i32();
+    m.z = r.i32();
+    m.yaw = r.i16();
+    m.amount = r.i32();
+    m.item = r.str(kIdMax);
+    if (kind > static_cast<std::uint8_t>(CheatKind::Give) || m.from >= kMaxPlayers || m.to >= kMaxPlayers) r.fail();
+    if (m.kind == CheatKind::Bring && m.map.empty()) r.fail();
+    if (m.kind == CheatKind::Health && m.amount <= 0) r.fail();
+    if (m.kind == CheatKind::Give && (m.item.empty() || m.amount <= 0 || m.amount > 0xFFFF)) r.fail();
+    return m;
+}
+
 Body read_body(MessageType type, Reader& r) {
     switch (type) {
         case MessageType::HostChallenge: return get_host_challenge(r);
@@ -862,6 +901,7 @@ Body read_body(MessageType type, Reader& r) {
         case MessageType::Watchers: return get_watchers(r);
         case MessageType::CameraView: return get_camera_view(r);
         case MessageType::CameraCut: return get_camera_cut(r);
+        case MessageType::Cheat: return get_cheat(r);
     }
     r.fail();
     return Ping{};
@@ -913,7 +953,8 @@ MessageType type_of(const Body& body) {
             else if constexpr (std::is_same_v<T, Spectate>) return MessageType::Spectate;
             else if constexpr (std::is_same_v<T, Watchers>) return MessageType::Watchers;
             else if constexpr (std::is_same_v<T, CameraView>) return MessageType::CameraView;
-            else return MessageType::CameraCut;
+            else if constexpr (std::is_same_v<T, CameraCut>) return MessageType::CameraCut;
+            else return MessageType::Cheat;
         },
         body);
 }
@@ -966,6 +1007,7 @@ const char* type_name(MessageType type) {
         case MessageType::Watchers: return "watchers";
         case MessageType::CameraView: return "camera_view";
         case MessageType::CameraCut: return "camera_cut";
+        case MessageType::Cheat: return "cheat";
     }
     return "unknown";
 }
@@ -990,7 +1032,7 @@ Result<Message> decode(std::span<const std::uint8_t> bytes, std::size_t channel_
     Reader r(bytes);
     const std::uint8_t raw_type = r.u8();
     if (raw_type < static_cast<std::uint8_t>(MessageType::HostChallenge) ||
-        raw_type > static_cast<std::uint8_t>(MessageType::CameraCut)) {
+        raw_type > static_cast<std::uint8_t>(MessageType::Cheat)) {
         return R::fail("unknown message type " + std::to_string(raw_type));
     }
     const auto type = static_cast<MessageType>(raw_type);
