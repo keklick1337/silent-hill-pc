@@ -123,7 +123,9 @@ Result<std::vector<std::uint8_t>> make_variant_png(const std::vector<std::uint8_
     Image out = std::move(image.value());
     out.palette = std::move(palette.value().rgb);
     out.palette_alpha = std::move(palette.value().alpha);
-    return encode(out);
+    // Stored, not deflated: the variant is decoded again at once in memory, and a level-9 deflate of every variant
+    // a streamed map names cost a phone hundreds of milliseconds per cell.
+    return encode(out, 0);
 }
 
 Result<Rgba8> make_row_rgba(std::span<const std::uint8_t> indexed_png, std::span<const std::uint8_t> tim_json,

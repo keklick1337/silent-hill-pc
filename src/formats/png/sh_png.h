@@ -41,8 +41,9 @@ struct Image {
     std::vector<std::uint8_t> palette_alpha;
 };
 
-// Writes a PNG: 8 bits per sample, no interlace, filter chosen per row (minimum sum of absolute values),
-// one IDAT with a zlib stream at miniz level `level` (9 unless a caller trades size for speed). The output is the
+// Writes a PNG: 8 bits per sample, no interlace, filter chosen per row (minimum sum of absolute values; level 0
+// stores the rows unfiltered), one IDAT with a zlib stream at miniz level `level` (9 unless a caller trades size
+// for speed). The output is the
 // same for the same input. Fails on a size that does not match the pixel count, an empty palette, or an index past
 // the palette.
 Result<std::vector<std::uint8_t>> encode(const Image& image, int level = 9);

@@ -84,7 +84,7 @@ std::uint64_t filter_score(const std::uint8_t* filtered, std::size_t length) {
     return sum;
 }
 
-std::vector<std::uint8_t> filter_image(const Image& image, std::size_t bpp) {
+std::vector<std::uint8_t> filter_image(const Image& image, std::size_t bpp, bool search = true) {
     const std::size_t length = std::size_t{image.width} * bpp;
     std::vector<std::uint8_t> raw(image.height * (length + 1));
     const std::vector<std::uint8_t> zeros(length, 0);
@@ -95,7 +95,7 @@ std::vector<std::uint8_t> filter_image(const Image& image, std::size_t bpp) {
         const std::uint8_t* prior = y == 0 ? zeros.data() : row - length;
         int best_type = 0;
         std::uint64_t best_score = std::numeric_limits<std::uint64_t>::max();
-        for (int type = 0; type <= 4; ++type) {
+        for (int type = 0; type <= (search ? 4 : 0); ++type) {
             filter_row(type, row, prior, length, bpp, candidate.data());
             const std::uint64_t score = filter_score(candidate.data(), length);
             if (score < best_score) {
@@ -190,7 +190,8 @@ Result<std::vector<std::uint8_t>> encode(const Image& image, int level) {
     } else if (!image.palette.empty() || !image.palette_alpha.empty()) {
         return R::fail("png: only an indexed image has a palette");
     }
-    auto compressed = detail::zlib_compress(filter_image(image, channels(image.color_type)), level);
+    // Level 0 stores the rows: a filter only helps deflate, so the search for the best one is skipped.
+    auto compressed = detail::zlib_compress(filter_image(image, channels(image.color_type), level > 0), level);
     if (!compressed) {
         return R::fail(compressed.error());
     }
