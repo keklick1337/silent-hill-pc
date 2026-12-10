@@ -971,7 +971,8 @@ TouchStick frame() {
     if (s.frame == 1) {
         for (const char* name : {"back", "skip", "pause", "map", "inventory", "aim", "act", "take", "read", "open", "use",
                                  "check", "done", "reset", "attack", "struggle", "camera", "kick", "run", "delete",
-                                 "dpad_up", "dpad_right", "dpad_down", "dpad_left", "chat", "talk"}) {
+                                 "dpad_up", "dpad_right", "dpad_down", "dpad_left", "dpad_up_right", "dpad_down_right",
+                                 "dpad_down_left", "dpad_up_left", "chat", "talk"}) {
             load_icon(name);
         }
     }
@@ -1306,7 +1307,8 @@ void draw_button(Painter& p, const Screen& scr, const Place& place, const std::s
     draw_disc_button(p, p.at({k.x, k.y}), p.len(k.r), icon, alpha, pressed);
 }
 
-// The d-pad: the stick's dark base and on it a cross of four round arrow pads, each lit while it is pressed.
+// The d-pad: the stick's dark base and on it a cross of four round arrow pads and, between them, four smaller
+// diagonal ones (two arrows at once), each lit while it is pressed.
 void draw_dpad(Painter& p, const Screen& scr, float alpha, std::uint8_t pressed) {
     if (alpha <= 0.01f) return;
     const Circle k = circle(st().layout[Control::Dpad], scr);
@@ -1321,16 +1323,31 @@ void draw_dpad(Painter& p, const Screen& scr, float alpha, std::uint8_t pressed)
         float dx, dy;
         const char* icon;
     };
+    constexpr float kHalf = 0.70710678f;
     static constexpr std::array<Arm, 4> kArms = {{
         {kDpadUp, 0.0f, -1.0f, "dpad_up"},
         {kDpadRight, 1.0f, 0.0f, "dpad_right"},
         {kDpadDown, 0.0f, 1.0f, "dpad_down"},
         {kDpadLeft, -1.0f, 0.0f, "dpad_left"},
     }};
-    // Four pads of 0.36 radii, 0.56 radii out: a small gap between neighbours, all inside the base's rim.
+    static constexpr std::array<Arm, 4> kDiagonals = {{
+        {kDpadUp | kDpadRight, kHalf, -kHalf, "dpad_up_right"},
+        {kDpadDown | kDpadRight, kHalf, kHalf, "dpad_down_right"},
+        {kDpadDown | kDpadLeft, -kHalf, kHalf, "dpad_down_left"},
+        {kDpadUp | kDpadLeft, -kHalf, -kHalf, "dpad_up_left"},
+    }};
+    // A diagonal lights its own pad, not the two arrows it holds; the editor's "all pressed" lights everything.
+    bool diagonal = false;
+    for (const Arm& d : kDiagonals) diagonal = diagonal || pressed == d.bit;
+    // Arrows of 0.30 radii 0.60 out, diagonals of 0.20 radii 0.72 out: a gap between neighbours, all inside the
+    // base's rim.
     for (const Arm& arm : kArms) {
-        const Point at{c.x + arm.dx * 0.56f * r, c.y + arm.dy * 0.56f * r};
-        draw_disc_button(p, at, 0.36f * r, arm.icon, alpha, (pressed & arm.bit) != 0);
+        const Point at{c.x + arm.dx * 0.60f * r, c.y + arm.dy * 0.60f * r};
+        draw_disc_button(p, at, 0.30f * r, arm.icon, alpha, !diagonal && (pressed & arm.bit) != 0);
+    }
+    for (const Arm& d : kDiagonals) {
+        const Point at{c.x + d.dx * 0.72f * r, c.y + d.dy * 0.72f * r};
+        draw_disc_button(p, at, 0.20f * r, d.icon, 0.85f * alpha, (pressed & d.bit) == d.bit);
     }
 }
 

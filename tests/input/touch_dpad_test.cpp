@@ -187,7 +187,8 @@ SH_TEST(touch_layout_dpad_defaults) {
 }
 
 SH_TEST(touch_dpad_icon_files) {
-    for (const char* name : {"run", "dpad_up", "dpad_right", "dpad_down", "dpad_left"}) {
+    for (const char* name : {"run", "dpad_up", "dpad_right", "dpad_down", "dpad_left", "dpad_up_right",
+                             "dpad_down_right", "dpad_down_left", "dpad_up_left"}) {
         const std::string path = std::string(SH_PROJECT_ROOT "/gamedata/ui/touch/") + name + ".svg";
         std::FILE* f = std::fopen(path.c_str(), "rb");
         SH_CHECK(f != nullptr);
@@ -201,5 +202,24 @@ SH_TEST(touch_dpad_icon_files) {
         if (icon) {
             SH_CHECK(!icon.value().triangles.empty() || !icon.value().strokes.empty());
         }
+    }
+}
+
+SH_TEST(touch_dpad_full_circle_visits_eight_directions) {
+    // A finger circling the pad without lifting goes through all 8 directions in turn, the diagonals holding two
+    // arrows, and never through nothing (no gap between the arrows' zones).
+    const std::uint8_t ring[8] = {kDpadRight, kDpadRight | kDpadDown, kDpadDown, kDpadDown | kDpadLeft,
+                                  kDpadLeft,  kDpadLeft | kDpadUp,    kDpadUp,   kDpadUp | kDpadRight};
+    for (float distance : {0.4f, 0.9f, 1.3f}) {
+        std::uint8_t bits = 0;
+        std::vector<std::uint8_t> seen;
+        for (float deg = 0.0f; deg < 360.0f + 30.0f; deg += 1.0f) {
+            bits = at(deg, distance, bits);
+            SH_CHECK(bits != 0);
+            if (seen.empty() || seen.back() != bits) seen.push_back(bits);
+        }
+        // Back to Right, past the start: 9 steps, each the next of the ring.
+        SH_CHECK(seen.size() == 9);
+        for (std::size_t i = 0; i < seen.size(); ++i) SH_CHECK(seen[i] == ring[i % 8]);
     }
 }
