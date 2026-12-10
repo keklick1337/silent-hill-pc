@@ -33,6 +33,8 @@
     "ui.coop.character.cybil": "سيبل",
     "ui.coop.character.dahlia": "داليا",
     "ui.coop.character.kaufmann": "كوفمان",
+    "ui.coop.character.lisa": "ليزا",
+    "ui.coop.character.doctor": "الطبيب",
     "ui.coop.difficulty": "الصعوبة",
     "ui.coop.difficulty.easy": "سهلة",
     "ui.coop.difficulty.normal": "عادية",
@@ -324,6 +326,14 @@
     "ui.coop.friendly_fire.help": "الطلقات والضربات الطائشة تؤذي اللاعبين الآخرين. التصويب لا يثبت عليهم أبدًا.",
     "ui.coop.friendly_fire.on_note": "النيران الصديقة مفعّلة.",
     "ui.coop.friendly_fire.off_note": "النيران الصديقة معطّلة.",
-    "ui.coop.chat.paste": "لصق"
+    "ui.coop.chat.paste": "لصق",
+    "ui.options.coop_voice_meter": "مستوى الميكروفون",
+    "ui.options.coop_voice_meter.help": "تحدّث لاختباره: يظهر المستوى باللون الأبيض أثناء الإرسال بالتفعيل الصوتي، وبالذهبي ما دام تحت مستوى التفعيل أدناه.",
+    "ui.options.coop_voice_meter.waiting": "في الانتظار",
+    "ui.options.coop_voice_meter.failed": "لا يوجد ميكروفون",
+    "ui.coop.lobby.chat": "الدردشة",
+    "ui.coop.lobby.say": "قل",
+    "ui.coop.lobby.say.help": "سطر للجميع في الردهة: يرسله مفتاح Enter. الدردشة الصوتية تعمل هنا أيضًا.",
+    "ui.coop.lobby.say.placeholder": "اكتب رسالة"
   }
 }

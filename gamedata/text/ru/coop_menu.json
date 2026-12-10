@@ -33,6 +33,8 @@
     "ui.coop.character.cybil": "Сибил",
     "ui.coop.character.dahlia": "Далия",
     "ui.coop.character.kaufmann": "Кауфман",
+    "ui.coop.character.lisa": "Лиза",
+    "ui.coop.character.doctor": "Врач",
     "ui.coop.difficulty": "Сложность",
     "ui.coop.difficulty.easy": "Лёгкая",
     "ui.coop.difficulty.normal": "Обычная",
@@ -324,6 +326,14 @@
     "ui.coop.friendly_fire.help": "Случайные выстрелы и удары ранят других игроков. Прицел на них никогда не наводится.",
     "ui.coop.friendly_fire.on_note": "Огонь по своим включён.",
     "ui.coop.friendly_fire.off_note": "Огонь по своим выключен.",
-    "ui.coop.chat.paste": "Вставить"
+    "ui.coop.chat.paste": "Вставить",
+    "ui.options.coop_voice_meter": "Уровень микрофона",
+    "ui.options.coop_voice_meter.help": "Говорите для проверки: уровень белый, пока голосовая активация передаёт, и золотой, пока он ниже порога активации под ним.",
+    "ui.options.coop_voice_meter.waiting": "Ожидание",
+    "ui.options.coop_voice_meter.failed": "Нет микрофона",
+    "ui.coop.lobby.chat": "Чат",
+    "ui.coop.lobby.say": "Сказать",
+    "ui.coop.lobby.say.help": "Строка для всех в лобби: Enter отправляет её. Голосовой чат здесь тоже работает.",
+    "ui.coop.lobby.say.placeholder": "Введите сообщение"
   }
 }

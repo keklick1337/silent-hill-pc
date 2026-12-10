@@ -33,6 +33,8 @@
     "ui.coop.character.cybil": "Cybil",
     "ui.coop.character.dahlia": "Dahlia",
     "ui.coop.character.kaufmann": "Kaufmann",
+    "ui.coop.character.lisa": "Lisa",
+    "ui.coop.character.doctor": "Médecin",
     "ui.coop.difficulty": "Difficulté",
     "ui.coop.difficulty.easy": "Facile",
     "ui.coop.difficulty.normal": "Normal",
@@ -324,6 +326,14 @@
     "ui.coop.friendly_fire.help": "Les tirs et les coups perdus blessent les autres joueurs. La visée ne se fixe jamais sur eux.",
     "ui.coop.friendly_fire.on_note": "Le tir allié est activé.",
     "ui.coop.friendly_fire.off_note": "Le tir allié est désactivé.",
-    "ui.coop.chat.paste": "Coller"
+    "ui.coop.chat.paste": "Coller",
+    "ui.options.coop_voice_meter": "Niveau du micro",
+    "ui.options.coop_voice_meter.help": "Parlez pour tester : le niveau s'affiche en blanc quand l'activation vocale transmet, en doré tant qu'il reste sous le seuil d'activation en dessous.",
+    "ui.options.coop_voice_meter.waiting": "En attente",
+    "ui.options.coop_voice_meter.failed": "Aucun micro",
+    "ui.coop.lobby.chat": "Discussion",
+    "ui.coop.lobby.say": "Dire",
+    "ui.coop.lobby.say.help": "Une ligne pour tout le salon : Entrée l'envoie. Le chat vocal fonctionne ici aussi.",
+    "ui.coop.lobby.say.placeholder": "Écrire un message"
   }
 }

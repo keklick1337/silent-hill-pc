@@ -33,6 +33,8 @@
     "ui.coop.character.cybil": "Cybil",
     "ui.coop.character.dahlia": "Dahlia",
     "ui.coop.character.kaufmann": "Kaufmann",
+    "ui.coop.character.lisa": "Lisa",
+    "ui.coop.character.doctor": "Médico",
     "ui.coop.difficulty": "Dificuldade",
     "ui.coop.difficulty.easy": "Fácil",
     "ui.coop.difficulty.normal": "Normal",
@@ -324,6 +326,14 @@
     "ui.coop.friendly_fire.help": "Tiros e golpes perdidos ferem os outros jogadores. A mira nunca trava neles.",
     "ui.coop.friendly_fire.on_note": "O fogo amigo está ligado.",
     "ui.coop.friendly_fire.off_note": "O fogo amigo está desligado.",
-    "ui.coop.chat.paste": "Colar"
+    "ui.coop.chat.paste": "Colar",
+    "ui.options.coop_voice_meter": "Nível do microfone",
+    "ui.options.coop_voice_meter.help": "Fale para testar: o nível fica branco enquanto a ativação por voz transmite e dourado enquanto fica abaixo do nível de ativação logo abaixo.",
+    "ui.options.coop_voice_meter.waiting": "Aguardando",
+    "ui.options.coop_voice_meter.failed": "Sem microfone",
+    "ui.coop.lobby.chat": "Chat",
+    "ui.coop.lobby.say": "Dizer",
+    "ui.coop.lobby.say.help": "Uma linha para todos no lobby: Enter a envia. O chat de voz também funciona aqui.",
+    "ui.coop.lobby.say.placeholder": "Digite uma mensagem"
   }
 }

@@ -32,7 +32,7 @@ All platforms play together (Windows, Linux, macOS, Android) as long as the game
 - Players collide with each other.
 - A door to another map and the places `coop.json` marks need every living player near ("Wait for your partner"); cutscenes gather everyone; dialogue choices are the host's.
 - Weapons are per player, consumables are taken once (the one who picks them up has them) and can be handed over with the console's `coop_give` (or `sh.coop.give`), story items too.
-- A dead player is out until a living partner revives him at a save point. He loses his consumables and keeps his weapons; his story items go to the nearest living player in the room, else the host. The game is over only when every player is dead.
+- A dead player is out until a living partner revives him at a save point; he stands up where his reviver stands, and the two pass through each other as ghosts until they step apart. He loses his consumables and keeps his weapons; his story items go to the nearest living player in the room, else the host. The game is over only when every player is dead.
 - Only the host saves.
 - Console cheats and debug tools are off unless the host allows them in the lobby.
 

@@ -33,6 +33,8 @@
     "ui.coop.character.cybil": "시빌",
     "ui.coop.character.dahlia": "달리아",
     "ui.coop.character.kaufmann": "카우프만",
+    "ui.coop.character.lisa": "리사",
+    "ui.coop.character.doctor": "의사",
     "ui.coop.difficulty": "난이도",
     "ui.coop.difficulty.easy": "쉬움",
     "ui.coop.difficulty.normal": "보통",
@@ -324,6 +326,14 @@
     "ui.coop.friendly_fire.help": "빗나간 사격과 공격이 다른 플레이어에게 피해를 줍니다. 조준은 절대 아군에게 고정되지 않습니다.",
     "ui.coop.friendly_fire.on_note": "아군 사격이 켜져 있습니다.",
     "ui.coop.friendly_fire.off_note": "아군 사격이 꺼져 있습니다.",
-    "ui.coop.chat.paste": "붙여넣기"
+    "ui.coop.chat.paste": "붙여넣기",
+    "ui.options.coop_voice_meter": "마이크 레벨",
+    "ui.options.coop_voice_meter.help": "말해서 테스트하세요. 음성 활성화로 전송되는 동안은 흰색, 아래 활성화 레벨보다 낮으면 금색으로 표시됩니다.",
+    "ui.options.coop_voice_meter.waiting": "대기 중",
+    "ui.options.coop_voice_meter.failed": "마이크 없음",
+    "ui.coop.lobby.chat": "채팅",
+    "ui.coop.lobby.say": "말하기",
+    "ui.coop.lobby.say.help": "로비의 모두에게 보내는 한 줄: Enter로 보냅니다. 음성 채팅도 여기서 됩니다.",
+    "ui.coop.lobby.say.placeholder": "메시지 입력"
   }
 }

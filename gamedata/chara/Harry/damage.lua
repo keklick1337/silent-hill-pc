@@ -315,7 +315,9 @@ local function hit_reaction()
     end
 
     local attack = c.attack_received
-    if attack <= 0 then
+    -- A multiplayer partner's blow (friendly fire): his facing, as an enemy's is below.
+    local blow = sh.entity.harry_partner_blow()
+    if attack <= 0 and blow < 0 then
         return false
     end
 
@@ -332,7 +334,9 @@ local function hit_reaction()
     end
 
     local enemy_angle = s16(npc(c.harry_attacker).rot_y)
-    if attack == ATK.MonsterCybilStrike or attack == ATK.MonsterCybilRifleStrike then
+    if blow >= 0 then
+        enemy_angle = s16(blow)
+    elseif attack == ATK.MonsterCybilStrike or attack == ATK.MonsterCybilRifleStrike then
         enemy_angle = s16(enemy_angle - 1024)
     elseif attack == ATK.BloodsuckerTentacle then
         enemy_angle = 1024
@@ -342,7 +346,9 @@ local function hit_reaction()
     enemy_angle = (s16(enemy_angle - c.rot_y) + 4096) & 0xFFF
     local facing = enemy_angle >= 1024 and enemy_angle < 3072
 
-    if attack == ATK.BossRoomLightning then
+    if blow >= 0 then
+        reaction_set(torso_state(enemy_angle), facing)
+    elseif attack == ATK.BossRoomLightning then
         reaction_set(STATE_THROWN_BY_BOLT, facing)
     elseif attack == ATK.CybilHandgun then
         c.harry_move_speed = 6144

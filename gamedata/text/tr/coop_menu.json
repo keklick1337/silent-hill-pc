@@ -33,6 +33,8 @@
     "ui.coop.character.cybil": "Cybil",
     "ui.coop.character.dahlia": "Dahlia",
     "ui.coop.character.kaufmann": "Kaufmann",
+    "ui.coop.character.lisa": "Lisa",
+    "ui.coop.character.doctor": "Doktor",
     "ui.coop.difficulty": "Zorluk",
     "ui.coop.difficulty.easy": "Kolay",
     "ui.coop.difficulty.normal": "Normal",
@@ -324,6 +326,14 @@
     "ui.coop.friendly_fire.help": "Yanlışlıkla atılan atışlar ve darbeler diğer oyunculara zarar verir. Nişan asla onlara kilitlenmez.",
     "ui.coop.friendly_fire.on_note": "Dost ateşi açık.",
     "ui.coop.friendly_fire.off_note": "Dost ateşi kapalı.",
-    "ui.coop.chat.paste": "Yapıştır"
+    "ui.coop.chat.paste": "Yapıştır",
+    "ui.options.coop_voice_meter": "Mikrofon seviyesi",
+    "ui.options.coop_voice_meter.help": "Denemek için konuşun: ses etkinleştirmesi gönderirken seviye beyaz, aşağıdaki etkinleştirme seviyesinin altında kaldıkça altın renkli görünür.",
+    "ui.options.coop_voice_meter.waiting": "Bekleniyor",
+    "ui.options.coop_voice_meter.failed": "Mikrofon yok",
+    "ui.coop.lobby.chat": "Sohbet",
+    "ui.coop.lobby.say": "Yaz",
+    "ui.coop.lobby.say.help": "Lobideki herkese bir satır: Enter gönderir. Sesli sohbet burada da çalışır.",
+    "ui.coop.lobby.say.placeholder": "Bir mesaj yazın"
   }
 }

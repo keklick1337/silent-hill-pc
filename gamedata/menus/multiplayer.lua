@@ -9,8 +9,19 @@
 
 local ID = "multiplayer"
 local LAN = ID .. ".lan"
--- Drawn under these screens instead of the title's picture (sh.menu.define's background).
-local BACKGROUND = "black"
+-- Drawn under these screens instead of the title's picture (sh.menu.define's background): stills of the movies, one a
+-- screen, on the right of the window and fading into the black.
+local function still(movie, frame, left, right, mirror, brightness)
+    return {
+        movie = movie, frame = frame, align = "right", crop = { left, 0.0, right, 1.0 }, mirror = mirror,
+        fade = 0.35, fade_y = 0.12, brightness = brightness or 0.55,
+    }
+end
+-- The browser and the lobby are tables over the whole width, so their pictures are darker.
+local BACKGROUND = still("C1_20670", 195, 0.0, 0.75, false, 0.32)  -- the browser: Harry, his wife and the baby
+local CREATE_BACKGROUND = still("C1_20670", 765, 0.0, 0.72)   -- Cybil
+local SETTINGS_BACKGROUND = still("C1_20670", 1665, 0.15, 0.85)  -- Alessa
+local LOBBY_BACKGROUND = still("M1_03500", 294, 0.25, 1.0, true, 0.25)  -- Harry by the jeep, in the fog
 local MAX_NAME = 32       -- a room's name (the master keeps 32 characters)
 local MAX_NICKNAME = 20   -- the nickname (the game cleans it to as many)
 local MAX_PASSWORD = 64
@@ -600,7 +611,8 @@ define_create = function()
         end,
     }
     if create.max > MANY_PLAYERS then
-        rows[#rows + 1] = note("ui.coop.create.many", { max = MANY_PLAYERS }, { id = "many", value_tone = "warning" })
+        rows[#rows + 1] = note("ui.coop.create.many", { max = MANY_PLAYERS },
+            { id = "many", value_tone = "warning", half = true })
     end
     if master then
         rows[#rows + 1] = {
@@ -657,7 +669,7 @@ define_create = function()
     end
     message_rows(rows, create_message)
     sh.menu.define{
-        id = ID .. ".create", title = "ui.coop.create.title", background = BACKGROUND, rows = rows,
+        id = ID .. ".create", title = "ui.coop.create.title", background = CREATE_BACKGROUND, rows = rows,
         buttons = {
             BACK,
             {
@@ -686,6 +698,18 @@ local function setting_row(key)
     }
 end
 
+-- The microphone test: its level now, on the scale of the threshold row under it; the level reads as is while voice
+-- activation would send, in the accent colour below the threshold. Reading it keeps the microphone open.
+local function meter_row()
+    local row = setting_row("coop_voice_meter")
+    row.value_tone = function()
+        local m = sh.coop.mic_level()
+        if m.state ~= "ok" then return "dim" end
+        return m.open and "normal" or "accent"
+    end
+    return row
+end
+
 define_settings = function()
     local rows = {}
     local function stored(ok, err)
@@ -701,6 +725,7 @@ define_settings = function()
     rows[#rows + 1] = { kind = "header", id = "group.voice", label = "ui.options.group.voice_chat" }
     rows[#rows + 1] = setting_row("coop_voice")
     rows[#rows + 1] = setting_row("coop_voice_device")
+    rows[#rows + 1] = meter_row()
     rows[#rows + 1] = setting_row("coop_voice_threshold")
     rows[#rows + 1] = { kind = "header", id = "group.network", label = "ui.coop.settings.network" }
     rows[#rows + 1] = {
@@ -725,7 +750,7 @@ define_settings = function()
     }
     message_rows(rows, settings_message)
     sh.menu.define{
-        id = ID .. ".settings", title = "ui.coop.settings.title", background = BACKGROUND, buttons = { BACK },
+        id = ID .. ".settings", title = "ui.coop.settings.title", background = SETTINGS_BACKGROUND, buttons = { BACK },
         rows = rows,
     }
 end
@@ -816,6 +841,8 @@ define_voices = function()
     end
     rows[#rows + 1] = { kind = "header", id = "group.mic", label = "ui.options.group.voice_chat" }
     rows[#rows + 1] = setting_row("coop_voice")
+    rows[#rows + 1] = meter_row()
+    rows[#rows + 1] = setting_row("coop_voice_threshold")
     sh.menu.define{
         id = VOICES, title = "ui.options.group.voice_chat", rows = rows,
         on_open = function() define_voices() end,
@@ -1003,6 +1030,10 @@ local function players_table(st, rows, for_host_actions)
     end
 end
 
+-- The lobby's chat: lines shown, and the longest line (net::kChatMax).
+local CHAT_SHOWN = 5
+local CHAT_MAX = 120
+
 local function session_rows(st, rows)
     local connecting = st.state == "connecting"
     if connecting then
@@ -1090,6 +1121,28 @@ local function session_rows(st, rows)
         rows[#rows + 1] = note(st.friendly_fire and "ui.coop.friendly_fire.on_note" or
                                "ui.coop.friendly_fire.off_note")
     end
+    -- The chat of the waiting lobby: its last lines and a line to type (Enter sends it). The voice chat runs here
+    -- as in the game.
+    rows[#rows + 1] = { kind = "header", id = "chat", label = "ui.coop.lobby.chat" }
+    local lines = sh.coop.chat()
+    for i = math.max(1, #lines - CHAT_SHOWN + 1), #lines do
+        local l = lines[i]
+        rows[#rows + 1] = {
+            kind = "info", id = "chat." .. i, label = l.name .. ": " .. l.text, cut = "end",
+        }
+    end
+    rows[#rows + 1] = {
+        kind = "text", id = "say", label = "ui.coop.lobby.say", help = "ui.coop.lobby.say.help",
+        placeholder = "ui.coop.lobby.say.placeholder", max_length = CHAT_MAX,
+        get = function() return "" end,
+        set = function(v)
+            if v ~= "" then
+                local ok, err = sh.coop.say(v)
+                if not ok then message = answer_of(ok, err) end
+                rebuild()
+            end
+        end,
+    }
 end
 
 local SETTINGS_BUTTON = {
@@ -1233,7 +1286,7 @@ define_lobby_settings = function()
     sh.menu.define{
         id = LOBBY_SETTINGS, title = "ui.coop.lobby.settings", buttons = { BACK },
         -- Black in the lobby like the other pages; over the game (the session's pause menu) the game stays seen.
-        background = st.state ~= "playing" and BACKGROUND or nil,
+        background = st.state ~= "playing" and SETTINGS_BACKGROUND or nil,
         rows = rows,
         on_open = function()
             lobby_message = nil
@@ -1354,6 +1407,8 @@ local function key_of(st)
         parts[#parts + 1] = p.name .. "/" .. p.character .. "/" .. tostring(p.ready) .. "/" .. (p.ping_ms // 50) ..
             "/" .. p.path
     end
+    local lines = sh.coop.chat()
+    parts[#parts + 1] = #lines .. "/" .. (lines[#lines] and lines[#lines].text or "")
     if st.state ~= "off" and st.state ~= "failed" then
         parts[#parts + 1] = tostring(st.ping_ms // 50)
     else
@@ -1411,7 +1466,7 @@ local function define_page(id, source, stage, st)
     sh.menu.define{
         id = id,
         title = stage == "session" and st.room_name ~= "" and st.room_name or "ui.coop.title",
-        background = BACKGROUND,
+        background = stage == "browser" and BACKGROUND or LOBBY_BACKGROUND,
         -- The browser's two tabs; the lobby has none.
         tabs = (stage == "browser" and id == ID) and TABS or nil,
         -- The browser's and the lobby's tables fit one screen at an even, smaller size (a phone's too).

@@ -33,6 +33,8 @@
     "ui.coop.character.cybil": "Cybil",
     "ui.coop.character.dahlia": "Dahlia",
     "ui.coop.character.kaufmann": "Kaufmann",
+    "ui.coop.character.lisa": "Lisa",
+    "ui.coop.character.doctor": "Lekarz",
     "ui.coop.difficulty": "Poziom trudności",
     "ui.coop.difficulty.easy": "Łatwy",
     "ui.coop.difficulty.normal": "Normalny",
@@ -324,6 +326,14 @@
     "ui.coop.friendly_fire.help": "Zabłąkane strzały i ciosy ranią innych graczy. Celownik nigdy się na nich nie blokuje.",
     "ui.coop.friendly_fire.on_note": "Ogień przyjacielski jest włączony.",
     "ui.coop.friendly_fire.off_note": "Ogień przyjacielski jest wyłączony.",
-    "ui.coop.chat.paste": "Wklej"
+    "ui.coop.chat.paste": "Wklej",
+    "ui.options.coop_voice_meter": "Poziom mikrofonu",
+    "ui.options.coop_voice_meter.help": "Mów, aby sprawdzić: poziom jest biały, gdy aktywacja głosem nadaje, i złoty, gdy jest poniżej progu aktywacji pod nim.",
+    "ui.options.coop_voice_meter.waiting": "Czekam",
+    "ui.options.coop_voice_meter.failed": "Brak mikrofonu",
+    "ui.coop.lobby.chat": "Czat",
+    "ui.coop.lobby.say": "Napisz",
+    "ui.coop.lobby.say.help": "Wiersz dla wszystkich w lobby: Enter go wysyła. Czat głosowy też tu działa.",
+    "ui.coop.lobby.say.placeholder": "Wpisz wiadomość"
   }
 }

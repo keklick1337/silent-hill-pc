@@ -33,6 +33,8 @@
     "ui.coop.character.cybil": "Cybil",
     "ui.coop.character.dahlia": "Dahlia",
     "ui.coop.character.kaufmann": "Kaufmann",
+    "ui.coop.character.lisa": "Lisa",
+    "ui.coop.character.doctor": "Arzt",
     "ui.coop.difficulty": "Schwierigkeit",
     "ui.coop.difficulty.easy": "Leicht",
     "ui.coop.difficulty.normal": "Normal",
@@ -324,6 +326,14 @@
     "ui.coop.friendly_fire.help": "Verirrte Schüsse und Schläge verletzen die anderen Spieler. Das Zielen erfasst sie nie.",
     "ui.coop.friendly_fire.on_note": "Eigenbeschuss ist an.",
     "ui.coop.friendly_fire.off_note": "Eigenbeschuss ist aus.",
-    "ui.coop.chat.paste": "Einfügen"
+    "ui.coop.chat.paste": "Einfügen",
+    "ui.options.coop_voice_meter": "Mikrofonpegel",
+    "ui.options.coop_voice_meter.help": "Sprich zum Testen: Der Pegel ist weiß, solange die Sprachaktivierung sendet, und golden, solange er unter der Aktivierungsschwelle darunter bleibt.",
+    "ui.options.coop_voice_meter.waiting": "Warte",
+    "ui.options.coop_voice_meter.failed": "Kein Mikrofon",
+    "ui.coop.lobby.chat": "Chat",
+    "ui.coop.lobby.say": "Sagen",
+    "ui.coop.lobby.say.help": "Eine Zeile für alle in der Lobby: Enter sendet sie. Der Sprachchat funktioniert hier auch.",
+    "ui.coop.lobby.say.placeholder": "Nachricht eingeben"
   }
 }

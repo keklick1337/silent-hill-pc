@@ -33,6 +33,8 @@
     "ui.coop.character.cybil": "シビル",
     "ui.coop.character.dahlia": "ダリア",
     "ui.coop.character.kaufmann": "カウフマン",
+    "ui.coop.character.lisa": "リサ",
+    "ui.coop.character.doctor": "医師",
     "ui.coop.difficulty": "難易度",
     "ui.coop.difficulty.easy": "イージー",
     "ui.coop.difficulty.normal": "ノーマル",
@@ -324,6 +326,14 @@
     "ui.coop.friendly_fire.help": "流れ弾や攻撃が他のプレイヤーに当たるとダメージを与えます。照準が味方に合うことはありません。",
     "ui.coop.friendly_fire.on_note": "フレンドリーファイアはオンです。",
     "ui.coop.friendly_fire.off_note": "フレンドリーファイアはオフです。",
-    "ui.coop.chat.paste": "貼り付け"
+    "ui.coop.chat.paste": "貼り付け",
+    "ui.options.coop_voice_meter": "マイクの音量",
+    "ui.options.coop_voice_meter.help": "話してテストします。音声起動で送信中は白、下の起動レベルに届かない間は金色で表示されます。",
+    "ui.options.coop_voice_meter.waiting": "待機中",
+    "ui.options.coop_voice_meter.failed": "マイクなし",
+    "ui.coop.lobby.chat": "チャット",
+    "ui.coop.lobby.say": "発言",
+    "ui.coop.lobby.say.help": "ロビーの全員へのメッセージ。Enterで送信します。ボイスチャットもここで使えます。",
+    "ui.coop.lobby.say.placeholder": "メッセージを入力"
   }
 }

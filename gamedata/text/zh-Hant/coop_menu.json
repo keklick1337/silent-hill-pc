@@ -33,6 +33,8 @@
     "ui.coop.character.cybil": "西碧兒",
     "ui.coop.character.dahlia": "達莉亞",
     "ui.coop.character.kaufmann": "考夫曼",
+    "ui.coop.character.lisa": "麗莎",
+    "ui.coop.character.doctor": "醫生",
     "ui.coop.difficulty": "難度",
     "ui.coop.difficulty.easy": "簡單",
     "ui.coop.difficulty.normal": "普通",
@@ -324,6 +326,14 @@
     "ui.coop.friendly_fire.help": "誤射的子彈和誤擊會傷害其他玩家。瞄準永遠不會鎖定隊友。",
     "ui.coop.friendly_fire.on_note": "友軍傷害已開啟。",
     "ui.coop.friendly_fire.off_note": "友軍傷害已關閉。",
-    "ui.coop.chat.paste": "貼上"
+    "ui.coop.chat.paste": "貼上",
+    "ui.options.coop_voice_meter": "麥克風音量",
+    "ui.options.coop_voice_meter.help": "說話進行測試：語音啟動傳送時數值為白色，低於下方的啟動音量時為金色。",
+    "ui.options.coop_voice_meter.waiting": "等待中",
+    "ui.options.coop_voice_meter.failed": "無麥克風",
+    "ui.coop.lobby.chat": "聊天",
+    "ui.coop.lobby.say": "發言",
+    "ui.coop.lobby.say.help": "發給大廳裡所有人的一句話：按 Enter 傳送。語音聊天在這裡也能用。",
+    "ui.coop.lobby.say.placeholder": "輸入訊息"
   }
 }

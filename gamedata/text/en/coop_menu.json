@@ -33,6 +33,8 @@
     "ui.coop.character.cybil": "Cybil",
     "ui.coop.character.dahlia": "Dahlia",
     "ui.coop.character.kaufmann": "Kaufmann",
+    "ui.coop.character.lisa": "Lisa",
+    "ui.coop.character.doctor": "Doctor",
     "ui.coop.difficulty": "Difficulty",
     "ui.coop.difficulty.easy": "Easy",
     "ui.coop.difficulty.normal": "Normal",
@@ -324,6 +326,14 @@
     "ui.coop.friendly_fire.help": "Stray shots and blows hurt the other players. Aiming never locks onto them.",
     "ui.coop.friendly_fire.on_note": "Friendly fire is on.",
     "ui.coop.friendly_fire.off_note": "Friendly fire is off.",
-    "ui.coop.chat.paste": "Paste"
+    "ui.coop.chat.paste": "Paste",
+    "ui.options.coop_voice_meter": "Microphone Level",
+    "ui.options.coop_voice_meter.help": "Speak to test it: the level reads white while voice activation sends, gold while it stays under the activation level below.",
+    "ui.options.coop_voice_meter.waiting": "Waiting",
+    "ui.options.coop_voice_meter.failed": "No microphone",
+    "ui.coop.lobby.chat": "Chat",
+    "ui.coop.lobby.say": "Say",
+    "ui.coop.lobby.say.help": "A line for everyone in the lobby: Enter sends it. The voice chat works here too.",
+    "ui.coop.lobby.say.placeholder": "Type a message"
   }
 }
