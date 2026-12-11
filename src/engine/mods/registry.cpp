@@ -1,5 +1,7 @@
 #include "engine/mods/registry.h"
 
+#include "engine/mods/data_reload.h"
+
 #include "engine/mods/mods.h"
 
 #include "formats/common/json.h"
@@ -215,6 +217,7 @@ std::vector<Candidate> scan_mod_dirs(const std::vector<fs::path>& dirs, std::vec
             }
             Candidate c;
             c.manifest = std::move(*parsed.manifest);
+            infer_requires_restart(c.manifest, folder);
             c.root = folder;
             c.folder = name;
             c.warnings = std::move(parsed.warnings);

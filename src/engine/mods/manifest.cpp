@@ -333,6 +333,7 @@ ManifestResult parse_manifest_json(std::string_view text, std::string_view folde
             r.boolean(v, key, m.scripts);
         } else if (key == "requires_restart") {
             r.boolean(v, key, m.requires_restart);
+            m.requires_restart_named = true;
         } else if (key == "replace") {
             r.string_list(v, key, m.replace);
             for (std::string& path : m.replace) {

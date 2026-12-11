@@ -52,15 +52,14 @@ void add_reloader(std::string name, Reloader fn) {
 
 void clear_reloaders() { reloaders().clear(); }
 
-std::vector<std::string> hot_reload(Registry& registry) {
-    std::vector<std::string> lines;
-    const std::size_t before = indexed_files(registry);
-    const Registry::FileStamps stamps_before = registry.file_stamps();
-    registry.reindex();
-    const std::size_t after = indexed_files(registry);
-    ReloadChanges changes = classify_changes(stamps_before, registry.file_stamps());
-    lines.push_back("files of the active mods indexed again: " + std::to_string(before) + " -> " +
-                    std::to_string(after) + "; changed: " + std::to_string(changes.live.size()) + " in place, " +
+namespace {
+
+// What changed in the active mods' files since `before`, then every reloader: the tail of a hot reload and of a
+// live switch of mods. `lead` begins the first line.
+void run_reloaders(Registry& registry, const Registry::FileStamps& before, std::vector<std::string>& lines,
+                   const std::string& lead = {}) {
+    ReloadChanges changes = classify_changes(before, registry.file_stamps());
+    lines.push_back(lead + "changed: " + std::to_string(changes.live.size()) + " in place, " +
                     std::to_string(changes.data.size()) + " data, " + std::to_string(changes.restart.size()) +
                     " after a restart");
     for (const std::string& f : changes.restart) {
@@ -72,9 +71,46 @@ std::vector<std::string> hot_reload(Registry& registry) {
             lines.push_back(name + ": " + fn());
         }
     }
+}
+
+}  // namespace
+
+std::vector<std::string> hot_reload(Registry& registry) {
+    std::vector<std::string> lines;
+    const std::size_t before = indexed_files(registry);
+    const Registry::FileStamps stamps_before = registry.file_stamps();
+    registry.reindex();
+    const std::size_t after = indexed_files(registry);
+    run_reloaders(registry, stamps_before, lines,
+                  "files of the active mods indexed again: " + std::to_string(before) + " -> " +
+                      std::to_string(after) + "; ");
     lines.push_back(reloaders().empty() ? "text, menus, scripts, switching mods and the load order: after a restart"
                                         : "switching mods and the load order: after a restart");
     return lines;
+}
+
+bool apply_live_and_reload(Registry& registry, std::vector<std::string>* lines) {
+    const Registry::FileStamps before = registry.file_stamps();
+    if (!registry.apply_live()) {
+        return false;
+    }
+    std::vector<std::string> out;
+    run_reloaders(registry, before, out);
+    if (lines != nullptr) {
+        *lines = std::move(out);
+    }
+    return true;
+}
+
+bool reconfigure_live(Registry& registry, RegistryConfig config, std::vector<std::string>* lines) {
+    const Registry::FileStamps before = registry.file_stamps();
+    registry.configure(std::move(config));
+    std::vector<std::string> out;
+    run_reloaders(registry, before, out);
+    if (lines != nullptr) {
+        *lines = std::move(out);
+    }
+    return true;
 }
 
 Result<std::string> edit_and_save(Registry& registry, std::string_view id, std::string_view op) {
@@ -102,7 +138,7 @@ Result<std::string> edit_and_save(Registry& registry, std::string_view id, std::
     if (Result<void> saved = registry.save(); !saved) {
         return Result<std::string>::fail(name + " " + what + " but not saved: " + saved.error());
     }
-    if (registry.apply_live()) {
+    if (apply_live_and_reload(registry)) {
         return Result<std::string>::ok(name + " " + what + "; applied now");
     }
     if (!registry.restart_pending()) {

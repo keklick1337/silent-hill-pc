@@ -125,7 +125,7 @@ int l_restart_pending(lua_State* L) {
 }
 
 int l_apply_live(lua_State* L) {
-    lua_pushboolean(L, sh::mods::admin_registry().apply_live() ? 1 : 0);
+    lua_pushboolean(L, sh::mods::apply_live_and_reload(sh::mods::admin_registry()) ? 1 : 0);
     return 1;
 }
 

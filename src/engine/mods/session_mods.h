@@ -71,6 +71,10 @@ std::vector<std::string> folders_to_remove(const std::vector<StoredFolder>& stor
                                            const std::vector<std::string>& in_use, const std::vector<std::string>& last,
                                            std::uint64_t keep_bytes);
 
+// Marks the folders of `session` as the last session's (a session switched to without a restart), so the next
+// start keeps them for a later one.
+void mark_session_used(const SessionMods& session);
+
 // Deletes the old folders of multiplayer/ (and an unfinished download) at start, as folders_to_remove chooses: in
 // use are the folders of `running` when this start runs a session, the last session's are those
 // multiplayer/last_session.json names (written here when a start runs one). Only plain folders directly in

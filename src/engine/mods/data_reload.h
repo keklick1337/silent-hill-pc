@@ -40,6 +40,12 @@ ReloadChanges classify_changes(const Registry::FileStamps& before, const Registr
 // How one changed file applies: 0 live, 1 data, 2 restart. `path` is relative to its mod folder.
 int change_kind(std::string_view path);
 
+// A mod whose mod.json does not name "requires_restart", with no scripts, gameplay rules or replaced files, whose
+// files are all data the game reads again on demand (text/, convert/, chara/, config/, items/, weapons/, sounds/,
+// none of them read only at start; notes and pictures beside mod.json) needs no restart either: a model library, a
+// character for multiplayer. Sets `m.requires_restart` false for such a mod in `root`.
+void infer_requires_restart(Manifest& m, const std::filesystem::path& root);
+
 // The changes of the last `mods reload` (hot_reload sets them before the reloaders run).
 const ReloadChanges& last_reload_changes();
 void set_last_reload_changes(ReloadChanges changes);

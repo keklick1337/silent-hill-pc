@@ -4,16 +4,20 @@
 // as a guest: the host sends its mod list, the guest asks for the mods it lacks and receives them file by file into
 // multiplayer/.partial/. Each file is checked against its SHA-256, the whole mod against the hash the host's Hello
 // check uses, and only then is the folder moved to multiplayer/<id>-<hash>/; nothing of it is read or run before.
-// With every mod in place the game restarts with exactly the host's set (engine/mods/session_mods.h) and joins again.
+// With every mod in place the game takes exactly the host's set (engine/mods/session_mods.h) and joins again: at once
+// when every mod of both sets applies without a restart (mod.json "requires_restart": false), else after a restart.
 #include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <fstream>
+#include <iterator>
 #include <set>
 
 #include "engine/game_state/game_state.h"
 #include "engine/log/sh_log.h"
 #include "engine/mods/mods_admin.h"
+#include "engine/mods/data_reload.h"
+#include "engine/mods/manifest.h"
 #include "engine/mods/registry.h"
 #include "engine/mods/session_mods.h"
 #include "features/coop/coop_data.h"
@@ -74,13 +78,14 @@ struct Session::ModServe {
 struct Session::ModFetch {
     std::vector<net::ModOffer> offers;
     std::vector<bool> have;
-    std::string stage;  // "" until the list came, "offer", "download", "restart", "manual"
+    std::string stage;  // "" until the list came, "offer", "download", "apply" (no restart), "restart", "manual"
     std::uint64_t total = 0;
     std::uint64_t done = 0;  // bytes of the mods finished before the current one
     std::size_t current = 0;
     bool fetching = false;  // offers[current] is on its way
     ModReceiver rx;
     std::uint64_t restart_at_ms = 0;
+    sh::mods::SessionMods next;  // the set "apply" switches to
 };
 
 Session::Session() = default;
@@ -138,6 +143,10 @@ void Session::take_mod_request(int peer, const net::ModRequest& r) {
 void Session::mods_frame() {
     if (!net_) return;
     if (!hosting_) {
+        if (fetch_ && fetch_->stage == "apply") {
+            apply_mods_live();
+            return;
+        }
         if (fetch_ && fetch_->stage == "restart" && fetch_->restart_at_ms != 0 && clock_ms() >= fetch_->restart_at_ms) {
             fetch_->restart_at_ms = 0;
             net_->close(net::LeaveReason::Quit);
@@ -295,10 +304,9 @@ void Session::take_mod_list(int peer, const net::ModList& m) {
                     m.mods[i].mod.version.c_str(), m.mods[i].files, static_cast<unsigned long long>(m.mods[i].bytes),
                     fetch_->have[i] ? ", already here" : "");
     }
-    // A host without mods, or with mods all here already, asks for a restart and no download.
-    notice(m.mods.empty() ? "ui.coop.mods.short.none"
-           : total == 0   ? "ui.coop.mods.short.have"
-                          : "ui.coop.mods.offered");
+    // A host without mods, or with mods all here already, asks for a restart and no download; a download is asked
+    // on the page itself, which a toast would cover.
+    if (total == 0) notice(m.mods.empty() ? "ui.coop.mods.short.none" : "ui.coop.mods.short.have");
 }
 
 Result<void> Session::download_mods() {
@@ -384,6 +392,13 @@ void Session::finish_mods() {
     next.character = character_;
     next.ready = ready_;
     for (const net::ModOffer& o : f.offers) next.mods.push_back({o.mod.id, net::mod_folder(o.mod)});
+    if (mods_apply_live(next)) {
+        SH_LOG_INFO(GAME, "[COOP] the host's %zu mod(s) are in place; switching to them without a restart",
+                    f.offers.size());
+        f.next = std::move(next);
+        f.stage = "apply";
+        return;
+    }
     const Result<void> written = sh::mods::write_next_session(next);
     if (!written) {
         fail_mods(written.error());
@@ -393,6 +408,65 @@ void Session::finish_mods() {
     f.stage = "restart";
     f.restart_at_ms = clock_ms() + kRestartDelayMs;
     notice("ui.coop.mods.restart");
+}
+
+// Whether the switch to the host's set needs no restart: every mod running now and every mod of the host has
+// "requires_restart": false, said or inferred (data, text and models only; scripts and gameplay rules load only at
+// start).
+bool Session::mods_apply_live(const sh::mods::SessionMods& next) const {
+    for (const sh::mods::ResolvedMod* m : sh::mods::registry().active()) {
+        if (m->candidate.manifest.requires_restart) return false;
+    }
+    for (const sh::mods::SessionMod& m : next.mods) {
+        std::ifstream in(sh::mods::multiplayer_dir() / utf8_path(m.folder) / utf8_path(m.id) / "mod.json",
+                         std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        sh::mods::ManifestResult parsed = sh::mods::parse_manifest_json(text, m.id);
+        if (!in || !parsed.manifest) return false;
+        sh::mods::infer_requires_restart(*parsed.manifest,
+                                         sh::mods::multiplayer_dir() / utf8_path(m.folder) / utf8_path(m.id));
+        if (parsed.manifest->requires_restart) return false;
+    }
+    return true;
+}
+
+// Outside the network's messages (the link closes here): the registry takes the host's set, what changed is read
+// again, and the game joins the host again as one of his players (rejoin_frame), with his character and ready.
+void Session::apply_mods_live() {
+    const sh::mods::SessionMods next = std::move(fetch_->next);
+    sh::mods::Registry& reg = sh::mods::registry();
+    if (!own_mods_config_) own_mods_config_ = reg.config();
+    sh::mods::RegistryConfig config = sh::mods::session_registry_config(next, own_mods_config_->base_dir);
+    config.stands_for = own_mods_config_->dirs;
+    config.stands_for.insert(config.stands_for.end(), own_mods_config_->stands_for.begin(),
+                             own_mods_config_->stands_for.end());
+    std::vector<std::string> lines;
+    sh::mods::reconfigure_live(reg, std::move(config), &lines);
+    for (const std::string& line : lines) SH_LOG_INFO(GAME, "[COOP] mods: %s", line.c_str());
+    sh::mods::mark_session_used(next);
+    sh::mods::set_running_session(next);
+    close_all({}, {});
+    phase_ = Phase::Off;
+    rejoin_checked_ = false;
+    SH_LOG_INFO(GAME, "[COOP] the host's mods apply now; joining again");
+}
+
+// The session that switched to the host's mods without a restart is over (left, refused, failed): the player's own
+// mods come back the same way.
+void Session::own_mods_frame() {
+    if (active() || !rejoin_checked_ || rejoin_) return;
+    if (pace_.active()) {
+        for (const sh::coop::PaceChange& c : pace_.restore(config_pace())) {
+            SH_LOG_INFO(GAME, "[COOP] the player's own pace again: %s %s", c.key.c_str(), c.after.c_str());
+        }
+    }
+    if (!own_mods_config_) return;
+    std::vector<std::string> lines;
+    sh::mods::reconfigure_live(sh::mods::registry(), std::move(*own_mods_config_), &lines);
+    own_mods_config_.reset();
+    sh::mods::set_running_session(std::nullopt);
+    for (const std::string& line : lines) SH_LOG_INFO(GAME, "[COOP] mods: %s", line.c_str());
+    SH_LOG_INFO(GAME, "[COOP] the session is over: the player's own mods again");
 }
 
 void Session::fail_mods(const std::string& detail) {
@@ -415,7 +489,7 @@ void Session::mods_status(sh::coop::Status& s) const {
     s.mods_bytes = fetch_->total;
     s.mods_received = fetch_->stage == "download" ? fetch_->done + fetch_->rx.received() : fetch_->done;
     // The mods are fetched one after another in the list's order: those before the current one are whole.
-    const bool done = fetch_->stage == "restart" || fetch_->stage == "manual";
+    const bool done = fetch_->stage == "apply" || fetch_->stage == "restart" || fetch_->stage == "manual";
     for (std::size_t i = 0; i < fetch_->offers.size(); ++i) {
         const net::ModOffer& o = fetch_->offers[i];
         const bool have = fetch_->have[i];

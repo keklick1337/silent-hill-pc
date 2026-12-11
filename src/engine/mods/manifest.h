@@ -65,6 +65,7 @@ struct Manifest {
     // False: switching the mod or moving it applies at once (its files are read again on demand: textures, text).
     // Mods with scripts or gameplay rules always need a restart, whatever they say.
     bool requires_restart = true;
+    bool requires_restart_named = false;  // mod.json says it; else infer_requires_restart may decide
     // Layered Lua files (maps/<map>/events.lua, chara/<Name>/behavior.lua...) the mod's copy replaces whole
     // instead of extending; gamedata paths with '/'. Two active mods replacing one path: the later is an error.
     std::vector<std::string> replace;

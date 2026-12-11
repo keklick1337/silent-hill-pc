@@ -49,6 +49,11 @@ std::string manifest(std::string_view id) {
     return std::string(R"({"id": ")") + std::string(id) + R"(", "version": "1.0.0"})";
 }
 
+// A mod that says it needs a restart (a mod of data alone would switch at once).
+std::string restart_manifest(std::string_view id) {
+    return std::string(R"({"id": ")") + std::string(id) + R"(", "version": "1.0.0", "requires_restart": true})";
+}
+
 struct Lines : sh::console::Output {
     std::vector<std::string> lines;
     void print(sh::console::Level, std::string_view line) override { lines.emplace_back(line); }
@@ -61,9 +66,9 @@ struct Lines : sh::console::Output {
 
 SH_TEST(mods_reindex_sees_new_and_removed_files) {
     Dir d("reindex");
-    d.write("mods/a/mod.json", manifest("a"));
+    d.write("mods/a/mod.json", restart_manifest("a"));
     d.write("mods/a/convert/textures/OLD.png", "1");
-    d.write("mods/b/mod.json", manifest("b"));
+    d.write("mods/b/mod.json", restart_manifest("b"));
     Registry reg;
     reg.configure(d.config());
     SH_CHECK(reg.move("b", -1));  // a pending edit that reindex must keep
@@ -100,10 +105,10 @@ SH_TEST(mods_hot_reload_runs_reloaders) {
 
 SH_TEST(mods_console_command) {
     Dir d("console");
-    d.write("mods/a/mod.json", manifest("a"));
+    d.write("mods/a/mod.json", restart_manifest("a"));
     d.write("mods/a/convert/textures/CHARA/HERO.png", "a");
     d.write("mods/a/convert/textures/NEW.png", "a");
-    d.write("mods/b/mod.json", manifest("b"));
+    d.write("mods/b/mod.json", restart_manifest("b"));
     d.write("mods/b/convert/textures/CHARA/HERO.png", "b");
     d.write("gamedata/convert/textures/CHARA/HERO.png", "base");
     Registry reg;
@@ -160,4 +165,37 @@ SH_TEST(mods_edit_gate_and_restart_handler) {
     });
     SH_CHECK(request_restart() && restarts == 1);
     set_restart_handler(nullptr);
+}
+
+// A mod of data only (a model library, a multiplayer character) switches without a restart unless it says
+// otherwise; scripts, a file read only at start or a disc file's replacement keep the restart.
+SH_TEST(mods_data_only_mod_needs_no_restart) {
+    Dir d("infer_restart");
+    d.write("mods/models/mod.json", manifest("models"));
+    d.write("mods/models/convert/models/models/HERO.glb", "1");
+    d.write("mods/models/README.md", "notes");
+    d.write("mods/chara/mod.json", manifest("chara"));
+    d.write("mods/chara/chara/CJ/character.json", "{}");
+    d.write("mods/chara/config/coop.json", "{}");
+    d.write("mods/chara/text/en/chara.json", "{}");
+    d.write("mods/said/mod.json", R"({"id": "said", "version": "1.0.0", "requires_restart": true})");
+    d.write("mods/said/convert/models/X.glb", "1");
+    d.write("mods/scripted/mod.json", R"({"id": "scripted", "version": "1.0.0", "scripts": true})");
+    d.write("mods/scripted/text/en/s.json", "{}");
+    d.write("mods/disc/mod.json", manifest("disc"));
+    d.write("mods/disc/ANIM/HB_BASE.ANM", "1");
+    d.write("mods/shader/mod.json", manifest("shader"));
+    d.write("mods/shader/shaders/scene.frag", "1");
+    Registry reg;
+    reg.configure(d.config());
+    const auto needs = [&](std::string_view id) {
+        const ResolvedMod* m = reg.plan().find(id);
+        return m == nullptr || m->candidate.manifest.requires_restart;
+    };
+    SH_CHECK(!needs("models"));
+    SH_CHECK(!needs("chara"));
+    SH_CHECK(needs("said"));
+    SH_CHECK(needs("scripted"));
+    SH_CHECK(needs("disc"));
+    SH_CHECK(needs("shader"));
 }

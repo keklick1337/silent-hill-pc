@@ -234,6 +234,18 @@ void write_last_folders(const fs::path& file, const std::vector<std::string>& fo
 
 }  // namespace
 
+void mark_session_used(const SessionMods& session) {
+    if (game_dir().empty()) return;
+    const fs::path dir = multiplayer_dir();
+    std::vector<std::string> in_use;
+    std::error_code ec;
+    for (const SessionMod& m : session.mods) {
+        in_use.push_back(m.folder);
+        fs::last_write_time(dir / m.folder, fs::file_time_type::clock::now(), ec);
+    }
+    write_last_folders(dir / kLastFile, in_use);
+}
+
 void tidy_multiplayer_dir(const std::optional<SessionMods>& running, std::vector<std::string>& log) {
     // Without the game's folder multiplayer/ would be taken relative to wherever the process runs.
     if (game_dir().empty()) return;

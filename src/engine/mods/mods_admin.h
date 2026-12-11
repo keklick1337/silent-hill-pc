@@ -25,6 +25,16 @@ void clear_reloaders();
 // The set of mods and their order do not change; that needs a restart. Returns the lines to show.
 std::vector<std::string> hot_reload(Registry& registry);
 
+// Registry::apply_live, then what a hot reload reads again (text at once; the parsed data, characters and
+// config/ included, between two frames), so the switched mods take effect without a restart. False when nothing
+// was pending live; `lines` gets what the reloaders did.
+bool apply_live_and_reload(Registry& registry, std::vector<std::string>* lines = nullptr);
+
+// Gives the running registry another configuration (a multiplayer session's mods of the host, and back to the
+// player's own) and reads again what changed, as apply_live_and_reload does. Only for sets of mods that need no
+// restart (Manifest::requires_restart false): the rest of the game was started with the old set.
+bool reconfigure_live(Registry& registry, RegistryConfig config, std::vector<std::string>* lines = nullptr);
+
 // "enable", "disable", "up", "down": changes the pending choice and saves load_order.json; a change of mods
 // with "requires_restart": false applies at once (Registry::apply_live). Returns the line to show, or why it failed.
 Result<std::string> edit_and_save(Registry& registry, std::string_view id, std::string_view op);

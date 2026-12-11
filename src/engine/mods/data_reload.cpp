@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <filesystem>
+#include <iterator>
 #include <string_view>
 #include <utility>
 
@@ -64,6 +66,29 @@ int change_kind(std::string_view path) {
         return 0;
     }
     return 1;
+}
+
+void infer_requires_restart(Manifest& m, const std::filesystem::path& root) {
+    if (m.requires_restart_named || !m.requires_restart || m.scripts || m.gameplay || !m.replace.empty() ||
+        m.legacy) {
+        return;
+    }
+    static constexpr std::string_view kDataDirs[] = {"text", "convert", "chara", "config", "items", "weapons",
+                                                     "sounds"};
+    std::error_code ec;
+    for (auto it = std::filesystem::recursive_directory_iterator(root, ec);
+         !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+        if (!it->is_regular_file(ec)) continue;
+        const std::string rel = lower(it->path().lexically_relative(root).generic_string());
+        const std::size_t slash = rel.find('/');
+        if (slash == std::string::npos) continue;  // mod.json, notes and pictures beside it
+        const std::string_view top = std::string_view(rel).substr(0, slash);
+        if (std::find(std::begin(kDataDirs), std::end(kDataDirs), top) == std::end(kDataDirs) ||
+            change_kind(rel) == 2) {
+            return;
+        }
+    }
+    if (!ec) m.requires_restart = false;
 }
 
 ReloadChanges classify_changes(const Registry::FileStamps& before, const Registry::FileStamps& after) {

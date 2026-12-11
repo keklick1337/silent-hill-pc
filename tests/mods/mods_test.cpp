@@ -701,9 +701,10 @@ SH_TEST(mods_registry_lua_needs_scripts_flag) {
 
 SH_TEST(mods_registry_edits_and_save) {
     Scratch dir("edits");
-    dir.write("mods/a/mod.json", json_manifest("a"));
-    dir.write("mods/b/mod.json", json_manifest("b"));
-    dir.write("mods/c/mod.json", json_manifest("c", R"("dependencies": ["a"])"));
+    // Mods that say they need a restart: a mod of data alone would switch at once.
+    dir.write("mods/a/mod.json", json_manifest("a", R"("requires_restart": true)"));
+    dir.write("mods/b/mod.json", json_manifest("b", R"("requires_restart": true)"));
+    dir.write("mods/c/mod.json", json_manifest("c", R"("dependencies": ["a"], "requires_restart": true)"));
 
     Registry reg;
     RegistryConfig config;
@@ -782,10 +783,10 @@ SH_TEST(mods_manifest_requires_restart) {
 
 SH_TEST(mods_registry_new_mods_off_live_apply_and_dependencies) {
     Scratch dir("live");
-    dir.write("mods/lib/mod.json", json_manifest("lib"));
+    dir.write("mods/lib/mod.json", json_manifest("lib", R"("requires_restart": true)"));
     dir.write("mods/skin/mod.json", json_manifest("skin", R"("requires_restart": false)"));
     dir.write("mods/skin/convert/textures/CHARA/HERO.png", "skin");
-    dir.write("mods/user/mod.json", json_manifest("user", R"("dependencies": {"lib": "*"})"));
+    dir.write("mods/user/mod.json", json_manifest("user", R"("dependencies": {"lib": "*"}, "requires_restart": true)"));
     fs::remove(dir.path() / "mods" / "load_order.json");  // a clean install: nothing chosen yet
 
     Registry reg;
