@@ -79,9 +79,11 @@ SH_TEST(view_frames_accept_addresses_of_48_bit_and_tagged_user_space) {
             FrameRecords::canonical(reinterpret_cast<const void*>(static_cast<std::uintptr_t>(0xc2dc727a7000ULL))));
         SH_CHECK(
             FrameRecords::canonical(reinterpret_cast<const void*>(static_cast<std::uintptr_t>(0x7fff12345678ULL))));
+#if !defined(__aarch64__)
+        // Kernel space; on AArch64 the top byte is a tag and is not looked at.
         SH_CHECK(!FrameRecords::canonical(
             reinterpret_cast<const void*>(static_cast<std::uintptr_t>(0xffff800012345678ULL))));
-#if defined(__aarch64__)
+#else
         // Android's heap tags the top byte.
         SH_CHECK(
             FrameRecords::canonical(reinterpret_cast<const void*>(static_cast<std::uintptr_t>(0xb400007123456780ULL))));
