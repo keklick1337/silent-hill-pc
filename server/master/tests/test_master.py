@@ -36,11 +36,10 @@ def register(client, turn="turn:9.9.9.9:3478", region="eu-west"):
     return r.json()
 
 
-def test_health_and_openapi(client):
+def test_health_and_no_generated_api_pages(client):
     assert client.get("/api/v1/health").json()["ok"] is True
-    spec = client.get("/openapi.json").json()
-    for path in ("/api/v1/lobbies", "/api/v1/relays/register", "/api/v1/relays/heartbeat", "/api/v1/admin/relays"):
-        assert path in spec["paths"]
+    for path in ("/openapi.json", "/docs", "/redoc"):
+        assert client.get(path).status_code == 404
 
 
 def test_private_lobby_find_join_signal(client):

@@ -118,7 +118,8 @@ Without Docker the same commands run as `python -m shmaster ...` in the master's
 | --- | --- |
 | `GET /api/v1/health` | `{"ok": true, "version", "protocol", "lobbies", "relays"}` |
 | `GET /api/v1/whoami` | `{"ip"}`: the address the master takes you for |
+| `GET /` | the front page for people: the public rooms and their state, the relays, and a chart of the different players a day (UTC) who hosted or joined a room, with links to the port's repository and its latest release. A player is counted by a keyed hash of his address; the address itself is not stored. The generated API pages (`/docs`, `/openapi.json`) are not served |
 | `GET /api/v1/lobbies?version=&q=` | the public rooms and the relays (the room browser's data, [protocol.md](protocol.md) section 5) |
 | `GET /api/v1/relays` | the online relays with their STUN endpoints |
 
-OpenAPI at `/docs`. Tests: `python3 -m pytest server` with `server/master/requirements-test.txt` installed in a virtual environment (CI: `.github/workflows/servers.yml`, which also builds the images and checks the compose files, publishing nothing).
+Tests: `python3 -m pytest server` with `server/master/requirements-test.txt` installed in a virtual environment (CI: `.github/workflows/servers.yml`, which also builds the images and checks the compose files, publishing nothing).

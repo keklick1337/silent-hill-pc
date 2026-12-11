@@ -3,4 +3,4 @@
 It never carries game traffic. See server/README.md and docs/coop/.
 """
 
-__version__ = "1.3.0"
+__version__ = "1.4.0"

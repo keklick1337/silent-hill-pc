@@ -11,10 +11,12 @@ import time
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 from . import __version__, admin_cli
 from .lobbies import Lobbies, Peer, RoomError, clean_text
+from .page import FRONT_PAGE
 from .ratelimit import Lockout, RateLimiter, address_key
 from .settings import DEFAULT_PORT, Settings
 from .store import Store, check_stun, check_turn_url, stun_of, turn_credentials
@@ -87,6 +89,8 @@ def create_app(settings: Settings | None = None, clock=time.time) -> FastAPI:
     app = FastAPI(
         title="Silent Hill PC master server",
         version=__version__,
+        # The generated API pages are not served: the protocol is described in docs/coop/.
+        docs_url=None, redoc_url=None, openapi_url=None,
         description="Rooms, the room browser, invitation codes, WebRTC signaling and the relay registry of the game's "
         "multiplayer. Game traffic never passes through it. The WebSocket protocol is in docs/coop/protocol.md.",
     )
@@ -156,7 +160,29 @@ def create_app(settings: Settings | None = None, clock=time.time) -> FastAPI:
             entry["online"] = entry["online"] or r.online(now, cfg.relay_offline_s)
         return list(seen.values())
 
+    def in_rooms() -> int:
+        return sum(1 + len(lobby.members) for lobby in lobbies.by_id.values())
+
     # ---- HTTP ----------------------------------------------------------------------------------------------------
+
+    @app.get("/", include_in_schema=False, response_class=HTMLResponse, dependencies=[Depends(http_guard)])
+    def front_page() -> str:
+        """The page for people: the public rooms and their state, the relays, and the players a day (UTC) who hosted
+        or joined a room; a player is counted by a keyed hash of his address. Its numbers are written into the page:
+        there is no endpoint for them."""
+        now = clock()
+        data = store.stats()
+        data["today"] = Store.day_of(now)
+        data["now"] = {"rooms": len(lobbies.by_id), "players": in_rooms()}
+        data["rooms"] = [
+            {k: room[k] for k in ("name", "players", "max_players", "state", "locked", "map", "difficulty", "version",
+                                  "relay_name")} | {"mods": len(room["mods"])}
+            for room in lobbies.listed("", "", relay_names(), limit=100)
+        ]
+        data["relays"] = [{"name": r.name, "online": r.online(now, cfg.relay_offline_s)}
+                          for r in store.all() if r.state == "approved"]
+        # "<" is escaped so a room's name cannot close the script element the numbers stand in.
+        return FRONT_PAGE.replace("__DATA__", json.dumps(data, ensure_ascii=False).replace("<", "\\u003c"))
 
     @app.get("/api/v1/health", tags=["status"])
     def health() -> dict:
@@ -337,6 +363,7 @@ def create_app(settings: Settings | None = None, clock=time.time) -> FastAPI:
             except RoomError as e:
                 await error(ws, e.code, e.detail)
                 return
+            store.count_player(peer.key or peer.ip, clock(), in_rooms(), new_room=True)
             await ws.send_text(dump({"op": "created", "lobby": lobby.id, "ice": ice(peer), "regions": regions(),
                                      "relays": relay_list(), "room": lobby.item(relay_names())}))
         elif op == "update":
@@ -395,6 +422,7 @@ def create_app(settings: Settings | None = None, clock=time.time) -> FastAPI:
                         await old_ws.close(code=1000)
                     except Exception:  # already closing
                         pass
+            store.count_player(peer.key or peer.ip, clock(), in_rooms())
             answer = {"op": "joined", "lobby": lobby.id, "ice": ice(peer), "regions": regions(),
                       "relays": relay_list(), "peers": [p for p in lobby.members if p != peer.id],
                       "room": lobby.item(relay_names()), "seat": lobby.seats[peer.id]}

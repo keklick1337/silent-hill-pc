@@ -148,7 +148,15 @@ class Store:
             if column not in columns:
                 self._db.execute(f"ALTER TABLE relays ADD COLUMN {column} TEXT DEFAULT ''")
         self._db.execute("CREATE TABLE IF NOT EXISTS blocked_ips (ip TEXT PRIMARY KEY, why TEXT, since REAL)")
+        # The front page's statistics. A player is a keyed hash of his address, never the address: the key stays in
+        # this database, so the table tells nobody who played.
+        self._db.execute("CREATE TABLE IF NOT EXISTS stats_players (day TEXT, who TEXT, PRIMARY KEY (day, who))")
+        self._db.execute("CREATE TABLE IF NOT EXISTS stats_days (day TEXT PRIMARY KEY, peak INTEGER DEFAULT 0,"
+                         " rooms INTEGER DEFAULT 0)")
+        self._db.execute("CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT)")
+        self._db.execute("INSERT OR IGNORE INTO meta VALUES ('stats_key', ?)", (secrets.token_hex(32),))
         self._db.commit()
+        self._stats_key = self._db.execute("SELECT value FROM meta WHERE name = 'stats_key'").fetchone()[0].encode()
 
     def close(self) -> None:
         self._db.close()
@@ -267,3 +275,29 @@ class Store:
         with self._lock:
             rows = self._db.execute("SELECT ip, why, since FROM blocked_ips ORDER BY since").fetchall()
         return [{"ip": r[0], "why": r[1], "since": int(r[2])} for r in rows]
+
+    @staticmethod
+    def day_of(now: float) -> str:
+        return time.strftime("%Y-%m-%d", time.gmtime(now))
+
+    def count_player(self, address: str, now: float, in_rooms: int, new_room: bool = False) -> None:
+        """A player hosted or joined a room: he counts once for the day (UTC), and the day keeps its largest number
+        of players in rooms at one time and its number of rooms."""
+        day = self.day_of(now)
+        who = hmac.new(self._stats_key, address.encode(), hashlib.sha256).hexdigest()[:20]
+        with self._lock:
+            self._db.execute("INSERT OR IGNORE INTO stats_players VALUES (?, ?)", (day, who))
+            self._db.execute("INSERT OR IGNORE INTO stats_days (day) VALUES (?)", (day,))
+            self._db.execute("UPDATE stats_days SET peak = MAX(peak, ?), rooms = rooms + ? WHERE day = ?",
+                             (in_rooms, 1 if new_room else 0, day))
+            self._db.commit()
+
+    def stats(self) -> dict:
+        """Players a day since the first one, and everyone who ever played."""
+        with self._lock:
+            days = self._db.execute(
+                "SELECT d.day, (SELECT COUNT(*) FROM stats_players p WHERE p.day = d.day), d.peak, d.rooms"
+                " FROM stats_days d ORDER BY d.day").fetchall()
+            total = self._db.execute("SELECT COUNT(DISTINCT who) FROM stats_players").fetchone()[0]
+        return {"total_players": total,
+                "days": [{"day": d, "players": n, "peak": peak, "rooms": rooms} for d, n, peak, rooms in days]}
