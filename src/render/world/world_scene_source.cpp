@@ -79,6 +79,10 @@ std::optional<std::string> resident_cell_stem(int slot) { return sh::world::stre
 
 std::string global_library_stem() { return sh::world::stream::library_stem(); }
 
+void cells_near_player(int radius, std::vector<std::string>& stems) {
+    sh::world::stream::cells_near_player(radius, stems);
+}
+
 void draw_cell_glows(int slot, int shift)
 {
     const sh::world::CellCollision* cell = sh::world::world().placed(static_cast<std::size_t>(slot));

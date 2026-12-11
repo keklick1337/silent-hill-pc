@@ -1,6 +1,7 @@
 #include "render/world/world_scene.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -27,6 +28,8 @@ namespace {
 
 // The world's ordering table has 2^11 slots; the map cells go into the farthest one.
 constexpr std::uint32_t kWorldSlots = 2048;
+// Cells around the player's whose textures are decoded ahead (scene::prefetch_cell_textures).
+constexpr int kTextureLookahead = 2;
 
 std::optional<std::vector<std::uint8_t>> read_gamedata_file(const std::string& relative) {
     char path[1024];
@@ -165,6 +168,29 @@ bool draw_model(const std::string& file, const std::string& name, const Pose& po
 
 }  // namespace
 
+void prefetch_map_files(std::string_view cell_area, std::string_view library_stem) {
+    ensure_reader();
+    std::vector<scene::AreaPrefetch> files;
+    auto add = [&files](std::string_view area, bool models) {
+        if (area.empty()) return;
+        scene::AreaPrefetch f;
+        f.area.resize(area.size());
+        std::transform(area.begin(), area.end(), f.area.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+        f.path = "maps/areas/" + f.area + ".glb";
+        f.models = models;
+        // The reader's lookup on this thread; a file that is not there is left to the reader's own report.
+        char path[1024];
+        if (!ShVfs_FindDataFile(f.path.c_str(), path, sizeof(path))) return;
+        f.full_path = path;
+        files.push_back(std::move(f));
+    };
+    add(cell_area, false);
+    // "THR_GLB" -> THR.glb, as area_file() names it.
+    add(library_stem.size() > 4 ? library_stem.substr(0, library_stem.size() - 4) : library_stem, true);
+    scene::prefetch_area_files(files);
+}
+
 bool draw_world(int shift) {
     ensure_reader();
     if (!source::global_library_ready()) return true;
@@ -188,6 +214,11 @@ bool draw_world(int shift) {
         ShScene_AddCell(c.stem.c_str(), c.cell_x, c.cell_z);
         source::draw_cell_glows(c.slot, shift);
     }
+    // The pictures of the cells a step or two away decode before the walk brings them into the drawn window.
+    static std::vector<std::string> near;
+    near.clear();
+    source::cells_near_player(kTextureLookahead, near);
+    scene::prefetch_cell_textures(near);
     frame::submit_keyed(frame::Kind::Scene, 0, {frame::Layer::World, kWorldSlots - 1});
     // The water surface goes where the console's far-model drawer sorts it (scene::kWaterItem), and lies at that
     // slot's depth: a surface nearer than it covers the water, as the later ordering-table entries did.

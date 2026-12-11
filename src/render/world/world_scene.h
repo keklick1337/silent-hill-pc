@@ -21,6 +21,11 @@ struct Pose {
 // their glow sprites. `shift` is the OT sort shift of the world drawers. False when the scene renderer is off.
 bool draw_world(int shift);
 
+// The map being entered uses the cells of area `cell_area` ("THR") and the global model library `library_stem`
+// ("THR_GLB"; empty: none): their area files are read and parsed on workers while the map loads (scene.h
+// prefetch_area_files), so the first frame that draws them does not.
+void prefetch_map_files(std::string_view cell_area, std::string_view library_stem);
+
 // A world object whose model the game found in its model library `library` (1 the item library BG_ITEM, 2 the map's
 // global library, 3 + n the cell in resident slot n), drawn from the same model of the area file. False when not drawn.
 bool draw_object(int library, std::string_view name, const Pose& pose, int shift);

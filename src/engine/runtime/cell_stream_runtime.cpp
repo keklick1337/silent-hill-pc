@@ -4,6 +4,7 @@
 #include "engine/runtime/cell_stream_runtime.h"
 
 #include "engine/app/loader/game_files.h"
+#include "engine/app/map_info_tables.h"
 #include "engine/config/pc_config.h"
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/game_state_ui.h"
@@ -11,6 +12,7 @@
 #include "engine/loader/queue/disc_files.h"
 #include "engine/log/sh_log.h"
 #include "engine/maps/map_runtime.h"
+#include "engine/vfs/vfs_c.h"
 #include "engine/world/cell_stream.h"
 #include "engine/world/game/character_world.h"
 #include "engine/world/world.h"
@@ -138,12 +140,45 @@ GameHost& host() {
     return h;
 }
 
+// The area file of a map's cells (`area`) and of its global library are read and parsed on workers while the map
+// loads, its collision and material lists first (needed first): a town's takes seconds on a phone, which the first
+// frames that collide with it and draw it would otherwise stand still for.
+void prefetch_area_files(const std::string& area, const std::string& library_stem) {
+    char path[1024];
+    if (!area.empty() && ShVfs_FindDataFile(("maps/areas/" + area + ".glb").c_str(), path, sizeof(path))) {
+        sh::world::world().prefetch_area(area, path);
+    }
+    sh::world_scene::prefetch_map_files(area, library_stem);
+}
+
 }  // namespace
 
 void map_init() { cell_stream().init(host()); }
 void clear_parked_cells() { cell_stream().clear_parked_cells(); }
 void set_map_files(const char* tag, std::int32_t library_file, int slot_count, bool exterior) {
     cell_stream().set_map_files(host(), tag, library_file, slot_count, exterior, 0, 0);
+    const std::int32_t library = cell_stream().library().file;
+    prefetch_area_files(tag != nullptr ? std::string(tag, strnlen(tag, 4)) : std::string(),
+                        library != kNoFile ? file_stem(library) : std::string());
+}
+
+void cells_near_player(int radius, std::vector<std::string>& stems) {
+    const CellCoord centre = host().player_cell();
+    for (std::int32_t dz = -radius; dz <= radius; ++dz) {
+        for (std::int32_t dx = -radius; dx <= radius; ++dx) {
+            const std::int32_t file = map_cells().file_at({centre.x + dx, centre.z + dz});
+            if (file != CellGrid::kNone) {
+                stems.push_back(file_stem(file));
+            }
+        }
+    }
+}
+
+void prefetch_map_type(int map_type) {
+    if (const sh::app::MapTypeRecord* info = sh::app::map_type_record(map_type)) {
+        prefetch_area_files(std::string(info->tag, strnlen(info->tag, sizeof(info->tag))),
+                            info->scenery_file >= 0 ? file_stem(info->scenery_file) : std::string());
+    }
 }
 void place_file_at(std::int32_t file, std::int32_t cell_x, std::int32_t cell_z) {
     cell_stream().place_file_at(host(), file, {cell_x, cell_z});

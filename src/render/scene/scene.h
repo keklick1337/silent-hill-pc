@@ -345,6 +345,18 @@ std::shared_ptr<const LibraryModel> find_model(std::string_view file, std::strin
 // The name ("HP0202/TRUNK_HI") of the model called `model` in `file` whichever root has it, the first in name order;
 // empty when the file has none.
 std::string find_model_name(std::string_view file, std::string_view model);
+// An area file of the map being entered, read and parsed on a worker while the map loads, so that its first frame
+// does not: `path` as find_cell and find_model name it ("maps/areas/THR.glb"), `area` the area of its cells ("THR"),
+// `full_path` where the file is (the reader's choice, mods first), `models` its library models rather than its cells.
+struct AreaPrefetch {
+    std::string path;
+    std::string area;
+    std::string full_path;
+    bool models = false;
+};
+// Starts the reads of `files` that are not loaded or under way; early reads of other files that nothing took are
+// dropped. find_cell and find_model take a read when they first need its file (waiting for it if it is not done).
+void prefetch_area_files(std::span<const AreaPrefetch> files);
 // A map texture by gamedata path ("convert/textures/BG/X.p09.png") with its TIM palette for the STP bit; decoded on
 // first use. Null when it cannot be read (logged once).
 std::shared_ptr<const SceneTexture> find_texture(const std::string& path, int palette);
@@ -352,6 +364,10 @@ std::shared_ptr<const SceneTexture> find_texture(const std::string& path, int pa
 // frame would otherwise decode its upscaled pictures one after another, seconds of a frozen frame. find_texture then
 // finds them.
 void prefetch_textures(std::span<const std::pair<std::string, int>> wanted);
+// Every frame, the cells around the player (stems, any case): the textures of those cells whose area is read and
+// that are not loaded yet are read a few per frame and decoded on workers, so a cell that comes into the drawn window
+// finds them ready (prefetch_textures and find_texture take a decode under way, waiting for it if it is not done).
+void prefetch_cell_textures(std::span<const std::string> stems);
 // Texture of posed meshes, registered with the first mesh that used the key.
 void add_prelit_texture(std::uint64_t key, int width, int height, const std::uint8_t* rgba);
 std::shared_ptr<const SceneTexture> prelit_texture(std::uint64_t key);

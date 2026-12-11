@@ -5,9 +5,13 @@
 #include "render/scene/scene.h"
 #include "render/scene/scene_c.h"
 
+#include "formats/common/background_read.h"
+
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <chrono>
+#include <deque>
 #include <map>
 #include <set>
 #include <thread>
@@ -57,7 +61,33 @@ struct Store {
     std::vector<CellRef> placed_cells;
     std::vector<ObjectRef> placed_objects;
     RefreshedTextures refreshed;
+    // Area files read and parsed ahead of their first use (prefetch_area_files), by gamedata path.
+    std::map<std::string, std::shared_ptr<BackgroundTask<Result<std::vector<CellMesh>>>>, std::less<>> early_cells;
+    std::map<std::string, std::shared_ptr<BackgroundTask<Result<std::vector<LibraryModel>>>>, std::less<>> early_models;
+    // Textures of the cells around the player decoded ahead of their first use (prefetch_cell_textures): the
+    // decodes under way or done, the textures still to read, and the cells they were asked for.
+    std::map<std::pair<std::string, int>, std::shared_ptr<BackgroundTask<Result<SceneTexture>>>> early_textures;
+    std::deque<std::pair<std::string, int>> early_texture_queue;
+    std::vector<std::string> early_texture_cells;
 };
+
+// The early read of `path` in `early`, taken out of it: true with the parse in `parsed` (left empty when the file
+// could not be read), false when there is none.
+template <typename Map, typename T>
+bool take_early(Map& early, std::string_view path, std::optional<T>& parsed) {
+    auto it = early.find(path);
+    if (it == early.end()) return false;
+    auto read = std::move(it->second);
+    early.erase(it);
+    parsed = read->take();
+    return true;
+}
+
+void drop_early_textures(Store& s) {
+    s.early_textures.clear();
+    s.early_texture_queue.clear();
+    s.early_texture_cells.clear();
+}
 
 Store& store() {
     static Store* s = new Store;  // never destroyed: renderers may outlive static destructors at exit
@@ -79,13 +109,15 @@ void load_area(const std::string& area) {
     Store& s = store();
     if (!s.areas_tried.insert(area).second) return;
     const std::string path = "maps/areas/" + area + ".glb";
-    std::optional<std::vector<std::uint8_t>> bytes;
-    if (s.reader) bytes = s.reader(path);
-    if (!bytes) {
+    std::optional<Result<std::vector<CellMesh>>> parsed;
+    if (!take_early(s.early_cells, path, parsed) && s.reader) {
+        if (std::optional<std::vector<std::uint8_t>> bytes = s.reader(path)) parsed = read_area_cells(*bytes, path);
+    }
+    if (!parsed) {
         log(1, "[SCENE] " + path + ": not found; its cells stay undrawn");
         return;
     }
-    auto cells = read_area_cells(*bytes, path);
+    Result<std::vector<CellMesh>>& cells = *parsed;
     if (!cells) {
         log(1, "[SCENE] " + cells.error());
         return;
@@ -167,11 +199,13 @@ std::shared_ptr<const LibraryModel> find_model(std::string_view file, std::strin
     auto fit = s.models.find(file);
     if (fit == s.models.end()) {
         fit = s.models.emplace(std::string(file), ModelFile{}).first;
-        std::optional<std::vector<std::uint8_t>> bytes;
-        if (s.reader) bytes = s.reader(file);
-        if (!bytes) {
+        std::optional<Result<std::vector<LibraryModel>>> parsed;
+        if (!take_early(s.early_models, file, parsed) && s.reader) {
+            if (std::optional<std::vector<std::uint8_t>> bytes = s.reader(file)) parsed = read_glb_models(*bytes, file);
+        }
+        if (!parsed) {
             log(1, "[SCENE] " + std::string(file) + ": not found; its models stay undrawn");
-        } else if (auto models = read_glb_models(*bytes, file); !models) {
+        } else if (Result<std::vector<LibraryModel>>& models = *parsed; !models) {
             log(1, "[SCENE] " + models.error());
         } else {
             const bool from_mod = s.mod_file_query && s.mod_file_query(file);
@@ -201,6 +235,102 @@ std::string find_model_name(std::string_view file, std::string_view model) {
     return {};
 }
 
+void prefetch_area_files(std::span<const AreaPrefetch> files) {
+    Store& s = store();
+    // An early read nothing took (the map before this one) goes: its parse would only hold memory.
+    auto wanted = [&](const std::string& path, bool models) {
+        return std::any_of(files.begin(), files.end(),
+                           [&](const AreaPrefetch& f) { return f.path == path && f.models == models; });
+    };
+    std::erase_if(s.early_cells, [&](const auto& e) { return !wanted(e.first, false); });
+    std::erase_if(s.early_models, [&](const auto& e) { return !wanted(e.first, true); });
+    for (const AreaPrefetch& f : files) {
+        if (f.models) {
+            auto it = s.early_models.find(f.path);
+            if (s.models.count(f.path) || (it != s.early_models.end() && it->second->key() == f.full_path)) continue;
+            const std::string path = f.path;
+            s.early_models[f.path] = BackgroundTask<Result<std::vector<LibraryModel>>>::read(
+                f.full_path, [path](std::span<const std::uint8_t> bytes) { return read_glb_models(bytes, path); });
+        } else {
+            auto it = s.early_cells.find(f.path);
+            if (s.areas_tried.count(f.area) || (it != s.early_cells.end() && it->second->key() == f.full_path))
+                continue;
+            const std::string path = f.path;
+            s.early_cells[f.path] = BackgroundTask<Result<std::vector<CellMesh>>>::read(
+                f.full_path, [path](std::span<const std::uint8_t> bytes) { return read_area_cells(bytes, path); });
+        }
+    }
+}
+
+namespace {
+
+// The texture `key` decoded ahead (prefetch_cell_textures) enters the store as the decode of its first use would
+// have; false when there is no early decode of it.
+bool take_early_texture(Store& s, const std::pair<std::string, int>& key) {
+    auto it = s.early_textures.find(key);
+    if (it == s.early_textures.end()) return false;
+    std::shared_ptr<BackgroundTask<Result<SceneTexture>>> task = std::move(it->second);
+    s.early_textures.erase(it);
+    std::optional<Result<SceneTexture>> decoded = task->take();
+    std::shared_ptr<const SceneTexture> tex;
+    if (decoded && *decoded)
+        tex = std::make_shared<const SceneTexture>(std::move(decoded->value()));
+    else
+        log(1, "[SCENE] " + key.first + ": " + (decoded ? decoded->error() : std::string("not decoded")));
+    s.textures.emplace(key, TextureEntry{tex, s.map});
+    return true;
+}
+
+// Reading the pictures stays on the game's thread (the reader keeps state of its own): this much of a frame.
+constexpr auto kEarlyReadBudget = std::chrono::microseconds(1000);
+
+}  // namespace
+
+void prefetch_cell_textures(std::span<const std::string> stems) {
+    Store& s = store();
+    if (!s.reader) return;
+    if (!std::equal(stems.begin(), stems.end(), s.early_texture_cells.begin(), s.early_texture_cells.end())) {
+        s.early_texture_cells.assign(stems.begin(), stems.end());
+        std::vector<std::pair<std::string, int>> wanted;
+        std::set<std::pair<std::string, int>> seen;
+        for (const std::string& stem : stems) {
+            // Only cells of an area already read: this never reads an area file itself.
+            auto it = s.cells.find(upper(stem));
+            if (it == s.cells.end() || !it->second) continue;
+            for (const CellMaterial& m : it->second->materials) {
+                const auto key = std::make_pair(m.texture, m.palette);
+                if (!m.texture.empty() && !s.textures.count(key) && seen.insert(key).second) wanted.push_back(key);
+            }
+        }
+        // Decodes for cells that went out of reach are dropped; their textures decode at their first use as before.
+        std::erase_if(s.early_textures, [&](const auto& e) { return !seen.count(e.first); });
+        s.early_texture_queue.assign(wanted.begin(), wanted.end());
+    }
+    const auto until = std::chrono::steady_clock::now() + kEarlyReadBudget;
+    while (!s.early_texture_queue.empty() && std::chrono::steady_clock::now() < until) {
+        const std::pair<std::string, int> key = std::move(s.early_texture_queue.front());
+        s.early_texture_queue.pop_front();
+        if (s.textures.count(key) || s.early_textures.count(key)) continue;
+        // The same reads, in the same order, as prefetch_textures makes for the texture.
+        std::optional<std::vector<std::uint8_t>> png = texture_bytes(key.first);
+        if (!png) continue;
+        const bool mipmapped = embedded(key.first) || (s.mipmap_query && s.mipmap_query(key.first));
+        std::optional<std::vector<std::uint8_t>> tim;
+        if (const std::string tim_path = tim_json_path(key.first); !tim_path.empty()) tim = s.reader(tim_path);
+        const int palette = key.second;
+        s.early_textures[key] = BackgroundTask<Result<SceneTexture>>::start(
+            [png = std::move(*png), tim = std::move(tim), palette, mipmapped]() -> std::optional<Result<SceneTexture>> {
+                Result<SceneTexture> decoded = decode_scene_texture(
+                    png, tim ? std::span<const std::uint8_t>(*tim) : std::span<const std::uint8_t>(), palette);
+                if (decoded) {
+                    decoded.value().mipmapped = mipmapped;
+                    if (mipmapped) decoded.value().levels = mip_levels(decoded.value());
+                }
+                return decoded;
+            });
+    }
+}
+
 void prefetch_textures(std::span<const std::pair<std::string, int>> wanted) {
     Store& s = store();
     if (!s.reader) return;
@@ -214,7 +344,7 @@ void prefetch_textures(std::span<const std::pair<std::string, int>> wanted) {
     std::vector<Job> jobs;
     std::set<std::pair<std::string, int>> seen;
     for (const auto& key : wanted) {
-        if (s.textures.count(key) || !seen.insert(key).second) continue;
+        if (s.textures.count(key) || !seen.insert(key).second || take_early_texture(s, key)) continue;
         Job j;
         j.key = key;
         // The reader and the mipmap query keep state of their own: they run here, only the decoding is spread.
@@ -263,6 +393,7 @@ std::shared_ptr<const SceneTexture> find_texture(const std::string& path, int pa
         it->second.used = s.map;
         return it->second.texture;
     }
+    if (take_early_texture(s, key)) return s.textures.find(key)->second.texture;
     std::shared_ptr<const SceneTexture> tex;
     std::optional<std::vector<std::uint8_t>> png;
     png = texture_bytes(path);
@@ -311,6 +442,8 @@ void refresh_textures(const std::function<bool(const std::string& path)>& match)
         s.refreshed.textures.push_back(it->first);
         it = s.textures.erase(it);
     }
+    // A decode ahead of a picture that changed is of the old picture.
+    std::erase_if(s.early_textures, [&](const auto& e) { return match(e.first.first); });
 }
 
 void refresh_prelit_texture(std::uint64_t key) {
@@ -349,6 +482,9 @@ void forget_assets() {
     s.placed_cells.clear();
     s.placed_objects.clear();
     s.refreshed = {};
+    s.early_cells.clear();
+    s.early_models.clear();
+    drop_early_textures(s);
     ++s.generation;
 }
 
@@ -377,6 +513,7 @@ std::vector<std::shared_ptr<const CellMesh>> loaded_cells() {
 
 void begin_map() {
     Store& s = store();
+    drop_early_textures(s);
     ++s.map;
     if (s.map <= kMapsKept) return;
     const std::uint32_t oldest_kept = s.map - kMapsKept;

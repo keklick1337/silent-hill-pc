@@ -14,6 +14,11 @@ namespace sh::world::stream {
 void map_init();
 void clear_parked_cells();
 void set_map_files(const char* tag, std::int32_t library_file, int slot_count, bool exterior);
+// A map of type `map_type` (map_info) was loaded: its area files start to be read and parsed on workers before its
+// world is entered (set_map_files asks again; a read under way is kept).
+void prefetch_map_type(int map_type);
+// The stems of the map's cell files within `radius` cells of the player's cell (the whole grid, loaded or not).
+void cells_near_player(int radius, std::vector<std::string>& stems);
 void place_file_at(std::int32_t file, std::int32_t cell_x, std::int32_t cell_z);
 void update(std::int32_t x0, std::int32_t z0, std::int32_t x1, std::int32_t z1);
 void reset();

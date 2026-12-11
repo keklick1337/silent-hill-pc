@@ -39,6 +39,8 @@ void drawable_cells(std::vector<Cell>& out);
 
 // Stem of the cell file in resident slot `slot` (empty: no such file); nullopt when the slot holds no cell.
 std::optional<std::string> resident_cell_stem(int slot);
+// Stems of the map's cell files within `radius` cells of the player's cell, drawn or not.
+void cells_near_player(int radius, std::vector<std::string>& stems);
 // Stem of the map's global model library file ("THR_GLB").
 std::string global_library_stem();
 

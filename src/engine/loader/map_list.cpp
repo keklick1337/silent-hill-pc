@@ -10,6 +10,7 @@
 #include "engine/game_state/game_state_map_overlay.h"
 #include "engine/log/sh_log.h"
 #include "engine/manifest/map_manifest.h"
+#include "engine/runtime/cell_stream_runtime.h"
 
 // The debug NPC spawner's slot marks (features/cheats).
 extern "C" void ShSpawn_ClearConsoleSpawns(void);
@@ -63,6 +64,7 @@ void load_map(int index) {
     }
     SH_LOG_INFO(MAP, "map %s (%s) loaded: number %d, type %d", map_name(index), map_description(index), index,
                 gs::map_overlay_map_type());
+    sh::world::stream::prefetch_map_type(gs::map_overlay_map_type());
     // The characters of the previous map are gone, and the spawner's marks of them with them.
     ShSpawn_ClearConsoleSpawns();
 }

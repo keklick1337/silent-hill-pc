@@ -81,6 +81,12 @@ public:
     // The whole picture across `rows` palette rows.
     virtual bool vram_whole(const std::string& path, const VramRect& pixels, int palette_x, int palette_y, int rows,
                             int bpp) = 0;
+    // A picture the game made while running stands in for this one (generated_pictures.h), across `rows` palette
+    // rows; it wins over a mod's. False without one.
+    virtual bool vram_generated(const VramRect& /*pixels*/, int /*palette_x*/, int /*palette_y*/, int /*rows*/,
+                                int /*bpp*/) {
+        return false;
+    }
     // No mod replaced the picture: the upscaled one (texture_upscale) over it, through palette row `palette_y` when
     // it has a palette; false without one.
     virtual bool vram_upscaled(const VramRect& /*pixels*/, int /*palette_x*/, int /*palette_y*/, int /*bpp*/) {

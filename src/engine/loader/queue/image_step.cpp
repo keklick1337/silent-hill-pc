@@ -135,7 +135,12 @@ bool ImageStep::vram(ImageStepHost& host, const ImageRequest& r, int resume, con
         }
     }
 
-    if (mod.has_value() && !mod->empty()) {
+    if (resume == 0 && bpp > 0 && !r.font16 && !r.font24) {
+        replaced = host.vram_generated(pixels, palette_x, palette_y,
+                                       clamp_rows(has_palette ? palette.h : 1, spec_.vram_rows), bpp);
+    }
+
+    if (!replaced && mod.has_value() && !mod->empty()) {
         if (bpp <= 0) {
             host.note("[LOOSE/HIRES/SKIP] " + *mod + ": disc TIM bit-depth unknown (mode=" + std::to_string(r.mode) +
                       "); cannot register override");
