@@ -12,11 +12,13 @@
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/game_state_ui.h"
 #include "engine/game_state/session.h"
+#include "engine/log/sh_log.h"
 #include "engine/gameflow/map_event_state.h"
 #include "engine/screens/screens_view.h"
 #include "engine/text/game_text.h"
 #include "engine/text/message_box.h"
 #include "engine/text/message_box_view.h"
+#include "engine/timing/vblank.h"
 #include "engine/timing/vblank.h"
 #include "input/mouse_pointer.h"
 #include "input/pc_actions.h"
@@ -83,6 +85,7 @@ public:
     bool voice_dialog() const override { return (game().system.process.music_status & kMusicVoiceDialog) != 0; }
     std::int32_t audio_streaming_state() const override { return t::voice_stream_state(); }
     bool voice_draining() const override { return sh::audio::voice_lines().sounding(); }
+    bool voice_delayed() const override { return sh::audio::voice_lines().delayed(); }
     bool voice_holding() const override { return sh::audio::message_voice().page_held(); }
     int page_followed() const override {
         const auto follow = sh::coop::link().scene_text_follow;
@@ -133,10 +136,16 @@ public:
         t::game_text().measure_message(idx);
         return 0;
     }
-    std::int32_t draw_page(std::int32_t idx, std::int32_t budget) override
+    std::int32_t draw_page(std::int32_t idx, std::int32_t budget) override { return draw_page_shown(idx, budget, -1); }
+    std::int32_t draw_page_shown(std::int32_t idx, std::int32_t budget, std::int32_t shown) override
     {
         keep_toasts_off_text();
-        return t::game_text().draw_message(const_cast<char*>(gs::map_messages()[idx]), budget);
+        if (shown != 0 && (idx != shown_idx_ || shown_none_)) {
+            SH_NOTE("[MSG] text of %d shows at vblank %d", static_cast<int>(idx), sh::timing::vblank_count());
+        }
+        shown_none_ = shown == 0;
+        shown_idx_ = idx;
+        return t::game_text().draw_message(const_cast<char*>(gs::map_messages()[idx]), budget, shown);
     }
     void draw_option_fixed(std::int32_t line, std::int32_t color_id) override
     {
@@ -156,6 +165,9 @@ public:
     std::int32_t flash_color_base() const override { return 4; }
 
 private:
+    // For the log: the page drawn last and whether its text was still held back.
+    std::int32_t shown_idx_ = -1;
+    bool shown_none_ = true;
     static bool own_cancel() { return (pad().clicked & game().game.settings.binds.cancel) != 0; }
     static bool own_skip_held() { return (pad().held & game().game.settings.binds.skip & ~PcActions_TapBits()) != 0; }
     // The toasts keep off the lines (begin_page_render's place, to the bottom and as far right as it is from the left).

@@ -195,14 +195,15 @@
     "cutscene_line_gap_ms": {
       "kind": "cycle",
       "setting": "cutscene_line_gap_ms",
-      "stored": [0, 150, 300, 600],
-      "thresholds": [0, 220, 450],
+      "stored": [0, 150, 300, 600, 800],
+      "thresholds": [0, 220, 450, 700],
       "label_table": "quick",
       "labels": [
         {"text": "Off", "table": "quick_menu"},
         "Short",
         "Normal",
-        "Long"
+        "Long",
+        "Very Long"
       ]
     },
     "crosshair_style": {

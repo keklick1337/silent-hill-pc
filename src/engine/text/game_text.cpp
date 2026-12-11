@@ -38,9 +38,11 @@ d2::Rgb rgb(std::uint32_t word) {
 
 class Draw2dSink final : public GlyphSink {
 public:
-    Draw2dSink(GameTextHost& host, std::int32_t layer) : host_(host), layer_(layer) {}
+    Draw2dSink(GameTextHost& host, std::int32_t layer, std::int32_t shown = -1)
+        : host_(host), layer_(layer), shown_(shown) {}
 
     void glyph(const GlyphDraw& g) override {
+        if (shown_ >= 0 && drawn_++ >= shown_) return;
         const GlyphCommands c = glyph_commands(g);
         // Sprites only come while hi-res is off, so they always take the run.
         const TextStream stream = g.sprite || !g.hi_res ? TextStream::Run : TextStream::Shared;
@@ -52,6 +54,8 @@ public:
 private:
     GameTextHost& host_;
     std::int32_t layer_;
+    std::int32_t shown_;
+    std::int32_t drawn_ = 0;
 };
 
 class DebugSink final : public DebugGlyphSink {
@@ -238,7 +242,7 @@ void GameText::measure_message(std::int32_t index) {
     host_.set_hi_res(r.hi_res);
 }
 
-std::int32_t GameText::draw_message(const char* message, std::int32_t length) {
+std::int32_t GameText::draw_message(const char* message, std::int32_t length, std::int32_t shown) {
     const bool hi_res = host_.hi_res();
     host_.begin_run(hi_res);
 
@@ -255,7 +259,7 @@ std::int32_t GameText::draw_message(const char* message, std::int32_t length) {
 
     host_.release_text_layer_exemption();
 
-    Draw2dSink sink(host_, kDefaultTextLayer);
+    Draw2dSink sink(host_, kDefaultTextLayer, shown);
     const MessageDrawResult r = layout_.draw(sink, host_.chars(), host_.font(), colors(), message_spec(), q);
 
     // The hi-res state at the end decides: a ~H mid-page switches it on and the run is then abandoned.

@@ -119,8 +119,9 @@ public:
     // --- Map messages ---
     // Measures the lines of map message `index` and parses its box markup.
     void measure_message(std::int32_t index);
-    // Draws the current page of `message`; returns the markup's result code.
-    std::int32_t draw_message(const char* message, std::int32_t length);
+    // Draws the current page of `message`; returns the markup's result code. Only the first `shown` glyphs reach
+    // the screen (all with -1); the markup is read up to `length` either way.
+    std::int32_t draw_message(const char* message, std::int32_t length, std::int32_t shown = -1);
     // Box placement, line start and colour a new message starts from.
     void reset_message_layout();
     void reset_pages() { layout_.reset_pages(); }

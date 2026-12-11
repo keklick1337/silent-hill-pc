@@ -98,6 +98,7 @@ std::int32_t MessageBox::draw(std::int32_t request_idx, MessageBoxHost& host) {
         state1_       = 0;
         host.set_msg_index(request_idx);
         display_length_ = 0;
+        shown_lag_      = 0;
         display_inc_    = 2; // advance 2 glyphs at a time
         host.default_string_info();
         (void)host.measure(current_idx_); // widths; the JP-only size variants are bridge-side
@@ -245,6 +246,7 @@ std::int32_t MessageBox::draw(std::int32_t request_idx, MessageBoxHost& host) {
             host.set_map_msg_timer(sel_.max_idx); // still no_value here
             (void)host.measure(current_idx_);
             display_length_ = 0;
+            shown_lag_      = 0;
             state0_         = 0;
 
             if (sel_.audio_load_block == spec_.audio_block_j2) {
@@ -268,6 +270,10 @@ std::int32_t MessageBox::draw(std::int32_t request_idx, MessageBoxHost& host) {
         }
     }
 
+    if (host.voice_dialog() && host.voice_delayed()) {
+        shown_lag_ = display_length_;
+    }
+
     state0_ = 0;
     state1_ = selection_update(current_idx_, host, &display_length_);
 
@@ -280,7 +286,11 @@ std::int32_t MessageBox::draw(std::int32_t request_idx, MessageBoxHost& host) {
 
 std::int32_t MessageBox::selection_update(std::int32_t msg_idx, MessageBoxHost& host,
                                           std::int32_t* display_length) {
-    std::int32_t code = host.draw_page(msg_idx, *display_length);
+    const std::int32_t shown = host.voice_dialog() && host.voice_delayed() ? 0
+                               : *display_length >= spec_.display_all_length
+                                   ? *display_length
+                                   : std::max(*display_length - shown_lag_, 0);
+    std::int32_t code = host.draw_page_shown(msg_idx, *display_length, shown);
 
     flash_timer_ = static_cast<std::int16_t>(flash_timer_ + host.delta_time_q12());
     if (flash_timer_ >= kFlashHalfPeriodQ12) {
@@ -380,6 +390,7 @@ std::int32_t MessageBox::finish_tail_(MessageBoxHost& host) {
     host.set_string_set_active(false);
     host.set_high_res_glyphs(false);
     display_length_ = 0;
+    shown_lag_ = 0;
 
     if (host.voice_dialog()) {
         voice_wait_latch_ = 1;

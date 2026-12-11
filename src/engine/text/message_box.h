@@ -91,6 +91,12 @@ public:
     virtual void default_string_info()  = 0;
     virtual std::int32_t measure(std::int32_t idx) = 0;
     virtual std::int32_t draw_page(std::int32_t idx, std::int32_t budget) = 0;
+    // The same, with only the first `shown` glyphs of the budget put on screen.
+    virtual std::int32_t draw_page_shown(std::int32_t idx, std::int32_t budget, std::int32_t /*shown*/) {
+        return draw_page(idx, budget);
+    }
+    // The page's voice line has started but its sound is still held back (the setting cutscene_line_gap_ms).
+    virtual bool voice_delayed() const { return false; }
     // Option lines: fixed = the shared first two messages, listed = the messages
     // that follow the prompt's own index. The host owns their positions.
     virtual void draw_option_fixed(std::int32_t line, std::int32_t color_id) = 0;
@@ -137,6 +143,9 @@ private:
     std::int32_t  state0_           = 0;  // stateMachineIdx0
     std::int32_t  state1_           = 0;  // stateMachineIdx1
     std::int32_t  display_length_   = 0;  // msgDisplayLength
+    // Glyphs of the rollout that went by while the page's voice was held back: they are not shown, so the text
+    // appears with its voice while the box counts its rollout, and so its timing, as before.
+    std::int32_t  shown_lag_        = 0;
     std::int32_t  display_inc_      = 2;  // msgDisplayInc (glyphs per step)
     std::int32_t  voice_wait_latch_ = 0;  // the page waits for its voice line
     std::uint32_t voice_wait_ms_    = 0;  // s_voiceWaitStartMs

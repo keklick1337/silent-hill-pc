@@ -776,6 +776,7 @@ void apply_live_setting(std::string_view key) {
     if (key == "vsync") sh::platform::set_vsync(sh::config::settings().vsync != 0);
     if (key == "menu_style") (void)sh::ui::title_art().reload();
     if (key == "cd_fast_load") g_fastBlockingLoads = sh::config::settings().cdFastLoad;
+    if (key == "cd_speed_ps1") sh::disc::drive_pacing().console_speed = sh::config::settings().cdConsolePace != 0;
     // The picture's shape keys the Options page moves one at a time.
     if (key == "crt_aspect_trim") sh::render::picture().crt_aspect_trim = sh::config::settings().crtAspectTrim;
     if (key == "display_aspect") sh::render::picture().aspect_raw = sh::config::settings().aspectRaw;

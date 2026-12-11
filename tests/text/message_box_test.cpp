@@ -48,6 +48,8 @@ public:
     std::map<std::int32_t, std::string> texts;
     std::int32_t draw_page_result = 0;
     std::vector<std::int32_t> draw_page_budgets;
+    std::vector<std::int32_t> shown_lengths;
+    bool delayed_on = false;
 
     // Records.
     std::vector<std::string> log;
@@ -126,6 +128,11 @@ public:
         log.push_back("draw_page " + std::to_string(idx));
         return draw_page_result;
     }
+    std::int32_t draw_page_shown(std::int32_t idx, std::int32_t budget, std::int32_t shown) override {
+        shown_lengths.push_back(shown);
+        return draw_page(idx, budget);
+    }
+    bool voice_delayed() const override { return delayed_on; }
     void draw_option_fixed(std::int32_t line, std::int32_t color_id) override {
         log.push_back("opt_fixed " + std::to_string(line) + " c" + std::to_string(color_id));
     }
@@ -677,4 +684,44 @@ SH_TEST(text_message_box_flash_timer_wraps_each_half_second) {
     box.draw(5, host);
     SH_CHECK(host.log_has("opt_listed 6 c4"));
     SH_CHECK(host.log_has("opt_listed 7 c9"));
+}
+
+SH_TEST(text_message_box_text_waits_for_a_held_voice) {
+    FakeHost host;
+    MessageBox box;
+    box.draw(5, host);  // setup
+
+    // The voice line plays (1) but its sound is held back: the rollout is counted as before, nothing is shown.
+    host.dialog_on = true;
+    host.streaming = 1;
+    host.delayed_on = true;
+    host.dt = 137;  // 2 glyphs a frame
+    box.draw(5, host);
+    box.draw(5, host);
+    SH_CHECK(host.draw_page_budgets.size() == 2 && host.draw_page_budgets[1] == 4);
+    SH_CHECK(host.shown_lengths[0] == 0 && host.shown_lengths[1] == 0);
+
+    // The sound starts: the text rolls out from there at the same rate.
+    host.delayed_on = false;
+    box.draw(5, host);
+    box.draw(5, host);
+    SH_CHECK(host.draw_page_budgets[3] == 8);
+    SH_CHECK(host.shown_lengths[2] == 2 && host.shown_lengths[3] == 4);
+
+    // A skip shows the whole page.
+    host.skip = true;
+    box.draw(5, host);
+    SH_CHECK(host.shown_lengths[4] == box.spec().display_all_length);
+}
+
+SH_TEST(text_message_box_text_without_delay_is_shown_whole) {
+    FakeHost host;
+    MessageBox box;
+    box.draw(5, host);
+    host.dialog_on = true;
+    host.streaming = 1;
+    host.dt = 137;
+    box.draw(5, host);
+    box.draw(5, host);
+    SH_CHECK(host.shown_lengths.size() == 2 && host.shown_lengths[1] == host.draw_page_budgets[1]);
 }

@@ -113,13 +113,23 @@ void VoiceLinePlayer::stop() {
     finish();
 }
 
+// By the blank count, not by update(): the text asks before or after it in the frame and still starts with the sound.
+bool VoiceLinePlayer::delayed() const {
+    return playing_ && delay_end_vblank_ != 0 && vblank_now() < delay_end_vblank_;
+}
+
 void VoiceLinePlayer::update() {
     if (held_ || !playing_) return;
     const int now = vblank_now();
     if (delay_end_vblank_ != 0) {
         if (now < delay_end_vblank_) return;
         // The line was timed when it was asked for; its clock moves to where the sound really starts.
-        if (is_file_) SH_NOTE("[XA] file sounds after a lead of %d vblanks", now - start_vblank_);
+        if (is_file_) {
+            SH_NOTE("[XA] file sounds after a lead of %d vblanks", now - start_vblank_);
+        } else {
+            SH_NOTE("[XA] %u sounds at vblank %d after %d vblanks", static_cast<unsigned>(line_), now,
+                    now - start_vblank_);
+        }
         end_vblank_ += now - start_vblank_;
         start_vblank_ = now;
         delay_end_vblank_ = 0;

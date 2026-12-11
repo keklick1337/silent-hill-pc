@@ -38,6 +38,8 @@ public:
     // A line is still producing sound. Unlike the driver's "a line is streaming" this is false during the
     // silence that pads a line's end: the pages of a voiced message turn when the sound is over.
     bool sounding() const;
+    // A line was started but its sound is held back by its start delay.
+    bool delayed() const;
     // The game clock is frozen: the line and its timing stop with it, or the voice would run ahead of the scene.
     void hold(bool held);
     // The same for a file only, while the world is held under its text box (the pause, the inventory).
