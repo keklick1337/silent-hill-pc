@@ -21,7 +21,7 @@
 namespace sh::net {
 
 // Raised on any change of the wire format; peers with another number refuse each other.
-inline constexpr std::uint16_t kProtocolVersion = 13;
+inline constexpr std::uint16_t kProtocolVersion = 16;
 inline constexpr std::array<std::uint8_t, 4> kMagic = {'S', 'H', 'M', 'P'};
 
 // Hard limits of the format. The game's own limit of players (gamedata/config/coop.json max_players) is below
@@ -172,6 +172,15 @@ struct LobbyPlayer {
     bool operator==(const LobbyPlayer&) const = default;
 };
 
+inline constexpr std::uint16_t kMaxRoomPercent = 1000;
+// One of the host's settings that decide how long a scene, a line or a page lasts, as config.cfg writes it.
+struct PaceSetting {
+    std::string key;
+    std::string value;
+    bool operator==(const PaceSetting&) const = default;
+};
+inline constexpr std::size_t kMaxPaceSettings = 16;
+inline constexpr std::size_t kPaceTextMax = 32;
 struct Lobby {
     std::vector<LobbyPlayer> players;
     std::int8_t difficulty = 0;  // -1 easy, 0 normal, 1 hard
@@ -181,6 +190,13 @@ struct Lobby {
     std::string room_name;       // the host may rename the room in its lobby
     SkipMode skip_mode = SkipMode::Host;
     bool friendly_fire = false;  // a stray shot or swing hurts a partner (aiming never locks onto one)
+    // The room's percents, 1 to kMaxRoomPercent: of an attack's power a partner loses (friendly fire), of the
+    // monsters' own health.
+    std::uint16_t friendly_fire_percent = 10;
+    std::uint16_t monster_health_percent = 100;
+    std::uint8_t revive_health_percent = 50;  // the health a revived player gets up with, 1 to 100 (since protocol 16)
+    // The host's pace: every player's scenes run as long as the host's (since protocol 15).
+    std::vector<PaceSetting> pace;
     bool operator==(const Lobby&) const = default;
 };
 
@@ -419,6 +435,8 @@ struct EnemyHit {
     bool operator==(const EnemyHit&) const = default;
 };
 
+// A partner's blow on player `player` (friendly fire), sent to the struck player's game. With `amount` 0 it is a
+// monster's hit on `player` in his own game instead, sent by him: the others show its blood and impact at `point`.
 struct PlayerHit {
     std::uint8_t player = 0;
     std::int32_t amount = 0;

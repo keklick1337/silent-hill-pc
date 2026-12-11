@@ -135,6 +135,14 @@ void put(Writer& w, const Lobby& m) {
     w.str(m.room_name);
     w.u8(static_cast<std::uint8_t>(m.skip_mode));
     w.u8(m.friendly_fire ? 1 : 0);
+    w.u16(m.friendly_fire_percent);
+    w.u16(m.monster_health_percent);
+    w.u8(m.revive_health_percent);
+    w.varint(m.pace.size());
+    for (const PaceSetting& p : m.pace) {
+        w.str(p.key);
+        w.str(p.value);
+    }
 }
 Lobby get_lobby(Reader& r) {
     Lobby m;
@@ -163,6 +171,21 @@ Lobby get_lobby(Reader& r) {
     if (skip > 1 || fire > 1) r.fail();
     m.skip_mode = static_cast<SkipMode>(skip);
     m.friendly_fire = fire != 0;
+    m.friendly_fire_percent = r.u16();
+    m.monster_health_percent = r.u16();
+    for (const std::uint16_t percent : {m.friendly_fire_percent, m.monster_health_percent}) {
+        if (percent < 1 || percent > kMaxRoomPercent) r.fail();
+    }
+    m.revive_health_percent = r.u8();
+    if (m.revive_health_percent < 1 || m.revive_health_percent > 100) r.fail();
+    const std::size_t paces = r.count(kMaxPaceSettings, 2);
+    for (std::size_t i = 0; i < paces && !r.failed(); ++i) {
+        PaceSetting p;
+        p.key = r.str(kPaceTextMax);
+        p.value = r.str(kPaceTextMax);
+        if (p.key.empty()) r.fail();
+        m.pace.push_back(std::move(p));
+    }
     return m;
 }
 

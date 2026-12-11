@@ -201,6 +201,9 @@ public:
     void break_route(int peer);
     // Bytes of the reliable channel to `peer` still waiting to leave.
     std::size_t buffered(int peer) const;
+    // Milliseconds since anything (his pings too) last came from player `peer` over his link to this game; the most
+    // there is when there is no such player (any more).
+    std::uint64_t silent_ms(int peer) const;
     // Bytes sent and received since the session started (statistics).
     std::uint64_t bytes_sent() const;
     std::uint64_t bytes_received() const;

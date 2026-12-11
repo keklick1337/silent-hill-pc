@@ -2,6 +2,7 @@
 #include "net/session/net_session.h"
 
 #include <algorithm>
+#include <limits>
 #include <cctype>
 #include <chrono>
 #include <iterator>
@@ -1444,6 +1445,12 @@ void NetSession::break_route(int peer) {
 std::size_t NetSession::buffered(int peer) const {
     Impl::Peer* p = impl_->find(peer);
     return p != nullptr && p->link ? p->link->buffered() : 0;
+}
+
+std::uint64_t NetSession::silent_ms(int peer) const {
+    const Impl::Peer* p = impl_->find(peer);
+    if (p == nullptr) return std::numeric_limits<std::uint64_t>::max();
+    return impl_->now > p->last_heard_ms ? impl_->now - p->last_heard_ms : 0;
 }
 
 std::uint64_t NetSession::bytes_sent() const { return impl_->sent; }

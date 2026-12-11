@@ -252,7 +252,23 @@ SH_TEST(net_every_message_reads_back) {
     ff_lobby.players.push_back({0, "Harry", "Harry", true, 0});
     ff_lobby.skip_mode = net::SkipMode::Anyone;
     ff_lobby.friendly_fire = true;
+    ff_lobby.friendly_fire_percent = 250;
+    ff_lobby.monster_health_percent = 200;
+    ff_lobby.revive_health_percent = 25;
+    ff_lobby.pace = {{"cutscene_line_gap_ms", "800"}, {"cd_speed_ps1", "1"}};
     SH_CHECK(std::get<net::Lobby>(round_trip(ff_lobby).body) == ff_lobby);
+    // The health after a revive stays within 1 to 100.
+    net::Message no_revive;
+    ff_lobby.revive_health_percent = 101;
+    no_revive.body = ff_lobby;
+    SH_CHECK(!net::decode(net::encode(no_revive)));
+    ff_lobby.revive_health_percent = 50;
+    // The room's percents stay within 1 to 1000.
+    net::Message no_health;
+    ff_lobby.monster_health_percent = 0;
+    no_health.body = ff_lobby;
+    SH_CHECK(!net::decode(net::encode(no_health)));
+    ff_lobby.monster_health_percent = 100;
     net::Flags pages;
     pages.paper_maps = 0x12u;
     pages.changes = {{40, true, false}};
