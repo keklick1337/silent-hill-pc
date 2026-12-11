@@ -276,9 +276,22 @@ SH_TEST(net_every_message_reads_back) {
              (net::Give{0, 2, "Ampoule", 1, true}));
     net::EnemyStates es;
     es.map = "map0_s01";
-    es.enemies.push_back({3, "AirScreamer", 1, 2, 3, 4, 409600, 9, 4096, 1, false});
-    es.enemies.push_back({4, "Groaner", -5, 0, 7, -8, 1000, 0, 0, 2, true});
+    es.enemies.push_back({3, "AirScreamer", 1, 2, 3, 4, 409600, 7, 3, 9, 4096, 1, false});
+    es.enemies.push_back({4, "Groaner", -5, 0, 7, -8, 1000, 0, 0, 0, 0, 2, true});
+    // The owner's behaviour state a copy may take: a Romper pinning its target (control 10, its clip 34 starting).
+    es.enemies.push_back({5, "Romper", 9, -1, 9, 2048, 2048000, 10, 255, 34, 81920, 3, true});
     SH_CHECK(std::get<net::EnemyStates>(round_trip(es).body) == es);
+    {
+        const net::EnemyStates back = std::get<net::EnemyStates>(round_trip(es).body);
+        SH_CHECK(back.enemies[2].control == 10 && back.enemies[2].step == 255 && back.enemies[2].anim_status == 34 &&
+                 back.enemies[2].anim_time == 81920);
+        // A state cut short (the step and the clip missing) does not decode.
+        net::Message cut;
+        cut.body = es;
+        std::vector<std::uint8_t> bytes = net::encode(cut);
+        bytes.resize(bytes.size() - 8);
+        SH_CHECK(!net::decode(bytes));
+    }
     SH_CHECK(std::get<net::Revive>(round_trip(net::Revive{2, 10, 20, 30}).body) == (net::Revive{2, 10, 20, 30}));
     net::Checksum ck;
     ck.parts.push_back({net::ChecksumPart::Flags, 0xDEADBEEFu});
@@ -297,12 +310,15 @@ SH_TEST(net_every_message_reads_back) {
     cam.rotation = {16000, -200, 3000, -1};
     cam.projection = 320;
     cam.mode = 2 | 4 | 8;
+    SH_CHECK(std::get<net::CameraView>(round_trip(cam).body).scene_event == net::kNoScene);
+    cam.scene_event = 2;
+    cam.scene_pages = 5;
     SH_CHECK(std::get<net::CameraView>(round_trip(cam).body) == cam);
     SH_CHECK(std::get<net::CameraCut>(round_trip(net::CameraCut{cam}).body) == net::CameraCut{cam});
-    // The view is small: header, player, clock, eye, rotation, projection, mode.
+    // The view is small: header, player, clock, eye, rotation, projection, mode, the scene's event and pages.
     net::Message cm;
     cm.body = cam;
-    SH_CHECK(net::encode(cm).size() == 7 + 1 + 4 + 12 + 8 + 2 + 1);
+    SH_CHECK(net::encode(cm).size() == 7 + 1 + 4 + 12 + 8 + 2 + 1 + 2 + 2);
     // The console's cheats on another player's game: each kind with the fields it uses.
     net::Cheat bring = cheat_of(net::CheatKind::Bring, 1, 2);
     bring.map = "map1_s02";

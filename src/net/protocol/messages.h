@@ -21,7 +21,7 @@
 namespace sh::net {
 
 // Raised on any change of the wire format; peers with another number refuse each other.
-inline constexpr std::uint16_t kProtocolVersion = 12;
+inline constexpr std::uint16_t kProtocolVersion = 13;
 inline constexpr std::array<std::uint8_t, 4> kMagic = {'S', 'H', 'M', 'P'};
 
 // Hard limits of the format. The game's own limit of players (gamedata/config/coop.json max_players) is below
@@ -387,6 +387,10 @@ struct EnemyState {
     std::int32_t x = 0, y = 0, z = 0;
     std::int16_t yaw = 0;
     std::int32_t health = 0;
+    // The owner's behaviour state: its control state and step, its clip (packed status) and the time in it. A copy
+    // whose own state stays apart from it takes it (coop.json monster_target copy_follow_s).
+    std::uint8_t control = 0;
+    std::uint8_t step = 0;
     std::uint8_t anim_status = 0;
     std::int32_t anim_time = 0;
     std::uint8_t target = 0;  // the player it goes for
@@ -549,6 +553,7 @@ struct Watchers {
 // (ms), the eye (Q12 world), the rotation of the eye (a quaternion, Q14: w, x, y, z), the projection distance and the
 // kind of view (shared_view.h view_mode). CameraView goes unreliably a few times a second while it moves; CameraCut
 // is the same reliably, at once, when the view jumps (another of the room's cameras, another kind of view).
+inline constexpr std::uint16_t kNoScene = 0xFFFF;
 struct CameraView {
     std::uint8_t player = 0;
     std::uint32_t at_ms = 0;
@@ -556,6 +561,10 @@ struct CameraView {
     std::array<std::int16_t, 4> rotation{};
     std::int16_t projection = 0;
     std::uint8_t mode = 0;
+    // The scene every player watches whose text the sender shows (its event on his map, kNoScene none) and the pages
+    // it turned in his game: the watcher's text follows them, page by page. A change goes as a CameraCut.
+    std::uint16_t scene_event = kNoScene;
+    std::uint16_t scene_pages = 0;
     bool operator==(const CameraView&) const = default;
 };
 struct CameraCut {

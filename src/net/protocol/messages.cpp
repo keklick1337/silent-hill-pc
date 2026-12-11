@@ -465,6 +465,8 @@ void put(Writer& w, const EnemyStates& m) {
         w.i32(e.z);
         w.i16(e.yaw);
         w.i32(e.health);
+        w.u8(e.control);
+        w.u8(e.step);
         w.u8(e.anim_status);
         w.i32(e.anim_time);
         w.u8(e.target);
@@ -474,7 +476,7 @@ void put(Writer& w, const EnemyStates& m) {
 EnemyStates get_enemy_states(Reader& r) {
     EnemyStates m;
     m.map = r.str(kNameMax);
-    const std::size_t n = r.count(kMaxEnemies, 25);
+    const std::size_t n = r.count(kMaxEnemies, 27);
     for (std::size_t i = 0; i < n && !r.failed(); ++i) {
         EnemyState e;
         e.slot = r.u8();
@@ -484,6 +486,8 @@ EnemyStates get_enemy_states(Reader& r) {
         e.z = r.i32();
         e.yaw = r.i16();
         e.health = r.i32();
+        e.control = r.u8();
+        e.step = r.u8();
         e.anim_status = r.u8();
         e.anim_time = r.i32();
         e.target = r.u8();
@@ -728,6 +732,8 @@ void put(Writer& w, const CameraView& m) {
     for (std::int16_t q : m.rotation) w.i16(q);
     w.i16(m.projection);
     w.u8(m.mode);
+    w.u16(m.scene_event);
+    w.u16(m.scene_pages);
 }
 CameraView get_camera_view(Reader& r) {
     CameraView m;
@@ -737,6 +743,8 @@ CameraView get_camera_view(Reader& r) {
     for (std::int16_t& q : m.rotation) q = r.i16();
     m.projection = r.i16();
     m.mode = r.u8();
+    m.scene_event = r.u16();
+    m.scene_pages = r.u16();
     // The modes of engine/coop/shared_view.h: a style of 0..2 and four flag bits.
     if (m.player >= kMaxPlayers || (m.mode & 0x03) > 2 || (m.mode & 0xF0) != 0 || m.projection <= 0) r.fail();
     return m;
