@@ -1,0 +1,8 @@
+{
+  "format": "sh-model/1",
+  "description": "CJ bound to the skeleton of CHARA/CLD3.ILM by tools/modding/rig_transfer.",
+  "source": {
+    "path": "CHARA/CLD3.ILM",
+    "kind": "ilm"
+  }
+}

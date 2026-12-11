@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "id": "cj_enemies",
+  "name": "CJ: enemies",
+  "version": "1.0.0",
+  "description": "Every monster and boss is Carl Johnson, skinned to the monster's own skeleton: its animations, AI, hit boxes and sounds are untouched. People-shaped monsters look almost sane; dogs, birds, insects and worms do not. Needs 'CJ: model library'.",
+  "authors": ["keklick1337"],
+  "min_engine_version": "1.0.0",
+  "api": "^1.0",
+  "dependencies": { "cj_model": "^1.0" },
+  "gameplay": false,
+  "scripts": false
+}

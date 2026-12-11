@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "id": "cj_model",
+  "name": "CJ: model library",
+  "version": "1.0.0",
+  "description": "CJ, a fan-made model in the likeness of Carl Johnson, bound to the skeleton of Harry and of every monster: convert/models/cj_model/<NAME>.glb and its textures. Replaces nothing by itself; 'CJ: Harry', 'CJ: enemies' and 'CJ: multiplayer character' use it.",
+  "authors": [
+    "keklick1337"
+  ],
+  "min_engine_version": "1.0.0",
+  "api": "^1.0",
+  "gameplay": false,
+  "scripts": false
+}

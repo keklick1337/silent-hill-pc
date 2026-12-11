@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "id": "cj_multiplayer",
+  "name": "CJ: multiplayer character",
+  "version": "1.0.0",
+  "description": "Carl Johnson as one more character players can pick in a multiplayer lobby: the model of 'CJ: model library' on the player's skeleton, moved by Harry's clips, with a portrait of his own. Needs 'CJ: model library'.",
+  "authors": [
+    "keklick1337"
+  ],
+  "min_engine_version": "1.0.0",
+  "api": "^1.0",
+  "dependencies": {
+    "cj_model": "^1.0"
+  },
+  "gameplay": false,
+  "requires_restart": false,
+  "scripts": false
+}

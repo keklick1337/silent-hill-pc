@@ -1,0 +1,7 @@
+{
+  "description": "CJ, only as a multiplayer player: the model of 'CJ: model library' bound to the player's skeleton, moved by Harry's clips.",
+  "as_player": {
+    "model": "models/cj_model/HERO.glb",
+    "portrait": "chara/CJ/portrait.png"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "id": "cj_harry",
+  "name": "CJ: Harry",
+  "version": "1.0.0",
+  "description": "Harry Mason is Carl Johnson in gameplay and in cutscenes. Only the look changes: animations, weapons, sounds and rules stay Harry's. Needs 'CJ: model library'.",
+  "authors": ["keklick1337"],
+  "min_engine_version": "1.0.0",
+  "api": "^1.0",
+  "dependencies": { "cj_model": "^1.0" },
+  "gameplay": false,
+  "scripts": false
+}
