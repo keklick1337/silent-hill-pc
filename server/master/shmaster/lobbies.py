@@ -20,6 +20,7 @@ LOOKUP = re.compile(r"^[0-9a-f]{64}$")
 CODE = re.compile(r"^[0-9A-Z]{8,32}$")
 SALT = re.compile(r"^[0-9a-f]{32}$")
 VERIFIER = re.compile(r"^[0-9a-f]{64}$")
+SEAT = re.compile(r"^[0-9a-f]{32}$")
 # Names of things in the game's data (a map, a story, a character): readable, optionally namespaced.
 DATA_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,95}$")
 MOD_ID = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$")
@@ -157,6 +158,9 @@ class Lobby:
     ping: int = -1  # the host's round trip to its relay in ms, as it measured it; -1 unknown
     roster: list[dict] = field(default_factory=list)
     members: list[str] = field(default_factory=list)  # joiners' peer ids
+    # Each joiner's seat: a secret handed to him with `joined`. A join that shows it takes his place at once, so a
+    # player whose old socket the master has not seen die yet (up to a ping timeout) is not refused as `full`.
+    seats: dict[str, str] = field(default_factory=dict)  # peer id -> seat
 
     @property
     def locked(self) -> bool:
@@ -288,14 +292,33 @@ class Lobbies:
         lid = self.by_lookup.get(lookup) if isinstance(lookup, str) and LOOKUP.match(lookup) else None
         return self.by_id.get(lid) if lid else None
 
-    def join(self, peer: Peer, lobby_id: str) -> Lobby:
-        """Checks everything but the password and adds the peer."""
-        lobby = self.joinable(peer, lobby_id)
+    def join(self, peer: Peer, lobby_id: str, seat: str = "") -> tuple[Lobby, list[tuple[str, dict]]]:
+        """Checks everything but the password and adds the peer, in the place of the member whose seat he shows; the
+        lobby and the messages to send because of the member he replaces."""
+        lobby = self.joinable(peer, lobby_id, seat)
+        out: list[tuple[str, dict]] = []
+        old = self.seat_holder(lobby, seat)
+        if old is not None:
+            out = self.leave(self.peers[old]) if old in self.peers else []
+            if old in lobby.members:
+                lobby.members.remove(old)
+            lobby.seats.pop(old, None)
         lobby.members.append(peer.id)
+        lobby.seats[peer.id] = secrets.token_hex(16)
         peer.lobby = lobby.id
-        return lobby
+        return lobby, out
 
-    def joinable(self, peer: Peer, lobby_id: str) -> Lobby:
+    @staticmethod
+    def seat_holder(lobby: Lobby, seat) -> str | None:
+        """The member whose seat this is, if any."""
+        if not isinstance(seat, str) or not SEAT.match(seat):
+            return None
+        for member, held in lobby.seats.items():
+            if hmac.compare_digest(held, seat):
+                return member
+        return None
+
+    def joinable(self, peer: Peer, lobby_id: str, seat: str = "") -> Lobby:
         if peer.lobby is not None:
             raise RoomError("already_in_lobby")
         lobby = self.by_id.get(lobby_id)
@@ -304,7 +327,8 @@ class Lobbies:
         # A game in progress takes players too (they arrive beside the host); a closed one takes nobody.
         if lobby.closed:
             raise RoomError("closed")
-        if len(lobby.members) + 1 >= lobby.max_players:
+        taken = len(lobby.members) - (1 if self.seat_holder(lobby, seat) is not None else 0)
+        if taken + 1 >= lobby.max_players:
             raise RoomError("full")
         if peer.version and lobby.version and peer.version != lobby.version:
             raise RoomError("version")
@@ -335,6 +359,7 @@ class Lobbies:
                 self.by_lookup.pop(lobby.lookup, None)
             elif peer.id in lobby.members:
                 lobby.members.remove(peer.id)
+                lobby.seats.pop(peer.id, None)
                 out.append((lobby.host, {"op": "peer_left", "peer": peer.id}))
                 # The mesh of a master session: every other joiner hears of it too.
                 for m in lobby.members:

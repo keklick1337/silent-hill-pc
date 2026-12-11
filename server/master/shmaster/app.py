@@ -365,8 +365,9 @@ def create_app(settings: Settings | None = None, clock=time.time) -> FastAPI:
                 return
             await ws.send_text(dump({"op": "found", "lobby": lobby.id, "room": lobby.item(relay_names())}))
         elif op == "join":
+            seat = m.get("seat", "")
             try:
-                lobby = lobbies.joinable(peer, str(m.get("lobby", "")))
+                lobby = lobbies.joinable(peer, str(m.get("lobby", "")), seat)
             except RoomError as e:
                 await error(ws, e.code, e.detail)
                 return
@@ -381,10 +382,22 @@ def create_app(settings: Settings | None = None, clock=time.time) -> FastAPI:
                     await failed(peer)
                     await error(ws, "bad_password", "wrong password", left=lockout.left(peer.key))
                     return
-            lobbies.join(peer, lobby.id)
+            replaced = Lobbies.seat_holder(lobby, seat)
+            _, gone = lobbies.join(peer, lobby.id, seat)
+            for target, msg in gone:
+                await send(target, msg)
+            if replaced is not None:
+                # His old socket, which the master had not yet seen die: its place is his new one's now.
+                log.info("lobby %s: a member came back on his seat (%s replaces %s)", lobby.id, peer.id, replaced)
+                old_ws = sockets.get(replaced)
+                if old_ws is not None:
+                    try:
+                        await old_ws.close(code=1000)
+                    except Exception:  # already closing
+                        pass
             answer = {"op": "joined", "lobby": lobby.id, "ice": ice(peer), "regions": regions(),
                       "relays": relay_list(), "peers": [p for p in lobby.members if p != peer.id],
-                      "room": lobby.item(relay_names())}
+                      "room": lobby.item(relay_names()), "seat": lobby.seats[peer.id]}
             if lobby.listed:
                 answer["code"] = lobby.code
             await ws.send_text(dump(answer))
@@ -419,8 +432,25 @@ def create_app(settings: Settings | None = None, clock=time.time) -> FastAPI:
     async def websocket(ws: WebSocket) -> None:
         ip = client_ip(ws.client.host if ws.client else None, ws.headers)
         key = address_key(ip)
-        if store.ip_blocked(ip) or not connect_limit.allow(key) or per_ip.get(key, 0) >= cfg.max_connections_per_ip:
+        if store.ip_blocked(ip):
             await ws.close(code=1008)
+            return
+        # Over a limit of the address the socket is taken just long enough to say which one, so the game can tell
+        # the player instead of showing a bare lost connection.
+        refusal = None
+        if not connect_limit.allow(key):
+            refusal = ("rate_limited", "too many connections a minute from your address",
+                       {"retry_s": max(1, -(-60 // max(1, cfg.connects_per_minute)))})
+        elif per_ip.get(key, 0) >= cfg.max_connections_per_ip:
+            refusal = ("too_many_connections", "too many connections from your address",
+                       {"limit": cfg.max_connections_per_ip})
+        if refusal is not None:
+            await ws.accept()
+            try:
+                await error(ws, refusal[0], refusal[1], **refusal[2])
+                await ws.close(code=1008)
+            except Exception:  # the client already went away
+                pass
             return
         await ws.accept()
         per_ip[key] = per_ip.get(key, 0) + 1
