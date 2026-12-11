@@ -64,6 +64,8 @@ bool chat_typing();
 void chat_clear();
 // The frame's input step while the line is open: true keeps the pad from the game.
 bool chat_take_input();
+// The menus' on-screen keyboard of a line opened from the pad, in the menus' layer (draw_screens).
+void chat_keyboard_draw();
 
 // The pause menu (coop_pause.cpp).
 void pause_attach();

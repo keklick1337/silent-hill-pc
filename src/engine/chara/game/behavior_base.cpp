@@ -438,7 +438,17 @@ int Pc_CharaBehavior_Run(_SubCharacter* npc, _AnmHeader* anm, _GsCOORDINATE2* bo
     if (update == nullptr) {
         return 0;
     }
+    // A frame that begins at control state 0 sets the NPC up: health it gives it there is its health as set up, which
+    // a multiplayer session may scale (the room's monster health).
+    auto* record = reinterpret_cast<ent::CharacterRecord*>(npc);
+    const bool setting_up = record->model.control_state == 0;
+    const std::int32_t health = record->health;
     update(npc, anm, bones);
+    if (setting_up && record->health > health && record->health > 0) {
+        if (const auto scale = sh::coop::link().monster_health; scale != nullptr) {
+            record->health = scale(npc_slot(npc), record->health);
+        }
+    }
     return 1;
 }
 

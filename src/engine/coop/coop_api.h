@@ -53,6 +53,8 @@ struct Status {
     std::string room_name;      // the room's name on the master (Create)
     bool locked = false;        // the room has a password
     std::string save;           // the host's save the room begins from ("" a new game)
+    bool lost = false;          // the room came back to its lobby from a game everyone lost
+    std::string checkpoint;     // (host) the session's last save point a lost game continues from ("" none)
     bool master = false;        // a master server is configured (codes alone, public games, relays)
     std::uint64_t bytes_sent = 0, bytes_received = 0;
     std::vector<PlayerRow> players;
@@ -70,6 +72,12 @@ struct Status {
     // "anyone": any player, for everyone) and friendly fire (a stray shot or swing hurts a partner).
     std::string skip_mode = "host";
     bool friendly_fire = false;
+    // The room's percents (coop.json): of an attack's power a partner loses with friendly fire on, of the monsters'
+    // and bosses' own health; and the steps the host picks them among.
+    int friendly_fire_percent = 10;
+    int monster_health_percent = 100;
+    int revive_health_percent = 50;  // of the most a player has, the health a revived player gets up with
+    std::vector<int> friendly_fire_steps, monster_health_steps, revive_health_steps;
 };
 
 // The inventory's Give window (docs/coop/rules.md): the item, how many may go, and the partners near enough.
@@ -172,6 +180,8 @@ public:
     virtual std::vector<SaveRow> saves() const = 0;
     // Starts the session from one of saves(): the host loads it, the joiners get its world (docs/coop/rules.md).
     virtual Result<void> start_save(const std::string& slot) = 0;
+    // After a game everyone lost: the host starts again from the session's last save point, or anew without one.
+    virtual Result<void> continue_game() = 0;
     // Looks for games (LAN beacons, the master's list); the answers arrive over the next frames in games().
     virtual void search() = 0;
     virtual std::vector<FoundGame> games() const = 0;
@@ -270,6 +280,13 @@ public:
     // friendly fire on or off (off by default).
     virtual Result<void> set_skip_mode(const std::string& mode) = 0;
     virtual Result<void> set_friendly_fire(bool on) = 0;
+    // The host's room percents: a partner's share of an attack's power with friendly fire on (at any time), and the
+    // monsters' health (in the lobby only: every monster of the game is set up with it). A percent between the steps
+    // takes the nearest step.
+    virtual Result<void> set_friendly_fire_percent(int percent) = 0;
+    virtual Result<void> set_monster_health(int percent) = 0;
+    // The health a revived player gets up with, in percent of the most a player has (in the lobby only).
+    virtual Result<void> set_revive_health(int percent) = 0;
     // The story's gates (docs/coop/rules.md): whether every living player stands on this map within `radius` (Q12
     // metres) of this player; gather() also tells this player, now and then, that the others are awaited (`message`,
     // a text key; "" the rules' own).

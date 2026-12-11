@@ -108,6 +108,7 @@ bool player_in_control() { return state_is(gs::GameState::InGame) && sys_is(gs::
 // The console, the debug menu or the editor hold the game, unless a pause or a map message already holds it. A
 // multiplayer game's world is shared: nothing of this player's stops it.
 bool held_by_overlay() {
+    if (const auto world_held = sh::coop::link().world_held; world_held != nullptr && world_held()) return true;
     if (const auto keep_running = sh::coop::link().keep_world_running; keep_running != nullptr && keep_running()) {
         return false;
     }
@@ -585,6 +586,12 @@ void input_gate_after_pad() {
             InputGate::console_take(s, true, false, true, kButtonStart);
             write_back(c, s);
         }
+    }
+    // A world the session holds (a lost host) is not played meanwhile; the session's pause menu above still opens.
+    if (const auto world_held = sh::coop::link().world_held; world_held != nullptr && world_held()) {
+        PadState s = state_of(c);
+        InputGate::console_take(s, true, false, true, kButtonStart);
+        write_back(c, s);
     }
     if (g_consoleTyping || g_consoleHoldsInput) {
         const unsigned char* ks = g_sdlKeyboardState;

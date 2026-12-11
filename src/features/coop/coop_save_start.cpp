@@ -114,9 +114,7 @@ std::vector<sh::coop::Api::SaveRow> Session::saves() const {
 
 Result<void> Session::start_save(const std::string& slot_text) {
     if (phase_ != Phase::Hosting) return Result<void>::fail("only the host starts, from the lobby");
-    for (const auto& [i, p] : partners_) {
-        if (!p.ready) return Result<void>::fail(p.name + " is not ready");
-    }
+    if (const Result<void> ready = everyone_ready(); !ready) return ready;
     const std::optional<Slot> slot = parse_slot(slot_text);
     if (!slot) return Result<void>::fail("no save " + slot_text + " (a save's number, or q1 for the quick save)");
     sv::SaveStore& store = sv::active_store();
@@ -157,6 +155,7 @@ Result<void> Session::start_save(const std::string& slot_text) {
     story_ = game.value().story;
     start_map_.clear();
     from_save_ = true;
+    checkpoint_ = slot->quick ? "q" + std::to_string(slot->number + 1) : std::to_string(slot->number);
     net::Start s;
     s.snapshot_blob = b.id;
     s.difficulty = static_cast<std::int8_t>(difficulty_);

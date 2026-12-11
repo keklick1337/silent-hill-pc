@@ -77,7 +77,10 @@ struct TargetRule {
     // A copy of a common monster (spawn kind "enemy") whose behaviour state (its control state and clip) stays apart
     // from its owner's report this long takes the owner's: its lunge, its bite, its grab come when the owner's do.
     // 0: never.
-    int copy_follow_ms = 600;
+    int copy_follow_ms = 300;
+    // A copy that has not taken its owner's new behaviour state by itself this long after the report that changed it
+    // takes it then, so it attacks when the owner's does instead of on its own AI's later schedule. 0: at once.
+    int copy_catch_ms = 0;
 };
 
 struct TargetCandidate {
@@ -109,6 +112,14 @@ std::int32_t copy_health(std::int32_t local, std::int32_t reported, bool rose, b
 // as for copy_health; `reported` the owner's newest health, `local` the copy's own.
 bool copy_died_first(std::int32_t local, std::int32_t reported, bool lived);
 
+// A monster's health as its script set it up, at `percent` of it (the room's monster health): every game of the
+// session sets each monster up so, its copies too, so their health stays comparable (copy_health). Positive health
+// stays at least 1; none or below stays as it is.
+std::int32_t scaled_health(std::int32_t health, int percent);
+
+// The setting among `steps` (ascending) nearest to `percent`, the lower one of two as near.
+int nearest_step(const std::vector<int>& steps, int percent);
+
 struct Rules {
     int max_players = 4;
     std::vector<Playable> characters;
@@ -138,6 +149,10 @@ struct Rules {
 
     // Death and revival.
     std::string revive_question = "ui.coop.revive_question";
+    // The health a revived player gets up with, in percent of the most a player has: the lobby's default, and the
+    // steps the host picks it among (1 to 100).
+    int revive_health_percent = 50;
+    std::vector<int> revive_health_steps{10, 25, 50, 75, 100};
     // A player who joins a game in progress: copies of the host's weapons (guns with one full magazine and no
     // spare ammunition) and of his tools; no consumables, no story items. He appears where the host stands.
     bool late_weapons = true;
@@ -153,11 +168,22 @@ struct Rules {
     // which it is put there at once.
     std::int32_t enemy_blend = 1024;
     std::int32_t enemy_snap_distance = 3 * 4096;
+    // A joiner who hears nothing from the host this long says the connection is lost and holds his world; after
+    // host_wait_ms of silence he goes back to the title. A joiner's game that stopped without leaving (killed, crashed)
+    // and starts again within rejoin_ms takes its place in the session again.
+    int host_silent_ms = 2000;
+    int host_wait_ms = 20000;
+    int rejoin_ms = 60000;
     // Players are solid to each other: the radius of each (Q12 metres).
     std::int32_t player_radius = 1228;  // 0.3 m
     // With friendly fire on: the share of an attack's power (as an enemy takes it) a partner loses, in percent. A
-    // handgun shot is 100, all of Harry's health.
+    // handgun shot is 100, all of Harry's health. The host picks it in the lobby among friendly_fire_steps.
     int friendly_fire_percent = 10;
+    std::vector<int> friendly_fire_steps{10, 25, 50, 75, 100, 150, 200, 300, 400, 500};
+    // The monsters' and bosses' health in a shared game, in percent of their own: the host picks it in the lobby
+    // among monster_health_steps (100: as alone).
+    int monster_health_percent = 100;
+    std::vector<int> monster_health_steps{50, 75, 100, 125, 150, 200, 250, 300, 400, 500};
     TargetRule monster_target;
 
     const Playable* playable(std::string_view id) const;

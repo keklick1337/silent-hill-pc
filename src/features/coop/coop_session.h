@@ -22,12 +22,15 @@
 #include "engine/console/registry.h"
 #include "engine/coop/coop_api.h"
 #include "engine/coop/coop_link.h"
+#include "engine/coop/coop_pace.h"
 #include "engine/coop/coop_rules.h"
 #include "engine/coop/remote_body.h"
 #include "engine/coop/shared_view.h"
 #include "engine/entities/character_record.h"
 #include "engine/game_state/progress_record.h"
 #include "engine/hooks/hook_bus.h"
+#include "engine/mods/session_mods.h"
+#include "features/coop/coop_reconnect.h"
 #include "net/discovery/lan_discovery.h"
 #include "net/discovery/stun_ping.h"
 #include "net/protocol/messages.h"
@@ -101,6 +104,7 @@ struct SharedEnemy {
     std::uint64_t sensed_ms = 0;      // (owner) its AI last saw or heard this game's player
     std::uint64_t hunt_until_ms = 0;  // (owner) taken over from a hunt: it finds this game's player until then
     std::uint64_t apart_ms = 0;       // (copy) since when its behaviour state differs from the owner's report
+    std::uint64_t changed_ms = 0;     // (copy) when the owner's reports last changed its behaviour state
     std::uint64_t died_here_ms = 0;   // (copy) since when it is dead here while the owner's still lives
 };
 
@@ -124,6 +128,7 @@ public:
     Result<void> start() override;
     std::vector<SaveRow> saves() const override;
     Result<void> start_save(const std::string& slot) override;
+    Result<void> continue_game() override;
     void search() override;
     std::vector<sh::coop::FoundGame> games() const override;
     std::vector<Character> characters() const override;
@@ -171,6 +176,9 @@ public:
     Result<void> set_event_play(const std::string& name, const std::string& play) override;
     Result<void> set_skip_mode(const std::string& mode) override;
     Result<void> set_friendly_fire(bool on) override;
+    Result<void> set_friendly_fire_percent(int percent) override;
+    Result<void> set_monster_health(int percent) override;
+    Result<void> set_revive_health(int percent) override;
     bool all_players_near(std::int32_t radius) const override;
     int partners_long_gun_ammo() const override;
     mutable int long_gun_partners_ = -1;  // the count last logged
@@ -180,10 +188,18 @@ public:
     void frame();
     // A start with a session's mods (engine/mods/session_mods.h) joins its host again once the title shows.
     void rejoin_frame();
+    // A session has ended: the player's own pace and, after the host's mods switched to without a restart, his own
+    // mods again.
+    void own_mods_frame();
     // Connect by address with a password: the join again once the host named its salt.
     void retry_frame();
     // A session that ended under a game in progress: its notice once the title shows.
     void title_frame();
+    // A joiner's game that stopped without leaving and started again within coop.json's rejoin_s: once the title
+    // shows, it joins its room again from the seat file (coop_reconnect.h).
+    void seat_frame();
+    // (Joiner) The seat file deleted: he left the room (or the game ended cleanly).
+    void drop_seat();
     void pump();  // the network alone, from a loop that holds the main loop
     std::string describe() const;
 
@@ -219,6 +235,7 @@ public:
     static void draw_overlay();
     static std::vector<sh::coop::MapMarker> map_markers();
     static bool player_hidden();
+    static bool world_held_hook();
     static void final_view_hook();
     static bool watched_aim_hook(int* style, bool* aiming, bool* gun);
     static bool view_given_hook();
@@ -242,10 +259,12 @@ public:
                                         const std::int32_t* origin);
     static void player_strike_hook(const std::int32_t* from, const std::int32_t* offset, std::int32_t damage,
                                    int attack);
+    static void player_struck_hook(int attack, const std::int32_t* point);
     static void player_hit_hook(int slot, int attack, const std::int32_t* point, std::int32_t damage,
                                 const std::int32_t* push);
     static int partner_blow_hook();
     static bool monster_copy_hook(int slot);
+    static std::int32_t monster_health_hook(int slot, std::int32_t health);
     static bool monster_senses_hook(int slot, bool sensed);
     static bool monster_target_hook(int slot, sh::coop::StandIn* out);
     // The partner a copy of the monster in `slot` goes for, as he is drawn here; false: none (it is this game's own,
@@ -253,6 +272,10 @@ public:
     bool stand_in_of(int slot, sh::coop::StandIn* out) const;
     // A copy's behaviour state that stays apart from its owner's report takes the owner's (copy_follow_s).
     void follow_owner(int slot, SharedEnemy& e, std::uint64_t now);
+    // Every frame: each copy's behaviour against its owner's (follow_owner), not only when the reports go out.
+    void follow_frame(std::uint64_t now);
+    // A monster this game runs is in another state or clip than its last report said.
+    bool behaviour_news() const;
     // The monster passes to this game from an owner whose report says it hunted: it goes on hunting here.
     void take_over(SharedEnemy& e, const sh::net::EnemyState& last, std::uint64_t now);
     static float pickup_ghost_hook(const char* flag);
@@ -287,6 +310,10 @@ private:
     void pending_frame(std::uint64_t now);
     void network_frame(std::uint64_t now);
     void close_all(const std::string& why_key, const std::string& detail);
+    void clear_game();
+    void back_to_lobby();
+    void lobby_menu_frame(std::uint64_t now);
+    void game_lost();
     sh::net::IceSettings ice() const;
     // The relay a host or joiner goes through: a relay id, "auto" resolved to the lowest measured ping (or the master's
     // choice while nothing is measured), "" none.
@@ -303,6 +330,12 @@ private:
     void become_direct();
     // A master's refusal while joining as a text key and detail.
     void fail_master(const MasterClient& m);
+    // (Joiner) The host's silence: after host_silent_ms the world holds and the screen counts down to host_wait_ms,
+    // when the session ends; a word from the host before that and play goes on.
+    void host_wait_frame(std::uint64_t now);
+    // (Joiner) The seat file kept up to date while he is in a room.
+    void keep_seat(std::uint64_t now);
+    Result<void> join_seat(const Seat& seat);
 
     void on_event_joined(int peer);
     void on_event_left(int peer, const std::string& why, sh::net::LeaveReason leave = sh::net::LeaveReason::Quit);
@@ -329,6 +362,8 @@ private:
     void on_mod_guest(int peer);
     bool forget_mod_guest(int peer, const std::string& why);
     void mods_frame();
+    bool mods_apply_live(const sh::mods::SessionMods& next) const;
+    void apply_mods_live();
     void take_mod_request(int peer, const sh::net::ModRequest& r);
     void take_mod_list(int peer, const sh::net::ModList& m);
     void take_blob_begin(int peer, const sh::net::BlobBegin& b);
@@ -385,6 +420,7 @@ private:
     void take_effects(int peer, const sh::net::Effects& m);
     void effects_frame();
     void take_player_hit(int peer, const sh::net::PlayerHit& h);
+    void take_player_struck(int peer, const sh::net::PlayerHit& h);
     void take_pickup(int peer, const sh::net::Pickup& p);
     void pickup_frame();
     // The partners as the story gates see them: every living one on this map within `radius` of this player.
@@ -417,6 +453,8 @@ private:
     std::uint32_t flags_crc() const;
     std::string glb_of(const std::string& character) const;
     void notice(const char* key, const std::string& value = {});
+    // The host's Start waits for every joiner to say he is ready: refused, with a notice naming who is not.
+    Result<void> everyone_ready();
 
     Phase phase_ = Phase::Off;
     bool hosting_ = false;
@@ -475,6 +513,13 @@ private:
     std::string title_notice_;
     std::uint64_t notice_ms_ = 0;
     std::uint64_t lobby_sent_ms_ = 0;
+    // (Joiner) Since when the host is silent past host_silent_ms (0: he is heard), and the seconds the screen shows.
+    std::uint64_t host_lost_ms_ = 0;
+    int host_seconds_left_ = 0;
+    // (Joiner) When the seat file was last written (0: there is none of this session), and whether the title looked
+    // for one at this start.
+    std::uint64_t seat_written_ms_ = 0;
+    bool seat_checked_ = false;
 
     // The lobby.
     std::string name_;
@@ -498,7 +543,13 @@ private:
     // The host's lobby choices: who skips a scene every player watches, and whether partners hurt each other.
     sh::net::SkipMode skip_mode_ = sh::net::SkipMode::Host;
     bool friendly_fire_ = false;
+    int friendly_fire_percent_ = 10;    // the room's, from coop.json until the host picks another
+    int monster_health_percent_ = 100;  // the room's: every monster of the game is set up with it
+    int revive_health_percent_ = 50;    // the room's: the health a revived player gets up with
     std::map<int, Partner> partners_;
+    // (Host) Players whose old link gave its place up to the same game come back (admit): their links' Left events,
+    // still to come, are no news.
+    std::set<int> replaced_;
 
     // Finding games.
     std::unique_ptr<sh::net::LanAnnouncer> announcer_;
@@ -513,6 +564,11 @@ private:
     bool dead_ = false;
     // Every player is down (or the last living one left): the game over runs for all, and its end ends the session.
     bool all_down_ = false;
+    // A game everyone lost went back to the room's lobby (cleared by the next start), when the lobby's screen began to
+    // open by itself, and the session's last save point the host continues from ("" none: a new game).
+    bool lost_ = false;
+    std::uint64_t lobby_menu_since_ms_ = 0;
+    std::string checkpoint_;
     bool game_over_again_ = false;  // the game over was asked for once more (world_frame)
     bool closing_screen_ = false;  // he is dying under a screen, which was asked to close
     // A dead player watches a living partner: whom, and where he fell (what the others are told while he is out).
@@ -686,6 +742,12 @@ private:
         bool menu_open = false;
     };
     std::optional<Rejoin> rejoin_;
+    // The player's own mod registry while a session runs the host's mods switched to without a restart.
+    std::optional<sh::mods::RegistryConfig> own_mods_config_;
+    // A joiner runs at the host's pace while the session lasts (engine/coop/coop_pace.h).
+    sh::coop::PaceOverride pace_;
+    // The running game's settings, for this run only.
+    static sh::coop::PaceStore config_pace();
 };
 
 Session& session();

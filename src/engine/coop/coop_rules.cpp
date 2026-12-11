@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <limits>
 
 #include "formats/common/json.h"
 
@@ -73,6 +75,28 @@ struct Reader {
             return fallback;
         }
         return static_cast<int>(std::lround(v->number() * 1000.0));
+    }
+
+    // A list of percents a host picks among: whole numbers from 1 to 1000, rising.
+    std::vector<int> percent_steps(const Value& object, const char* key, std::vector<int> fallback) {
+        const Value* v = object.find(key);
+        if (v == nullptr) return fallback;
+        std::vector<int> steps;
+        if (v->is_array()) {
+            for (const Value& e : v->array()) {
+                if (!e.is_integer() || e.integer() < 1 || e.integer() > 1000 ||
+                    (!steps.empty() && e.integer() <= steps.back())) {
+                    steps.clear();
+                    break;
+                }
+                steps.push_back(static_cast<int>(e.integer()));
+            }
+        }
+        if (steps.empty()) {
+            fail(*v, std::string("\"") + key + "\" must list rising whole numbers from 1 to 1000");
+            return fallback;
+        }
+        return steps;
     }
 
     bool boolean(const Value& object, const char* key, bool fallback) {
@@ -147,7 +171,8 @@ Result<Rules> parse_rules(std::string_view text) {
     r.keys(root,
            {"format", "max_players", "characters", "host_character", "joiner_character", "starting_kit", "new_game",
             "roles_by_group", "default_role", "hand_over_radius_m", "events", "revive", "network", "player_radius_m",
-            "late_join", "friendly_fire_percent", "own_flags", "monster_target"},
+            "late_join", "friendly_fire_percent", "friendly_fire_steps", "monster_health_percent",
+            "monster_health_steps", "own_flags", "monster_target"},
            "coop.json");
     Rules rules;
     rules.max_players = r.integer(root, "max_players", rules.max_players, 1, 16);
@@ -239,11 +264,21 @@ Result<Rules> parse_rules(std::string_view text) {
     }
     rules.hand_over_radius = r.metres(root, "hand_over_radius_m", rules.hand_over_radius);
     rules.player_radius = r.metres(root, "player_radius_m", rules.player_radius);
-    rules.friendly_fire_percent = r.integer(root, "friendly_fire_percent", rules.friendly_fire_percent, 0, 100);
+    rules.friendly_fire_steps = r.percent_steps(root, "friendly_fire_steps", rules.friendly_fire_steps);
+    rules.friendly_fire_percent = r.integer(root, "friendly_fire_percent", rules.friendly_fire_percent,
+                                            rules.friendly_fire_steps.front(), rules.friendly_fire_steps.back());
+    rules.monster_health_steps = r.percent_steps(root, "monster_health_steps", rules.monster_health_steps);
+    rules.monster_health_percent = r.integer(root, "monster_health_percent", rules.monster_health_percent,
+                                             rules.monster_health_steps.front(), rules.monster_health_steps.back());
+    // A mod that lists other steps alone keeps a default among them.
+    rules.friendly_fire_percent =
+        std::clamp(rules.friendly_fire_percent, rules.friendly_fire_steps.front(), rules.friendly_fire_steps.back());
+    rules.monster_health_percent =
+        std::clamp(rules.monster_health_percent, rules.monster_health_steps.front(), rules.monster_health_steps.back());
     if (const Value* mt = root.find("monster_target")) {
         r.keys(*mt,
                {"distance_weight", "wounded_m", "attacker_m", "attacker_s", "switch_margin_m", "hold_s", "hunt_s",
-                "hunt_m", "copy_follow_s"},
+                "hunt_m", "copy_follow_s", "copy_catch_s"},
                "monster_target");
         TargetRule& t = rules.monster_target;
         if (const Value* w = mt->find("distance_weight")) {
@@ -262,6 +297,7 @@ Result<Rules> parse_rules(std::string_view text) {
         t.hunt_ms = r.milliseconds(*mt, "hunt_s", t.hunt_ms);
         t.hunt_radius = r.metres(*mt, "hunt_m", t.hunt_radius);
         t.copy_follow_ms = r.milliseconds(*mt, "copy_follow_s", t.copy_follow_ms);
+        t.copy_catch_ms = r.milliseconds(*mt, "copy_catch_s", t.copy_catch_ms);
     }
     if (const Value* ev = root.find("events")) {
         r.keys(*ev, {"by_shape", "by_handler", "map_door", "hide_partners_in_scenes", "wait_message"}, "events");
@@ -285,13 +321,21 @@ Result<Rules> parse_rules(std::string_view text) {
         rules.late_tools = r.boolean(*late, "tools", rules.late_tools);
     }
     if (const Value* rv = root.find("revive")) {
-        r.keys(*rv, {"question"}, "revive");
+        r.keys(*rv, {"question", "health_percent", "health_steps"}, "revive");
         rules.revive_question = r.text(*rv, "question", rules.revive_question);
+        rules.revive_health_steps = r.percent_steps(*rv, "health_steps", rules.revive_health_steps);
+        if (rules.revive_health_steps.back() > 100) {
+            r.fail(*rv->find("health_steps"), "\"health_steps\" of revive go up to 100");
+        }
+        rules.revive_health_percent = r.integer(*rv, "health_percent", rules.revive_health_percent, 1, 100);
+        // A mod that lists other steps alone keeps a default among them.
+        rules.revive_health_percent = std::clamp(rules.revive_health_percent, rules.revive_health_steps.front(),
+                                                 rules.revive_health_steps.back());
     }
     if (const Value* net = root.find("network")) {
         r.keys(*net,
                {"pose_every_ticks", "enemies_every_ticks", "checksum_every_ticks", "interpolation_ms", "enemy_blend",
-                "enemy_snap_m"},
+                "enemy_snap_m", "host_silent_s", "host_wait_s", "rejoin_s"},
                "network");
         rules.pose_every_ticks = r.integer(*net, "pose_every_ticks", rules.pose_every_ticks, 1, 30);
         rules.enemies_every_ticks = r.integer(*net, "enemies_every_ticks", rules.enemies_every_ticks, 1, 30);
@@ -305,6 +349,11 @@ Result<Rules> parse_rules(std::string_view text) {
             }
         }
         rules.enemy_snap_distance = r.metres(*net, "enemy_snap_m", rules.enemy_snap_distance);
+        rules.host_silent_ms = r.milliseconds(*net, "host_silent_s", rules.host_silent_ms);
+        rules.host_wait_ms = r.milliseconds(*net, "host_wait_s", rules.host_wait_ms);
+        rules.rejoin_ms = r.milliseconds(*net, "rejoin_s", rules.rejoin_ms);
+        if (rules.host_wait_ms <= rules.host_silent_ms)
+            r.fail(*net, "\"host_wait_s\" must be longer than \"host_silent_s\"");
     }
     if (rules.characters.empty()) r.fail(root, "\"characters\" lists no character");
     if (rules.playable(rules.host_character) == nullptr) r.fail(root, "\"host_character\" is not in \"characters\"");
@@ -382,6 +431,21 @@ std::int32_t copy_health(std::int32_t local, std::int32_t reported, bool rose, b
 
 bool copy_died_first(std::int32_t local, std::int32_t reported, bool lived) {
     return lived && reported > 0 && local <= 0;
+}
+
+std::int32_t scaled_health(std::int32_t health, int percent) {
+    if (health <= 0 || percent == 100) return health;
+    const std::int64_t scaled = static_cast<std::int64_t>(health) * percent / 100;
+    return static_cast<std::int32_t>(std::clamp<std::int64_t>(scaled, 1, std::numeric_limits<std::int32_t>::max()));
+}
+
+int nearest_step(const std::vector<int>& steps, int percent) {
+    if (steps.empty()) return percent;
+    int best = steps.front();
+    for (const int s : steps) {
+        if (std::abs(s - percent) < std::abs(best - percent)) best = s;
+    }
+    return best;
 }
 
 int pick_target(const TargetRule& rule, std::int32_t x, std::int32_t z, const std::vector<TargetCandidate>& players,

@@ -627,6 +627,7 @@ void MasterClient::join_public(const std::string& lobby, const std::string& veri
     join_verifier_ = verifier;
     json::Value v = object({{"op", str("join")}, {"lobby", str(lobby)}});
     if (!verifier.empty()) v.set("password_verifier", str(verifier));
+    if (!seat_.empty()) v.set("seat", str(seat_));
     send(json::write(v));
 }
 

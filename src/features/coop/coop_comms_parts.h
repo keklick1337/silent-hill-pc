@@ -57,6 +57,12 @@ public:
     // The next 20 ms: a packet to decode, a loss to conceal, or nothing (no run plays). Without `may_conceal` a packet
     // that has not come yet is waited for (nothing, and its turn stays), so it is not thrown away when it comes.
     Out pop(bool may_conceal = true);
+    // After pop() gave a loss: the packet that follows the lost one, when it is already here. The encoder puts a
+    // coarse copy of the frame before into each packet, so the decoder restores the lost frame from it.
+    const std::vector<std::uint8_t>* recovery() const {
+        const bool here = !packets_.empty() && packets_.front().sequence == next_ && !packets_.front().bytes.empty();
+        return here ? &packets_.front().bytes : nullptr;
+    }
     void reset();
 
     bool playing() const { return playing_; }

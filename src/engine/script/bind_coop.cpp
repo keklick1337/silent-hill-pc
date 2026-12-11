@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "engine/coop/coop_api.h"
@@ -71,6 +72,8 @@ int l_status(lua_State* L) {
     set_string(L, "room_name", s.room_name);
     set_bool(L, "locked", s.locked);
     set_string(L, "save", s.save);
+    set_bool(L, "lost", s.lost);
+    set_string(L, "checkpoint", s.checkpoint);
     set_int(L, "sent", static_cast<lua_Integer>(s.bytes_sent));
     set_int(L, "received", static_cast<lua_Integer>(s.bytes_received));
     lua_createtable(L, static_cast<int>(s.players.size()), 0);
@@ -108,6 +111,19 @@ int l_status(lua_State* L) {
     set_bool(L, "closed", s.closed);
     set_string(L, "skip_mode", s.skip_mode);
     set_bool(L, "friendly_fire", s.friendly_fire);
+    set_int(L, "friendly_fire_percent", s.friendly_fire_percent);
+    set_int(L, "monster_health_percent", s.monster_health_percent);
+    set_int(L, "revive_health_percent", s.revive_health_percent);
+    for (const auto& [key, steps] : {std::pair{"friendly_fire_steps", &s.friendly_fire_steps},
+                                     std::pair{"monster_health_steps", &s.monster_health_steps},
+                                     std::pair{"revive_health_steps", &s.revive_health_steps}}) {
+        lua_createtable(L, static_cast<int>(steps->size()), 0);
+        for (std::size_t i = 0; i < steps->size(); ++i) {
+            lua_pushinteger(L, (*steps)[i]);
+            lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+        }
+        lua_setfield(L, -2, key);
+    }
     lua_createtable(L, static_cast<int>(s.banned.size()), 0);
     for (std::size_t i = 0; i < s.banned.size(); ++i) {
         lua_pushlstring(L, s.banned[i].data(), s.banned[i].size());
@@ -177,6 +193,11 @@ int l_start(lua_State* L) {
 int l_start_save(lua_State* L) {
     Api* api = sh::coop::api();
     return api != nullptr ? answer(L, api->start_save(luaL_checkstring(L, 1))) : no_session(L);
+}
+
+int l_continue_game(lua_State* L) {
+    Api* api = sh::coop::api();
+    return api != nullptr ? answer(L, api->continue_game()) : no_session(L);
 }
 
 int l_saves(lua_State* L) {
@@ -605,6 +626,24 @@ int l_set_friendly_fire(lua_State* L) {
     return api != nullptr ? answer(L, api->set_friendly_fire(on)) : no_session(L);
 }
 
+int l_set_friendly_fire_percent(lua_State* L) {
+    Api* api = sh::coop::api();
+    const int percent = static_cast<int>(luaL_checkinteger(L, 1));
+    return api != nullptr ? answer(L, api->set_friendly_fire_percent(percent)) : no_session(L);
+}
+
+int l_set_monster_health(lua_State* L) {
+    Api* api = sh::coop::api();
+    const int percent = static_cast<int>(luaL_checkinteger(L, 1));
+    return api != nullptr ? answer(L, api->set_monster_health(percent)) : no_session(L);
+}
+
+int l_set_revive_health(lua_State* L) {
+    Api* api = sh::coop::api();
+    const int percent = static_cast<int>(luaL_checkinteger(L, 1));
+    return api != nullptr ? answer(L, api->set_revive_health(percent)) : no_session(L);
+}
+
 // A radius in metres as the game's Q12 (truncated, as Q12() is).
 std::int32_t radius_arg(lua_State* L, int arg) {
     const lua_Number metres = luaL_checknumber(L, arg);
@@ -645,6 +684,7 @@ void open_coop_api(lua_State* L) {
                                    {"give", l_give},             {"download_mods", l_download_mods},
                                    {"can_give", l_can_give},     {"clipboard", l_clipboard}, {"copy", l_copy},
                                    {"saves", l_saves},           {"start_save", l_start_save},
+                                   {"continue_game", l_continue_game},
                                    {"browse", l_browse},         {"browser", l_browser},
                                    {"stop_browsing", l_stop_browsing}, {"relays", l_relays},
                                    {"measure_relays", l_measure_relays}, {"host_room", l_host_room},
@@ -661,6 +701,9 @@ void open_coop_api(lua_State* L) {
                                    {"scene_shared", l_scene_shared}, {"skip_scene", l_skip_scene},
                                    {"set_event_play", l_set_event_play},
                                    {"set_skip_mode", l_set_skip_mode}, {"set_friendly_fire", l_set_friendly_fire},
+                                   {"set_friendly_fire_percent", l_set_friendly_fire_percent},
+                                   {"set_monster_health", l_set_monster_health},
+                                   {"set_revive_health", l_set_revive_health},
                                    {"all_players_near", l_all_players_near}, {"gather", l_gather},
                                    {"partners_long_gun_ammo", l_partners_long_gun_ammo},
                                    {"rename_room", l_rename_room}, {"kick", l_kick},

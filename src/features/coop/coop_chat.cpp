@@ -6,6 +6,7 @@
 // the last ones again while typing. A line is plain text: what a partner sends is cleaned of control characters and
 // drawn as it is.
 #include <SDL3/SDL_clipboard.h>
+#include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_timer.h>
@@ -14,6 +15,7 @@
 #include <array>
 #include <cmath>
 #include <deque>
+#include <optional>
 
 #include "engine/config/pc_config.h"
 #include "engine/coop/comms_link.h"
@@ -21,6 +23,7 @@
 #include "engine/game_state/game_state.h"
 #include "engine/input/input_actions.h"
 #include "engine/log/sh_log.h"
+#include "engine/menu/screen_keyboard.h"
 #include "engine/platform/host_state.h"
 #include "features/coop/coop_comms.h"
 #include "features/coop/coop_comms_parts.h"
@@ -34,6 +37,9 @@
 #include "net/session/net_session.h"
 #include "platform/sh_platform.h"
 #include "render/overlay/overlay.h"
+#include "ui/menu/menu_view.h"
+#include "ui/menu/nm_draw.h"
+#include "ui/menu/screen_keyboard_host.h"
 
 namespace sh::features::coop {
 
@@ -83,6 +89,8 @@ struct State {
     std::uint32_t chat_presses = 0;
     std::uint32_t enter_presses = 0, escape_presses = 0;
     std::uint64_t opened_ms = 0;
+    std::optional<sh::menu::ScreenKeyboard> keyboard;  // a line opened from the pad is typed on the menus' keyboard
+    sh::menu::PadKeyReader pad_keys;
 };
 
 State& st() {
@@ -212,8 +220,12 @@ void edit_frame() {
 }
 
 bool closing_keys_down() {
+    // The pad's buttons that close the on-screen keyboard's line count too: the game would take B (or A) still held
+    // as its own press.
     return key_down(SDL_SCANCODE_RETURN) || key_down(SDL_SCANCODE_KP_ENTER) || key_down(SDL_SCANCODE_ESCAPE) ||
-           key_down(SDL_SCANCODE_AC_BACK);
+           key_down(SDL_SCANCODE_AC_BACK) || sh::input::controller_bind_held(SDL_GAMEPAD_BUTTON_SOUTH) ||
+           sh::input::controller_bind_held(SDL_GAMEPAD_BUTTON_EAST) ||
+           sh::input::controller_bind_held(SDL_GAMEPAD_BUTTON_START);
 }
 
 void open_line() {
@@ -228,6 +240,10 @@ void open_line() {
     s.enter_presses = sh::input::key_presses(SDL_SCANCODE_RETURN) + sh::input::key_presses(SDL_SCANCODE_KP_ENTER);
     s.escape_presses = sh::input::key_presses(SDL_SCANCODE_ESCAPE) + sh::input::key_presses(SDL_SCANCODE_AC_BACK);
     SH_LOG_INFO(GAME, "[COOP] chat: the line opened");
+    s.keyboard.reset();
+    if (sh::menu::pad_wants_keyboard() && !sh::menu::keyboard_layouts().empty()) {
+        s.keyboard.emplace(sh::menu::keyboard_layouts());
+    }
     s.previous_handler = sh::input::text_input_handler();
     sh::input::set_text_input_handler(&on_text);
     sh::input::set_keyboard_taken(true);
@@ -240,6 +256,8 @@ void close_line() {
     if (!s.typing) return;
     s.typing = false;
     s.line.clear();
+    if (s.keyboard) sh::ui::nm::keep_text_unfiltered(false);
+    s.keyboard.reset();
     sh::input::set_text_input_handler(s.previous_handler);
     s.previous_handler = nullptr;
     if (g_window != nullptr) SDL_StopTextInput(g_window);
@@ -273,6 +291,7 @@ void chat_detach() {
 
 bool chat_typing() { return st().typing; }
 
+
 void chat_frame(std::uint64_t /*now*/) {
     State& s = st();
     if (!s.attached) return;
@@ -285,10 +304,52 @@ void chat_frame(std::uint64_t /*now*/) {
     sh::coop::comms().chat_button = gs::game_state() == gs::GameState::InGame;
 }
 
+namespace {
+
+// The on-screen keyboard's frame: what it typed goes into the line; it keeps (`enter`) or drops (`escape`) it.
+void keyboard_frame(bool& enter, bool& escape) {
+    State& s = st();
+    const sh::menu::PadKeys keys = s.pad_keys.read();
+    if (!s.keyboard) return;
+    const sh::ui::nm::Input in = sh::ui::nm::read_input();
+    sh::menu::KeyboardInput k;
+    k.up = in.up != 0;
+    k.down = in.down != 0;
+    // The keyboard is not mirrored: the keys lie as on any keyboard.
+    k.left = (in.mirrored ? in.right : in.left) != 0;
+    k.right = (in.mirrored ? in.left : in.right) != 0;
+    k.press = keys.press;
+    k.cancel = keys.cancel;
+    k.erase = keys.erase;
+    k.space = keys.space;
+    k.shift = keys.shift;
+    k.layout = keys.layout;
+    k.accept = keys.accept;
+    const sh::menu::KeyboardResult r = s.keyboard->update(k);
+    for (int i = 0; i < r.erase; ++i) s.line.erase_back(false);
+    if (!r.typed.empty()) s.line.insert(r.typed);
+    enter = enter || r.accept;
+    escape = escape || r.cancel;
+}
+
+}  // namespace
+
+void chat_keyboard_draw() {
+    State& s = st();
+    if (!s.attached || !s.typing || !s.keyboard || gs::game_state() != gs::GameState::InGame) return;
+    sh::ui::nm::keep_text_unfiltered(true);
+    sh::menu::MenuCanvas& canvas = sh::menu::nm_canvas();
+    canvas.veil();
+    sh::menu::draw_screen_keyboard(canvas, *s.keyboard, "ui.coop.lobby.chat", s.line.text(), false,
+                                   sh::menu::Span{0, 320});
+    canvas.set_full_scale(4096);
+}
+
 bool chat_take_input() {
     State& s = st();
     if (!s.attached) return false;
     if (!s.typing) {
+        s.pad_keys.read();
         if (chat_pressed() && can_open()) {
             open_line();
             return true;
@@ -300,10 +361,11 @@ bool chat_take_input() {
         sh::input::key_presses(SDL_SCANCODE_RETURN) + sh::input::key_presses(SDL_SCANCODE_KP_ENTER);
     const std::uint32_t escapes =
         sh::input::key_presses(SDL_SCANCODE_ESCAPE) + sh::input::key_presses(SDL_SCANCODE_AC_BACK);
-    const bool enter = enters != s.enter_presses;
-    const bool escape = escapes != s.escape_presses;
+    bool enter = enters != s.enter_presses;
+    bool escape = escapes != s.escape_presses;
     s.enter_presses = enters;
     s.escape_presses = escapes;
+    keyboard_frame(enter, escape);
     if (!enter && !escape) edit_frame();
     if (enter) {
         const std::string text = s.line.text();
@@ -335,7 +397,8 @@ void chat_show(int player, const std::string& text) {
 
 void chat_draw() {
     State& s = st();
-    if (!s.attached) return;
+    // The on-screen keyboard shows the line itself, in the middle of the screen (chat_keyboard_draw).
+    if (!s.attached || s.keyboard) return;
     sh::overlay::Overlay& o = sh::overlay::overlay();
     const float w = o.width(), h = o.height();
     if (w <= 0.f || h <= 0.f) return;

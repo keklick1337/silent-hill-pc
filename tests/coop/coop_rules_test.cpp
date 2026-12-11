@@ -61,6 +61,10 @@ SH_TEST(coop_base_rules_read) {
     SH_CHECK(!r.start_flags.empty());
     SH_CHECK(r.start_paper_maps == std::vector<std::string>{"OldTown"});  // the map Harry takes in the cafe
     SH_CHECK(r.friendly_fire_percent == 10);
+    SH_CHECK(r.friendly_fire_steps.front() == 10 && r.friendly_fire_steps.back() == 500);
+    SH_CHECK(r.monster_health_percent == 100);
+    SH_CHECK(r.revive_health_percent == 50);
+    SH_CHECK(r.monster_health_steps.front() == 50 && r.monster_health_steps.back() == 500);
     // An elevator ride is the rider's own: a shared flag of it would move every partner on the map along.
     SH_CHECK(std::find(r.own_flags.begin(), r.own_flags.end(), "HospitalElevatorGoingTo1F") != r.own_flags.end());
     // So is the way into a boss's arena (the mall's fence, the amusement park's door): shared, it would leave a partner
@@ -175,6 +179,19 @@ SH_TEST(coop_monster_target_rule_reads_and_validates) {
     SH_CHECK(t.hold_ms == 1500);
     SH_CHECK(t.hunt_ms == 3000);
     SH_CHECK(t.hunt_radius == 12 * 4096);
+    // A copy takes its owner's new state as the report that changed it comes, and leaves a state its own AI chose
+    // after 0.3 s.
+    SH_CHECK(t.copy_follow_ms == 300);
+    SH_CHECK(t.copy_catch_ms == 0);
+    // A joiner holds his world after 2 s without the host and gives up after 20 s; a game that stopped without leaving
+    // takes its place again for a minute.
+    SH_CHECK(rules.value().host_silent_ms == 2000);
+    SH_CHECK(rules.value().host_wait_ms == 20000);
+    SH_CHECK(rules.value().rejoin_ms == 60000);
+    const std::string net = R"({"characters": [{"id": "Harry"}, {"id": "Cybil"}], "network": )";
+    SH_CHECK(!coop::parse_rules(net + R"({"host_silent_s": 5, "host_wait_s": 3}})"));  // the wait outlasts the silence
+    SH_CHECK(!coop::parse_rules(net + R"({"rejoin_s": 600}})"));
+    SH_CHECK(coop::parse_rules(net + R"({"host_silent_s": 1, "host_wait_s": 30}})"));
 
     const std::string base = R"({"characters": [{"id": "Harry"}, {"id": "Cybil"}], "monster_target": )";
     const sh::Result<coop::Rules> custom =
@@ -210,6 +227,50 @@ SH_TEST(coop_monster_copy_takes_the_lower_health_unless_the_owners_rose) {
     SH_CHECK(!coop::copy_died_first(0, 8086, false));
     SH_CHECK(!coop::copy_died_first(0, 0, true));
     SH_CHECK(!coop::copy_died_first(7500, 8086, true));
+}
+
+SH_TEST(coop_room_percents_read_and_scale_monster_health) {
+    const std::string base = R"({"characters": [{"id": "Harry"}, {"id": "Cybil"}])";
+    const sh::Result<coop::Rules> r =
+        coop::parse_rules(base + R"(, "monster_health_steps": [50, 100, 200], "monster_health_percent": 200})");
+    SH_CHECK(r && r.value().monster_health_percent == 200);
+    // A mod's steps alone keep the default among them.
+    const sh::Result<coop::Rules> low = coop::parse_rules(base + R"(, "friendly_fire_steps": [50, 100]})");
+    SH_CHECK(low && low.value().friendly_fire_percent == 50);
+    SH_CHECK(!coop::parse_rules(base + R"(, "monster_health_steps": [100, 50]})"));
+    SH_CHECK(!coop::parse_rules(base + R"(, "monster_health_steps": []})"));
+    SH_CHECK(!coop::parse_rules(base + R"(, "monster_health_steps": [0, 100]})"));
+    SH_CHECK(!coop::parse_rules(base + R"(, "friendly_fire_steps": [10, 2000]})"));
+    SH_CHECK(!coop::parse_rules(base + R"(, "monster_health_percent": 40})"));
+    // Every game sets a monster up the same: the Split Head's 25500 at 200 %, a dog's at 50 %, as alone at 100 %.
+    SH_CHECK(coop::scaled_health(25500, 200) == 51000);
+    SH_CHECK(coop::scaled_health(860161, 50) == 430080);
+    SH_CHECK(coop::scaled_health(25500, 100) == 25500);
+    SH_CHECK(coop::scaled_health(1, 50) == 1);  // a living monster stays alive
+    SH_CHECK(coop::scaled_health(0, 500) == 0);
+    SH_CHECK(coop::scaled_health(-1, 500) == -1);                // hidden (the Twinfeeler under the floor)
+    SH_CHECK(coop::scaled_health(163840000, 500) == 819200000);  // the Incubus's health fits five times
+    SH_CHECK(coop::nearest_step({50, 100, 200}, 140) == 100);
+    SH_CHECK(coop::nearest_step({50, 100, 200}, 150) == 100);
+    SH_CHECK(coop::nearest_step({50, 100, 200}, 999) == 200);
+}
+
+SH_TEST(coop_revive_health_percent_reads_and_validates) {
+    const std::string base = R"({"characters": [{"id": "Harry"}, {"id": "Cybil"}])";
+    const sh::Result<coop::Rules> plain = coop::parse_rules(base + "}");
+    SH_CHECK(plain && plain.value().revive_health_percent == 50);
+    const sh::Result<coop::Rules> full = coop::parse_rules(base + R"(, "revive": {"health_percent": 100}})");
+    SH_CHECK(full && full.value().revive_health_percent == 100);
+    SH_CHECK(!coop::parse_rules(base + R"(, "revive": {"health_percent": 0}})"));
+    SH_CHECK(!coop::parse_rules(base + R"(, "revive": {"health_percent": 101}})"));
+    SH_CHECK(!coop::parse_rules(base + R"(, "revive": {"health_percent": 50.5}})"));
+    // The steps the host picks among in the lobby: rising, 1 to 100; a mod's steps alone keep the default among them.
+    SH_CHECK(plain.value().revive_health_steps == std::vector<int>({10, 25, 50, 75, 100}));
+    const sh::Result<coop::Rules> steps = coop::parse_rules(base + R"(, "revive": {"health_steps": [60, 80]}})");
+    SH_CHECK(steps && steps.value().revive_health_percent == 60);
+    SH_CHECK(!coop::parse_rules(base + R"(, "revive": {"health_steps": [50, 150]}})"));
+    SH_CHECK(!coop::parse_rules(base + R"(, "revive": {"health_steps": [50, 25]}})"));
+    SH_CHECK(coop::nearest_step(plain.value().revive_health_steps, 30) == 25);
 }
 
 SH_TEST(coop_monster_goes_for_the_best_scored_player) {

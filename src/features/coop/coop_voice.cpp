@@ -47,7 +47,8 @@ namespace {
 constexpr int kRate = 16000;     // Opus at 16 kHz: speech, and little for a phone to encode
 constexpr int kFrame = 320;      // 20 ms
 constexpr int kOutRate = 44100;  // the game's mixer
-constexpr int kBitrate = 20000;  // bits per second
+constexpr int kBitrate = 16000;  // bits per second: speech stays clear, and it is all a voice needs
+constexpr int kExpectedLoss = 10;  // percent of packets the encoder prepares for (its copy of the frame before)
 constexpr int kHoldFrames = 25;  // voice activation stays open 500 ms after the last loud frame: speech is not chopped
 constexpr int kTalkTail = 5;     // push to talk sends 100 ms more after the key is let go
 constexpr int kMaxBacklog = 5;   // frames of the microphone kept after a stall (a map load); older ones are dropped
@@ -318,6 +319,10 @@ void send_frame(std::span<const std::int16_t> pcm) {
         opus_encoder_ctl(s.encoder, OPUS_SET_BITRATE(kBitrate));
         opus_encoder_ctl(s.encoder, OPUS_SET_COMPLEXITY(5));
         opus_encoder_ctl(s.encoder, OPUS_SET_SIGNAL(OPUS_SIGNAL_VOICE));
+        // Each packet carries a coarse copy of the frame before it: one lost on the way (a relay, a phone's
+        // network) is restored from the next instead of being guessed.
+        opus_encoder_ctl(s.encoder, OPUS_SET_INBAND_FEC(1));
+        opus_encoder_ctl(s.encoder, OPUS_SET_PACKET_LOSS_PERC(kExpectedLoss));
     }
     std::uint8_t packet[net::kVoiceMax];
     const opus_int32 bytes =
@@ -428,10 +433,14 @@ void decode(std::uint64_t now) {
             JitterBuffer::Out o = sp->jitter.pop(sp->out.size() < kConcealBelow);
             if (o.kind == JitterBuffer::Kind::None) break;
             std::int16_t pcm[kFrame];
-            const int n =
-                o.kind == JitterBuffer::Kind::Packet
-                    ? opus_decode(sp->decoder, o.bytes.data(), static_cast<opus_int32>(o.bytes.size()), pcm, kFrame, 0)
-                    : opus_decode(sp->decoder, nullptr, 0, pcm, kFrame, 0);
+            int n = 0;
+            if (o.kind == JitterBuffer::Kind::Packet) {
+                n = opus_decode(sp->decoder, o.bytes.data(), static_cast<opus_int32>(o.bytes.size()), pcm, kFrame, 0);
+            } else if (const std::vector<std::uint8_t>* next = sp->jitter.recovery()) {
+                n = opus_decode(sp->decoder, next->data(), static_cast<opus_int32>(next->size()), pcm, kFrame, 1);
+            } else {
+                n = opus_decode(sp->decoder, nullptr, 0, pcm, kFrame, 0);
+            }
             if (n <= 0) continue;
             ++(o.kind == JitterBuffer::Kind::Packet ? sp->decoded : sp->concealed);
             const std::span<const std::int16_t> frame(pcm, static_cast<std::size_t>(n));

@@ -196,6 +196,12 @@ public:
         (void)damage;
         (void)push;
     }
+    // A monster's attack `attack` struck the player at `point`: only a multiplayer game looks at it (the partners
+    // show the blood and the impact where his body is drawn).
+    virtual void player_struck(int attack, const Vec3& point) {
+        (void)attack;
+        (void)point;
+    }
     virtual void count_attack(AttackStat stat, bool hit, std::int32_t aim_time) = 0;
 
     // The gas weapon sound channels: the level (Q12, 256 + volume while audible) is kept by the game.

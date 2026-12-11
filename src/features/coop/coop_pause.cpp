@@ -24,6 +24,7 @@
 #include "features/coop/coop_comms.h"
 #include "features/coop/coop_comms_parts.h"
 #include "features/coop/coop_master.h"
+#include "features/coop/coop_portrait.h"
 #include "features/coop/coop_session.h"
 #include "input/mouse_pointer.h"
 #include "input/pc_actions.h"
@@ -308,6 +309,8 @@ void Session::detach_comms() {
 void Session::comms_frame(std::uint64_t now) {
     voice_frame(now);
     chat_frame(now);
+    // A player who is out looks at the watched partner's inventory: with that one's portrait.
+    watch_portrait(dead_ && watching_ >= 0 && watching_ != kWatchingNobody ? character_of(watching_) : std::string());
 }
 
 void Session::comms_overlay() {

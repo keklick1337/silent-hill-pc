@@ -242,6 +242,8 @@ std::int32_t strike(CombatView& view, int attacker, AttackState& state, int targ
         bleed(view, target, victim, row, point);
         if (attacker == kPlayerSlot && target != kPlayerSlot) {
             view.player_hit(target, attack, point, damage, shove);
+        } else if (target == kPlayerSlot && attacker != kPlayerSlot) {
+            view.player_struck(attack, point);
         }
     }
     return bit;

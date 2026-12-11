@@ -761,6 +761,67 @@ define_settings = function()
     }
 end
 
+-- ---- the chat window ---------------------------------------------------------------------------------------------
+
+-- The chat window (the lobby's Chat button, the session's pause menu): the longest line (net::kChatMax).
+local CHAT = ID .. ".chat"
+local CHAT_MAX = 120
+local chat_seen = 0  -- the lines of sh.coop.chat() the player saw in the chat window
+local chat_shown     -- what the window showed when it was last defined
+local chat_message
+
+local function chat_key()
+    local lines = sh.coop.chat()
+    return #lines .. "/" .. (lines[#lines] and lines[#lines].text or "") .. "/" ..
+        (chat_message and chat_message[1] or "")
+end
+
+-- Whether lines came since the window was last open: the Chat button blinks until it is opened.
+local function chat_unread()
+    return #sh.coop.chat() > chat_seen
+end
+
+local define_chat
+define_chat = function()
+    chat_shown = chat_key()
+    local lines = sh.coop.chat()
+    chat_seen = #lines
+    local rows = {}
+    if #lines == 0 then rows[#rows + 1] = note("ui.coop.chat.empty") end
+    -- Every line kept, the newest last; the list scrolls and the line to type stays the last row.
+    for i, l in ipairs(lines) do
+        rows[#rows + 1] = { kind = "info", id = "line." .. i, label = l.name .. ": " .. l.text, cut = "wrap" }
+    end
+    message_rows(rows, chat_message)
+    rows[#rows + 1] = {
+        kind = "text", id = "say", label = "ui.coop.lobby.say", help = "ui.coop.lobby.say.help",
+        placeholder = "ui.coop.lobby.say.placeholder", max_length = CHAT_MAX,
+        get = function() return "" end,
+        set = function(v)
+            if v ~= "" then
+                chat_message = answer_of(sh.coop.say(v))
+                define_chat()
+                sh.menu.focus(CHAT, "say")
+            end
+        end,
+    }
+    sh.menu.define{
+        id = CHAT, title = "ui.coop.lobby.chat", dialog = true, rows = rows,
+        buttons = { { id = "close", label = "ui.coop.chat.close", help = "ui.coop.chat.close.help", back = true } },
+        on_open = function()
+            chat_message = nil
+            define_chat()
+            sh.menu.focus(CHAT, "say")
+        end,
+        on_update = function()
+            if chat_key() ~= chat_shown then
+                define_chat()
+                sh.menu.focus(CHAT, "say")
+            end
+        end,
+    }
+end
+
 -- ---- the session's pause menu -------------------------------------------------------------------------------------
 
 -- Opened over the running game by the pause button (the game goes on): the single player's pause menu in look and
@@ -795,6 +856,14 @@ define_pause = function()
         { id = "continue", label = "ui.pause.continue", back = true },
         -- The reference shows keys and pad buttons: a phone or tablet plays with its on-screen controls.
         { id = "controls", label = "ui.pause.controls", native = "coop.pause.controls", mobile = false },
+        -- The chat window, so that a pad without a chat button (pad_coop_chat is unbound by default) can talk too.
+        {
+            id = "chat", label = "ui.coop.pause.chat",
+            activate = function()
+                define_chat()
+                sh.menu.enter(CHAT)
+            end,
+        },
     }
     if sh.coop.status().host then
         rows[#rows + 1] = {
@@ -918,9 +987,26 @@ local function mods_rows(st, rows)
         return
     end
     local off = own_mods_off(st)
-    -- What the table cannot say: the restart that comes. The download's progress is in each mod's row, what the
-    -- offer means in the help of its button.
-    if st.mods_stage == "restart" then
+    -- What the table cannot say: the question, the mod that is coming and how far, the restart or the join that
+    -- follows. Each mod's own progress is in its row too.
+    if st.mods_stage == "offer" and #st.mods > 0 and st.mods_bytes > 0 then
+        local ids = {}
+        for _, m in ipairs(st.mods) do
+            if not m.have then ids[#ids + 1] = m.id end
+        end
+        rows[#rows + 1] = note("ui.coop.mods.ask", { mods = table.concat(ids, ", "), size = size_text(st.mods_bytes) },
+            { id = "line" })
+    elseif st.mods_stage == "download" then
+        for _, m in ipairs(st.mods) do
+            if not m.have and m.received < m.bytes then
+                rows[#rows + 1] = note("ui.coop.mods.downloading",
+                    { id = m.id, percent = tostring(m.received * 100 // math.max(1, m.bytes)) }, { id = "line" })
+                break
+            end
+        end
+    elseif st.mods_stage == "apply" then
+        rows[#rows + 1] = note("ui.coop.mods.apply", nil, { id = "line" })
+    elseif st.mods_stage == "restart" then
         rows[#rows + 1] = note("ui.coop.mods.restart", nil, { id = "line" })
     elseif st.mods_stage == "manual" then
         rows[#rows + 1] = note("ui.coop.mods.manual", nil, { id = "line" })
@@ -949,13 +1035,14 @@ end
 local function mods_buttons(st)
     local buttons = {
         {
-            id = "cancel", label = "ui.coop.nav.cancel", help = "ui.coop.mods.cancel.help",
+            id = "cancel", label = st.mods_stage == "offer" and "ui.coop.mods.no" or "ui.coop.nav.cancel",
+            help = "ui.coop.mods.cancel.help",
             activate = function() leave_session() end,
         },
     }
     if st.mods_stage == "offer" then
         -- Nothing to download when the host has no mods, or every one of his is here already: only the restart.
-        local label, help = "ui.coop.mods.download_button", "ui.coop.mods.download.help"
+        local label, help = "ui.coop.mods.yes", "ui.coop.mods.yes.help"
         if #st.mods == 0 then
             label, help = "ui.coop.mods.restart_button", "ui.coop.mods.restart_without.help"
         elseif st.mods_bytes == 0 then
@@ -964,7 +1051,7 @@ local function mods_buttons(st)
         buttons[#buttons + 1] = {
             id = "download", label = label, help = help,
             activate = function()
-                -- He comes back from the restart ready: the download was his choice to play.
+                -- He comes back ready (from the join after the download, or from a restart): it was his choice to play.
                 sh.coop.ready(true)
                 message = answer_of(sh.coop.download_mods())
                 rebuild()
@@ -1018,7 +1105,7 @@ local function players_table(st, rows, for_host_actions)
         local row = {
             kind = "action", id = "player." .. p.index, label = p["local"] and "ui.coop.lobby.you" or p.name,
             args = p["local"] and { name = p.name } or nil, cut = "end", help = "ui.coop.lobby.player.help",
-            cell_widths = PLAYER_WIDTHS, cells = player_cells(st, p),
+            cell_widths = PLAYER_WIDTHS, cells = player_cells(st, p), portrait = p.character,
         }
         -- The host opens another player's row to kick or ban him; a row is a stop of the cursor either way, so
         -- the list scrolls on a phone as the keys move through it.
@@ -1035,10 +1122,6 @@ local function players_table(st, rows, for_host_actions)
         rows[#rows + 1] = row
     end
 end
-
--- The lobby's chat: lines shown, and the longest line (net::kChatMax).
-local CHAT_SHOWN = 5
-local CHAT_MAX = 120
 
 local function session_rows(st, rows)
     local connecting = st.state == "connecting"
@@ -1081,7 +1164,7 @@ local function session_rows(st, rows)
     end
     rows[#rows + 1] = {
         kind = "choice", id = "character", label = "ui.coop.character", help = "ui.coop.character.help",
-        choices = characters,
+        choices = characters, portrait = true,
         get = function() return own end,
         set = function(v)
             message = answer_of(sh.coop.character(v))
@@ -1118,6 +1201,33 @@ local function session_rows(st, rows)
             get = function() return sh.coop.status().friendly_fire end,
             set = function(on) message = answer_of(sh.coop.set_friendly_fire(on)) end,
         }
+        -- The room's percents, among the steps of coop.json.
+        local function percents(steps)
+            local choices = {}
+            for _, v in ipairs(steps) do
+                choices[#choices + 1] = { value = tostring(v), label = v .. "%" }
+            end
+            return choices
+        end
+        rows[#rows + 1] = {
+            kind = "choice", id = "friendly_fire_percent", label = "ui.coop.friendly_fire_percent",
+            help = "ui.coop.friendly_fire_percent.help", choices = percents(st.friendly_fire_steps),
+            visible = function() return sh.coop.status().friendly_fire end,
+            get = function() return tostring(sh.coop.status().friendly_fire_percent) end,
+            set = function(v) message = answer_of(sh.coop.set_friendly_fire_percent(tonumber(v))) end,
+        }
+        rows[#rows + 1] = {
+            kind = "choice", id = "monster_health", label = "ui.coop.monster_health",
+            help = "ui.coop.monster_health.help", choices = percents(st.monster_health_steps),
+            get = function() return tostring(sh.coop.status().monster_health_percent) end,
+            set = function(v) message = answer_of(sh.coop.set_monster_health(tonumber(v))) end,
+        }
+        rows[#rows + 1] = {
+            kind = "choice", id = "revive_health", label = "ui.coop.revive_health",
+            help = "ui.coop.revive_health.help", choices = percents(st.revive_health_steps),
+            get = function() return tostring(sh.coop.status().revive_health_percent) end,
+            set = function(v) message = answer_of(sh.coop.set_revive_health(tonumber(v))) end,
+        }
     else
         local level = ({ [-1] = "easy", [0] = "normal", [1] = "hard" })[st.difficulty] or "normal"
         rows[#rows + 1] = note("ui.coop.difficulty_is." .. level)
@@ -1126,29 +1236,12 @@ local function session_rows(st, rows)
                                "ui.coop.skip_mode.host_note")
         rows[#rows + 1] = note(st.friendly_fire and "ui.coop.friendly_fire.on_note" or
                                "ui.coop.friendly_fire.off_note")
+        if st.friendly_fire then
+            rows[#rows + 1] = note("ui.coop.friendly_fire_percent.note", { percent = st.friendly_fire_percent })
+        end
+        rows[#rows + 1] = note("ui.coop.monster_health.note", { percent = st.monster_health_percent })
+        rows[#rows + 1] = note("ui.coop.revive_health.note", { percent = st.revive_health_percent })
     end
-    -- The chat of the waiting lobby: its last lines and a line to type (Enter sends it). The voice chat runs here
-    -- as in the game.
-    rows[#rows + 1] = { kind = "header", id = "chat", label = "ui.coop.lobby.chat" }
-    local lines = sh.coop.chat()
-    for i = math.max(1, #lines - CHAT_SHOWN + 1), #lines do
-        local l = lines[i]
-        rows[#rows + 1] = {
-            kind = "info", id = "chat." .. i, label = l.name .. ": " .. l.text, cut = "end",
-        }
-    end
-    rows[#rows + 1] = {
-        kind = "text", id = "say", label = "ui.coop.lobby.say", help = "ui.coop.lobby.say.help",
-        placeholder = "ui.coop.lobby.say.placeholder", max_length = CHAT_MAX,
-        get = function() return "" end,
-        set = function(v)
-            if v ~= "" then
-                local ok, err = sh.coop.say(v)
-                if not ok then message = answer_of(ok, err) end
-                rebuild()
-            end
-        end,
-    }
 end
 
 local SETTINGS_BUTTON = {
@@ -1169,6 +1262,14 @@ local function session_buttons(st)
     }
     if st.state == "connecting" then return buttons end
     buttons[#buttons + 1] = SETTINGS_BUTTON
+    -- The chat of the waiting lobby, in a window of its own (the voice chat runs here as in the game).
+    buttons[#buttons + 1] = {
+        id = "chat", label = "ui.coop.lobby.chat", help = "ui.coop.chat.help", blink = chat_unread,
+        activate = function()
+            define_chat()
+            sh.menu.enter(CHAT)
+        end,
+    }
     if st.host then
         buttons[#buttons + 1] = {
             id = "lobby_settings", label = "ui.coop.lobby.settings", help = "ui.coop.lobby.settings.help",
@@ -1178,7 +1279,9 @@ local function session_buttons(st)
             end,
         }
         buttons[#buttons + 1] = {
-            id = "start", label = "ui.coop.start", help = "ui.coop.start.help", close = true,
+            -- The lobby stays open until the game starts (the start closes it for every player): a refused start
+            -- leaves the host here, not on the title.
+            id = "start", label = "ui.coop.start", help = "ui.coop.start.help",
             activate = function()
                 local save = sh.coop.status().save
                 if save ~= "" then
@@ -1186,9 +1289,25 @@ local function session_buttons(st)
                 else
                     message = answer_of(sh.coop.start())
                 end
-                if message then rebuild() end
+                local refused = message ~= nil
+                -- Who is not ready is told in a toast.
+                if refused and message[1] == "ui.coop.start.not_ready" then message = nil end
+                if refused then rebuild() end
             end,
         }
+        -- Back from a game everyone lost: the host may go on from the session's last save point instead (none: a
+        -- new game).
+        if st.lost then
+            buttons[#buttons + 1] = {
+                id = "continue", label = "ui.coop.continue", help = "ui.coop.continue.help",
+                activate = function()
+                    message = answer_of(sh.coop.continue_game())
+                    local refused = message ~= nil
+                    if refused and message[1] == "ui.coop.start.not_ready" then message = nil end
+                    if refused then rebuild() end
+                end,
+            }
+        end
     else
         local ready = own_ready()
         buttons[#buttons + 1] = {
@@ -1408,7 +1527,9 @@ local function key_of(st)
     local parts = { st.state, st.code, st.path, st.error, tostring(st.cheats), tostring(st.difficulty), st.story,
                     message and message[1] or "", st.mods_stage, tostring(#st.mods), tostring(percent(st)),
                     tostring(st.session_mods), st.save, sort.column, tostring(sort.down), st.room_name,
-                    tostring(st.closed), tostring(#st.banned), st.skip_mode, tostring(st.friendly_fire) }
+                    tostring(st.closed), tostring(#st.banned), st.skip_mode, tostring(st.friendly_fire),
+                    tostring(st.friendly_fire_percent), tostring(st.monster_health_percent),
+                    tostring(st.revive_health_percent) }
     for _, p in ipairs(st.players) do
         parts[#parts + 1] = p.name .. "/" .. p.character .. "/" .. tostring(p.ready) .. "/" .. (p.ping_ms // 50) ..
             "/" .. p.path
@@ -1479,6 +1600,13 @@ local function define_page(id, source, stage, st)
         dense = true,
         buttons = buttons,
         rows = rows,
+        -- Back in a room leaves it as the Leave button does, after the same question, and the page shows the
+        -- rooms again: the room never outlives its page (the title's Continue would start a game alone).
+        leave_confirm = stage ~= "browser" and function() return "ui.coop.leave.confirm" end or nil,
+        on_leave = stage ~= "browser" and function(yes)
+            if yes then leave_session() end
+            return false
+        end or nil,
         on_open = function()
             room_focused[id] = false
             if stage == "browser" then

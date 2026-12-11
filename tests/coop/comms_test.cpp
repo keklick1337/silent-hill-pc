@@ -55,8 +55,12 @@ SH_TEST(coop_jitter_buffer_orders_conceals_and_ends) {
     coop::JitterBuffer::Out o = j.pop();
     SH_CHECK(o.kind == Kind::Packet && o.bytes == bytes(0));
     SH_CHECK(j.pop().bytes == bytes(1));
+    SH_CHECK(j.recovery() == nullptr);  // nothing is lost yet
     SH_CHECK(j.pop().kind == Kind::Lost);
+    // The packet after the lost one is here: the lost frame is restored from its copy.
+    SH_CHECK(j.recovery() != nullptr && *j.recovery() == bytes(3));
     SH_CHECK(j.pop().bytes == bytes(3));
+    SH_CHECK(j.recovery() == nullptr);
     // 102 now comes too late.
     j.push(102, bytes(2), false);
     SH_CHECK(j.late() == 1);

@@ -2759,7 +2759,7 @@
     },
     "sh.menu.define": {
       "signature": "sh.menu.define{ id, title, rows[, background, tabs, buttons, dialog, dense, wide, on_open, on_update, leave_confirm, on_leave] }",
-      "description": "Menu scripts: describes a menu; a second define with the same id replaces it. on_update runs every frame while the menu is the current one. background: \"black\", \"none\", a picture's path, or a table { image = path | movie = name, frame | time, align, offset_x, offset_y, scale, crop = { l, t, r, b }, fade, fade_y, brightness, mirror } that places the picture with a fade to black at its sides; without it the menu is drawn over the screen it opened on. tabs = { { id, label, menu, visible_if }, ... } is a tab bar at the top (shoulder buttons, Q / E, a tap), buttons = { row, ... } a bar of buttons at the bottom (a row with back = true is Back), dialog = true draws the page as a box over its background, dense = true draws a table's rows at a smaller even size so many fit, wide = true keeps a form's rows over the whole width of its picture (modding guide, scripting.md)."
+      "description": "Menu scripts: describes a menu; a second define with the same id replaces it. on_update runs every frame while the menu is the current one. leave_confirm returns a question asked when the player backs out; on_leave(yes) gets the answer and the page is left unless it returns false. background: \"black\", \"none\", a picture's path, or a table { image = path | movie = name, frame | time, align, offset_x, offset_y, scale, crop = { l, t, r, b }, fade, fade_y, brightness, mirror } that places the picture with a fade to black at its sides; without it the menu is drawn over the screen it opened on. tabs = { { id, label, menu, visible_if }, ... } is a tab bar at the top (shoulder buttons, Q / E, a tap), buttons = { row, ... } a bar of buttons at the bottom (a row with back = true is Back), dialog = true draws the page as a box over its background, dense = true draws a table's rows at a smaller even size so many fit, wide = true keeps a form's rows over the whole width of its picture (modding guide, scripting.md)."
     },
     "sh.menu.focus": {
       "signature": "sh.menu.focus(menu_id, row_id)",
@@ -4427,7 +4427,7 @@
     },
     "sh.coop.status": {
       "signature": "sh.coop.status() -> table",
-      "description": "The session: state (off, connecting, lobby, mods, playing, failed), host, code, address, path, error, ping_ms, difficulty, story, max_players, public, cheats, relay, master, sent, received, players (index, name, character, ready, local, alive, ping_ms, map, path: how this game reaches him), closed (the host's room takes no new players), banned (the names of the players the host banned), skip_mode (\"host\" or \"anyone\": who skips a scene every player watches), friendly_fire, and for a joiner whose mods differ from the host's (state mods) mods (the host's in load order: id, version, bytes, have, received: the bytes downloaded so far), mods_stage (\"\" until the list came, offer, download, restart, manual), mods_bytes and mods_received; session_mods is true when this start runs a session's mods from multiplayer/."
+      "description": "The session: state (off, connecting, lobby, mods, playing, failed), host, code, address, path, error, ping_ms, difficulty, story, max_players, public, cheats, relay, master, sent, received, players (index, name, character, ready, local, alive, ping_ms, map, path: how this game reaches him), closed (the host's room takes no new players), banned (the names of the players the host banned), skip_mode (\"host\" or \"anyone\": who skips a scene every player watches), friendly_fire, lost (the room came back to its lobby from a game everyone lost), checkpoint (the host's: the session's last save point a lost game continues from, \"\" none), and for a joiner whose mods differ from the host's (state mods) mods (the host's in load order: id, version, bytes, have, received: the bytes downloaded so far), mods_stage (\"\" until the list came, offer, download, restart, manual), mods_bytes and mods_received; session_mods is true when this start runs a session's mods from multiplayer/."
     },
     "sh.coop.active": {
       "signature": "sh.coop.active() -> bool",
@@ -4480,6 +4480,10 @@
     "sh.coop.start_save": {
       "signature": "sh.coop.start_save(slot) -> true | nil, error",
       "description": "The host starts the game from one of saves() when every player is ready: he loads it, the joiners get its world with their own inventories (those the save keeps for them by name, else the starting kit)."
+    },
+    "sh.coop.continue_game": {
+      "signature": "sh.coop.continue_game() -> true | nil, error",
+      "description": "After a game everyone lost (status().lost), the host starts again when every player is ready: from the session's last save point (status().checkpoint) as start_save does, or a new game without one."
     },
     "sh.coop.search": {
       "signature": "sh.coop.search()",
@@ -4632,6 +4636,14 @@
     "sh.coop.set_friendly_fire": {
       "signature": "sh.coop.set_friendly_fire(on) -> ok, why",
       "description": "The host's friendly fire (off by default): on, a stray shot or a swing that passes through a partner hurts him; aiming never takes a partner for a target either way. status().friendly_fire says the room's choice."
+    },
+    "sh.coop.set_friendly_fire_percent": {
+      "signature": "sh.coop.set_friendly_fire_percent(percent) -> ok, why",
+      "description": "The host's share of an attack's power a partner loses with friendly fire on, in percent (lobby, also during the game): the nearest of coop.json friendly_fire_steps. status().friendly_fire_percent says the room's share, status().friendly_fire_steps the steps."
+    },
+    "sh.coop.set_monster_health": {
+      "signature": "sh.coop.set_monster_health(percent) -> ok, why",
+      "description": "The host's health of the monsters and bosses of the shared game in percent of their own, in the lobby only (every game of the session sets each monster up with it): the nearest of coop.json monster_health_steps. status().monster_health_percent says the room's, status().monster_health_steps the steps."
     },
     "sh.coop.all_players_near": {
       "signature": "sh.coop.all_players_near(radius) -> bool",

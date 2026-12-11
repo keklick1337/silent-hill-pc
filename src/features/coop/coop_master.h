@@ -87,6 +87,11 @@ public:
     const std::optional<std::string>& public_code() const { return public_code_; }
     // The master answered the join: the host knows of this joiner, the ICE servers are known.
     bool joined() const { return joined_; }
+    // His place in the room as the master gave it, and the password verifier he joined with (the seat file).
+    const std::string& seat() const { return seat_; }
+    const std::string& join_verifier() const { return join_verifier_; }
+    // A game started again: its next join shows this seat and takes that place at once.
+    void set_seat(const std::string& seat) { seat_ = seat; }
     std::shared_ptr<sh::net::SignalRoute> route_to_host();
     // Another member of the lobby by his master id (the mesh of a master session).
     std::shared_ptr<sh::net::SignalRoute> route_to(const std::string& peer);

@@ -64,6 +64,9 @@ struct Link {
     // True while the game must not pause: the pause button does nothing, no message stops the world, and the
     // session runs the world under the inventory, map and options screens itself.
     bool (*keep_world_running)() = nullptr;
+    // True while the session holds this game's world: nothing in it runs on and the player does nothing (a joiner
+    // waiting for a host gone silent). It wins over keep_world_running.
+    bool (*world_held)() = nullptr;
     // The players the map screens draw as arrows: this player (for the hue of his arrow) and the partners.
     std::vector<MapMarker> (*map_markers)() = nullptr;
     // True while this player is out and watches a partner: his own body is not drawn (it follows the partner).
@@ -111,12 +114,17 @@ struct Link {
     // knock-back `push`: the other games land the same hit on their copy of the monster.
     void (*player_hit)(int slot, int attack, const std::int32_t* point, std::int32_t damage,
                        const std::int32_t* push) = nullptr;
+    // A monster's attack `attack` struck this player at `point` (Q12 world): the partners show its blood and impact.
+    void (*player_struck)(int attack, const std::int32_t* point) = nullptr;
     // Harry's damage script asks whether the hit it takes is a multiplayer partner's blow (friendly fire): the
     // partner's facing (Q12 angle, 0..4095), taken once, or -1.
     int (*partner_blow)() = nullptr;
     // Another game runs the monster in NPC slot `slot` (it goes for that game's player): this game's copy of it
     // strikes nobody here, neither by its attacks nor by the direct blows of its script (sh.entity.monster_copy).
     bool (*monster_copy)(int slot) = nullptr;
+    // The NPC in slot `slot` set its health up to `health` (its script's first frame, or a frame that began it again):
+    // the health it gets in this session (the room's monster health; the same in every game).
+    std::int32_t (*monster_health)(int slot, std::int32_t health) = nullptr;
     // The partner that monster's copy goes for, as he is drawn here: while its behaviour runs he stands in the
     // player's place (its sight, its steering and its blows find him, which land for its own script only), so the copy
     // faces, chases and attacks the player its owner's game sends it after. False: none here (the copy sees this
