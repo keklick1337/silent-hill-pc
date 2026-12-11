@@ -88,5 +88,5 @@
     "auto": "fallback",
     "note": "its own AI plays the cutscene state the map sets"
   },
-  "as_player": {"model": "models/coop/KAUFMANN.glb"}
+  "as_player": {"model": "models/coop/KAUFMANN.glb", "portrait": "chara/Kaufmann/portrait.png"}
 }

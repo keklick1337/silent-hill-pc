@@ -31,11 +31,18 @@ struct Portrait {
 // The player wears `worn` from now on (nullptr: his own character): its drawn portrait stands in for the player's
 // once it is ready, when the character has none of its own.
 void wear_portrait(const sh::chara::CharacterDef* worn);
+// A player who is out watches a partner who plays `character` (a coop.json id or a chara/ name): the inventory shows
+// that one's portrait instead of his own; "" gives his own back. Called every frame while it may change.
+void watch_portrait(const std::string& character);
 // Once a frame: collects a picture drawn since the last frame.
 void portrait_frame();
 // The drawn portrait of the character type `type` (a chara/ folder name), nullptr while it is not drawn yet or when
 // it cannot be (no model, no player animation). Starts drawing it when it was never asked for.
 const Portrait* portrait_of(const std::string& type);
+
+// The picture a menu shows beside a character (the lobby): his own portrait picture when he has one (character.json
+// "portrait", or "as_player" "portrait"), else the one drawn from his model; nullptr while neither is ready.
+const Portrait* menu_portrait_of(const std::string& type);
 
 // `coop_portrait <type> <png>`: draws a character's portrait into a PNG file (to check how one looks).
 void register_portrait_commands(sh::console::Registry& registry);

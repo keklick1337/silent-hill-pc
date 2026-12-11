@@ -24,5 +24,5 @@
     "auto": "fallback",
     "note": "its own AI plays the cutscene state the map sets"
   },
-  "as_player": {"model": "models/coop/DOCTOR.glb"}
+  "as_player": {"model": "models/coop/DOCTOR.glb", "portrait": "chara/GhostDoctor/portrait.png"}
 }
