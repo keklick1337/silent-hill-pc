@@ -60,7 +60,7 @@ void JitterBuffer::push(std::uint16_t sequence, std::vector<std::uint8_t> bytes,
     }
 }
 
-JitterBuffer::Out JitterBuffer::pop() {
+JitterBuffer::Out JitterBuffer::pop(bool may_conceal) {
     Out out;
     if (!playing_) return out;
     if (!packets_.empty() && packets_.front().sequence == next_) {
@@ -82,6 +82,7 @@ JitterBuffer::Out JitterBuffer::pop() {
         }
         return out;
     }
+    if (!may_conceal) return out;
     if (packets_.empty() && ++losses_ > kMaxLosses) {
         playing_ = false;
         return out;

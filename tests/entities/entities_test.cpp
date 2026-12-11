@@ -1,11 +1,13 @@
 #include "framework/sh_disc.h"
 #include "framework/sh_test.h"
 #include "engine/chara/chara_library.h"
+#include "engine/entities/anim_bank.h"
 #include "engine/entities/anim_player.h"
 #include "engine/entities/animation_set.h"
 #include "engine/entities/character.h"
 #include "engine/entities/entity_world.h"
 #include "engine/entities/fixed_transform.h"
+#include "engine/game_state/session.h"
 #include "formats/convert/anim/anim_json.h"
 #include "formats/convert/anim/anm_file.h"
 
@@ -462,4 +464,71 @@ SH_TEST(entities_world_addresses_more_than_32_npc_slots) {
     SH_CHECK(world.character(100) != nullptr);  // well past the 32nd
     SH_CHECK(world.character(101) == nullptr);
     SH_CHECK(world.remove(100));
+}
+
+namespace {
+
+// A two-track file: bone 2 reads translation track 0 (x = `first` + keyframe) and rotation track 0.
+std::string tiny_anim(int keyframes, int first) {
+    std::string s = R"({"format": "sh-anim/1", "kind": "anm", "source": {"path": "ANIM/T.ANM"}, "header": {
+        "data_offset": 38, "rotation_slots": 1, "translation_slots": 1, "keyframe_size": 12, "bone_count": 3,
+        "pad7": 0, "active_bones": 4294967295, "file_size": 0, "keyframe_count": )" +
+                    std::to_string(keyframes) + R"(, "scale_log2": 0, "root_y_offset": 0},
+        "bones": [{"parent": -1, "rotation": -1, "translation": -1, "bind": [0, 0, 0]},
+                  {"parent": 0, "rotation": -1, "translation": -1, "bind": [0, 0, 0]},
+                  {"parent": 1, "rotation": 0, "translation": 0, "bind": [0, 0, 0]}], "keyframes": [)";
+    for (int k = 0; k < keyframes; ++k) {
+        s += (k > 0 ? ", " : "") + std::string(R"({"t": [[)") + std::to_string(first + k) +
+             R"(, 0, 0]], "r": [[127, 0, 0, 0, 127, 0, 0, 0, 127]]})";
+    }
+    return s + "]}";
+}
+
+}  // namespace
+
+// A worn character's own clips (character.json "as_player.animations"): Harry's keyframes of a swapped clip come
+// from the character's file, spread over its length; every other keyframe and every other skeleton stays Harry's.
+SH_TEST(entities_player_clip_swaps) {
+    using Swap = ent::AnimBank::ClipSwap;
+    const std::vector<Swap> swaps{{1, 23, 0, 11}, {1, 1, 40, 40}, {26, 45, 12, 12}};
+    SH_CHECK(ent::AnimBank::swapped_keyframe(swaps, 0) == -1);
+    SH_CHECK(ent::AnimBank::swapped_keyframe(swaps, 1) == 40);  // the still pose, the shorter clip
+    SH_CHECK(ent::AnimBank::swapped_keyframe(swaps, 2) == 1);
+    SH_CHECK(ent::AnimBank::swapped_keyframe(swaps, 12) == 6);
+    SH_CHECK(ent::AnimBank::swapped_keyframe(swaps, 23) == 11);
+    SH_CHECK(ent::AnimBank::swapped_keyframe(swaps, 24) == -1);
+    SH_CHECK(ent::AnimBank::swapped_keyframe(swaps, 30) == 12);
+
+    auto base = ent::AnimationSet::parse_json(tiny_anim(5, 10));
+    auto own = ent::AnimationSet::parse_json(tiny_anim(3, 50));
+    SH_CHECK(base && own);
+    if (!base || !own) return;
+    auto base_set = std::make_shared<const ent::AnimationSet>(std::move(base.value()));
+    auto own_set = std::make_shared<const ent::AnimationSet>(std::move(own.value()));
+    ent::AnimBank bank;
+    bank.set_loader([&](const std::string& path) { return path == "ANIM/HB_BASE.ANM" ? base_set : nullptr; });
+    std::vector<std::uint8_t> memory(1024);
+    bank.set_harry_buffers(memory.data(), memory.data() + 512);
+    bank.file_loaded(memory.data(), 512, "ANIM/HB_BASE.ANM");
+
+    ent::BoneCoord* player = &sh::game::session().system.characters.player_bones[0];
+    std::vector<ent::BoneCoord> other(3);
+    const auto x_after = [&](ent::BoneCoord* bones, int k) {
+        bones[2].local.t[0] = -1;
+        SH_CHECK(bank.sample(memory.data(), bones, k, k, 0));
+        return bones[2].local.t[0];
+    };
+    SH_CHECK(x_after(player, 2) == 12);
+    bank.set_player_clips(own_set, {{1, 3, 0, 2}});
+    SH_CHECK(bank.has_player_clips());
+    SH_CHECK(x_after(player, 0) == 10);  // outside the swapped clip: Harry's
+    SH_CHECK(x_after(player, 1) == 50);
+    SH_CHECK(x_after(player, 2) == 51);
+    SH_CHECK(x_after(player, 3) == 52);
+    SH_CHECK(x_after(player, 4) == 14);
+    SH_CHECK(x_after(other.data(), 2) == 12);  // a partner or an NPC posed from the same file: Harry's
+    bank.set_player_clips(nullptr, {});
+    SH_CHECK(!bank.has_player_clips());
+    SH_CHECK(x_after(player, 2) == 12);
+    for (int b = 0; b < 3; ++b) player[b] = ent::BoneCoord{};
 }

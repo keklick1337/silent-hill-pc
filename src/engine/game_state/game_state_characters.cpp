@@ -18,6 +18,7 @@
 
 extern "C" void Vc_CameraFollowTeleport(const sh::camera::Vec3* chr_pos, std::int16_t chr_ang_y);
 extern "C" void Game_NpcRoomSpawnAround();
+extern "C" void Game_MapRoomIdxUpdate(void);
 
 namespace sh::game_state {
 
@@ -107,6 +108,22 @@ void chara_control(int slot, int* state, int* step) {
     *step = r != nullptr ? r->model.control_step : 0;
 }
 
+void chara_anim(int slot, int* status, std::int32_t* time) {
+    const ent::CharacterRecord* r = record(slot);
+    *status = r != nullptr ? r->model.anim.status : 0;
+    *time = r != nullptr ? r->model.anim.time : 0;
+}
+
+void set_chara_behaviour(int slot, int state, int step, int status) {
+    ent::CharacterRecord* r = record(slot);
+    if (r == nullptr || r->model.chara_id == 0) {
+        return;
+    }
+    r->model.control_state = static_cast<std::uint8_t>(state);
+    r->model.control_step = static_cast<std::uint8_t>(step);
+    r->model.anim.status = static_cast<std::uint8_t>(status & ~1);
+}
+
 PlayerAnimDebug player_anim_debug() {
     const ent::UpperBodyRecord& u = slots().player_upper;
     PlayerAnimDebug d;
@@ -146,6 +163,8 @@ void place_player(std::int32_t x, std::int32_t z, const std::int32_t* y) {
 }
 
 void spawn_room_npcs_around_player() { Game_NpcRoomSpawnAround(); }
+
+void update_player_room() { Game_MapRoomIdxUpdate(); }
 
 // ---- debug spawn and removal (the console's SPAWN) ----
 

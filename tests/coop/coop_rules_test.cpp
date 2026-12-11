@@ -205,6 +205,11 @@ SH_TEST(coop_monster_copy_takes_the_lower_health_unless_the_owners_rose) {
     SH_CHECK(coop::copy_health(0, 25500, true, true) == 25500);
     // Killed: the copy goes down with it.
     SH_CHECK(coop::copy_health(900, 0, false, true) == 0);
+    // A copy killed here while the owner's still lives takes the monster; not one never set up, nor a shared death.
+    SH_CHECK(coop::copy_died_first(0, 8086, true));
+    SH_CHECK(!coop::copy_died_first(0, 8086, false));
+    SH_CHECK(!coop::copy_died_first(0, 0, true));
+    SH_CHECK(!coop::copy_died_first(7500, 8086, true));
 }
 
 SH_TEST(coop_monster_goes_for_the_best_scored_player) {

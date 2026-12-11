@@ -14,6 +14,7 @@
 #include "engine/chara/chara_library.h"
 #include "engine/chara/runtime/chara_data.h"
 #include "engine/chara/runtime/chara_models.h"
+#include "engine/entities/game/entity_host.h"
 #include "engine/config/pc_config.h"
 #include "engine/coop/coop_link.h"
 #include "engine/debug/commands/command_kit.h"
@@ -27,6 +28,8 @@
 #include "features/coop/coop_comms.h"
 #include "features/coop/coop_data.h"
 #include "features/coop/coop_master.h"
+#include "features/coop/coop_master_refusal.h"
+#include "features/coop/coop_portrait.h"
 #include "i18n/localization.h"
 #include "net/crypto/room_key.h"
 #include "net/discovery/stun_ping.h"
@@ -219,7 +222,9 @@ void frame() {
     s.rejoin_frame();
     s.retry_frame();
     s.pick_frame();
+    s.title_frame();
     if (s.busy()) s.frame();
+    portrait_frame();
     voice_idle(now_ms());
 }
 
@@ -680,6 +685,7 @@ void Session::close_all(const std::string& why_key, const std::string& detail) {
     pending_events_.clear();
     allowed_events_.clear();
     scene_.reset();
+    held_flags_.clear();
     ended_scene_.reset();
     skip_in_.reset();
     skip_taken_step_ = -1;
@@ -694,7 +700,11 @@ void Session::close_all(const std::string& why_key, const std::string& detail) {
     flag_out_.clear();
     local_flags_.clear();
     remote_flags_.clear();
-    if (wears_model_) sh::chara::CharaModels::set_model_override(sh::chara::kPlayerChara, {});
+    if (wears_model_) {
+        sh::chara::CharaModels::set_model_override(sh::chara::kPlayerChara, {});
+        sh::entities::game::wear_player_clips(nullptr);
+        wear_portrait(nullptr);
+    }
     if (!worn_portrait_.empty()) sh::mods::registry().clear_override(worn_portrait_);
     worn_portrait_.clear();
     wears_model_ = false;
@@ -754,19 +764,21 @@ void Session::close_all(const std::string& why_key, const std::string& detail) {
 }
 
 void Session::fail(const std::string& key, const std::string& detail) {
-    const bool was_playing = phase_ == Phase::Playing;
-    // A player who is out has no game of his own to go on with: his game over comes now, as alone.
-    const bool out =
-        was_playing && dead_ && gs::game_state() == gs::GameState::InGame && gs::sys_state() != gs::SysState::GameOver;
+    // The world of a shared game is the session's: a joiner's is the host's copy and a player who is out has no
+    // controls, so nobody plays on in it alone. Every game still in it goes back to the title and says why there; a
+    // game over everyone lost plays out first (it ends at the title by itself).
+    const bool in_game = phase_ == Phase::Playing && key != "ui.coop.game_over" &&
+                         static_cast<int>(gs::game_state()) > static_cast<int>(gs::GameState::MainMenu);
     close_all(key, detail);
-    if (out) {
-        SH_LOG_INFO(GAME, "[COOP] the session ended while this player was out: his game is over");
-        gs::set_sys_state_next(gs::SysState::GameOver);
-    }
     phase_ = Phase::Failed;
-    notice(key.c_str(), detail);
-    // A joiner whose host is gone plays on alone: the world stays as it was, nothing of the session is kept.
-    (void)was_playing;
+    if (!in_game) {
+        notice(key.c_str(), detail);
+        return;
+    }
+    SH_LOG_INFO(GAME, "[COOP] the session ended under the game: back to the title");
+    title_notice_ = key;
+    notice_text_.clear();
+    gs::request_warm_reset();
 }
 
 void Session::leave() {
@@ -1039,6 +1051,11 @@ void Session::begin_game(const std::string& save_file) {
         sh::chara::CharaModels::set_model_override(sh::chara::kPlayerChara, def->player_model);
         worn_model_ = sh::chara::CharaModels::model_override(sh::chara::kPlayerChara);
         wears_model_ = true;
+        // His own clips, when the character brings some, in place of the player's (the partners see them in the
+        // pose this game sends).
+        sh::entities::game::wear_player_clips(def);
+        // A character without a portrait of his own gets one drawn from his model (coop_portrait.h).
+        wear_portrait(def);
         // And his portrait on the inventory screen, when the character has one (as sh.player.set_character does).
         const sh::chara::CharacterDef* harry = sh::chara::type_def(sh::chara::kPlayerChara);
         if (harry != nullptr && !harry->portrait.empty() && !def->player_portrait.empty() &&
@@ -1284,6 +1301,15 @@ void Session::pump() {
     if (net_ && pending_ == Pending::None) network_frame(now_ms());
 }
 
+void Session::title_frame() {
+    if (title_notice_.empty() || gs::game_state() != gs::GameState::MainMenu) return;
+    // Said on the title, where the player now is: a toast under the reset's fade would pass unseen.
+    const std::string line = sh::i18n::ui_text(title_notice_.c_str());
+    SH_LOG_INFO(GAME, "[COOP] %s", line.c_str());
+    sh::debug::show_toast(line.c_str(), sh::debug::ToastKind::Error);
+    title_notice_.clear();
+}
+
 void Session::frame() {
     const std::uint64_t now = now_ms();
     if (browser_) browser_->update();
@@ -1470,30 +1496,8 @@ void Session::pending_frame(std::uint64_t now) {
 }
 
 void Session::fail_master(const MasterClient& m) {
-    const std::string& code = m.error_code();
-    const std::string left = m.error_left() >= 0 ? std::to_string(m.error_left()) : std::string();
-    if (code == "not_found") {
-        fail("ui.coop.error.not_found", left);
-    } else if (code == "locked") {
-        fail("ui.coop.error.locked", std::to_string(std::max(1, (m.error_retry_s() + 59) / 60)));
-    } else if (code == "busy" || code == "rate_limited") {
-        fail("ui.coop.error.busy", std::to_string(std::max(1, m.error_retry_s())));
-    } else if (code == "bad_password") {
-        fail("ui.coop.error.bad_password", left);
-    } else if (code == "password_required") {
-        fail("ui.coop.error.password_required", "");
-    } else if (code == "full") {
-        fail("ui.coop.error.full", "");
-    } else if (code == "closed") {
-        fail("ui.coop.error.closed", "");
-    } else if (code == "disconnected") {
-        // The socket itself went away (no TLS roots, no network): not the room's "closed" refusal.
-        fail("ui.coop.error.master_unreachable", m.error());
-    } else if (code == "version") {
-        fail("ui.coop.error.version", "");
-    } else {
-        fail("ui.coop.error.master", m.error());
-    }
+    const MasterRefusal r = master_refusal(m.error_code(), m.error(), m.error_left(), m.error_retry_s());
+    fail(r.key, r.detail);
 }
 
 void Session::become_direct() {
@@ -1691,6 +1695,13 @@ sh::coop::BrowserState Session::browser() const {
     if (browser_->closed() || browser_->error_code() == "disconnected") {
         b.state = "failed";
         b.error = browser_->error().empty() ? std::string("no connection") : browser_->error();
+        // A refusal of the master with a text of its own (its per-address limits) is shown as that text.
+        const std::string& code = browser_->error_code();
+        if (code == "too_many_connections" || code == "rate_limited") {
+            const MasterRefusal r =
+                master_refusal(code, browser_->error(), browser_->error_left(), browser_->error_retry_s());
+            b.error = r.key + "|" + r.detail;
+        }
         return b;
     }
     if (browser_->welcomed() && browser_->list_arrived()) {
@@ -2262,6 +2273,7 @@ void register_commands(sh::console::Registry& registry) {
         });
     register_comms_commands(registry);
     register_debug_commands(registry);
+    register_portrait_commands(registry);
 }
 
 }  // namespace sh::features::coop

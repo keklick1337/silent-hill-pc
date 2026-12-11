@@ -52,6 +52,10 @@ constexpr int kHoldFrames = 25;  // voice activation stays open 500 ms after the
 constexpr int kTalkTail = 5;     // push to talk sends 100 ms more after the key is let go
 constexpr int kMaxBacklog = 5;   // frames of the microphone kept after a stall (a map load); older ones are dropped
 constexpr std::size_t kQueued = 3 * 882;   // 60 ms decoded ahead of the mixer
+// A frame that has not come is concealed only when less than one mixer period (1024 frames) is left: concealed as
+// soon as the queue is below kQueued, its turn would pass before it can arrive and about half of a steady stream
+// would be thrown away as late.
+constexpr std::size_t kConcealBelow = 1024;
 constexpr std::uint64_t kTalkingMs = 300;  // a partner counts as talking this long after his last loud frame
 constexpr float kHeardDb = -50.0f;
 constexpr float kTestDb = -12.0f;
@@ -421,7 +425,7 @@ void decode(std::uint64_t now) {
         const PartnerVoice pv = partner_voice(session().name_of(index));
         sp->gain = pv.muted ? 0.0f : static_cast<float>(pv.volume) / 100.0f;
         while (sp->out.size() < kQueued) {
-            JitterBuffer::Out o = sp->jitter.pop();
+            JitterBuffer::Out o = sp->jitter.pop(sp->out.size() < kConcealBelow);
             if (o.kind == JitterBuffer::Kind::None) break;
             std::int16_t pcm[kFrame];
             const int n =

@@ -275,6 +275,9 @@ public:
     // a text key; "" the rules' own).
     virtual bool all_players_near(std::int32_t radius) const = 0;
     virtual bool gather(std::int32_t radius, const std::string& message) = 0;
+    // How many living partners on this map carry a gun with ammunition for it, as their inventories last came (a
+    // boss that tires of a fight nobody can win with a handgun keeps fighting while one of them can).
+    virtual int partners_long_gun_ammo() const = 0;
 
     // The text chat, in the waiting lobby too: a line to everyone, and the last lines of everyone, oldest first.
     struct ChatRow {

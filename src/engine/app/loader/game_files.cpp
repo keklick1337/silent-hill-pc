@@ -18,6 +18,7 @@
 
 #include "engine/app/game_view.h"
 #include "engine/app/loader/game_files_view.h"
+#include "engine/app/loader/generated_pictures.h"
 #include "engine/app/loader/upscaled_pictures.h"
 #include "engine/debug/dbg_trace.h"
 #include "engine/loader/queue/disc_files.h"
@@ -252,6 +253,16 @@ public:
                 whole, p.x, p.y, p.w, p.h, rows, cx, cy, bpp);
         return sh::textures::replacements().put_rows(key_of(p, cx, cy, bpp), rows, picture->pixels, picture->width,
                                                      picture->height, point_sampled_);
+    }
+
+    bool vram_generated(const VramRect& p, int palette_x, int palette_y, int rows, int bpp) override {
+        if (!table().valid(file)) return false;
+        const sh::app::GeneratedPicture* picture = sh::app::generated_picture(table().path(file));
+        if (picture == nullptr) return false;
+        SH_NOTE("[TEXTURES] a picture made by the game replaces %s (%dx%d)", table().path(file).c_str(), picture->width,
+                picture->height);
+        return sh::textures::replacements().put_rows(key_of(p, palette_x, palette_y, bpp), rows, picture->rgba,
+                                                     picture->width, picture->height, point_sampled_);
     }
 
     bool vram_upscaled(const VramRect& p, int palette_x, int palette_y, int bpp) override {

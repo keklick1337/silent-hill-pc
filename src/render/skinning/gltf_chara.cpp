@@ -692,6 +692,12 @@ extern "C" void Pc_GltfChara_Draw(const void* skeleton, void* boneFrames, void* 
 
 namespace sh::gltf_chara {
 
+std::unique_ptr<sh::assets::SkinModel> read_model(const std::string& key) {
+    std::string host;
+    bool from_mod = false;
+    return sh::render::load(key, host, from_mod);
+}
+
 void refresh_textures(const std::function<bool(const std::string& path)>& match) {
     for (const std::unique_ptr<Model>& m : models()) {
         if (!m || !m->skin) continue;

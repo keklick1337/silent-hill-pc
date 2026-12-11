@@ -6,7 +6,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 
 **Units.** Positions and lengths are Q12 integers (4096 = 1 m, Y grows downwards), angles Q12 (4096 = a full turn), times Q12 seconds, health Q12 (409600 = 100), unless a line says otherwise. A character is its slot number: 0 the player, 1 and up the others. Items, flags, characters, sounds and messages are given by name.
 
-**Coverage.** 1168 functions are listed, 1168 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
+**Coverage.** 1169 functions are listed, 1169 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
 
 ## Contents
 
@@ -21,7 +21,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 - [`sh.combat`](#shcombat) — 1 of 1 described
 - [`sh.config`](#shconfig) — 7 of 7 described
 - [`sh.console`](#shconsole) — 4 of 4 described
-- [`sh.coop`](#shcoop) — 62 of 62 described
+- [`sh.coop`](#shcoop) — 63 of 63 described
 - [`sh.credits`](#shcredits) — 4 of 4 described
 - [`sh.cutscene`](#shcutscene) — 14 of 14 described
 - [`sh.effects`](#sheffects) — 23 of 23 described
@@ -423,7 +423,7 @@ Multiplayer: hosting, joining, the lobby, handing items over ([../coop/api.md](.
 | `sh.coop.active() -> bool` | True while a multiplayer session is open (connecting, in the lobby or playing). |
 | `sh.coop.all_players_near(radius) -> bool` | Whether every living player of the shared game stands on this map within radius metres of this player (true alone and outside a shared game): the story's gates ask it before a moment that needs everyone. |
 | `sh.coop.browse(source[, query])` | Opens the room browser: source internet (the master's list, refreshed) or lan; query keeps the rooms whose name has it. |
-| `sh.coop.browser() -> {table}` | The browser's state: source, state (off, no_master, connecting, ready, failed), error (why the master could not be reached), lan_ok. |
+| `sh.coop.browser() -> {table}` | The browser's state: source, state (off, no_master, connecting, ready, failed), error (why the master could not be reached; a refusal with a text of its own, its per-address limits, as a text key and a detail: key\|detail), lan_ok. |
 | `sh.coop.can_give(item) -> bool` | True when the item may be handed over now (a session, a partner near, an item that is not per player). |
 | `sh.coop.character(id) -> true \| nil, error` | Picks a character of gamedata/config/coop.json in the lobby. |
 | `sh.coop.characters() -> {table}` | The characters of coop.json: id, label (a text key), taken. |
@@ -454,6 +454,7 @@ Multiplayer: hosting, joining, the lobby, handing items over ([../coop/api.md](.
 | `sh.coop.measure_relays()` | Measures the round trip to every relay of the master again (STUN, in the background). |
 | `sh.coop.mic_level() -> {table}` | The microphone test of Multiplayer > Settings: state ("ok", "off", "waiting" while the permission is asked, "failed"), level_db (its loudness now), threshold_db (coop_voice_threshold) and open (voice activation would send now, with its 500 ms release). Reading it keeps the microphone open for a moment, in a session or not. |
 | `sh.coop.nickname() -> string` | The name the others see now: the nickname setting, else the character's name. |
+| `sh.coop.partners_long_gun_ammo() -> integer` | How many living partners on this map carry a gun with ammunition for it (the handgun counts, as Harry's own test does), by the inventories they last sent (0 alone and outside a shared game): the final boss's fight tires only while nobody can fight it with a gun. |
 | `sh.coop.pick_save() -> ok, why` | Opens the game's own load screen to pick the save a room begins from; the menu comes back to multiplayer.create. |
 | `sh.coop.picked_save() -> string` | The number of the save picked on the load screen, empty for none. |
 | `sh.coop.playing() -> bool` | Whether a shared game is being played (false alone, in a lobby and on the title): what a game script asks before it does anything only a shared game needs. |
@@ -1097,7 +1098,7 @@ Menus ([scripting.md](scripting.md#menus-and-option-pages)); only in menu script
 | `sh.menu.append_rows(id, rows) -> bool` | Menu scripts: adds rows to an existing menu, before its tail rows; false when there is no such menu. |
 | `sh.menu.back()` | Menu scripts: from a row's function, leaves the current page as Back does, after the function returns. |
 | `sh.menu.close() -> bool` | Menu scripts: closes the open menu. |
-| `sh.menu.define{ id, title, rows[, background, tabs, buttons, dialog, dense, on_open, on_update, leave_confirm, on_leave] }` | Menu scripts: describes a menu; a second define with the same id replaces it. on_update runs every frame while the menu is the current one. background: "black", "none", a picture's path, or a table { image = path \| movie = name, frame \| time, align, offset_x, offset_y, scale, crop = { l, t, r, b }, fade, fade_y, brightness, mirror } that places the picture with a fade to black at its sides; without it the menu is drawn over the screen it opened on. tabs = { { id, label, menu, visible_if }, ... } is a tab bar at the top (shoulder buttons, Q / E, a tap), buttons = { row, ... } a bar of buttons at the bottom (a row with back = true is Back), dialog = true draws the page as a box over its background, dense = true draws a table's rows at a smaller even size so many fit (modding guide, scripting.md). |
+| `sh.menu.define{ id, title, rows[, background, tabs, buttons, dialog, dense, wide, on_open, on_update, leave_confirm, on_leave] }` | Menu scripts: describes a menu; a second define with the same id replaces it. on_update runs every frame while the menu is the current one. background: "black", "none", a picture's path, or a table { image = path \| movie = name, frame \| time, align, offset_x, offset_y, scale, crop = { l, t, r, b }, fade, fade_y, brightness, mirror } that places the picture with a fade to black at its sides; without it the menu is drawn over the screen it opened on. tabs = { { id, label, menu, visible_if }, ... } is a tab bar at the top (shoulder buttons, Q / E, a tap), buttons = { row, ... } a bar of buttons at the bottom (a row with back = true is Back), dialog = true draws the page as a box over its background, dense = true draws a table's rows at a smaller even size so many fit, wide = true keeps a form's rows over the whole width of its picture (modding guide, scripting.md). |
 | `sh.menu.enter(id)` | Menu scripts: from a row's function, goes into the page id over the current one (Back returns); it happens after the function returns. |
 | `sh.menu.focus(menu_id, row_id)` | Menu scripts: brings the row row_id of the menu menu_id to the top of the window once that menu is the current one, and selects the first row from there that can be selected (a page that defined itself again shows its new start). |
 | `sh.menu.is_open() -> bool` | Menu scripts: whether a menu is open. |
@@ -1288,7 +1289,7 @@ Harry.
 | `sh.player.map_anim_ranges_set(first, symbol, count)` | Sets Harry's map keyframe ranges from an array of the loaded map's tables. |
 | `sh.player.map_anims_append()` | Adds the map's extra animations to Harry's base table. |
 | `sh.player.pos()` | Harry's position in Q12 (4096 = 1 m, y grows downwards). |
-| `sh.player.set_character([name])` | The player wears another character: the model and the inventory portrait of the key "as_player" in chara/<name>/character.json; nil gives back the player's own. Harry's controls, animations and sounds stay. Not saved: set it again after a load. |
+| `sh.player.set_character([name])` | The player wears another character: the model, the inventory portrait and the clips of the key "as_player" in chara/<name>/character.json; nil gives back the player's own. Harry's controls and sounds stay, and his animations except the base clips that "as_player.animations" replaces (docs/modding/data.md). Not saved: set it again after a load. |
 | `sh.player.set_pos(x, y, z)` | Moves Harry to a position in Q12. |
 | `sh.player.set_weapon_attack(attack)` | Sets the attack of Harry's weapon. |
 | `sh.player.weapon_attack() -> attack` | The attack of Harry's weapon. |

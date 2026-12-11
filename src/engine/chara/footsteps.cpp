@@ -153,7 +153,7 @@ Result<SurfaceTable> SurfaceTable::load(const std::filesystem::path& gamedata_di
         }
     };
     one(gamedata_dir / "world" / "surfaces.json");
-    if (!mods_dir.empty() && fs::is_directory(mods_dir, ec)) {
+    if (mods::folder_in_use(mods_dir)) {
         std::vector<std::string> mod_warnings;
         for (const mods::ModInfo& mod : mods::discover(mods_dir, mod_warnings)) {
             one(mod.root / "world" / "surfaces.json");

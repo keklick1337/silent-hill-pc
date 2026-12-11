@@ -218,6 +218,11 @@ std::int32_t atan2_q12(std::int32_t y, std::int32_t x);
 
 // The behaviour state of a slot (control state and its step).
 void chara_control(int slot, int* state, int* step);
+// Its clip (packed status: bit 0 playing, the clip above it) and the time in it (Q12 keyframes).
+void chara_anim(int slot, int* status, std::int32_t* time);
+// Its behaviour put into another state, step and clip (`status` started as a new clip: its blend from the pose
+// now, then the clip from its first keyframe).
+void set_chara_behaviour(int slot, int state, int step, int status);
 
 // The ground under (x, z) through the world's ground query (Q12 height, +Y down).
 std::int32_t ground_height(std::int32_t x, std::int32_t z);
@@ -234,6 +239,9 @@ void place_player(std::int32_t x, std::int32_t z, const std::int32_t* y);
 // the room after it loaded (a late joiner on the host) gets the monsters standing about him, which a pass during play
 // leaves out on the ground he sees. A row whose monster is live already stays as it is.
 void spawn_room_npcs_around_player();
+// The player's room taken again from where he stands, as a frame of play takes it (a placing during an event, which
+// takes none, would leave him in the room he came from: its lighting, its music).
+void update_player_room();
 
 // Debug view of the player's animation (the debug overlay's animation panel).
 // The player's animation state (packed status, flags, control state and step, upper-body state).

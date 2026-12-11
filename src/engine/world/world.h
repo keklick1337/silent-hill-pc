@@ -8,6 +8,7 @@
 #include "engine/world/cell_collision.h"
 #include "engine/world/ground_query.h"
 #include "engine/world/ray_query.h"
+#include "formats/common/background_read.h"
 
 #include <array>
 #include <cstdint>
@@ -70,6 +71,11 @@ public:
     // per area) when no area file has it.
     std::shared_ptr<const CellCollision> cell(std::string_view stem);
 
+    // The collision and the material lists of area `area` ("THR") are read from the file at `full_path` and parsed
+    // on workers while the map loads; cell() and materials() take them when they first need the area (waiting if
+    // they are not done). Nothing happens for what is already loaded or under way from the same file.
+    void prefetch_area(std::string_view area, const std::string& full_path);
+
     // Texture names of a cell or library file by stem ("ER0402", "ER_GLB"; any case, path and extension ignored),
     // from its area file; null when the area file has no list for it. Loads the area's lists on first use.
     const std::vector<std::array<char, 8>>* materials(std::string_view stem);
@@ -95,6 +101,9 @@ private:
     LogFn log_;
     std::map<std::string, AreaCollision> areas_;       // loaded areas by name
     std::map<std::string, bool> failed_areas_;
+    // prefetch_area, by area
+    std::map<std::string, std::shared_ptr<BackgroundTask<Result<AreaCollision>>>> early_areas_;
+    std::map<std::string, std::shared_ptr<BackgroundTask<Result<AreaMaterials>>>> early_materials_;
     std::map<std::string, std::optional<AreaMaterials>> material_areas_;  // nullopt: the area file is missing or bad
     std::map<std::size_t, Placement> placed_;
     QueryStats stats_;

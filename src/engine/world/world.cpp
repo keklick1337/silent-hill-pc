@@ -51,6 +51,7 @@ void World::configure(FileReader reader, LogFn log) {
     log_ = std::move(log);
     areas_.clear();
     failed_areas_.clear();
+    // Early reads stay: the module boots on the first collision query, after the map's load already began them.
     material_areas_.clear();
     placed_.clear();
     stats_ = QueryStats{};
@@ -83,14 +84,17 @@ const std::vector<std::array<char, 8>>* World::materials(std::string_view stem) 
     auto it = material_areas_.find(area);
     if (it == material_areas_.end()) {
         const std::string relative = "maps/areas/" + area + ".glb";
-        std::optional<std::vector<std::uint8_t>> bytes;
-        if (reader_) {
-            bytes = reader_(relative);
+        std::optional<Result<AreaMaterials>> read;
+        if (auto early = early_materials_.find(area); early != early_materials_.end()) {
+            read = early->second->take();
+            early_materials_.erase(early);
+        } else if (std::optional<std::vector<std::uint8_t>> bytes = reader_(relative)) {
+            read = read_area_materials(std::span<const std::uint8_t>(*bytes));
         }
         std::optional<AreaMaterials> lists;
-        if (!bytes) {
+        if (!read) {
             log(1, "[WORLD] " + relative + " is missing; its cells have no material lists");
-        } else if (Result<AreaMaterials> parsed = read_area_materials(std::span<const std::uint8_t>(*bytes)); !parsed) {
+        } else if (Result<AreaMaterials>& parsed = *read; !parsed) {
             log(1, "[WORLD] " + relative + ": " + parsed.error());
         } else {
             lists = std::move(parsed.value());
@@ -124,16 +128,21 @@ std::shared_ptr<const CellCollision> World::cell(std::string_view stem) {
             return nullptr;
         }
         const std::string relative = "maps/areas/" + area + ".glb";
-        std::optional<std::vector<std::uint8_t>> bytes;
+        std::optional<Result<AreaCollision>> read;
         if (reader_) {
-            bytes = reader_(relative);
+            if (auto early = early_areas_.find(area); early != early_areas_.end()) {
+                read = early->second->take();
+                early_areas_.erase(early);
+            } else if (std::optional<std::vector<std::uint8_t>> bytes = reader_(relative)) {
+                read = read_area_collision(std::span<const std::uint8_t>(*bytes));
+            }
         }
-        if (!bytes) {
+        if (!read) {
             log(1, "[WORLD] " + relative + " is missing; the cells of " + area + " have no native collision");
             failed_areas_[area] = true;
             return nullptr;
         }
-        Result<AreaCollision> parsed = read_area_collision(std::span<const std::uint8_t>(*bytes));
+        Result<AreaCollision>& parsed = *read;
         if (!parsed) {
             log(1, "[WORLD] " + relative + ": " + parsed.error());
             failed_areas_[area] = true;
@@ -144,6 +153,26 @@ std::shared_ptr<const CellCollision> World::cell(std::string_view stem) {
     }
     const auto found = it->second.find(name);
     return found != it->second.end() ? found->second : nullptr;
+}
+
+void World::prefetch_area(std::string_view area_name, const std::string& full_path) {
+    const std::string area = upper(area_name);
+    if (area.empty()) {
+        return;
+    }
+    auto under_way = [&](const auto& early) {
+        const auto it = early.find(area);
+        return it != early.end() && it->second->key() == full_path;
+    };
+    // The collision first: it is needed first.
+    if (areas_.count(area) == 0 && failed_areas_.count(area) == 0 && !under_way(early_areas_)) {
+        early_areas_[area] = BackgroundTask<Result<AreaCollision>>::read(
+            full_path, [](std::span<const std::uint8_t> bytes) { return read_area_collision(bytes); });
+    }
+    if (material_areas_.count(area) == 0 && !under_way(early_materials_)) {
+        early_materials_[area] = BackgroundTask<Result<AreaMaterials>>::read(
+            full_path, [](std::span<const std::uint8_t> bytes) { return read_area_materials(bytes); });
+    }
 }
 
 const CellCollision* World::place(std::size_t slot, std::string_view stem, std::int32_t cell_x, std::int32_t cell_z) {

@@ -25,7 +25,7 @@
 //       buffer ("lm:2": the second model buffer), its texture at the place given.
 //   chara.model_loads_process(): the queued model loads finished.
 //   chara.model_override(type, glb): the type is drawn from another glb below convert/models/ (nil or "": its own).
-//   player.set_character(name): the player wears that type's "as_player" model and portrait (nil: the player's own).
+//   player.set_character(name): the player wears that type's "as_player" model, portrait and clips (nil: his own).
 //   assets.replace(path, file) / assets.restore([path]): while set, a game data path ("convert/textures/ITEM/X.png")
 //       is read from another file of the active mods; restore clears one or all.
 //   load.tim_at(file, buffer, page, u, v, palette_x, palette_y): a TIM file through file buffer 0..2 onto the place.
@@ -41,6 +41,7 @@
 #include "engine/chara/runtime/chara_data.h"
 #include "engine/chara/runtime/chara_models.h"
 #include "engine/chara/chara_library.h"
+#include "engine/entities/game/entity_host.h"
 #include "engine/maps/map_runtime.h"
 #include "engine/mods/registry.h"
 #include "engine/scripting/binds/game_links.h"
@@ -347,6 +348,7 @@ int set_character(Call& c) {
     const std::string portrait = own != nullptr ? own->portrait : std::string();
     if (c.argc() == 0 || c.is_nil_or_zero(0)) {
         sh::chara::CharaModels::set_model_override(player, {});
+        sh::entities::game::wear_player_clips(nullptr);
         if (!portrait.empty()) {
             sh::mods::registry().clear_override(portrait);
         }
@@ -364,6 +366,7 @@ int set_character(Call& c) {
         return c.fail("%s: %s has no \"as_player\" model in its character.json", c.name(), c.text(0));
     }
     sh::chara::CharaModels::set_model_override(player, worn->player_model);
+    sh::entities::game::wear_player_clips(worn);
     if (!portrait.empty()) {
         if (worn->player_portrait.empty() || !sh::mods::registry().set_override(portrait, worn->player_portrait)) {
             sh::mods::registry().clear_override(portrait);

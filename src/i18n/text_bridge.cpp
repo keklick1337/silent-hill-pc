@@ -62,7 +62,7 @@ std::vector<sh::mods::ModInfo> discover_mods(std::vector<std::string>& warnings)
     char mods[1024];
     PcPaths_ExeFile(mods, sizeof mods, "mods");
     std::error_code ec;
-    if (!fs::is_directory(mods, ec)) {
+    if (!sh::mods::folder_in_use(mods)) {
         return {};
     }
     return sh::mods::discover(mods, warnings);

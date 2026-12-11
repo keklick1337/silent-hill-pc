@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <unordered_map>
 
 #include "engine/chara/game/bone_ops.h"
@@ -148,6 +149,7 @@ public:
         const auto copy = sh::coop::link().monster_copy;
         return copy != nullptr && copy(slot);
     }
+    bool partner_stands_in() const override { return stand_in_; }
     bool alternate_camera() const override { return g_thirdPersonCameraOn != 0; }
     bool bullet_fat_hitbox() const override { return sh::config::settings().bulletFatHitbox != 0; }
     bool melee_once_per_swing() const override { return sh::config::settings().meleeOncePerSwing != 0; }
@@ -392,8 +394,39 @@ public:
         return out;
     }
 
+    // A monster's copy is about to run: the partner it goes for takes the player's place in the player's record
+    // (place, facing, speed, health) until stand_in_end gives the record back whole, so nothing the copy's tick does
+    // to the player stays.
+    void stand_in_begin(int slot) {
+        const auto target = sh::coop::link().monster_target;
+        sh::coop::StandIn t;
+        if (stand_in_ || target == nullptr || !target(slot, &t)) {
+            return;
+        }
+        ent::CharacterRecord& player = cg::slots().player;
+        player_kept_ = player;
+        stand_in_ = true;
+        player.position = ent::Vec3{t.x, t.y, t.z};
+        player.rotation.y = t.yaw;
+        player.heading = t.heading;
+        player.move_speed = t.move_speed;
+        player.health = t.health;
+        // Held, he took a blow there: the copy's hold goes on as the owner's does (a Romper's pin waits for it).
+        player.attack_received = t.held ? record(slot)->attack.attack : -1;
+    }
+    void stand_in_end() {
+        if (stand_in_) {
+            cg::slots().player = player_kept_;
+            stand_in_ = false;
+        }
+    }
+
 private:
     ent::CharacterRecord* chara(int slot) const { return record(slot); }
+
+    static_assert(std::is_trivially_copyable_v<ent::CharacterRecord>);
+    bool stand_in_ = false;
+    ent::CharacterRecord player_kept_{};
 
     struct PartnerStrike {
         bool from = false;
@@ -454,6 +487,9 @@ void PcCombat_PartnerStruck(int attack, const std::int32_t* point) {
         Pc_Combat_BloodAt(point, strength, traits.blood_kind);
     }
 }
+
+void PcCombat_StandInBegin(int slot) { view().stand_in_begin(slot); }
+void PcCombat_StandInEnd(void) { view().stand_in_end(); }
 
 void PcCombat_GasSoundStopAll(void) { cb::gas_sound_stop_all(view()); }
 void PcCombat_GasSoundContact(int volume) { cb::gas_sound_contact(view(), volume); }

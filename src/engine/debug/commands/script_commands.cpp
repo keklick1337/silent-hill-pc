@@ -9,6 +9,7 @@
 #include "engine/debug/commands/command_groups.h"
 #include "engine/debug/commands/command_kit.h"
 #include "engine/debug/commands/scripted_run.h"
+#include "engine/debug/overlay/debug_overlay.h"
 #include "engine/game_state/session.h"
 #include "engine/loop/frame_clock.h"
 #include "engine/loop/frame_view.h"
@@ -127,6 +128,17 @@ void register_script_commands(Registry& registry) {
             }
             s_held_buttons = held.value();
             say(ctx, "pad: holding 0x%04x", s_held_buttons);
+            return done();
+        });
+
+    add(registry, "toast", "debug", "show a notification toast, to check where toasts go on each screen",
+        {arg("kind", ArgType::Enum, false, "its accent", {"info", "success", "error"}),
+         arg("text", ArgType::Rest, false, "what it says")},
+        [](Context&, const Args& args) {
+            const std::string& kind = args.str(0);
+            show_toast(args.joined(1).c_str(), kind == "error"     ? ToastKind::Error
+                                               : kind == "success" ? ToastKind::Success
+                                                                   : ToastKind::Info);
             return done();
         });
 

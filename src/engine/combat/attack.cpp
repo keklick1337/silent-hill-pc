@@ -106,9 +106,17 @@ std::int32_t strike(CombatView& view, int attacker, AttackState& state, int targ
     if (victim.no_collide) {
         return 0;
     }
-    // In a multiplayer game only the owner's monster hurts (its own target, in its own game).
+    // In a multiplayer game only the owner's monster hurts (its own target, in its own game). A copy's blow at the
+    // partner standing in for the player lands for its script alone (a grab holds on as in the owner's game): no
+    // damage, no blood, and the record it marks is given back after the copy's tick.
     if (target == kPlayerSlot && attacker != kPlayerSlot && view.monster_copy(attacker)) {
-        return 0;
+        if (!view.partner_stands_in()) {
+            return 0;
+        }
+        view.set_attacker(target, attacker - 1);
+        view.set_attack_received(target, state.attack);
+        state.hit_mask |= -1;
+        return -1;
     }
     const int attack = state.attack;
     const WeaponAttack row = view.attack_row(attack);

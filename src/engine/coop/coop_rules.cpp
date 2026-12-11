@@ -243,7 +243,7 @@ Result<Rules> parse_rules(std::string_view text) {
     if (const Value* mt = root.find("monster_target")) {
         r.keys(*mt,
                {"distance_weight", "wounded_m", "attacker_m", "attacker_s", "switch_margin_m", "hold_s", "hunt_s",
-                "hunt_m"},
+                "hunt_m", "copy_follow_s"},
                "monster_target");
         TargetRule& t = rules.monster_target;
         if (const Value* w = mt->find("distance_weight")) {
@@ -261,6 +261,7 @@ Result<Rules> parse_rules(std::string_view text) {
         t.hold_ms = r.milliseconds(*mt, "hold_s", t.hold_ms);
         t.hunt_ms = r.milliseconds(*mt, "hunt_s", t.hunt_ms);
         t.hunt_radius = r.metres(*mt, "hunt_m", t.hunt_radius);
+        t.copy_follow_ms = r.milliseconds(*mt, "copy_follow_s", t.copy_follow_ms);
     }
     if (const Value* ev = root.find("events")) {
         r.keys(*ev, {"by_shape", "by_handler", "map_door", "hide_partners_in_scenes", "wait_message"}, "events");
@@ -377,6 +378,10 @@ double target_score(const TargetRule& rule, std::int32_t x, std::int32_t z, cons
 std::int32_t copy_health(std::int32_t local, std::int32_t reported, bool rose, bool lived) {
     if (!lived && reported <= 0) return local;
     return rose ? reported : std::min(local, reported);
+}
+
+bool copy_died_first(std::int32_t local, std::int32_t reported, bool lived) {
+    return lived && reported > 0 && local <= 0;
 }
 
 int pick_target(const TargetRule& rule, std::int32_t x, std::int32_t z, const std::vector<TargetCandidate>& players,

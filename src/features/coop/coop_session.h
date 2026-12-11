@@ -75,6 +75,14 @@ struct Partner {
     bool overlapping = false;
     std::uint64_t overlap_check_ms = 0;
     int lobby_ping_ms = 0;                 // (joiner) his ping to the host, as the host's lobby said
+    // Where his name marker goes, taken when his body was drawn, with the camera that drew it: the point over his
+    // head in view space (geometry units), the projection then, his feet (Q12 x, z) and when.
+    struct Marker {
+        std::uint64_t at_ms = 0;
+        double view[3] = {0.0, 0.0, 0.0};
+        float h = 0.f, ofs_x = 0.f, ofs_y = 0.f;
+        std::int32_t x = 0, z = 0;
+    } marker;
 };
 
 // One monster as the peers agree on it: its slot and type on the map, and who simulates it.
@@ -92,6 +100,8 @@ struct SharedEnemy {
     std::uint64_t since_ms = 0;       // when this game first had it
     std::uint64_t sensed_ms = 0;      // (owner) its AI last saw or heard this game's player
     std::uint64_t hunt_until_ms = 0;  // (owner) taken over from a hunt: it finds this game's player until then
+    std::uint64_t apart_ms = 0;       // (copy) since when its behaviour state differs from the owner's report
+    std::uint64_t died_here_ms = 0;   // (copy) since when it is dead here while the owner's still lives
 };
 
 struct DebugCommands;
@@ -162,6 +172,8 @@ public:
     Result<void> set_skip_mode(const std::string& mode) override;
     Result<void> set_friendly_fire(bool on) override;
     bool all_players_near(std::int32_t radius) const override;
+    int partners_long_gun_ammo() const override;
+    mutable int long_gun_partners_ = -1;  // the count last logged
     bool gather(std::int32_t radius, const std::string& message) override;
     // Something to do each frame: a session, a master answer awaited, a search running.
     bool busy() const { return active() || browser_ != nullptr || scanner_ != nullptr || pending_ != Pending::None; }
@@ -170,6 +182,8 @@ public:
     void rejoin_frame();
     // Connect by address with a password: the join again once the host named its salt.
     void retry_frame();
+    // A session that ended under a game in progress: its notice once the title shows.
+    void title_frame();
     void pump();  // the network alone, from a loop that holds the main loop
     std::string describe() const;
 
@@ -233,13 +247,23 @@ public:
     static int partner_blow_hook();
     static bool monster_copy_hook(int slot);
     static bool monster_senses_hook(int slot, bool sensed);
+    static bool monster_target_hook(int slot, sh::coop::StandIn* out);
+    // The partner a copy of the monster in `slot` goes for, as he is drawn here; false: none (it is this game's own,
+    // or he is not on this map).
+    bool stand_in_of(int slot, sh::coop::StandIn* out) const;
+    // A copy's behaviour state that stays apart from its owner's report takes the owner's (copy_follow_s).
+    void follow_owner(int slot, SharedEnemy& e, std::uint64_t now);
     // The monster passes to this game from an owner whose report says it hunted: it goes on hunting here.
     void take_over(SharedEnemy& e, const sh::net::EnemyState& last, std::uint64_t now);
     static float pickup_ghost_hook(const char* flag);
     static int pickup_clearance_hook(int flag);
     static bool scene_text_skipped_hook();
     static int scene_text_advance_hook(bool pressed);
+    static int scene_text_follow_hook();
     static void scene_page_turned_hook();
+    // (A player who is out) the pages the watched partner's text turned in this scene, as his view stream tells; -1
+    // when his text is not followed (not in this scene, nothing heard of it lately).
+    int followed_pages() const;
     void take_scene_page(int peer, const sh::net::SceneSkip& m);
     bool event_started(const std::string& map, int event) const;
     static void clear_shot_lock();
@@ -345,6 +369,9 @@ private:
     void take_player_state(int peer, const sh::net::PlayerState& s, std::uint64_t now_ms);
     void on_flag(const std::string& name, bool value);
     void take_flags(int peer, const sh::net::Flags& f);
+    // (joiner) The scene every player watches runs here now; the host's flags wait for its end (take_flags).
+    bool scene_runs_here() const;
+    void release_held_flags(bool scene_over);
     // The flags of coop.json's own_flags become this player's own (kept out of what the games share).
     void adopt_own_flags();
     void on_pickup(sh::hooks::Event& ev);
@@ -444,6 +471,8 @@ private:
     std::string flags_diff_;
     std::uint64_t flags_diff_ms_ = 0;
     std::string notice_text_;  // the newest notice, on screen for a few seconds
+    // A session that ended under a game in progress sends the player back to the title; why, shown once it is there.
+    std::string title_notice_;
     std::uint64_t notice_ms_ = 0;
     std::uint64_t lobby_sent_ms_ = 0;
 
@@ -503,6 +532,17 @@ private:
     sh::coop::ViewSender view_sender_;
     sh::coop::ViewTrack watched_view_;       // the view of the partner this player watches
     std::uint8_t watched_mode_ = 0;          // its kind (shared_view.h view_mode) as drawn this frame
+    // The shared scene whose text the watched partner shows and its pages there (CameraView scene_event,
+    // scene_pages), with his clock of the view that told it and this game's clock when it came.
+    struct WatchedPages {
+        int player = -1;
+        std::uint16_t event = sh::net::kNoScene;
+        int pages = 0;
+        std::uint32_t at_ms = 0;
+        std::uint64_t heard_ms = 0;
+    };
+    WatchedPages watched_pages_;
+    std::uint32_t pages_sent_ = 0xFFFFFFFFu;  // this player's scene event and pages as his watchers were last told
     // coop_status: the views this player sent (the cuts among them, their bytes) and took.
     std::uint64_t views_sent_ = 0, view_cuts_sent_ = 0, view_bytes_sent_ = 0, views_taken_ = 0;
     std::optional<sh::net::PlayerState> last_state_;  // what the others were told last, repeated under a menu
@@ -540,8 +580,12 @@ private:
         bool running = false;  // its script has run here (the event state was seen)
         int pages = 0;         // the pages its text turned here
         int target = 0;        // the page every player's text goes on to (the furthest asked for)
+        bool followed = false;  // (a player who is out) its text follows the watched partner's pages now
     };
     std::optional<SharedScene> scene_;
+    std::vector<sh::net::Flags> held_flags_;  // (joiner) the host's flags that came while the scene ran here
+    std::uint64_t held_since_ms_ = 0;
+    bool releasing_held_ = false;
     // The gathered scene whose script last returned to play here, and when (a scene in two parts: see gate()).
     struct EndedScene {
         std::string map;

@@ -20,6 +20,8 @@
 #include "engine/chara/game/chara_records.h"
 #include "engine/chara/game/clip_info.h"
 #include "engine/chara/runtime/chara_data.h"
+#include "engine/chara/runtime/chara_models.h"
+#include "engine/player/player_records.h"
 #include "engine/chara/runtime/chara_spawn.h"
 #include "engine/entities/anim_bank.h"
 #include "engine/entities/anim_player.h"
@@ -43,6 +45,9 @@ std::int32_t Anim_DurationGet(void* model, void* clip);
 }  // extern "C"
 
 extern "C" void Chara_ModelCharaIdClear(void* chara, std::int32_t unused0, std::int32_t unused1);
+
+// Harry's clip table (inventory/game/harry_clip_table.cpp).
+extern sh::game::ClipTableEntry HARRY_BASE_ANIM_INFOS[256];
 
 namespace ent = sh::entities;
 namespace cg = sh::chara::game;
@@ -269,6 +274,86 @@ void anim_file_rebind(void* data, std::size_t size, const std::string& game_path
         return;
     }
     bank().file_loaded(data, size, game_path);
+}
+
+namespace {
+
+// Clips 0..55 of Harry's base table are his own; the weapon's rig and the map's clips fill the ones after them.
+constexpr int kHarryOwnClipRows = 56;
+
+bool same_keyframe_layout(const Skeleton& a, const Skeleton& b) {
+    if (a.bone_count() != b.bone_count() || a.translation_tracks != b.translation_tracks ||
+        a.rotation_tracks != b.rotation_tracks || a.scale_log2 != b.scale_log2 || a.root_drop != b.root_drop) {
+        return false;
+    }
+    for (std::size_t i = 0; i < a.bone_count(); ++i) {
+        const SkeletonBone& x = a.bones[i];
+        const SkeletonBone& y = b.bones[i];
+        if (x.parent != y.parent || x.rotation_track != y.rotation_track ||
+            x.translation_track != y.translation_track) {
+            return false;
+        }
+    }
+    return true;
+}
+
+}  // namespace
+
+bool wear_player_clips(const sh::chara::CharacterDef* worn, std::string* why) {
+    std::string reason;
+    const auto refuse = [&](std::string text) {
+        bank().set_player_clips(nullptr, {});
+        SH_LOG_WARN(ANIM, "[ENTITY] %s: %s; the player's own clips stay", worn->player_animation_file.c_str(),
+                    text.c_str());
+        if (why != nullptr) *why = std::move(text);
+        return false;
+    };
+    if (worn == nullptr || worn->player_animation_file.empty() || worn->player_clips.empty()) {
+        bank().set_player_clips(nullptr, {});
+        return true;
+    }
+    const sh::chara::CharacterDef* harry = sh::chara::type_def(sh::chara::kPlayerChara);
+    // "anim/ANIM/HB_BASE.anim.json" -> "ANIM/HB_BASE.ANM", the game path the bank knows the file by.
+    std::string base_path = harry != nullptr ? harry->animations : std::string();
+    constexpr std::string_view kDir = "anim/", kExt = ".anim.json";
+    if (base_path.starts_with(kDir) && base_path.ends_with(kExt)) {
+        base_path = base_path.substr(kDir.size(), base_path.size() - kDir.size() - kExt.size()) + ".ANM";
+    }
+    const std::shared_ptr<const AnimationSet> base = bank().load(base_path);
+    if (base == nullptr) return refuse("the player's base animation file " + base_path + " is not there");
+    char host[1024];
+    if (!ShVfs_FindConverted(worn->player_animation_file.c_str(), host, sizeof(host))) {
+        return refuse("not in gamedata/convert or a mod's convert/");
+    }
+    auto loaded = AnimationSet::load_json(host);
+    if (!loaded) return refuse(loaded.error());
+    auto own = std::make_shared<const AnimationSet>(std::move(loaded.value()));
+    if (own->keyframe_only() || !same_keyframe_layout(own->skeleton(), base->skeleton())) {
+        return refuse("not in the layout of " + base_path + " (its bones, tracks and scale)");
+    }
+    std::vector<AnimBank::ClipSwap> swaps;
+    for (const sh::chara::CharacterDef::PlayerClip& c : worn->player_clips) {
+        const auto it = harry->anims.find(c.name);
+        const int row = it != harry->anims.end() ? it->second * 2 + 1 : -1;
+        if (row < 0 || row >= kHarryOwnClipRows || (HARRY_BASE_ANIM_INFOS[row].status >> 1) != it->second) {
+            SH_LOG_WARN(ANIM, "[ENTITY] %s: \"%s\" is not one of the player's base clips; skipped",
+                        worn->player_animation_file.c_str(), c.name.c_str());
+            continue;
+        }
+        if (c.last >= own->keyframes().count) {
+            SH_LOG_WARN(ANIM, "[ENTITY] %s: \"%s\" asks for keyframe %d of %d; skipped",
+                        worn->player_animation_file.c_str(), c.name.c_str(), c.last, own->keyframes().count);
+            continue;
+        }
+        const sh::game::ClipTableEntry& e = HARRY_BASE_ANIM_INFOS[row];
+        // A loop without a start of its own holds its end keyframe.
+        const int first = e.start_keyframe >= 0 ? e.start_keyframe : e.end_keyframe;
+        swaps.push_back({first, e.end_keyframe, c.first, c.last});
+    }
+    if (swaps.empty()) return refuse("it names none of the player's base clips");
+    SH_LOG_INFO(ANIM, "[ENTITY] the player plays %zu clip(s) of %s", swaps.size(), worn->player_animation_file.c_str());
+    bank().set_player_clips(std::move(own), std::move(swaps));
+    return true;
 }
 
 }  // namespace sh::entities::game

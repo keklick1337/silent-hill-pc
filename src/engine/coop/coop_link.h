@@ -19,6 +19,17 @@ struct MapMarker {
     bool local = false;  // this game's own player: only his hue is taken, his place is the game's
 };
 
+// The partner a monster's copy goes for, where this game draws him (Q12 world; speed in Q12 metres a second along
+// `heading`, his health Q12).
+struct StandIn {
+    std::int32_t x = 0, y = 0, z = 0;
+    std::int16_t yaw = 0;
+    std::int16_t heading = 0;
+    std::int32_t move_speed = 0;
+    std::int32_t health = 0;
+    bool held = false;  // in a reaction to a monster's blow or in its hold, as his game says
+};
+
 // A partner of a shared game as the host's save keeps him: by name, in his character, with what he carried.
 struct SavedPartner {
     struct Item {
@@ -106,6 +117,11 @@ struct Link {
     // Another game runs the monster in NPC slot `slot` (it goes for that game's player): this game's copy of it
     // strikes nobody here, neither by its attacks nor by the direct blows of its script (sh.entity.monster_copy).
     bool (*monster_copy)(int slot) = nullptr;
+    // The partner that monster's copy goes for, as he is drawn here: while its behaviour runs he stands in the
+    // player's place (its sight, its steering and its blows find him, which land for its own script only), so the copy
+    // faces, chases and attacks the player its owner's game sends it after. False: none here (the copy sees this
+    // game's player, whom it never strikes).
+    bool (*monster_target)(int slot, StandIn* out) = nullptr;
     // A monster's sight or hearing found this game's player (`sensed`), or did not: the answer its AI gets. A
     // monster this game took over from a player it hunted a moment ago finds this player while it is near.
     bool (*monster_senses)(int slot, bool sensed) = nullptr;
@@ -125,6 +141,9 @@ struct Link {
     // the page the players reached (it goes on as by a press), 0 while it is there, -1 when no shared scene's text is
     // shown (his own input drives it). scene_page_turned: his text turned a page or closed.
     int (*scene_text_advance)(bool pressed) = nullptr;
+    // A player who is out follows the shared scene's text of the partner he watches: 1 his page turns now (the
+    // partner's did), 0 it waits there (a timed page too), -1 it is not followed (its own timing and input).
+    int (*scene_text_follow)() = nullptr;
     void (*scene_page_turned)() = nullptr;
 };
 

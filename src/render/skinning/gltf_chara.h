@@ -33,9 +33,18 @@ int Pc_GltfChara_BoneShift(const void* skeleton, void* boneFrames, int bone, int
 }
 
 #include <functional>
+#include <memory>
 #include <string>
 
+namespace sh::assets {
+class SkinModel;
+}
+
 namespace sh::gltf_chara {
+// The model `key` below convert/models/ ("coop/LISA.glb", or the derive manifest that stands for it) read as the
+// drawer reads it, a mod's copy first; nullptr when it cannot be read. A copy of its own: nothing drawn shares it.
+std::unique_ptr<sh::assets::SkinModel> read_model(const std::string& key);
+
 // A better picture of loaded character textures arrived (texture_upscale): the textures whose file `match` accepts
 // (its generic path) are read again and handed to the scene again, texture by texture.
 void refresh_textures(const std::function<bool(const std::string& path)>& match);

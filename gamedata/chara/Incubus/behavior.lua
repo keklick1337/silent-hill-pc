@@ -148,7 +148,8 @@ local function take_damage(c)
             c.health = 0
             c.damage_amount = 1
         end
-        if sh.entity.player_long_gun_ammo() == 0 then
+        -- In a shared game the fight tires only while no living player on the map has a gun with ammunition.
+        if sh.entity.player_long_gun_ammo() == 0 and sh.coop.partners_long_gun_ammo() == 0 then
             c.incubus_fight_timer = c.incubus_fight_timer - dt()
         end
         if c.flags & FLAG_HIT == 0 then

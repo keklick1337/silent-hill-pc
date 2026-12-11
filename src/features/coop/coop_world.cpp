@@ -242,10 +242,12 @@ void Session::attach_world() {
     l.partner_blow = &Session::partner_blow_hook;
     l.monster_copy = &Session::monster_copy_hook;
     l.monster_senses = &Session::monster_senses_hook;
+    l.monster_target = &Session::monster_target_hook;
     l.pickup_ghost = &Session::pickup_ghost_hook;
     l.pickup_clearance = &Session::pickup_clearance_hook;
     l.scene_text_skipped = &Session::scene_text_skipped_hook;
     l.scene_text_advance = &Session::scene_text_advance_hook;
+    l.scene_text_follow = &Session::scene_text_follow_hook;
     l.scene_page_turned = &Session::scene_page_turned_hook;
     sh::hooks::HandlerOptions o;
     o.owner = "silenthill";
@@ -254,6 +256,25 @@ void Session::attach_world() {
     hook_tokens_.push_back(sh::hooks::bus().on(
         "flag.set", [this](sh::hooks::Event& ev) { on_flag(ev.get_string("flag"), ev.get_bool("value")); }, o));
     hook_tokens_.push_back(sh::hooks::bus().on("item.pickup", [this](sh::hooks::Event& ev) { on_pickup(ev); }, o));
+    // The shared world is the host's: only he saves it (his save keeps every partner by name), as at a save point;
+    // nobody loads a save into it (the others' worlds would not follow): a session begins from a save instead.
+    sh::hooks::HandlerOptions first = o;
+    first.priority = 1000;
+    hook_tokens_.push_back(sh::hooks::bus().on(
+        "game.quick_save",
+        [this](sh::hooks::Event& ev) {
+            if (hosting_) return;
+            notice("ui.coop.host_saves");
+            ev.cancel("coop");
+        },
+        first));
+    hook_tokens_.push_back(sh::hooks::bus().on(
+        "game.quick_load",
+        [this](sh::hooks::Event& ev) {
+            notice("ui.coop.no_load");
+            ev.cancel("coop");
+        },
+        first));
     last_pose_tick_ = last_enemy_tick_ = last_checksum_tick_ = 0;
     attach_comms();
 }
@@ -293,10 +314,12 @@ void Session::detach_world() {
     l.partner_blow = nullptr;
     l.monster_copy = nullptr;
     l.monster_senses = nullptr;
+    l.monster_target = nullptr;
     l.pickup_ghost = nullptr;
     l.pickup_clearance = nullptr;
     l.scene_text_skipped = nullptr;
     l.scene_text_advance = nullptr;
+    l.scene_text_follow = nullptr;
     l.scene_page_turned = nullptr;
     world_attached_ = false;
 }
@@ -998,6 +1021,23 @@ void Session::draw_partner_bodies(std::vector<const void*>& lights) {
         const bool head_hidden =
             dead_ && watching_ == index && (watched_mode_ & sh::coop::view_mode::kHeadHidden) != 0;
         draw_body(index, b, glb_of(p.character), p.held, p.overlapping ? kGhostSeeThrough : 0.0f, head_hidden);
+        // His marker goes over the body as drawn now, through the camera that drew it: the overlay comes later in
+        // the frame, when the newest state and the view may be others (a partner hit and pushed was drawn a tenth of a
+        // second behind his newest state; another pass may have left the view elsewhere).
+        const sh::world_scene::source::Camera cam = sh::world_scene::source::camera();
+        constexpr int kHeadBone = 2;
+        constexpr double kOverHead = 0.35 * 256.0;  // geometry units (+Y is down)
+        const sh::camera::Matrix head =
+            sh::camera::frame_world(&puppet_bones[static_cast<std::size_t>(index)][kHeadBone]);
+        const double g[3] = {static_cast<double>(head.t[0]), head.t[1] - kOverHead, static_cast<double>(head.t[2])};
+        Partner::Marker& m = p.marker;
+        for (int r = 0; r < 3; ++r) m.view[r] = cam.m[r][0] * g[0] + cam.m[r][1] * g[1] + cam.m[r][2] * g[2] + cam.t[r];
+        m.h = cam.h;
+        m.ofs_x = cam.ofs_x;
+        m.ofs_y = cam.ofs_y;
+        m.x = b.x;
+        m.z = b.z;
+        m.at_ms = now;
     }
     // A player who is out: his own body (which follows the partner he watches, unseen) lies where he fell, as the
     // others see it.
@@ -1113,6 +1153,8 @@ void Session::overlap_frame(const ent::Vec3& me, const std::string& map) {
 float Session::player_see_through() {
     const Session& s = session();
     if (!s.playing()) return 0.0f;
+    // A scene that hides the partners shows this player alone, whole, as the scene's player.
+    if (rules().hide_partners_in_scenes && s.scene_ && gs::sys_state() == gs::SysState::EventCallback) return 0.0f;
     for (const auto& [i, p] : s.partners_) {
         if (p.overlapping) return kGhostSeeThrough;
     }
@@ -1155,8 +1197,35 @@ void Session::adopt_own_flags() {
     }
 }
 
+bool Session::scene_runs_here() const {
+    return !hosting_ && scene_ && scene_->running && scene_->map == local_map() &&
+           gs::game_state() == gs::GameState::InGame && gs::sys_state() == gs::SysState::EventCallback;
+}
+
+// The host's flags that waited for this game's scene go in once it is over (or after a minute, whatever it does).
+void Session::release_held_flags(bool scene_over) {
+    constexpr std::uint64_t kHoldAtMostMs = 60000;
+    if (held_flags_.empty() || (!scene_over && now_ms() - held_since_ms_ < kHoldAtMostMs)) return;
+    std::vector<net::Flags> held = std::move(held_flags_);
+    held_flags_.clear();
+    releasing_held_ = true;
+    for (const net::Flags& f : held) take_flags(0, f);
+    releasing_held_ = false;
+    SH_LOG_INFO(GAME, "[COOP] %zu flag message(s) of the host taken after the scene", held.size());
+}
+
 void Session::take_flags(int peer, const net::Flags& f) {
     if (!hosting_ && peer != 0) return;
+    // A scene every player watches runs on this game's own flags until it ends here. Each game runs its script and
+    // sets its flags itself; the host's game, a moment ahead, may already have set one that the script reads to choose
+    // its way (a story mod's prologue that gives way to the next scene once its flag is set), and this game would
+    // leave its scene before its own end (the map load at its end). The first flags of a game are not held.
+    if (!start_sync_ && !releasing_held_ && (scene_runs_here() || !held_flags_.empty())) {
+        if (held_flags_.empty()) held_since_ms_ = now_ms();
+        held_flags_.push_back(f);
+        release_held_flags(!scene_runs_here());
+        return;
+    }
     const int end = sh::ids::flag_bit_end();
     // The pages of the paper map any player found are every player's.
     sh::game::SaveRecord& record = sh::game::save_record();
@@ -1298,7 +1367,7 @@ void Session::take_checksum(int peer, const net::Checksum& c) {
     // flag this game sent may still be on its way to the host when the host's sum left it: a round trip and a half
     // second after it, a difference is not yet one.
     // Nothing is compared before this game has started and taken the host's flags (a joiner still loading).
-    if (!kit_given_ || !flag_out_.empty() || start_sync_) return;
+    if (!kit_given_ || !flag_out_.empty() || start_sync_ || !held_flags_.empty() || scene_runs_here()) return;
     int ping = 0;
     for (const net::PeerInfo& info : net_->peers()) {
         if (info.index == 0) ping = info.ping_ms;
@@ -1817,6 +1886,8 @@ void Session::run_pending_events() {
         const ent::Vec3 was = gs::chara_position(0);
         gs::place_player(b.x, b.z, nullptr);
         gs::set_chara_rotation_y(0, b.yaw);
+        // A scene's frames take no room: without this he would watch it in the room he came from (its light).
+        gs::update_player_room();
         // Pulled beyond a gate's reach (the starter's room load took him on: the stairwell to the roof), this player
         // missed that room's spawn pass, and with it the monster the scene is about.
         const std::int64_t dx = static_cast<std::int64_t>(b.x) - was.x, dz = static_cast<std::int64_t>(b.z) - was.z;
@@ -1834,6 +1905,7 @@ void Session::run_pending_events() {
 // ---- scenes every player watches: one skip for all ----------------------------------------------------------------
 
 void Session::scene_frame() {
+    release_held_flags(!scene_runs_here());
     if (!scene_) return;
     if (scene_->map != local_map()) {
         scene_.reset();
@@ -1966,15 +2038,42 @@ int Session::scene_text_advance_hook(bool pressed) {
         SH_LOG_INFO(GAME, "[COOP] %s event %d: this player turns the text to page %d for everyone (step %d)",
                     sc.map.c_str(), sc.event, sc.target, step);
     }
+    // A player who is out shows the text as the partner he watches shows it: his page turns when the partner's does,
+    // timed pages included, not by this game's own timing.
+    if (const int followed = s.followed_pages(); followed >= 0) return sc.pages < followed ? 1 : 0;
     return sc.pages < sc.target ? 1 : 0;
+}
+
+int Session::scene_text_follow_hook() {
+    Session& s = session();
+    if (!s.scene_shared()) return -1;
+    const int followed = s.followed_pages();
+    if ((followed >= 0) != s.scene_->followed) {
+        s.scene_->followed = followed >= 0;
+        SH_LOG_INFO(GAME, "[COOP] %s event %d: the text %s player %d's pages (here at %d)", s.scene_->map.c_str(),
+                    s.scene_->event, followed >= 0 ? "follows" : "no longer follows", s.watching_, s.scene_->pages);
+    }
+    if (followed < 0) return -1;
+    return s.scene_->pages < followed ? 1 : 0;
+}
+
+int Session::followed_pages() const {
+    // The watched partner's views come at least once a second; longer without one, his text is not waited for.
+    constexpr std::uint64_t kStaleMs = 3000;
+    if (!dead_ || watching_ < 0 || watching_ == kWatchingNobody || !scene_) return -1;
+    const WatchedPages& w = watched_pages_;
+    if (w.player != watching_ || w.event != scene_->event || now_ms() - w.heard_ms > kStaleMs) return -1;
+    const auto p = partners_.find(watching_);
+    if (p == partners_.end() || p->second.map != scene_->map) return -1;
+    return w.pages;
 }
 
 void Session::scene_page_turned_hook() {
     Session& s = session();
     if (!s.scene_shared()) return;
     ++s.scene_->pages;
-    SH_LOG_DEBUG(GAME, "[COOP] %s event %d: text page %d turned here (the players are at %d)", s.scene_->map.c_str(),
-                 s.scene_->event, s.scene_->pages, s.scene_->target);
+    SH_LOG_INFO(GAME, "[COOP] %s event %d: text page %d turned here (the players are at %d)", s.scene_->map.c_str(),
+                s.scene_->event, s.scene_->pages, s.scene_->target);
 }
 
 void Session::take_scene_page(int peer, const net::SceneSkip& m) {
@@ -2096,6 +2195,12 @@ void Session::enemies_frame(std::uint64_t now) {
             s.z = pos.z;
             s.yaw = static_cast<std::int16_t>(gs::chara_rotation(slot).y);
             s.health = health;
+            int control = 0, step = 0, status = 0;
+            gs::chara_control(slot, &control, &step);
+            gs::chara_anim(slot, &status, &s.anim_time);
+            s.control = static_cast<std::uint8_t>(control);
+            s.step = static_cast<std::uint8_t>(step);
+            s.anim_status = static_cast<std::uint8_t>(status);
             s.target = static_cast<std::uint8_t>(e.owner);
             if (health > 0) e.lived = true;
             s.alert = e.sensed_ms != 0 && now - e.sensed_ms < static_cast<std::uint64_t>(r.monster_target.hunt_ms);
@@ -2120,6 +2225,30 @@ void Session::enemies_frame(std::uint64_t now) {
         const std::int32_t copy =
             sh::coop::copy_health(health, e.state.health, std::exchange(e.health_rose, false), e.lived);
         if (copy != health) gs::set_chara_health(slot, copy);
+        follow_owner(slot, e, now);
+        // A copy killed here first takes the monster, so it dies in every game; a moment's wait lets the owner's report
+        // of a monster that only hides its health (the Twinfeeler going under) catch up.
+        constexpr std::uint64_t kDiedFirstMs = 500;
+        if (!sh::coop::copy_died_first(copy, e.state.health, e.lived)) {
+            e.died_here_ms = 0;
+        } else if (e.died_here_ms == 0) {
+            e.died_here_ms = now;
+        } else if (now - e.died_here_ms >= kDiedFirstMs) {
+            net::EnemyState s = e.state;
+            s.health = copy;
+            s.target = static_cast<std::uint8_t>(local_index_);
+            if (hosting_) {
+                SH_LOG_INFO(GAME, "[COOP] %s (slot %d) died here before player %d's: this game runs it now",
+                            name.c_str(), slot, e.owner);
+                e.owner = local_index_;
+                e.owner_since_ms = now;
+                e.died_here_ms = 0;
+                e.state = s;  // dead with this game: pick_owner keeps it here
+                continue;     // reported as this game's from the next frame
+            }
+            out.enemies.push_back(s);  // the host gives it to this game (take_enemies)
+            continue;
+        }
         if (hosting_) {
             // The host passes on what the owner reported, with the owner it decided.
             net::EnemyState s = e.state;
@@ -2154,6 +2283,66 @@ bool Session::monster_copy_hook(int slot) {
     return chara > 0 && it->second.chara == chara_name(chara);
 }
 
+bool Session::stand_in_of(int slot, sh::coop::StandIn* out) const {
+    if (!playing() || slot < 1 || slot > gs::kNpcSlots) return false;
+    const auto it = enemies_.find(slot);
+    if (it == enemies_.end() || it->second.owner == local_index_ || it->second.at_ms == 0) return false;
+    const int chara = gs::chara_id(slot);
+    if (chara <= 0 || it->second.chara != chara_name(chara)) return false;
+    const auto p = partners_.find(it->second.owner);
+    if (p == partners_.end() || !p->second.alive || !p->second.body.known()) return false;
+    const std::string map = local_map();
+    const std::uint64_t now = now_ms();
+    const int delay = rules().interpolation_ms;
+    sh::coop::BodyState b, before;
+    if (!p->second.body.sample(now, delay, b) || b.map != map) return false;
+    // His speed and heading over the last tenth of a second, as the game keeps them for Harry (a monster that leads
+    // its leap aims where he is going).
+    constexpr int kSpanMs = 100;
+    if (!p->second.body.sample(now, delay + kSpanMs, before) || before.map != map) before = b;
+    const double dx = static_cast<double>(b.x) - before.x, dz = static_cast<double>(b.z) - before.z;
+    const double d = std::sqrt(dx * dx + dz * dz);
+    out->x = b.x;
+    out->y = b.y;
+    out->z = b.z;
+    out->yaw = b.yaw;
+    out->move_speed = static_cast<std::int32_t>(std::lround(d * 1000.0 / kSpanMs));
+    out->heading = d > 1.0 ? static_cast<std::int16_t>(
+                                 static_cast<int>(std::lround(std::atan2(dx, dz) * 2048.0 / 3.14159265358979)) & 0xFFF)
+                           : b.yaw;
+    out->health = p->second.health > 0 ? p->second.health : b.health;
+    out->held = (b.flags & net::player_flag::kHeld) != 0;
+    return true;
+}
+
+bool Session::monster_target_hook(int slot, sh::coop::StandIn* out) { return session().stand_in_of(slot, out); }
+
+void Session::follow_owner(int slot, SharedEnemy& e, std::uint64_t now) {
+    const sh::coop::Rules& r = rules();
+    const sh::chara::CharacterDef* def = sh::chara::type_def(gs::chara_id(slot));
+    if (r.monster_target.copy_follow_ms <= 0 || def == nullptr || def->spawn_kind != "enemy") return;
+    int control = 0, step = 0, status = 0;
+    std::int32_t time = 0;
+    gs::chara_control(slot, &control, &step);
+    gs::chara_anim(slot, &status, &time);
+    // A clip's start and its play are one clip (the packed status without bit 0).
+    const bool same = control == e.state.control && (status >> 1) == (e.state.anim_status >> 1);
+    if (same || e.state.health <= 0 || gs::chara_health(slot) <= 0) {
+        e.apart_ms = 0;
+        return;
+    }
+    if (e.apart_ms == 0) {
+        e.apart_ms = now;
+        return;
+    }
+    if (now - e.apart_ms < static_cast<std::uint64_t>(r.monster_target.copy_follow_ms)) return;
+    gs::set_chara_behaviour(slot, e.state.control, e.state.step, e.state.anim_status);
+    e.apart_ms = 0;
+    SH_LOG_DEBUG(GAME, "[COOP] %s (slot %d) here took its owner's state %d/%d, clip %d (was %d/%d, clip %d)",
+                 e.chara.c_str(), slot, e.state.control, e.state.step, e.state.anim_status >> 1, control, step,
+                 status >> 1);
+}
+
 void Session::take_over(SharedEnemy& e, const net::EnemyState& last, std::uint64_t now) {
     if (!last.alert) return;
     e.hunt_until_ms = now + static_cast<std::uint64_t>(rules().monster_target.hunt_ms);
@@ -2166,7 +2355,12 @@ bool Session::monster_senses_hook(int slot, bool sensed) {
     Session& s = session();
     if (!s.playing()) return sensed;
     const auto it = s.enemies_.find(slot);
-    if (it == s.enemies_.end() || it->second.owner != s.local_index_) return sensed;
+    if (it == s.enemies_.end()) return sensed;
+    if (it->second.owner != s.local_index_) {
+        // A copy looks for the partner it goes for: it finds him when its owner's AI did.
+        sh::coop::StandIn t;
+        return sensed || (it->second.state.alert && s.stand_in_of(slot, &t));
+    }
     SharedEnemy& e = it->second;
     const std::uint64_t now = now_ms();
     if (sensed) {
@@ -2187,8 +2381,14 @@ void Session::take_enemies(int peer, const net::EnemyStates& states, std::uint64
         if (it == enemies_.end() || it->second.chara != s.chara) continue;  // not the same monster here
         SharedEnemy& e = it->second;
         if (hosting_) {
-            // A joiner reports only what it owns.
-            if (e.owner != peer) continue;
+            // A joiner reports only what it owns, or a copy that died in his game before the owner's: it is his now.
+            if (e.owner != peer) {
+                if (s.target != peer || !sh::coop::copy_died_first(s.health, e.state.health, e.lived)) continue;
+                SH_LOG_INFO(GAME, "[COOP] %s (slot %d) died in player %d's game before player %d's: that game runs it",
+                            s.chara.c_str(), s.slot, peer, e.owner);
+                e.owner = peer;
+                e.owner_since_ms = now;
+            }
         } else {
             if (peer != 0) continue;
             if (s.target == local_index_ && e.owner != local_index_) take_over(e, s, now);
@@ -2580,6 +2780,13 @@ net::CameraView camera_message(int player, std::uint64_t now, const sh::coop::Sh
     return m;
 }
 
+// The scene every player watches whose text this game shows and the pages it turned (CameraView scene_event,
+// scene_pages), packed to compare.
+std::uint32_t scene_pages_of(bool shared, int event, int pages) {
+    if (!shared || event < 0 || event >= net::kNoScene) return std::uint32_t{net::kNoScene} << 16;
+    return (static_cast<std::uint32_t>(event) << 16) | static_cast<std::uint32_t>(std::clamp(pages, 0, 0xFFFF));
+}
+
 }  // namespace
 
 // Whom this player watches, told to the host when it changes (the host keeps it himself).
@@ -2630,9 +2837,15 @@ void Session::view_frame(std::uint64_t now) {
     if (hosting_) send_watchers();  // a watcher whose Watchers could not go out yet
     if (watchers_ == 0 || dead_ || gs::game_state() != gs::GameState::InGame) return;
     const sh::coop::SharedView v = sh::coop::quantize_view(own_view());
+    // A page of the scene's text turned here: the watchers' text turns with it, so it goes at once and reliably.
+    const std::uint32_t pages = scene_pages_of(scene_shared(), scene_ ? scene_->event : -1, scene_ ? scene_->pages : 0);
+    if (pages != pages_sent_) view_sender_.restart();
     const sh::coop::ViewSender::Send what = view_sender_.frame(v, now);
     if (what == sh::coop::ViewSender::Send::Nothing) return;
-    const net::CameraView m = camera_message(local_index_, now, v);
+    net::CameraView m = camera_message(local_index_, now, v);
+    m.scene_event = static_cast<std::uint16_t>(pages >> 16);
+    m.scene_pages = static_cast<std::uint16_t>(pages & 0xFFFF);
+    pages_sent_ = pages;
     net::Message message;
     if (what == sh::coop::ViewSender::Send::Cut) {
         message.body = net::CameraCut{m};
@@ -2664,6 +2877,20 @@ void Session::take_camera(int peer, const net::CameraView& v, bool cut, std::uin
         }
     }
     if (!dead_ || watching_ != who) return;
+    // The scene's pages as of the newest view (an unreliable one may come after a later cut).
+    WatchedPages& w = watched_pages_;
+    if (w.player != who || static_cast<std::int32_t>(v.at_ms - w.at_ms) >= 0) {
+        if (w.player == who && (w.event != v.scene_event || w.pages != v.scene_pages) &&
+            v.scene_event != net::kNoScene) {
+            SH_LOG_DEBUG(GAME, "[COOP] the watched player %d shows page %d of event %d", who, v.scene_pages,
+                         v.scene_event);
+        }
+        w.player = who;
+        w.event = v.scene_event;
+        w.pages = v.scene_pages;
+        w.at_ms = v.at_ms;
+        w.heard_ms = now;
+    }
     sh::coop::ViewSample sample;
     sample.at_ms = v.at_ms;
     sample.cut = cut;
@@ -2874,7 +3101,6 @@ void Session::overlay() {
         if (!second.empty() && !scene) centred(second, px * 0.7f, below, {0.8f, 0.8f, 0.8f, 0.8f});
     }
     const std::string map = local_map();
-    const sh::world_scene::source::Camera cam = sh::world_scene::source::camera();
     const sh::overlay::Rect pic = o.frame().picture;
     float row = px * 0.6f;
     for (const auto& [i, p] : partners_) {
@@ -2899,22 +3125,23 @@ void Session::overlay() {
         row += px;
         // The partner watched is seen through his own eyes: he has no marker over himself.
         if (!here || gs::sys_state() != gs::SysState::Gameplay || (dead_ && watching_ == i)) continue;
-        // The marker over the partner's head (about 1.9 m up), projected as the world pass draws.
-        const sh::coop::BodyState& b = p.body.newest();
+        // The marker just over the partner's head as his body was drawn this frame, through that frame's camera
+        // (draw_partner_bodies); a body not drawn lately has none.
+        constexpr std::uint64_t kMarkerFreshMs = 200;
+        const Partner::Marker& mk = p.marker;
+        if (mk.at_ms == 0 || now_ms() - mk.at_ms > kMarkerFreshMs) continue;
         // Only near, and only in the same room: the rooms of one map sit at unrelated places, so a marker of another
         // room would float through the walls of this one.
         constexpr std::int64_t kMarkerRange = 50 * 4096;
         const ent::Vec3 me = gs::chara_position(0);
-        if (dist2(me.x, me.z, b.x, b.z) > kMarkerRange * kMarkerRange) continue;
-        if (sh::maps::map_runtime().room_at(me.x, me.z) != sh::maps::map_runtime().room_at(b.x, b.z)) continue;
-        const double g[3] = {b.x / 16.0, (b.y - 7782) / 16.0, b.z / 16.0};
-        double v[3];
-        for (int r = 0; r < 3; ++r) v[r] = cam.m[r][0] * g[0] + cam.m[r][1] * g[1] + cam.m[r][2] * g[2] + cam.t[r];
-        if (v[2] <= 16.0 || cam.h <= 0.f) continue;
+        if (dist2(me.x, me.z, mk.x, mk.z) > kMarkerRange * kMarkerRange) continue;
+        if (sh::maps::map_runtime().room_at(me.x, me.z) != sh::maps::map_runtime().room_at(mk.x, mk.z)) continue;
+        const double* v = mk.view;
+        if (v[2] <= 16.0 || mk.h <= 0.f) continue;
         const float* rect = sh::render::published().world_ortho_rect;
         if (rect[1] == rect[0] || rect[3] == rect[2]) continue;
-        const double fx = (cam.h * v[0] / v[2] + cam.ofs_x - rect[0]) / (rect[1] - rect[0]);
-        const double fy = (cam.h * v[1] / v[2] + cam.ofs_y - rect[2]) / (rect[3] - rect[2]);
+        const double fx = (mk.h * v[0] / v[2] + mk.ofs_x - rect[0]) / (rect[1] - rect[0]);
+        const double fy = (mk.h * v[1] / v[2] + mk.ofs_y - rect[2]) / (rect[3] - rect[2]);
         const float x = static_cast<float>(pic.x + fx * pic.w), y = static_cast<float>(pic.y + fy * pic.h);
         if (x < 0.f || x > w || y < 0.f || y > h) continue;
         const sh::overlay::Color c =
@@ -3290,6 +3517,32 @@ bool Session::everyone_here(std::int32_t radius) const {
 }
 
 bool Session::all_players_near(std::int32_t radius) const { return everyone_here(radius); }
+
+int Session::partners_long_gun_ammo() const {
+    if (!playing()) return 0;
+    const std::string map = local_map();
+    int n = 0;
+    for (const auto& [i, p] : partners_) {
+        if (!p.alive || p.map != map) continue;
+        // His slots as he sent them, each gun with the rounds in it: the game's own test over them (no gun in hand).
+        std::vector<sh::inventory::Slot> slots;
+        for (const net::KitEntry& k : p.items) {
+            const int id = sh::ids::item_number(k.item.c_str());
+            if (id > 0 && id < 0xFF) slots.push_back({id, k.count, 0, 0});
+        }
+        const auto slot_at = [&slots](int k) -> sh::inventory::Slot {
+            // The scan ends at the first slot of item 0.
+            return k < static_cast<int>(slots.size()) ? slots[static_cast<std::size_t>(k)]
+                                                      : sh::inventory::Slot{0, 0, 0, 0};
+        };
+        if (sh::inventory::has_usable_ammo(slot_at, -1, 0, sh::inventory::game::item_rules())) ++n;
+    }
+    if (n != long_gun_partners_) {
+        long_gun_partners_ = n;
+        SH_LOG_INFO(GAME, "[COOP] %d partner(s) on %s carry a gun with ammunition", n, map.c_str());
+    }
+    return n;
+}
 
 bool Session::gather(std::int32_t radius, const std::string& message) {
     if (everyone_here(radius)) return true;

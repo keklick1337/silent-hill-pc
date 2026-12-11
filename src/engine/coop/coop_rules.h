@@ -74,6 +74,10 @@ struct TargetRule {
     // player within hunt_radius at once, for hunt_ms, instead of starting its rounds again.
     int hunt_ms = 3000;
     std::int32_t hunt_radius = 12 * 4096;  // Q12 metres
+    // A copy of a common monster (spawn kind "enemy") whose behaviour state (its control state and clip) stays apart
+    // from its owner's report this long takes the owner's: its lunge, its bite, its grab come when the owner's do.
+    // 0: never.
+    int copy_follow_ms = 600;
 };
 
 struct TargetCandidate {
@@ -98,6 +102,12 @@ int pick_target(const TargetRule& rule, std::int32_t x, std::int32_t z, const st
 // a boss's health after its spawn, a new phase), which the copy takes as it is. Before any report gave it health
 // (`lived`) a report of none is a monster not yet set up, not a dead one: the copy keeps its own.
 std::int32_t copy_health(std::int32_t local, std::int32_t reported, bool rose, bool lived);
+
+// Whether a monster's copy died here before its owner's (a hit judged from another place counted on a weak point
+// here): its death has played in this game and cannot be undone, so the monster becomes this game's and dies
+// everywhere, where the owner's copy would otherwise fight on unseen through the scene its death started. `lived`
+// as for copy_health; `reported` the owner's newest health, `local` the copy's own.
+bool copy_died_first(std::int32_t local, std::int32_t reported, bool lived);
 
 struct Rules {
     int max_players = 4;

@@ -619,6 +619,12 @@ int l_all_players_near(lua_State* L) {
     return 1;
 }
 
+int l_partners_long_gun_ammo(lua_State* L) {
+    const Api* api = sh::coop::api();
+    lua_pushinteger(L, api != nullptr && api->playing() ? api->partners_long_gun_ammo() : 0);
+    return 1;
+}
+
 int l_gather(lua_State* L) {
     const std::int32_t radius = radius_arg(L, 1);
     const std::string message = luaL_optstring(L, 2, "");
@@ -656,6 +662,7 @@ void open_coop_api(lua_State* L) {
                                    {"set_event_play", l_set_event_play},
                                    {"set_skip_mode", l_set_skip_mode}, {"set_friendly_fire", l_set_friendly_fire},
                                    {"all_players_near", l_all_players_near}, {"gather", l_gather},
+                                   {"partners_long_gun_ammo", l_partners_long_gun_ammo},
                                    {"rename_room", l_rename_room}, {"kick", l_kick},
                                    {"unban", l_unban},           {"clear_error", l_clear_error},
                                    {"give_offer", l_give_offer}, {"give_to", l_give_to},

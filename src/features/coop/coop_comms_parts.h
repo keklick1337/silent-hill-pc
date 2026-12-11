@@ -54,8 +54,9 @@ public:
     };
 
     void push(std::uint16_t sequence, std::vector<std::uint8_t> bytes, bool last);
-    // The next 20 ms: a packet to decode, a loss to conceal, or nothing (no run plays).
-    Out pop();
+    // The next 20 ms: a packet to decode, a loss to conceal, or nothing (no run plays). Without `may_conceal` a packet
+    // that has not come yet is waited for (nothing, and its turn stays), so it is not thrown away when it comes.
+    Out pop(bool may_conceal = true);
     void reset();
 
     bool playing() const { return playing_; }

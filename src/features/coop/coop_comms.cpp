@@ -31,6 +31,10 @@ using sh::debug::commands::done;
 
 constexpr int kThresholdLo = -70, kThresholdHi = -10, kThresholdStep = 2;
 
+// A level in dB reads left to right in a right-to-left language too: left-to-right marks keep "-96 dB" from
+// turning into "dB 96-".
+std::string db_text(int db) { return "\xE2\x80\x8E" + std::to_string(db) + " dB\xE2\x80\x8E"; }
+
 // The microphones there are now, "" first (the system's default).
 std::vector<std::string> microphones() {
     std::vector<std::string> out{""};
@@ -97,14 +101,12 @@ void install_comms() {
         v = std::clamp(v + (dir < 0 ? -kThresholdStep : kThresholdStep), kThresholdLo, kThresholdHi);
         sh::config::save_value("coop_voice_threshold", std::to_string(v).c_str());
     };
-    threshold.text = []() { return std::to_string(sh::config::settings().coopVoiceThreshold) + " dB"; };
+    threshold.text = []() { return db_text(sh::config::settings().coopVoiceThreshold); };
     threshold.fraction = []() {
         return static_cast<double>(sh::config::settings().coopVoiceThreshold - kThresholdLo) /
                (kThresholdHi - kThresholdLo);
     };
-    threshold.texts = []() {
-        return std::vector<std::string>{std::to_string(kThresholdLo) + " dB", std::to_string(kThresholdHi) + " dB"};
-    };
+    threshold.texts = []() { return std::vector<std::string>{db_text(kThresholdLo), db_text(kThresholdHi)}; };
     reg.native_setting("setting.coop_voice_threshold", std::move(threshold));
 
     // The microphone test: its level now on the threshold's scale, read while the row shows (the reads keep the
@@ -116,7 +118,7 @@ void install_comms() {
         const std::string state = m.state;
         if (state == "failed") return std::string("ui.options.coop_voice_meter.failed");
         if (state != "ok") return std::string("ui.options.coop_voice_meter.waiting");
-        return std::to_string(static_cast<int>(std::lround(std::max(m.level_db, -99.0f)))) + " dB";
+        return db_text(static_cast<int>(std::lround(std::max(m.level_db, -99.0f))));
     };
     meter.fraction = []() {
         const MicMeter m = voice_meter();
@@ -132,7 +134,7 @@ void install_comms() {
         return b;
     };
     meter.texts = []() {
-        return std::vector<std::string>{"-99 dB", "ui.options.coop_voice_meter.failed",
+        return std::vector<std::string>{db_text(-99), "ui.options.coop_voice_meter.failed",
                                         "ui.options.coop_voice_meter.waiting"};
     };
     reg.native_setting("setting.coop_voice_meter", std::move(meter));

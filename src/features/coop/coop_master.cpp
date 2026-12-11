@@ -353,6 +353,8 @@ void MasterClient::update() {
     const net::SignalSocket::State state = socket_->state();
     if (state == net::SignalSocket::State::Closed && rejoin()) return;
     if (state == net::SignalSocket::State::Closed) {
+        // What came before the close: the master says why it closes a socket over one of its limits.
+        for (const std::string& t : socket_->take()) on_text(t);
         if (error_.empty()) {
             error_ = welcomed_ ? "the master server closed the connection" : "no connection";
             error_code_ = "disconnected";
@@ -413,6 +415,8 @@ bool MasterClient::rejoin() {
         {{"op", str("hello")}, {"version", str(version_)}, {"protocol", json::Value::from_integer(kMasterProtocol)}})));
     json::Value join = object({{"op", str("join")}, {"lobby", str(*found_)}});
     if (!join_verifier_.empty()) join.set("password_verifier", str(join_verifier_));
+    // His seat: the master gives him his place at once, though it may not have seen his old socket die yet.
+    if (!seat_.empty()) join.set("seat", str(seat_));
     outbox_.push_back(json::write(join));
     return true;
 }
@@ -463,6 +467,7 @@ void MasterClient::on_text(const std::string& text) {
         found_ = text_of(m, "lobby");
     } else if (op == "joined" && rejoining_) {
         rejoining_ = false;
+        seat_ = text_of(m, "seat");
         rejoin_since_ms_ = 0;
         std::string token;
         {
@@ -477,6 +482,7 @@ void MasterClient::on_text(const std::string& text) {
     } else if (op == "joined") {
         found_ = text_of(m, "lobby");
         joined_ = true;
+        seat_ = text_of(m, "seat");
         if (const std::string code = text_of(m, "code"); !code.empty()) public_code_ = code;
     } else if (op == "lobbies") {
         listed_.clear();

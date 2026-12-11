@@ -81,6 +81,9 @@ public:
     // A page was turned or the message closed (by input or by its timer): a multiplayer game counts them to keep
     // every player's text of a shared scene on the same page.
     virtual void page_turned() {}
+    // A multiplayer player who is out shows a shared scene's text as the partner he watches does: 1 this page turns
+    // now (the partner's did), 0 it waits (even a timed one: the partner's has not turned yet), -1 its own timing.
+    virtual int page_followed() const { return -1; }
 
     // Drawing. draw_page returns the page's markup result code (select, display
     // all, end...); begin_page_render sets the page's base color and position.

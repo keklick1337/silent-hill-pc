@@ -172,10 +172,12 @@ std::int32_t MessageBox::draw(std::int32_t request_idx, MessageBoxHost& host) {
     }
 
     const bool single_file = single_file_audio_(host);
+    const std::int32_t followed = host.page_followed();
     // Hold the page's auto-advance while its line is still audible; manual skip
     // (input) is NOT gated.
-    const bool voice_hold = !single_file &&
-                            ((host.voice_dialog() && host.voice_draining()) || host.voice_holding());
+    const bool voice_hold =
+        followed == 0 || (!single_file && ((host.voice_dialog() && host.voice_draining()) || host.voice_holding()));
+    const bool follow_turn = followed > 0;
 
     if (state0_ == spec_.no_value) {
         if (sel_.audio_load_block == 0) {
@@ -186,9 +188,8 @@ std::int32_t MessageBox::draw(std::int32_t request_idx, MessageBoxHost& host) {
         if (temp == state0_) {
             // Waiting for input on a fully drawn page.
             if (sel_.max_idx == temp) {
-                if (!((sel_.audio_load_block & 1) || !has_input) ||
-                    (sel_.audio_load_block != 0 && host.map_msg_timer() == 0 && !voice_hold))
-                {
+                if (follow_turn || !((sel_.audio_load_block & 1) || !has_input) ||
+                    (sel_.audio_load_block != 0 && host.map_msg_timer() == 0 && !voice_hold)) {
                     state1_ = kFinishSentinel;
                     if (host.voice_dialog()) {
                         host.stop_voice();
@@ -223,9 +224,8 @@ std::int32_t MessageBox::draw(std::int32_t request_idx, MessageBoxHost& host) {
                 host.page_turned();
                 return finish_tail_(host);
             }
-        } else if (((sel_.audio_load_block & 1) == 0 && has_input && sel_.max_idx != 0) ||
-                   (sel_.audio_load_block != 0 && host.map_msg_timer() == 0 && !voice_hold))
-        {
+        } else if (follow_turn || ((sel_.audio_load_block & 1) == 0 && has_input && sel_.max_idx != 0) ||
+                   (sel_.audio_load_block != 0 && host.map_msg_timer() == 0 && !voice_hold)) {
             if (sel_.max_idx != spec_.no_value) {
                 sel_.max_idx = spec_.no_value;
                 state1_ = kFinishSentinel;

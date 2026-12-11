@@ -34,6 +34,8 @@ void Collision_FlagsLocationUpdate(const void* chara);
 void Collision_FlagsUpdate(void);
 void Chara_KillCountUpdate(void* chara);
 void Chara_DamagedFlagUpdate(void* chara);
+void PcCombat_StandInBegin(int slot);
+void PcCombat_StandInEnd(void);
 }
 
 namespace {
@@ -42,6 +44,16 @@ namespace ent = sh::entities;
 namespace link = sh::gameflow::game;
 namespace gs = sh::game_state;
 using sh::game::PlayerVar;
+
+// While it lives, a multiplayer game's copy of a monster sees the partner it goes for in the player's place
+// (sh::coop::Link::monster_target); the player's record is whole again after.
+class StandIn {
+public:
+    explicit StandIn(int slot) { PcCombat_StandInBegin(slot + 1); }
+    ~StandIn() { PcCombat_StandInEnd(); }
+    StandIn(const StandIn&) = delete;
+    StandIn& operator=(const StandIn&) = delete;
+};
 
 constexpr int kNoChara = 0;
 constexpr int kPadlock = 44;
@@ -178,6 +190,7 @@ public:
     std::int32_t control_state(int slot) override { return link::npc_control_state(slot); }
     void restart_state(int slot) override { link::npc_restart_state(slot); }
     void before_behaviour(int slot) override {
+        const StandIn stand_in(slot);
         void* npc = link::npc_record(slot);
         link::attack_tick_reset(npc);
         Chara_DamagedFlagUpdate(npc);
@@ -194,6 +207,7 @@ public:
         } else if (link::keyframe_viewer_on(slot)) {
             link::keyframe_viewer_pose(anim_);
         } else {
+            const StandIn stand_in(slot);
             link::npc_behaviour_run(slot, anim_);
             Collision_FlagsUpdate();
             Chara_KillCountUpdate(npc);

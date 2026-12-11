@@ -77,6 +77,19 @@ SH_TEST(coop_jitter_buffer_orders_conceals_and_ends) {
     }
     SH_CHECK(!w.playing() && lost == coop::JitterBuffer::kMaxLosses);
 
+    // While the mixer still has enough, a frame not here yet is waited for, not concealed: it plays when it comes.
+    coop::JitterBuffer wait;
+    for (std::uint16_t s : {std::uint16_t{10}, std::uint16_t{11}, std::uint16_t{12}}) wait.push(s, bytes(1), false);
+    SH_CHECK(wait.pop(false).kind == Kind::Packet && wait.pop(false).kind == Kind::Packet);
+    SH_CHECK(wait.pop(false).kind == Kind::Packet);
+    SH_CHECK(wait.pop(false).kind == Kind::None && wait.playing());
+    wait.push(13, bytes(3), false);
+    SH_CHECK(wait.late() == 0 && wait.pop(false).bytes == bytes(3));
+    // When the mixer is about to run dry the missing frame is concealed, and it is late if it comes after.
+    SH_CHECK(wait.pop(true).kind == Kind::Lost);
+    wait.push(14, bytes(4), false);
+    SH_CHECK(wait.late() == 1);
+
     // A stall: more than kMaxFrames waiting drops the oldest.
     coop::JitterBuffer stall;
     for (int i = 0; i < coop::JitterBuffer::kMaxFrames + 4; ++i) {

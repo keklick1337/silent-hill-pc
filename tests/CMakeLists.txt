@@ -167,6 +167,11 @@ set(SH_TEST_COOP_COMMS "${CMAKE_CURRENT_SOURCE_DIR}/coop/comms_test.cpp")
 if(SH_TEST_COOP_COMMS IN_LIST SH_TEST_SOURCES)
     target_sources(sh_tests PRIVATE "${PROJECT_SOURCE_DIR}/src/features/coop/coop_comms_parts.cpp")
 endif()
+# The texts of the master server's refusals (src/features/coop/coop_master_refusal.cpp) are a part of the game too.
+set(SH_TEST_COOP_MASTER_REFUSAL "${CMAKE_CURRENT_SOURCE_DIR}/coop/master_refusal_test.cpp")
+if(SH_TEST_COOP_MASTER_REFUSAL IN_LIST SH_TEST_SOURCES)
+    target_sources(sh_tests PRIVATE "${PROJECT_SOURCE_DIR}/src/features/coop/coop_master_refusal.cpp")
+endif()
 # The receiver of the host's mods (src/features/coop/coop_mod_files.cpp) hashes with the network's SHA-256.
 set(SH_TEST_COOP_MOD_FILES "${CMAKE_CURRENT_SOURCE_DIR}/coop/mod_transfer_test.cpp")
 if(SH_TEST_COOP_MOD_FILES IN_LIST SH_TEST_SOURCES AND SH_HAVE_DATACHANNEL)

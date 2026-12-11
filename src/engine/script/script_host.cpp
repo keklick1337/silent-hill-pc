@@ -2892,7 +2892,7 @@ Result<bool> Host::load() {
     // A mod adds to the base game script (scripts/main.lua) instead of replacing it: two mods can then both
     // hook the game, and a mod cannot drop what the base script does.
     std::vector<mods::ModInfo> entries;
-    if (!config_.mods_dir.empty() && fs::is_directory(config_.mods_dir, ec)) {
+    if (mods::folder_in_use(config_.mods_dir)) {
         std::vector<std::string> warnings;
         const std::vector<mods::ModInfo> found = mods::discover(config_.mods_dir, warnings);
         for (const mods::ModInfo& mod : found) {  // load order: the first loads first

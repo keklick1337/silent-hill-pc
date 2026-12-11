@@ -145,6 +145,7 @@ private:
     bool joined_ = false;
     std::string url_, version_;
     std::string join_verifier_;
+    std::string seat_;  // his place in the room the master gave him with `joined`, shown when he joins again
     std::uint64_t rejoin_since_ms_ = 0;
     std::uint64_t rejoin_try_ms_ = 0;
     bool rejoining_ = false;

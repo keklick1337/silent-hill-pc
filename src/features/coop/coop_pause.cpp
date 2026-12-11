@@ -50,7 +50,7 @@ struct State {
     bool updating = false;      // inside the controller's update: a page in use is not closed under it
     bool to_options = false;    // Options was chosen: the Options screen opens once the menu is closed
     bool from_options = false;  // the Options screen is up from the menu: the menu opens again after it
-    std::int32_t blink = 0;     // the heading's blink, in the game's raw time (as the single player's pause)
+    std::uint64_t blink_ms = 0;  // when the heading's blink started (wall clock)
 };
 
 State& st() {
@@ -82,8 +82,9 @@ sm::MenuView& view() {
     return page != nullptr && page->id == kPauseMenu ? pause : v;
 }
 
-// The heading is shown and hidden for 2048 units of the game's raw time each, as the single player's PAUSED.
-constexpr int kBlinkShift = 11;
+// The heading is shown and hidden half a second each, as the single player's PAUSED. On the wall clock: the game's
+// own time stands still in a scene, which held the heading hidden for the whole scene.
+constexpr std::uint64_t kBlinkMs = 500;
 
 void cue(int sfx) { gs::sfx_play(sfx, 64); }
 
@@ -127,7 +128,7 @@ void register_rows() {
 // `sound`: off on the way back from Options, where the single player's pause is silent too.
 void open_menu(bool sound = true) {
     register_rows();
-    st().blink = 0;
+    st().blink_ms = SDL_GetTicks();
     if (!controller().open(kPauseMenu)) {
         SH_LOG_WARN(GAME, "[COOP] no menu \"%s\" (gamedata/menus/multiplayer.lua)", kPauseMenu);
         return;
@@ -270,8 +271,7 @@ bool pause_take_input() {
 void pause_draw() {
     if (!st().attached || !controller().is_open() || gs::game_state() != gs::GameState::InGame) return;
     if (Pc_ControlsRef_IsOpen() != 0) return;
-    st().blink += gs::delta_time_raw();
-    view().set_header_visible(((st().blink >> kBlinkShift) & 1) == 0);
+    view().set_header_visible(((SDL_GetTicks() - st().blink_ms) / kBlinkMs) % 2 == 0);
     // The menu's text stays in the layer drawn at the window's own size until the menu closes (close_menu), as the
     // single player's pause keeps it: the layer is read when the frame is drawn, after this.
     sh::ui::nm::keep_text_unfiltered(true);
