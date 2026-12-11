@@ -8,6 +8,7 @@
 #include "audio/voice/game_message_voice.h"
 #include "audio/voice/voice_line_player.h"
 #include "engine/coop/coop_link.h"
+#include "engine/debug/overlay/toast_queue.h"
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/game_state_ui.h"
 #include "engine/game_state/session.h"
@@ -17,6 +18,7 @@
 #include "engine/text/message_box.h"
 #include "engine/text/message_box_view.h"
 #include "engine/timing/vblank.h"
+#include "input/mouse_pointer.h"
 #include "input/pc_actions.h"
 
 // The index of the message on screen.
@@ -82,6 +84,10 @@ public:
     std::int32_t audio_streaming_state() const override { return t::voice_stream_state(); }
     bool voice_draining() const override { return sh::audio::voice_lines().sounding(); }
     bool voice_holding() const override { return sh::audio::message_voice().page_held(); }
+    int page_followed() const override {
+        const auto follow = sh::coop::link().scene_text_follow;
+        return follow != nullptr ? follow() : -1;
+    }
     int voice_dropped() const override { return sh::gameflow::map_event_state().voice_dropped; }
     void set_voice_dropped(int v) override { sh::gameflow::map_event_state().voice_dropped = v; }
     void set_re_display_setup(int v) override { sh::gameflow::map_event_state().redisplay_setup = v; }
@@ -129,6 +135,7 @@ public:
     }
     std::int32_t draw_page(std::int32_t idx, std::int32_t budget) override
     {
+        keep_toasts_off_text();
         return t::game_text().draw_message(const_cast<char*>(gs::map_messages()[idx]), budget);
     }
     void draw_option_fixed(std::int32_t line, std::int32_t color_id) override
@@ -151,6 +158,14 @@ public:
 private:
     static bool own_cancel() { return (pad().clicked & game().game.settings.binds.cancel) != 0; }
     static bool own_skip_held() { return (pad().held & game().game.settings.binds.skip & ~PcActions_TapBits()) != 0; }
+    // The toasts keep off the lines (begin_page_render's place, to the bottom and as far right as it is from the left).
+    static void keep_toasts_off_text() {
+        sh::debug::KeepOut k;
+        k.weight = sh::debug::kReadWeight;
+        if (sh::input::screen_to_window(40.0f / 320.0f, 152.0f / 240.0f, &k.x0, &k.y0) &&
+            sh::input::screen_to_window(280.0f / 320.0f, 232.0f / 240.0f, &k.x1, &k.y1))
+            sh::debug::keep_toasts_off(k);
+    }
     // A scene every player of a multiplayer game watches: 1 while this text must go on to the shared page, 0 while it
     // waits; -1 for any other text (this player's own input drives it).
     static int shared_text(bool pressed) {

@@ -212,6 +212,9 @@ private:
     int label_room(const RowView& r) const;
     // A label with a word longer than the room beside the value takes the whole row; the value goes on the next line.
     bool value_below(const RowView& r) const;
+    // Q12 size of an Options row against the page's: below 4096 when its label would wrap or its value pan at the
+    // page's size but the whole row fits on one line a little smaller (never below what the canvas draws legibly).
+    int row_squeeze(const RowView& r) const;
     std::vector<std::string> wrap_label(const std::string& text, int room) const;
     // Where the scroll arrows of the Options look go: at the right of the list, clear of the heading.
     int options_arrow_x() const;
@@ -236,6 +239,8 @@ private:
     void follow_finger(Controller& c);
     // The canvas's row clip for the window of rows, while they stand off a whole row.
     void clip_rows(const Metrics& m);
+    // The toasts keep off the list, the tab bar, the buttons and a dialog (engine/debug toast_queue.h).
+    void keep_toasts_off(const Metrics& m) const;
     // The rows of a list drawn from `top`, moved up by the finger's part-row offset: a row half out of the window
     // is left out.
     Window list_window(const Metrics& m, int count, int top, const std::vector<int>& heights = {}) const;
@@ -323,6 +328,7 @@ private:
     std::vector<Box> tab_boxes_;  // the tabs of the last draw (index into Controller::tabs(), -1 none)
     std::vector<int> tab_index_;
     std::vector<Box> button_boxes_;
+    std::vector<Box> row_boxes_;           // the rows drawn this frame (menu units), for the toasts to keep off
     Box tab_left_, tab_right_;             // the arrows of a bar that scrolls (empty: none)
     Box value_left_, value_right_;         // the arrows around the selected row's value (empty: none), a click steps
     mutable int hover_tab_ = -1;           // the tab under the mouse (index into Controller::tabs()): it pulses

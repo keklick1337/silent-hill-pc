@@ -48,4 +48,36 @@ private:
     std::vector<Toast> toasts_;
 };
 
+// A part of the screen the toasts keep off: what can be pressed there (the inventory's commands, the touch buttons, a
+// menu's list and bars) and what is read there (the health portrait, an item's description, a message box).
+// Fractions of the window, 0..1, left/top to right/bottom.
+struct KeepOut {
+    float x0 = 0.0f, y0 = 0.0f, x1 = 0.0f, y1 = 0.0f;
+    // How much covering it costs when nothing is free: a menu's long list or a text less than a button.
+    float weight = 1.0f;
+    bool touch = false;  // an on-screen touch control (the touch Back button keeps off all the rest)
+};
+// The weights of what is only read: less than a list, far less than a button.
+constexpr float kReadWeight = 0.4f;
+// Drawers call this every frame they show such a part; the toasts of that frame keep off it.
+void keep_toasts_off(const KeepOut& area);
+// The parts given since the last call (the toasts' drawing takes them once a frame).
+std::vector<KeepOut> take_toast_keep_outs();
+// What the last take_toast_keep_outs() gave: the screen of the frame before.
+const std::vector<KeepOut>& last_toast_keep_outs();
+
+// Where the stack of toasts goes. `Right` and `Left` stand at a side under the top, `Centre` anywhere across.
+enum class ToastSide : std::uint8_t { Right, Centre, Left };
+struct ToastPlace {
+    float x = 0.0f, y = 0.0f;  // the stack's top left, pixels
+    ToastSide side = ToastSide::Right;
+    float covered = 0.0f;  // the weighted area of the parts it lies on (0: a free place)
+};
+// The first free place for a stack `box_w` x `box_h` on a `screen_w` x `screen_h` screen, `margin` from its edges,
+// that covers none of `keep_out` (pixels): the top right, the top centre, the top left, then the highest free
+// rectangle the edges of the screen and of the parts to keep off give. When none is free, the one that covers least
+// (by weight).
+ToastPlace place_toasts(float box_w, float box_h, float screen_w, float screen_h, float margin,
+                        const std::vector<KeepOut>& keep_out);
+
 }  // namespace sh::debug

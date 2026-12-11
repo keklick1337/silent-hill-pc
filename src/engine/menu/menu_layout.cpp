@@ -306,6 +306,9 @@ ColumnLayout fixed_columns(const ColumnInput& in) {
     int x = std::max(labels, in.min_value_x);
     // The retail column gives way to the values; the labels it leaves room for keep it.
     if (x + values > in.right) x = std::max(in.right - values, std::min(labels, in.label_x + width / 2));
+    // A value wider than half the row still comes whole when the column can move left to it and keep every label
+    // that sits beside it whole too (a translated story name in a narrow form).
+    if (x + widest > in.right && in.right - widest >= std::max(labels, lowest)) x = in.right - widest;
     out.value_x = std::max(lowest, x);
     out.fits = out.value_x + widest <= in.right;
     return out;

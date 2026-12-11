@@ -12,6 +12,7 @@
 #pragma once
 
 #include <optional>
+#include <vector>
 
 #include "input/ring_carousel.h"
 
@@ -100,5 +101,16 @@ private:
 // The pointer on the running game (inventory_pointer_host.cpp). Called by the inventory screen at the start of
 // its frame, before it reads the pad: the presses made here are what it then finds.
 void update_inventory_pointer();
+
+// What can be pressed on the inventory screen (the equipped weapon, the ring's item, the commands, the bottom
+// buttons), from the picture's centre as the pointer counts; `column_shift` is the wide screen's command column.
+struct PressArea {
+    int left, top, right, bottom;
+    float weight = 1.0f;  // for the toasts: how much covering it costs (sh::debug::KeepOut::weight)
+};
+std::vector<PressArea> inventory_press_areas(int column_shift);
+// What is read there and better not covered: the health portrait (a toast may lie on it when nothing is free), the
+// item's name and description (as costly to cover as a button).
+std::vector<PressArea> inventory_read_areas(int column_shift);
 
 }  // namespace sh::input

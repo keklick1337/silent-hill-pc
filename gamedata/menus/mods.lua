@@ -418,7 +418,9 @@ rebuild = function()
     if #mods == 0 then
         rows[#rows + 1] = note("ui.mods.none", nil, { cut = "wrap" })
         local dir = sh.mods.dir()
-        rows[#rows + 1] = note(dir ~= "" and dir or "<exe>/mods", nil, { cut = "middle" })
+        -- A path reads left to right in a right-to-left language too: left-to-right marks keep its slashes in place.
+        local lrm = "\u{200E}"
+        rows[#rows + 1] = note(lrm .. (dir ~= "" and dir or "<exe>/mods") .. lrm, nil, { cut = "middle" })
     else
         rows[#rows + 1] = {
             kind = "header", id = "columns", label = "ui.mods.col.name",

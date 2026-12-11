@@ -11,6 +11,7 @@
 
 #include "engine/config/pc_config.h"
 #include "engine/coop/coop_link.h"
+#include "engine/debug/overlay/toast_queue.h"
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/game_state_inventory.h"
 #include "engine/game_state/game_state_ui.h"
@@ -27,6 +28,7 @@ namespace sh::input {
 namespace {
 
 namespace gs = sh::game_state;
+using sh::debug::KeepOut;
 
 // The pointer is reported in the space the screen's text is placed in; its layout is measured from the centre of
 // the picture, which lies here in that space.
@@ -122,6 +124,24 @@ double frame_seconds() {
 
 void update_inventory_pointer() {
     static InventoryPointer pointer;
+    if (gs::inventory_screen_step() == kLiveStep) {
+        // The toasts keep off what can be pressed here (the commands most of all, at the top right) and, less, what is
+        // read.
+        const sh::inventory::WideLayout wide = sh::inventory::wide_screen();
+        const auto keep_off = [](const PressArea& a, float weight) {
+            KeepOut k;
+            k.weight = weight;
+            if (menu_to_window(static_cast<float>(a.left + kCentreX), static_cast<float>(a.top + kCentreY), &k.x0,
+                               &k.y0) &&
+                menu_to_window(static_cast<float>(a.right + kCentreX), static_cast<float>(a.bottom + kCentreY), &k.x1,
+                               &k.y1)) {
+                if (k.x1 < k.x0) std::swap(k.x0, k.x1);
+                sh::debug::keep_toasts_off(k);
+            }
+        };
+        for (const PressArea& a : inventory_press_areas(wide.shift)) keep_off(a, 1.0f);
+        for (const PressArea& a : inventory_read_areas(wide.shift)) keep_off(a, a.weight);
+    }
     if (!sh::config::settings().mouseCursor) {
         return;
     }

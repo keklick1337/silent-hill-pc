@@ -219,6 +219,9 @@ struct MenuDef {
     // A dense table (the room browser): its rows, all of them, at a smaller text size where the window has the lines
     // for it, so many fit on one screen; the tab bar and the buttons keep their size.
     bool dense = false;
+    // A page with a tab bar or buttons whose rows keep the window's width over its picture (give the picture a low
+    // brightness) instead of keeping to its left: a form whose labels and values would not fit beside it.
+    bool wide = false;
     std::function<void()> on_open;  // called each time the menu becomes the current one
     // Called every frame while the menu is the current one, before input: a page waiting for something the engine
     // delivers later (a file the system's dialog picked) looks here and may define itself again.

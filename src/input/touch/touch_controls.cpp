@@ -9,6 +9,7 @@
 #include "engine/config/pc_config.h"
 #include "engine/coop/comms_link.h"
 #include "engine/debug/console_host.h"
+#include "engine/debug/overlay/toast_queue.h"
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/session.h"
 #include "engine/gameflow/flow_data.h"
@@ -242,7 +243,44 @@ Circle circle(const Place& p, const Screen& s) { return circle_of(p, s.safe, sca
 
 bool inside(const Circle& c, Point p, float slop) { return std::hypot(p.x - c.x, p.y - c.y) <= c.r + slop; }
 
-Place back_place() { return st().layout[Control::Pause]; }
+// Back stands where pause does in play. A screen whose own parts reach there (the inventory's Status column in a
+// window narrower than a phone's) moves it to the first corner that covers none of them, or the one covering least;
+// the parts are those of the frame before (sh::debug::last_toast_keep_outs, the touch controls left out).
+Place back_place() {
+    const Place home = st().layout[Control::Pause];
+    const Screen scr = screen();
+    const std::vector<sh::debug::KeepOut>& parts = sh::debug::last_toast_keep_outs();
+    if (scr.w <= 0.0f || scr.h <= 0.0f || scr.safe.w <= 0.0f || parts.empty()) return home;
+    const auto covered = [&](const Place& p) {
+        const Circle k = circle(p, scr);
+        const float r = k.r * 2.0f;  // a button's width of air: one right beside a heading reads as part of it
+        const float x0 = (k.x - r) / scr.w, y0 = (k.y - r) / scr.h, x1 = (k.x + r) / scr.w, y1 = (k.y + r) / scr.h;
+        float sum = 0.0f;
+        for (const sh::debug::KeepOut& o : parts) {
+            if (o.touch) continue;
+            const float w = std::min(x1, o.x1) - std::max(x0, o.x0), h = std::min(y1, o.y1) - std::max(y0, o.y0);
+            if (w > 0.0f && h > 0.0f) sum += w * h * o.weight;
+        }
+        return sum;
+    };
+    if (covered(home) <= 0.0f) return home;
+    // Half the button in fractions of the safe area, plus a quarter of that from its edges.
+    const float ry = 0.5f * home.size * scale() * 1.25f;
+    const float rx = ry * scr.safe.h / scr.safe.w;
+    const Place tries[] = {{rx, home.y, home.size},
+                           {rx, ry, home.size},
+                           {rx, 1.0f - ry, home.size},
+                           {1.0f - rx, ry, home.size},
+                           {1.0f - rx, 1.0f - ry, home.size}};
+    Place best = home;
+    float least = covered(home);
+    for (const Place& p : tries) {
+        const float c = covered(p);
+        if (c <= 0.0f) return p;
+        if (c < least) least = c, best = p;
+    }
+    return best;
+}
 Place skip_place() { return st().layout[Control::Map]; }
 Place delete_place() { return st().layout[Control::Inventory]; }
 
@@ -1300,10 +1338,19 @@ void draw_disc_button(Painter& p, Point c, float r, const std::string& icon, flo
     draw_icon(p, icon, c, r, {1.0f, 1.0f, 1.0f, 0.92f * alpha});
 }
 
+// The toasts keep off what a finger presses.
+void keep_toasts_off(const Circle& k, const Screen& scr) {
+    if (scr.w <= 0.0f || scr.h <= 0.0f) return;
+    sh::debug::KeepOut area{(k.x - k.r) / scr.w, (k.y - k.r) / scr.h, (k.x + k.r) / scr.w, (k.y + k.r) / scr.h};
+    area.touch = true;
+    sh::debug::keep_toasts_off(area);
+}
+
 void draw_button(Painter& p, const Screen& scr, const Place& place, const std::string& icon, float alpha,
                  bool pressed) {
     if (alpha <= 0.01f) return;
     const Circle k = circle(place, scr);
+    keep_toasts_off(k, scr);
     draw_disc_button(p, p.at({k.x, k.y}), p.len(k.r), icon, alpha, pressed);
 }
 
@@ -1312,6 +1359,7 @@ void draw_button(Painter& p, const Screen& scr, const Place& place, const std::s
 void draw_dpad(Painter& p, const Screen& scr, float alpha, std::uint8_t pressed) {
     if (alpha <= 0.01f) return;
     const Circle k = circle(st().layout[Control::Dpad], scr);
+    keep_toasts_off(k, scr);
     const Point c = p.at({k.x, k.y});
     const float r = p.len(k.r);
     const float rim = std::max(1.5f, 0.04f * r);
@@ -1339,15 +1387,15 @@ void draw_dpad(Painter& p, const Screen& scr, float alpha, std::uint8_t pressed)
     // A diagonal lights its own pad, not the two arrows it holds; the editor's "all pressed" lights everything.
     bool diagonal = false;
     for (const Arm& d : kDiagonals) diagonal = diagonal || pressed == d.bit;
-    // Arrows of 0.30 radii 0.60 out, diagonals of 0.20 radii 0.72 out: a gap between neighbours, all inside the
+    // Arrows of 0.29 radii 0.60 out, diagonals of 0.21 radii 0.71 out: a gap between neighbours, all inside the
     // base's rim.
     for (const Arm& arm : kArms) {
         const Point at{c.x + arm.dx * 0.60f * r, c.y + arm.dy * 0.60f * r};
-        draw_disc_button(p, at, 0.30f * r, arm.icon, alpha, !diagonal && (pressed & arm.bit) != 0);
+        draw_disc_button(p, at, 0.29f * r, arm.icon, alpha, !diagonal && (pressed & arm.bit) != 0);
     }
     for (const Arm& d : kDiagonals) {
-        const Point at{c.x + d.dx * 0.72f * r, c.y + d.dy * 0.72f * r};
-        draw_disc_button(p, at, 0.20f * r, d.icon, 0.85f * alpha, (pressed & d.bit) == d.bit);
+        const Point at{c.x + d.dx * 0.71f * r, c.y + d.dy * 0.71f * r};
+        draw_disc_button(p, at, 0.21f * r, d.icon, 0.9f * alpha, (pressed & d.bit) == d.bit);
     }
 }
 

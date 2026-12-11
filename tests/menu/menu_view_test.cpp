@@ -283,6 +283,10 @@ SH_TEST(menu_layout_fixed_columns_keep_one_size) {
     in.rows = {{60, 200, false}, {100, 30, false}};
     c = fixed_columns(in);
     SH_CHECK(!c.fits && c.value_x == 64 + 100 + 20);
+    // One the column can move left to without crowding a label comes whole.
+    in.rows = {{60, 160, false}, {50, 30, false}};
+    c = fixed_columns(in);
+    SH_CHECK(c.fits && c.value_x == 304 - 160);
 
     in.rows = {{60, 0, false}};  // no values: the column is the right edge
     SH_CHECK(fixed_columns(in).value_x == 304);

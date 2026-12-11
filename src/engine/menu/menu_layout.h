@@ -126,7 +126,8 @@ struct ColumnLayout {
 ColumnLayout options_columns(const ColumnInput& in);
 
 // The column of a page whose text has one size (in.max_scale): every value whole at the column when the values
-// allow it (a value wider than half the row pans and does not move the column), the column right of every label that
+// allow it (a value wider than half the row moves the column only as far as the labels beside it let it, else it
+// pans), the column right of every label that
 // fits beside it, never
 // left of min_value_x when there is room; a label longer than the room left of the column goes on over more lines
 // (the view wraps it), so it does not push the column. `fits` is false when a value is wider than its room.

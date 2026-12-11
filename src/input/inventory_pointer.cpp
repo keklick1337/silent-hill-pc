@@ -258,4 +258,25 @@ InventoryPointer::Action InventoryPointer::update(const View& view) {
     return action;
 }
 
+std::vector<PressArea> inventory_press_areas(int column_shift) {
+    std::vector<PressArea> out;
+    // The ring's row turns it: as far out as its outermost items are drawn, halfway into their shares.
+    const int ring_x = (kRingRightEdge[kRingSpan * 2 - 1] + kRingRightEdge[kRingSpan * 2]) / 2;
+    const Region ring{-ring_x, kRingItem.top, ring_x, kRingItem.bottom};
+    for (const Region& r : {kEquipped, ring, kSettings.moved(-column_shift), kExit, kMap.moved(column_shift),
+                            kCommands.moved(column_shift)}) {
+        out.push_back({r.left, r.top, r.right, r.bottom});
+    }
+    return out;
+}
+
+std::vector<PressArea> inventory_read_areas(int column_shift) {
+    // The health portrait under "Status" (the Option button's column) and the selected item's number, name, stock
+    // and description between the ring and the buttons.
+    const Region portrait = Region{kSettings.left, -222, kSettings.right, -56}.moved(-column_shift);
+    const Region text{kSettings.left - 6 - column_shift, 56, kMap.right + 6 + column_shift, 156};
+    return {{portrait.left, portrait.top, portrait.right, portrait.bottom, 0.4f},
+            {text.left, text.top, text.right, text.bottom, 1.0f}};
+}
+
 }  // namespace sh::input

@@ -12,6 +12,7 @@
 
 #include "engine/config/pc_config.h"
 #include "engine/debug/overlay/debug_overlay.h"
+#include "engine/debug/overlay/toast_queue.h"
 #include "engine/log/sh_log.h"
 #include "engine/menu/text_fit.h"
 #include "engine/game_state/game_state.h"
@@ -1169,6 +1170,38 @@ Window MenuView::list_window(const Metrics& m, int count, int top, const std::ve
 
 bool MenuView::touch_rows() const { return Sh_IsMobile() != 0 && (style_ == Style::Options || style_ == Style::Pause); }
 
+void MenuView::keep_toasts_off(const Metrics& m) const {
+    constexpr float kListWeight = 0.5f;
+    const sh::overlay::Frame& frame = sh::overlay::overlay().frame();
+    if (!frame.valid()) return;
+    const float tw = static_cast<float>(frame.target_w), th = static_cast<float>(frame.target_h);
+    const auto keep = [&](const Box& b, float weight = 1.0f) {
+        if (b.x1 <= b.x0 || b.y1 <= b.y0) return;
+        float l = 0, t = 0, r = 0, d = 0;
+        if (!to_picture(static_cast<float>(b.x0), static_cast<float>(b.y0), &l, &t) ||
+            !to_picture(static_cast<float>(b.x1), static_cast<float>(b.y1), &r, &d))
+            return;
+        if (r < l) std::swap(l, r);
+        sh::debug::keep_toasts_off({(frame.picture.x + l) / tw, (frame.picture.y + t) / th, (frame.picture.x + r) / tw,
+                                    (frame.picture.y + d) / th, weight});
+    };
+    if (dialog_) {
+        keep(dialog_box_);
+        return;
+    }
+    // The rows drawn, cut to the list's window; a row costs less to cover than a button (a list is mostly read).
+    const int rows_bottom = m.rows_y + std::max(1, m.visible) * m.pitch;
+    for (const Box& b : row_boxes_) {
+        keep({b.x0, std::max(b.y0, m.rows_y - 3), b.x1, std::min(b.y1, rows_bottom)}, kListWeight);
+    }
+    keep(tab_bar_);
+    for (const Box& b : button_boxes_) keep(b);
+    // The page's title over the rows (its usual width: a title is a word or two), read rather than pressed.
+    constexpr int kTitleHalf = 70;
+    keep({m.centre_x - kTitleHalf, m.header_y - 4, m.centre_x + kTitleHalf, m.header_y + zoomed(kGlyphHeight) + 2},
+         sh::debug::kReadWeight);
+}
+
 void MenuView::clip_rows(const Metrics& m) {
     // The viewport, with room for the selected row's frame around the first and the last row.
     constexpr int kFrameRoom = 2;
@@ -1222,8 +1255,8 @@ void MenuView::read_chrome(const Controller& c) {
     dialog_ = page != nullptr && page->dialog && !c.dropdown_open();
     // Only a page with chrome narrows its rows beside the picture: the original Options look's large rows would wrap,
     // and a table (dense) needs the width for its columns. Elsewhere the picture lies under the rows, kept dark.
-    picture_ = options && (has_tabs_ || has_buttons_) && !dialog_ && (page == nullptr || !page->dense) &&
-               c.background().picture();
+    picture_ = options && (has_tabs_ || has_buttons_) && !dialog_ &&
+               (page == nullptr || (!page->dense && !page->wide)) && c.background().picture();
     page_rows_ = options ? static_cast<int>(c.rows().size()) : 0;
     zoom_ = chrome() && !touch_rows() ? row_scale() : kScaleFull;
     bar_zoom_ = zoom_;
@@ -1467,6 +1500,13 @@ void MenuView::draw(const Controller& c) {
     read_chrome(c);
     const Metrics m = metrics();
     nm::keep_text_unfiltered(true);
+    row_boxes_.clear();
+    // After the drawing below, which lays out the bars.
+    struct KeepOff {
+        const MenuView& view;
+        const Metrics& m;
+        ~KeepOff() { view.keep_toasts_off(m); }
+    } keep_off{*this, m};
 
     const Background bg = c.background();
     if (bg.kind == Background::Kind::Black || bg.picture()) {
@@ -1528,6 +1568,7 @@ void MenuView::draw_rows(const Controller& c, const Metrics& m) {
             continue;
         }
         draw_row(r, s.y, s.row == c.selection(), m);
+        row_boxes_.push_back({m.left_x, s.y - 3, m.right_x, s.y - 3 + s.h});
     }
     canvas_->set_row_clip(0, 0);
     const int cx = m.centre_x;
@@ -1584,6 +1625,7 @@ void MenuView::draw_dropdown(const Controller& c, const Metrics& m) {
     clip_rows(m);
     for (const Slot& s : w.slots) {
         const bool sel = s.row == d.selected;
+        row_boxes_.push_back({m.left_x, s.y - 3, m.right_x, s.y - 3 + s.h});
         const Label label = canvas_->localize(d.items[static_cast<std::size_t>(s.row)].label);
         const Label open{sel ? "[" : "_", true};
         const Label close{"]", true};
@@ -1637,6 +1679,7 @@ void MenuView::draw_options(const Controller& c, const Metrics& m) {
         clip_rows(m);
         for (const Slot& s : w.slots) {
             const bool sel = s.row == d.selected;
+            row_boxes_.push_back({options_bullet_x() - 6, s.y - 3, options_right() + 8, s.y - 3 + s.h});
             const std::string& text = d.items[static_cast<std::size_t>(s.row)].label;
             const RowView entry{nullptr, text, looks_like_key(text)};
             const Label label = value_label(entry);
@@ -1682,7 +1725,12 @@ void MenuView::draw_options(const Controller& c, const Metrics& m) {
         }
         const RowPlace place = place_row(layout_in_, layout_, layout_in_.rows[i]);
         const bool selected = s.row == c.selection() && c.button_selection() < 0 && !c.tab_focus();
+        const int squeeze = row_squeeze(rows[i]);
+        if (squeeze < kScaleFull) canvas_->set_full_scale(zoom_ * squeeze / kScaleFull);
         const int value_y = draw_options_row(rows[i], s.y, selected, place);
+        if (squeeze < kScaleFull) canvas_->set_full_scale(zoom_);
+        row_boxes_.push_back(
+            {options_bullet_x() - 6, s.y - 3, std::max(options_right(), options_arrow_x()) + 8, s.y - 3 + s.h});
         if (rows[i].fraction >= 0.0)
             bars_.push_back({s.row - c.scroll_top(), place.value_x, place.value_x + zoomed(kOptBarWidth), value_y});
     }
@@ -1766,8 +1814,34 @@ std::vector<std::string> MenuView::wrap_label(const std::string& text, int room)
     return lines;
 }
 
+int MenuView::row_squeeze(const RowView& r) const {
+    if (r.def == nullptr || r.def->kind == RowKind::Header || r.def->kind == RowKind::Info || is_note(r) ||
+        !r.def->cells.empty())
+        return kScaleFull;
+    const Cut cut = cut_of(*r.def);
+    if (cut == Cut::End || cut == Cut::Middle || cut == Cut::Path) return kScaleFull;
+    const Label value = value_label(r);
+    const bool bar = r.fraction >= 0.0;
+    const bool has_value = bar || !value.text.empty();
+    const int label_w = canvas_->text_width(canvas_->as_drawn(row_label(*r.def)), TextSize::Full);
+    const int label_max = label_room(r);
+    const int value_w = value.text.empty() ? 0 : canvas_->text_width(value, TextSize::Full);
+    const bool opens = r.def->kind == RowKind::Submenu;
+    const int value_max = options_right() - (opens ? kPageArrowRoom : 0) - layout_.value_x - (bar ? layout_in_.bar : 0);
+    const auto at = [](int w, int s) { return (w * s + kScaleFull - 1) / kScaleFull; };
+    const auto fits = [&](int s) { return at(label_w, s) <= label_max && (!has_value || at(value_w, s) <= value_max); };
+    if (fits(kScaleFull)) return kScaleFull;
+    // A quarter smaller at most, and never smaller than the canvas draws legibly.
+    const int floor_s = std::max(kScaleFull * 3 / 4, kScaleFull * canvas_->min_fit_scale() / std::max(1, zoom_));
+    for (int s = kScaleFull - 64; s >= floor_s; s -= 64) {
+        if (fits(s)) return s;
+    }
+    return kScaleFull;
+}
+
 bool MenuView::value_below(const RowView& r) const {
     if (r.def == nullptr || r.def->kind == RowKind::Header || r.def->kind == RowKind::Info) return false;
+    if (row_squeeze(r) < kScaleFull) return false;
     if (r.fraction < 0.0 && value_label(r).text.empty()) return false;
     const Cut cut = cut_of(*r.def);
     if (cut == Cut::End || cut == Cut::Middle || cut == Cut::Path) return false;
@@ -1782,7 +1856,7 @@ std::vector<std::string> MenuView::label_lines(const RowView& r) const {
     if (r.def == nullptr) return {};
     const Label label = canvas_->as_drawn(row_label(*r.def));
     const Cut cut = cut_of(*r.def);
-    if (cut == Cut::End || cut == Cut::Middle || cut == Cut::Path) return {label.text};
+    if (cut == Cut::End || cut == Cut::Middle || cut == Cut::Path || row_squeeze(r) < kScaleFull) return {label.text};
     return wrap_label(label.text, value_below(r) ? options_right() - options_label_x() : label_room(r));
 }
 
@@ -1808,7 +1882,9 @@ void MenuView::report_layout(const Controller& c, const std::vector<RowView>& ro
             wrapped += (wrapped.empty() ? "" : ", ") + name + (below ? "_(value_below)" : "");
         // A word longer than the whole row pans: the translation wants a shorter word.
         const Cut cut = cut_of(*rows[i].def);
-        const bool cuts = cut == Cut::End || cut == Cut::Middle || cut == Cut::Path;
+        // A row drawn a little smaller (row_squeeze) is whole on its line.
+        const bool cuts =
+            cut == Cut::End || cut == Cut::Middle || cut == Cut::Path || row_squeeze(rows[i]) < kScaleFull;
         const int room = below ? options_right() - options_label_x() : label_room(rows[i]);
         for (const std::string& line : lines) {
             if (cuts || canvas_->text_width(Label{line, true}, TextSize::Full) <= room) continue;
@@ -1818,7 +1894,7 @@ void MenuView::report_layout(const Controller& c, const std::vector<RowView>& ro
         // A value wider than half the row is data (a device's name) and pans by design.
         const ColumnRow& r = layout_in_.rows[i];
         const int value = (r.bar ? layout_in_.bar : 0) + r.value;
-        if ((r.value > 0 || r.bar) && 2 * value <= layout_in_.right - layout_in_.label_x &&
+        if (!cuts && (r.value > 0 || r.bar) && 2 * value <= layout_in_.right - layout_in_.label_x &&
             layout_.value_x + value > layout_in_.right) {
             panned += (panned.empty() ? "" : ", ") + name;
         }

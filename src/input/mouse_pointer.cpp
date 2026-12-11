@@ -290,6 +290,25 @@ void MousePointer::draw() {
                  {1.0f, 1.0f, 1.0f, 1.0f}, arrow_texture_);
 }
 
+bool menu_to_window(float menu_x, float menu_y, float* frac_x, float* frac_y) {
+    const sh::overlay::Frame& frame = sh::overlay::overlay().frame();
+    const int fw = gs::screen_width(), fh = gs::screen_height();
+    if (!frame.valid() || fw <= 0 || fh <= 0) return false;
+    // menu_point turned around: the picture's fraction, then the picture's place in the window.
+    const float px = (menu_x / static_cast<float>(fw) - 0.5f) / wide_2d_factor() + 0.5f;
+    const float py = (menu_y - static_cast<float>(kMenuCentreY) + static_cast<float>(fh / 2)) / static_cast<float>(fh);
+    *frac_x = (frame.picture.x + px * frame.picture.w) / static_cast<float>(frame.target_w);
+    *frac_y = (frame.picture.y + py * frame.picture.h) / static_cast<float>(frame.target_h);
+    return true;
+}
+
+bool screen_to_window(float screen_x, float screen_y, float* frac_x, float* frac_y) {
+    const int fw = gs::screen_width(), fh = gs::screen_height();
+    return menu_to_window(screen_x * static_cast<float>(fw),
+                          (screen_y - 0.5f) * static_cast<float>(fh) + static_cast<float>(kMenuCentreY), frac_x,
+                          frac_y);
+}
+
 MousePointer& mouse_pointer() {
     static MousePointer pointer;
     return pointer;

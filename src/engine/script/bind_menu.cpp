@@ -713,6 +713,9 @@ bool parse_page(lua_State* L, int t, MenuDef& def, std::string& err) {
     lua_getfield(L, t, "dense");
     def.dense = lua_toboolean(L, -1) != 0;
     lua_pop(L, 1);
+    lua_getfield(L, t, "wide");
+    def.wide = lua_toboolean(L, -1) != 0;
+    lua_pop(L, 1);
     return true;
 }
 
@@ -1123,7 +1126,7 @@ void load_menu_scripts(const fs::path& gamedata_dir, const fs::path& mods_dir, s
     install_config_binder(registry, log);
     std::vector<fs::path> files = lua_files(gamedata_dir / "menus");
     std::error_code ec;
-    if (!mods_dir.empty() && fs::is_directory(mods_dir, ec)) {
+    if (mods::folder_in_use(mods_dir)) {
         std::vector<std::string> warnings;
         const auto found = mods::discover(mods_dir, warnings);  // ascending priority: the last define wins
         std::vector<std::string> refused;

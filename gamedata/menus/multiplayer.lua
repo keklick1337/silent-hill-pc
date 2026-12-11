@@ -21,6 +21,8 @@ end
 local BACKGROUND = still("C1_20670", 195, 0.0, 0.75, false, 0.32)  -- the browser: Harry, his wife and the baby
 local CREATE_BACKGROUND = still("C1_20670", 765, 0.0, 0.72)   -- Cybil
 local SETTINGS_BACKGROUND = still("C1_20670", 1665, 0.15, 0.85)  -- Alessa
+-- The same under the rows of Settings, which span the window (wide): its labels and values need the width.
+local SETTINGS_WIDE_BACKGROUND = still("C1_20670", 1665, 0.15, 0.85, false, 0.32)
 local LOBBY_BACKGROUND = still("M1_03500", 294, 0.25, 1.0, true, 0.25)  -- Harry by the jeep, in the fog
 local MAX_NAME = 32       -- a room's name (the master keeps 32 characters)
 local MAX_NICKNAME = 20   -- the nickname (the game cleans it to as many)
@@ -289,7 +291,11 @@ local function browser_rows(st, rows, source)
     end
     message_rows(rows, message)
     local listed = b.source == source
-    if source == "internet" and listed and b.state == "failed" then
+    local refusal, refusal_detail = split_error(b.error or "")
+    if source == "internet" and listed and b.state == "failed" and string.sub(refusal, 1, 3) == "ui." then
+        -- The master refused the connection with a reason of its own (too many from this address).
+        rows[#rows + 1] = note(refusal, { error = refusal_detail }, { id = "unreachable", value_tone = "warning" })
+    elseif source == "internet" and listed and b.state == "failed" then
         rows[#rows + 1] = note("ui.coop.browser.unreachable", { error = b.error },
                                { id = "unreachable", value_tone = "warning" })
     elseif source == "internet" and listed and b.state == "no_master" then
@@ -750,8 +756,8 @@ define_settings = function()
     }
     message_rows(rows, settings_message)
     sh.menu.define{
-        id = ID .. ".settings", title = "ui.coop.settings.title", background = SETTINGS_BACKGROUND, buttons = { BACK },
-        rows = rows,
+        id = ID .. ".settings", title = "ui.coop.settings.title", background = SETTINGS_WIDE_BACKGROUND,
+        buttons = { BACK }, rows = rows, wide = true,
     }
 end
 

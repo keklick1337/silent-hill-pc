@@ -86,6 +86,23 @@ SH_TEST(debug_toast_enters_holds_and_leaves) {
     SH_CHECK(ToastQueue::leave(t, 5000 + ToastQueue::kLifeMs) == 0.0f);
 }
 
+SH_TEST(debug_toast_place_keeps_off_controls) {
+    // Nothing to keep off: the top right.
+    ToastPlace p = place_toasts(300, 60, 1200, 540, 10, {});
+    SH_CHECK(p.side == ToastSide::Right && p.x == 890 && p.y == 92);
+    // A row of buttons across the top: in the gap between two of them, as high as it goes.
+    const std::vector<KeepOut> row = {{70, 57, 135, 122}, {740, 57, 815, 122}, {1013, 57, 1077, 122}};
+    p = place_toasts(300, 60, 1200, 540, 10, row);
+    SH_CHECK(p.y == 10 && p.x >= 145 && p.x + 300 <= 730 && p.covered == 0.0f);
+    // A wider stack does not fit between them: just under the row.
+    p = place_toasts(700, 60, 1200, 540, 10, row);
+    SH_CHECK(p.y == 132);
+    // The whole screen kept off but a light list: the stack goes where it covers least weight.
+    const std::vector<KeepOut> full = {{0, 0, 1200, 300, 1.0f}, {0, 300, 1200, 540, 0.5f}};
+    p = place_toasts(300, 60, 1200, 540, 10, full);
+    SH_CHECK(p.y >= 300 && p.covered > 0.0f);
+}
+
 SH_TEST(debug_bitmap_glyphs) {
     // 'A': the top row is two pixels in the middle, the fifth row is the bar.
     SH_CHECK(!glyph_pixel('A', 0, 0) && !glyph_pixel('A', 1, 0) && glyph_pixel('A', 2, 0) && glyph_pixel('A', 3, 0));

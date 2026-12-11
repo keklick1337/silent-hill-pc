@@ -377,7 +377,7 @@
     "ui.options.pad_deadzone.help": "Cuánto debe moverse el stick izquierdo del mando antes de contar. Súbela si Harry se mueve solo con el stick suelto; bájala si el stick tarda en responder. 10 % es lo predeterminado.",
     "ui.options.pad_outer_deadzone": "Empuje completo del stick",
     "ui.options.pad_outer_deadzone.help": "La franja del borde de ambos sticks que cuenta como empujado a fondo, para que un stick gastado alcance la velocidad máxima. 10 % es lo predeterminado.",
-    "ui.options.pad_look_deadzone": "Zona muerta del stick de cámara",
+    "ui.options.pad_look_deadzone": "Zona muerta stick cámara",
     "ui.options.pad_look_deadzone.help": "Cuánto debe moverse el stick derecho antes de girar una cámara libre, además de la pequeña zona de la propia cámara. Súbela si la vista se desplaza con el stick suelto. 0 % es lo predeterminado.",
     "ui.options.touch_reset_layout": "Restablecer disposición",
     "ui.options.touch_reset_layout.help": "Devuelve cada control en pantalla a su lugar por defecto.",

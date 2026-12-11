@@ -89,4 +89,10 @@ private:
 
 MousePointer& mouse_pointer();
 
+// A point in the menus' text coordinates (as menu_position gives) in fractions of the window (0..1); false while
+// there is no picture to place it in.
+bool menu_to_window(float menu_x, float menu_y, float* frac_x, float* frac_y);
+// The same for a point given as fractions of the game's 4:3 screen (as the console showed it).
+bool screen_to_window(float screen_x, float screen_y, float* frac_x, float* frac_y);
+
 }  // namespace sh::input
