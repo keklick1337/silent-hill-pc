@@ -295,7 +295,7 @@ Result<SoundRegistry> SoundRegistry::load(const std::filesystem::path& gamedata_
     };
     take_unresolved();
     std::error_code ec;
-    if (!mods_dir.empty() && fs::is_directory(mods_dir, ec)) {
+    if (mods::folder_in_use(mods_dir)) {
         std::vector<std::string> mod_warnings;
         for (const mods::ModInfo& mod : mods::discover(mods_dir, mod_warnings)) {  // ascending priority
             apply_dir(mod.root / "sounds", mod.root);

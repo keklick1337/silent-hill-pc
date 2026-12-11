@@ -45,6 +45,10 @@ LuaLayers lua_layers(const std::filesystem::path& mods_dir, const std::filesyste
 // its own (tests, tools), with its problems appended to `warnings`.
 std::vector<ModInfo> discover(const std::filesystem::path& mods_dir, std::vector<std::string>& warnings);
 
+// True when `mods_dir` has mods to read: the folder exists, or the registry's mods stand for it (a multiplayer
+// session's mods from multiplayer/ run in place of <exe>/mods, which a player without mods does not have).
+bool folder_in_use(const std::filesystem::path& mods_dir);
+
 // The file of the highest active mod that has `relative` (a gamedata path), or `base / relative` when none does.
 std::filesystem::path resolve(std::string_view relative, const std::filesystem::path& base);
 // Only the mod file; nothing when no active mod has one.

@@ -98,6 +98,21 @@ public:
     // `bones` stand for `like` (a multiplayer partner's copy of the player's pose): the same file posed them.
     void posed_like(const void* bones, const void* like);
 
+    // A clip of Harry's base file played from another file instead (a worn character's own animations,
+    // character.json "as_player.animations"): Harry's keyframes first..last stand for own_first..own_last, spread
+    // evenly over them, so the two may differ in length.
+    struct ClipSwap {
+        int first = 0, last = 0;
+        int own_first = 0, own_last = 0;
+    };
+    // The keyframe of the own file that Harry's keyframe `k` stands for, -1 when no swap covers it. Where swaps share
+    // a keyframe (Harry's still pose is the walk's first keyframe) the shortest one wins.
+    static int swapped_keyframe(const std::vector<ClipSwap>& swaps, int k);
+    // From now on the player's bones, posed from Harry's base file, take the swapped clips from `own` (a file in the
+    // layout of Harry's base file: the caller checks it). Null or no swaps: Harry's own clips again.
+    void set_player_clips(std::shared_ptr<const AnimationSet> own, std::vector<ClipSwap> swaps);
+    bool has_player_clips() const { return player_own_ != nullptr; }
+
 private:
     struct Resident {
         std::uintptr_t begin = 0;
@@ -125,6 +140,8 @@ private:
     std::vector<std::uint8_t> written_;
     std::vector<std::pair<const void*, std::shared_ptr<const AnimationSet>>> posed_;
     Unresolved unresolved_;
+    std::shared_ptr<const AnimationSet> player_own_;
+    std::vector<ClipSwap> player_swaps_;
 };
 
 // The bank of the running game.

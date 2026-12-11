@@ -554,3 +554,38 @@ SH_TEST(chara_as_player_keys_are_look_only) {
     SH_CHECK(sh::chara::patch_changes_look_only(R"({"as_player": {"model": "models/m/A.glb"}, "portrait": "x.png"})"));
     SH_CHECK(!sh::chara::patch_changes_look_only(R"({"as_player": {}, "params": {}})"));
 }
+
+// "as_player.animations": the wearer's own clips for some of the player's, by name; null takes them away.
+SH_TEST(chara_as_player_animations) {
+    std::vector<std::string> warnings;
+    auto library = CharaLibrary::parse(R"json({"characters": [{"id": 9, "enum": "Chara_X", "as_player": {
+        "model": "models/m/X.glb",
+        "animations": {"file": "anim/m/X.anim.json", "clips": {"walk_forward": [0, 22], "still": [23, 23]}}}}]})json",
+                                       warnings);
+    SH_CHECK(library);
+    if (!library) return;
+    const CharaDef* x = library.value().find(9);
+    SH_CHECK(x->player_animation_file == "anim/m/X.anim.json");
+    SH_CHECK(x->player_clips.size() == 2);
+    bool walk = false;
+    for (const auto& c : x->player_clips) walk = walk || (c.name == "walk_forward" && c.first == 0 && c.last == 22);
+    SH_CHECK(walk);
+    SH_CHECK(library.value().apply_patch(R"json({"id": 9, "as_player": {"animations": null}})json", "test"));
+    SH_CHECK(library.value().find(9)->player_animation_file.empty() && library.value().find(9)->player_clips.empty());
+    SH_CHECK(library.value().find(9)->player_model == "models/m/X.glb");
+
+    // Without the key: no clips of its own (the player's are played).
+    const auto plain =
+        CharaLibrary::parse(R"json({"characters": [{"id": 9, "as_player": {"model": "a.glb"}}]})json", warnings);
+    SH_CHECK(plain && plain.value().find(9)->player_animation_file.empty());
+    const char* const bad_entries[] = {
+        R"json({"characters": [{"id": 9, "as_player": {"animations": "x.anim.json"}}]})json",
+        R"json({"characters": [{"id": 9, "as_player": {"animations": {"file": "x.glb", "clips": {"a": [0, 1]}}}}]})json",
+        R"json({"characters": [{"id": 9, "as_player": {"animations": {"file": "../x.anim.json", "clips": {"a": [0, 1]}}}}]})json",
+        R"json({"characters": [{"id": 9, "as_player": {"animations": {"file": "x.anim.json"}}}]})json",
+        R"json({"characters": [{"id": 9, "as_player": {"animations": {"file": "x.anim.json", "clips": {"a": [3, 1]}}}}]})json",
+        R"json({"characters": [{"id": 9, "as_player": {"animations": {"file": "x.anim.json", "clips": {"a": 1}}}}]})json",
+        R"json({"characters": [{"id": 9, "as_player": {"animations": {"file": "x.anim.json", "clips": {"a": [0, 1]}, "speed": 2}}}]})json"};
+    for (const char* bad : bad_entries) SH_CHECK(!CharaLibrary::parse(bad, warnings));
+    SH_CHECK(sh::chara::patch_changes_look_only(R"({"as_player": {"animations": null}})"));
+}

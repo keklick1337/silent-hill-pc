@@ -1056,7 +1056,7 @@ Result<ItemLibrary> ItemLibrary::load(const std::filesystem::path& gamedata_dir,
     }
 
     // The mods, ascending priority: the last one has the last word.
-    if (!mods_dir.empty() && fs::is_directory(mods_dir, ec)) {
+    if (mods::folder_in_use(mods_dir)) {
         std::vector<std::string> mod_warnings;
         const std::vector<mods::ModInfo> found = mods::discover(mods_dir, mod_warnings);
         for (const std::string& w : mod_warnings) {

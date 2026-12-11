@@ -132,6 +132,30 @@ void AnimBank::posed_like(const void* bones, const void* like) {
     posed_.emplace_back(bones, set);
 }
 
+int AnimBank::swapped_keyframe(const std::vector<ClipSwap>& swaps, int k) {
+    const ClipSwap* best = nullptr;
+    for (const ClipSwap& s : swaps) {
+        if (k < s.first || k > s.last) continue;
+        if (best == nullptr || s.last - s.first < best->last - best->first) best = &s;
+    }
+    if (best == nullptr) return -1;
+    const int span = best->last - best->first;
+    if (span == 0) return best->own_first;
+    // Rounded to the nearest own keyframe, the ends onto the ends.
+    const int own_span = best->own_last - best->own_first;
+    return best->own_first + ((k - best->first) * own_span * 2 + span) / (span * 2);
+}
+
+void AnimBank::set_player_clips(std::shared_ptr<const AnimationSet> own, std::vector<ClipSwap> swaps) {
+    if (own == nullptr || swaps.empty()) {
+        player_own_.reset();
+        player_swaps_.clear();
+        return;
+    }
+    player_own_ = std::move(own);
+    player_swaps_ = std::move(swaps);
+}
+
 int AnimBank::harry_map_keyframe_first() const {
     for (const Resident& r : residents_) {
         if (is_harry_base(r) && !r.set->keyframe_only()) {
@@ -219,6 +243,10 @@ bool AnimBank::sample(const void* hdr, BoneCoord* bones, int k0, int k1, int alp
         k1 = k1 < 0 ? 0 : k1;
         frame0 = keyframe_at(*resident, k0);
         frame1 = keyframe_at(*resident, k1);
+        if (player_own_ != nullptr && is_harry_base(*resident) && is_player_bones(bones)) {
+            if (const int own = swapped_keyframe(player_swaps_, k0); own >= 0) frame0 = player_own_->keyframe(own);
+            if (const int own = swapped_keyframe(player_swaps_, k1); own >= 0) frame1 = player_own_->keyframe(own);
+        }
         if (frame1.empty() && alpha == 0) {
             // A clip that ends on the last keyframe of its file samples it with the one after it at alpha 0. The
             // original reads whatever memory follows the file, and the blend (frame1 - frame0) * 0 drops it, so the

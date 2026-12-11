@@ -598,6 +598,13 @@ SH_TEST(mapdata_store_prefers_unified_scene) {
         SH_CHECK(k.source == sh::maps::Source::Mod && k.mod == "newmap");
     }
     SH_CHECK(c.data.header.bgmIdx == 99);
+    // The base spawn_overrides.json still applies under a mod's map.json.
+    write_text(map_dir / "spawn_overrides.json",
+               R"({"format": "sh-map-spawn-overrides", "version": 1, "spawn_overrides": [)"
+               R"({"when": {"difficulty": "easy"}, "set": [{"chara": "GreyChild", "slot": 10, "flags": ["none"]}]}]})");
+    sh::maps::MapStore with_mod_overrides(config);
+    SH_CHECK(with_mod_overrides.load("map1_s02").data.spawn_overrides.size() == 1);
+    fs::remove(map_dir / "spawn_overrides.json", ec);
 
     // A mod's per-kind file beats the base map.json (existing mods keep working).
     fs::remove_all(dir / "mods" / "newmap", ec);  // only the "moved" mod stays now

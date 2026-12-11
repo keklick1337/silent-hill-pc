@@ -31,7 +31,7 @@ void MapStore::discover_mods() {
     }
     mods_discovered_ = true;
     std::error_code ec;
-    if (config_.mods_dir.empty() || !fs::is_directory(config_.mods_dir, ec)) {
+    if (!mods::folder_in_use(config_.mods_dir)) {
         return;
     }
     std::vector<std::string> warnings;
@@ -86,6 +86,32 @@ MapLoad MapStore::load(std::string_view map) {
         return false;
     };
 
+    /* Hand data: maps/<map>/spawn_overrides.json: the base
+     * file + every mod's patch (entries by "id"; entries without one are appended), in load order.
+     * The entries apply IN ADDITION to any spawn_overrides a map.json carried (appended after them).
+     * Read also when a mod patches map.json: the base file chooses the street tables of a map. */
+    auto add_spawn_overrides = [&](md::MapData& data) {
+        const fs::path overrides_relative = fs::path("maps") / map / "spawn_overrides.json";
+        if (const std::optional<Merged> chosen = read_merged(overrides_relative, true)) {
+            std::vector<std::string> warnings;
+            const Result<void> read = md::read_spawn_overrides_file(chosen->text, data, warnings);
+            for (const std::string& w : warnings) {
+                log(1, chosen->path + ": " + w);
+            }
+            if (read) {
+                log(0, "spawn overrides: " + chosen->path);
+                for (const ModDir* m : chosen->mods) {
+                    if (!m->gameplay) {
+                        log(1, "mod " + m->id + " changes " + overrides_relative.generic_string() +
+                                   " (game data) but does not declare \"gameplay\": true in mod.json");
+                    }
+                }
+            } else {
+                log(1, chosen->path + ": " + read.error() + "; the spawn overrides are not applied");
+            }
+        }
+    };
+
     bool have_scene = false;
     md::MapData scene;
     if (const std::optional<Merged> merged = read_merged(scene_relative, true)) {
@@ -104,6 +130,7 @@ MapLoad MapStore::load(std::string_view map) {
                                    " (game data) but does not declare \"gameplay\": true in mod.json");
                     }
                 }
+                add_spawn_overrides(result.data);
                 load_mod_lists(map, result.data);
                 return result;
             }
@@ -199,30 +226,7 @@ MapLoad MapStore::load(std::string_view map) {
     /* The overlay's alternative spawn tables: a base map.json's (it starts from the disc's, so an
      * older file without the section keeps them), else the disc's. A mod's map.json returned above. */
     result.data.spawn_variant_rows = have_scene ? scene.spawn_variant_rows : disc.spawn_variant_rows;
-    /* Hand data: maps/<map>/spawn_overrides.json: the base
-     * file + every mod's patch (entries by "id"; entries without one are appended), in load order.
-     * The entries apply IN ADDITION to any spawn_overrides a map.json carried (appended after them). */
-    {
-        const fs::path overrides_relative = fs::path("maps") / map / "spawn_overrides.json";
-        if (const std::optional<Merged> chosen = read_merged(overrides_relative, true)) {
-            std::vector<std::string> warnings;
-            const Result<void> read = md::read_spawn_overrides_file(chosen->text, result.data, warnings);
-            for (const std::string& w : warnings) {
-                log(1, chosen->path + ": " + w);
-            }
-            if (read) {
-                log(0, "spawn overrides: " + chosen->path);
-                for (const ModDir* m : chosen->mods) {
-                    if (!m->gameplay) {
-                        log(1, "mod " + m->id + " changes " + overrides_relative.generic_string() +
-                                   " (game data) but does not declare \"gameplay\": true in mod.json");
-                    }
-                }
-            } else {
-                log(1, chosen->path + ": " + read.error() + "; the spawn overrides are not applied");
-            }
-        }
-    }
+    add_spawn_overrides(result.data);
     load_mod_lists(map, result.data);
     return result;
 }

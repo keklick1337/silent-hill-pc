@@ -218,7 +218,7 @@ The engine does not branch on a particular character: everything that depends on
 | `preview` | — | the view in the spawn menu's preview: `{"rotate": [x, y, z], "zoom": 1, "lift": 0}` |
 | `acid_attack` | `0` | the attack by which Harry receives this type's acid |
 | `portrait` | — | the picture this type shows as the player's portrait on the inventory screen (`"convert/textures/ITEM/HEROPIC2.png"` for Harry), so it can be swapped |
-| `as_player` | — | how the player wears this type (`sh.player.set_character`): `{"model": "models/<mod>/<NAME>.glb", "portrait": "<file in the mod>"}`; the model is bound to the player's skeleton ([assets.md](assets.md#a-model-of-the-import-on-another-skeleton)) |
+| `as_player` | — | how the player wears this type (`sh.player.set_character`): `{"model": "models/<mod>/<NAME>.glb", "portrait": "<file in the mod>", "animations": {...}}`; the model is bound to the player's skeleton ([assets.md](assets.md#a-model-of-the-import-on-another-skeleton)); `animations` is optional ([own animations](#own-animations-of-a-worn-character)) |
 
 
 ## Co-op characters
@@ -271,10 +271,33 @@ A mod adds a character players can pick in the multiplayer lobby the way the gam
 { "format": "sh-text", "version": 1, "lang": "en", "strings": { "nurse_player.character.nurse": "Bloodied nurse" } }
 ```
 
-- `id` is what the lobby, the network and the host's save keep: write it with the mod's namespace so it never meets another mod's. `chara` names the type in full. `as_player` may also name a `portrait` for the inventory screen ([type properties](#type-properties); without it Harry's stays), `map_hue` turns the colour of the player's arrow and name (0: Harry's blue), `unique: true` lets only one player pick it.
-- The character moves with Harry's animations: the derive manifest keeps its own bone lengths (`"proportions": "model"`) and the game's clips turn them. A set of its own animations is not supported; Harry's controls, sounds and hit boxes stay.
+- `id` is what the lobby, the network and the host's save keep: write it with the mod's namespace so it never meets another mod's. `chara` names the type in full. `as_player` may also name a `portrait` for the inventory screen ([type properties](#type-properties)); without one, the game draws the character's head and shoulders from the model he wears in his place (in a multiplayer game, once a run, kept in memory only; a character with a portrait of his own, Harry included, shows that one). `map_hue` turns the colour of the player's arrow and name (0: Harry's blue), `unique: true` lets only one player pick it.
+- The character moves with Harry's animations: the derive manifest keeps its own bone lengths (`"proportions": "model"`) and the game's clips turn them. Some of Harry's clips can be replaced by the character's own ([own animations](#own-animations-of-a-worn-character)); Harry's controls, sounds and hit boxes stay.
 - The file changes no rule of the game alone, so such a mod needs no `"gameplay": true`. In a session every joiner plays with the host's mods (he downloads them, [docs/coop/architecture.md](../coop/architecture.md)); a game that still cannot read the character's model (an import without the file `from` names) draws Harry in its place.
 - An entry of the game can be patched the same way (`{"characters": [{"id": "Lisa", "map_hue": 90}]}`) or taken out (`{"id": "Lisa", "$remove": true}`).
+
+### Own animations of a worn character
+
+A character the player wears (a multiplayer character, `sh.player.set_character`) may bring clips of its own for some of Harry's base clips: a walk, a run, the way it stands. `as_player.animations` names a file of keyframes and which of Harry's clips it replaces:
+
+```json
+{
+  "as_player": {
+    "model": "models/nurse_player/NURSE.glb",
+    "animations": {
+      "file": "anim/nurse_player/NURSE.anim.json",
+      "clips": { "walk_forward": [0, 22], "run_forward": [23, 41], "still": [42, 42], "transition_to_still": [42, 42] }
+    }
+  }
+}
+```
+
+- `file` is a path below `convert/` (the mod's `convert/anim/nurse_player/NURSE.anim.json`), an `sh-anim/1` file of the engine's own format, the format of the import's `convert/anim/ANIM/*.anim.json` (`"kind": "anm"`), in the layout of Harry's base file `ANIM/HB_BASE.ANM`: the same bones, tracks and scale (18 bones, 17 rotation and 1 translation tracks, `scale_log2` 2). A file in another layout is refused with a line in the log, and Harry's clips play.
+- `clips` maps a name of Harry's base clips (the `anim` names of `gamedata/chara/Harry/base_clips.json`, the first 56 rows: `still`, `transition_to_still`, `walk_forward`, `run_forward`, `walk_backward`, `sidestep_left`, `turn_left`, `quick_turn_right`, `idle`, `fall_forward`, `kick`, ...) to the first and last keyframe of the file that play in its place. Harry's keyframes of that clip are spread evenly over them, so the clip may be shorter or longer than Harry's; its speed, its loop and what follows it stay Harry's. A name that is not one of those clips, or a range past the file's end, is skipped with a line in the log; every clip not named is Harry's.
+- Some of Harry's clips share a keyframe (the standing pose `still` is the first keyframe of `walk_forward`); there the shorter clip's own keyframe wins. Harry stands in `transition_to_still` when he stops and goes on to `idle` while he waits (`still` between clips), so a standing pose of its own names all three.
+- Weapon clips (aiming, shooting, reloading: the rig of `weapons/<Name>.json`) and the clips a map or a scene plays are Harry's and cannot be replaced this way.
+- The partners see the clips without the mod's file: each game sends the others the pose its player stands in, not the clip. The file is the mod's own work, never a copy of the game's.
+- `"animations": null` in a patch takes a character's clips away.
 
 ## Maps
 

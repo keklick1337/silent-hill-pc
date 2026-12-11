@@ -220,7 +220,7 @@ void TableStore::discover_mods() {
     }
     mods_discovered_ = true;
     std::error_code ec;
-    if (config_.mods_dir.empty() || !fs::is_directory(config_.mods_dir, ec)) {
+    if (!mods::folder_in_use(config_.mods_dir)) {
         return;
     }
     std::vector<std::string> warnings;

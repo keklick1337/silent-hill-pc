@@ -340,6 +340,50 @@ void merge_preview(const Value& entry, CharacterDef& def) {
     }
 }
 
+// "as_player.animations": {"file": "anim/<mod>/<NAME>.anim.json", "clips": {"walk_forward": [0, 22], ...}}; null
+// takes them away. The names are checked against the player's clips where they are worn (entities/game).
+void merge_player_animations(const Value& as_player, CharacterDef& def) {
+    const Value* animations = as_player.find("animations");
+    if (animations == nullptr) {
+        return;
+    }
+    def.player_animation_file.clear();
+    def.player_clips.clear();
+    if (animations->is_null()) {
+        return;
+    }
+    if (!animations->is_object()) {
+        fail(where(*animations, "\"as_player.animations\" must be an object or null"));
+    }
+    for (const auto& [name, value] : animations->members()) {
+        if (name != "file" && name != "clips" && name != "description") {
+            fail(where(value, "\"as_player.animations." + name + "\": unknown key (file, clips)"));
+        }
+    }
+    const Value* file = animations->find("file");
+    if (file == nullptr || !file->is_string() || file->string().empty() ||
+        file->string().find("..") != std::string::npos || !ends_with_nocase(file->string(), ".anim.json")) {
+        fail(where(file != nullptr ? *file : *animations,
+                   "\"as_player.animations.file\" must name an .anim.json file below convert/"));
+    }
+    const Value* clips = animations->find("clips");
+    if (clips == nullptr || !clips->is_object() || clips->members().empty()) {
+        fail(where(clips != nullptr ? *clips : *animations,
+                   "\"as_player.animations.clips\" must map clip names to [first, last] keyframes"));
+    }
+    for (const auto& [name, range] : clips->members()) {
+        const bool pair = range.is_array() && range.array().size() == 2 && range.array()[0].is_integer() &&
+                          range.array()[1].is_integer();
+        const std::int64_t first = pair ? range.array()[0].integer() : -1;
+        const std::int64_t last = pair ? range.array()[1].integer() : -1;
+        if (!pair || first < 0 || last < first || last > 32767) {
+            fail(where(range, "\"as_player.animations.clips." + name + "\" must be [first, last] keyframes"));
+        }
+        def.player_clips.push_back({name, static_cast<int>(first), static_cast<int>(last)});
+    }
+    def.player_animation_file = file->string();
+}
+
 // The per-type traits (CharacterDef); null puts a trait back to its default.
 void merge_traits(const Value& entry, CharacterDef& def) {
     const CharacterDef defaults;
@@ -421,6 +465,7 @@ void merge_character(const Value& entry, CharacterDef& def, const audio::SoundRe
     if (const Value* as_player = entry.find("as_player"); as_player != nullptr && as_player->is_object()) {
         merge_string(*as_player, "model", def.player_model);
         merge_string(*as_player, "portrait", def.player_portrait);
+        merge_player_animations(*as_player, def);
     }
     merge_traits(entry, def);
 }
@@ -759,7 +804,7 @@ Result<CharaLibrary> CharaLibrary::load(const std::filesystem::path& gamedata_di
     const fs::path legacy_file = fs::path("chara") / "characters.json";
     std::error_code ec;
     std::vector<mods::ModInfo> found;
-    if (!mods_dir.empty() && fs::is_directory(mods_dir, ec)) {
+    if (mods::folder_in_use(mods_dir)) {
         std::vector<std::string> mod_warnings;
         found = mods::discover(mods_dir, mod_warnings);
         for (const std::string& w : mod_warnings) {

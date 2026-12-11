@@ -115,6 +115,16 @@ struct CharacterDef {
     // player's portrait. Empty: the type cannot be worn.
     std::string player_model;
     std::string player_portrait;
+    // "as_player.animations": {"file": an sh-anim/1 file below convert/ on the player's skeleton, "clips": {name of
+    // the player's base clip: [first, last] keyframes of that file}}. The named clips play the wearer's own
+    // keyframes; every other clip stays the player's. Empty file: none.
+    struct PlayerClip {
+        std::string name;  // an "anims" name of the player's type whose base clip is replaced ("walk_forward")
+        int first = 0;     // keyframes of `player_animation_file`
+        int last = 0;
+    };
+    std::string player_animation_file;
+    std::vector<PlayerClip> player_clips;
 
     // Per-type traits. The defaults are
     // what a type the original never named got, so a mod's character only sets what differs.

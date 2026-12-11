@@ -1,5 +1,7 @@
 // The clean-up of multiplayer/ (engine/mods/session_mods.h): which old session folders go, and that only they go.
 
+#include "engine/mods/mods.h"
+#include "engine/mods/registry.h"
 #include "engine/mods/session_mods.h"
 #include "framework/sh_test.h"
 
@@ -88,5 +90,31 @@ SH_TEST(session_tidy_removes_old_folders_and_nothing_else) {
     SH_CHECK(fs::is_regular_file(game / "mods" / "mine" / "mod.json"));
 
     set_game_dir({});
+    fs::remove_all(game, ec);
+}
+
+// A player without a mods/ folder who joins a host with mods runs them from multiplayer/: every loader that asks
+// whether mods/ has mods must hear yes, else it reads none of the session's flags, items, scripts and texts.
+SH_TEST(session_mods_stand_for_a_missing_mods_folder) {
+    const fs::path game = fs::path(SH_PROJECT_ROOT) / ".tmp" / "session_mods_stand_for";
+    std::error_code ec;
+    fs::remove_all(game, ec);
+    const fs::path mod = game / kSessionDirName / "story-0123456789ab" / "story";
+    fs::create_directories(mod);
+    std::ofstream(mod / "mod.json") << R"({"id": "story", "version": "1.0.0"})";
+    registry().configure(RegistryConfig{});
+    SH_CHECK(!folder_in_use(game / "mods"));
+    SH_CHECK(!folder_in_use(fs::path()));
+    RegistryConfig config;
+    config.dirs = {mod.parent_path()};
+    config.state_file = game / kSessionDirName / "load_order.json";
+    config.stands_for = {game / "mods"};
+    registry().configure(config);
+    SH_CHECK(folder_in_use(game / "mods"));
+    std::vector<std::string> warnings;
+    SH_CHECK(discover(game / "mods", warnings).size() == registry().active().size());
+    registry().configure(RegistryConfig{});
+    fs::create_directories(game / "own");
+    SH_CHECK(folder_in_use(game / "own"));
     fs::remove_all(game, ec);
 }

@@ -145,7 +145,7 @@ Result<FlagRegistry> FlagRegistry::load(const fs::path& gamedata_dir, const fs::
             return Result<FlagRegistry>::fail(applied.error());
         }
     }
-    if (mods_dir.empty() || !fs::is_directory(mods_dir, ec)) {
+    if (!mods::folder_in_use(mods_dir)) {
         return Result<FlagRegistry>::ok(std::move(registry));
     }
     std::vector<std::string> mod_warnings;

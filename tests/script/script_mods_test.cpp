@@ -181,7 +181,8 @@ SH_TEST(script_mods_screen_without_mods) {
     for (std::size_t i = 2; i < list->rows.size() && list->rows[i].label.rfind("ui.mods.", 0) != 0; ++i) {
         path += list->rows[i].label;
     }
-    SH_CHECK(path == (s.root / "mods").generic_string());
+    // Between left-to-right marks (U+200E), which keep a path in order in a right-to-left language.
+    SH_CHECK(path == "\u200E" + (s.root / "mods").generic_string() + "\u200E");
     SH_CHECK(has(labels(*list), "ui.mods.restart"));
     // Attached to Options although options.lua runs after mods.lua.
     const auto* options = r.find("options");

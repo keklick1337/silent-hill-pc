@@ -33,6 +33,14 @@ ModInfo info_of(const ResolvedMod& m) {
 
 }  // namespace
 
+bool folder_in_use(const fs::path& mods_dir) {
+    if (mods_dir.empty()) return false;
+    std::error_code ec;
+    if (fs::is_directory(mods_dir, ec)) return true;
+    Registry& reg = registry();
+    return reg.configured() && reg.covers(mods_dir);
+}
+
 std::vector<ModInfo> discover(const fs::path& mods_dir, std::vector<std::string>& warnings) {
     std::vector<ModInfo> out;
     Registry& reg = registry();
@@ -138,7 +146,7 @@ bool scripts_allowed(const ModInfo& mod, std::vector<std::string>& warnings) {
 std::optional<fs::path> find_in(const fs::path& mods_dir, std::string_view relative,
                                 std::vector<std::string>& warnings) {
     std::error_code ec;
-    if (mods_dir.empty() || !fs::is_directory(mods_dir, ec)) {
+    if (!folder_in_use(mods_dir)) {
         return std::nullopt;
     }
     Registry& reg = registry();
@@ -183,7 +191,7 @@ LuaLayers lua_layers(const fs::path& mods_dir, const fs::path& base_dir, std::st
     if (!base_dir.empty() && fs::is_regular_file(base_dir / fs::path(relative), ec)) {
         out.base = base_dir / fs::path(relative);
     }
-    if (mods_dir.empty() || !fs::is_directory(mods_dir, ec)) {
+    if (!folder_in_use(mods_dir)) {
         return out;
     }
     const std::vector<ModInfo> found = discover(mods_dir, warnings);

@@ -319,7 +319,7 @@ Result<MergedFile> read_data_file(const fs::path& gamedata_dir, const fs::path& 
                                   std::vector<std::string>& warnings) {
     std::vector<DataLayer> layers;
     std::error_code ec;
-    if (!mods_dir.empty() && fs::is_directory(mods_dir, ec)) {
+    if (folder_in_use(mods_dir)) {
         std::vector<std::string> mod_warnings;
         const std::vector<ModInfo> found = discover(mods_dir, mod_warnings);
         for (const std::string& w : mod_warnings) {
