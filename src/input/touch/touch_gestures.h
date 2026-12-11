@@ -52,6 +52,7 @@ struct DpadTuning {
     float dead = 0.22f;        // a fraction of the radius around the centre that presses nothing
     float dead_keep = 0.16f;   // a pressed d-pad lets go only nearer the centre than this, so it does not flicker
     float hysteresis = 0.12f;  // radians a sector reaches past its edge while it is pressed (about 7 degrees)
+    bool diagonals = true;     // 8 sectors of 45 degrees; false: 4 of 90, the arrows alone (touch_dpad_directions)
 };
 
 // The arrows a finger `dx`, `dy` pixels from the cross's centre presses (+y down), with a radius of `radius` pixels:

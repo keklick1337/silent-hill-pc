@@ -86,9 +86,13 @@ std::uint8_t dpad_bits(float dx, float dy, float radius, std::uint8_t previous, 
     const int held = sector_of_bits(previous);
     if (distance < (held >= 0 ? tuning.dead_keep : tuning.dead)) return 0;
     const float angle = std::atan2(dy, dx);
-    if (held >= 0 && angle_between(angle, static_cast<float>(held) * kSector) <= 0.5f * kSector + tuning.hysteresis)
+    // Four arrows alone: sectors twice as wide, on the straight directions (the even ones of the eight).
+    const int step = tuning.diagonals ? 1 : 2;
+    const float width = kSector * static_cast<float>(step);
+    if (held >= 0 && held % step == 0 &&
+        angle_between(angle, static_cast<float>(held) * kSector) <= 0.5f * width + tuning.hysteresis)
         return previous;
-    const int sector = static_cast<int>(std::lround(angle / kSector));
+    const int sector = static_cast<int>(std::lround(angle / width)) * step;
     return kSectorBits[static_cast<std::size_t>(((sector % 8) + 8) % 8)];
 }
 

@@ -9,6 +9,16 @@
     "ui.menu.off": "مطفأ",
     "ui.menu.on": "مفعل",
     "ui.pause.debug_options": "خيارات التصحيح",
-    "ui.menu.back": "رجوع"
+    "ui.menu.back": "رجوع",
+    "ui.keyboard.latin": "ABC",
+    "ui.keyboard.accents": "ÀÉÜ",
+    "ui.keyboard.cyrillic": "АБВ",
+    "ui.keyboard.symbols": "#+=",
+    "ui.keyboard.shift": "تبديل",
+    "ui.keyboard.layout": "التخطيط",
+    "ui.keyboard.space": "مسافة",
+    "ui.keyboard.erase": "حذف",
+    "ui.keyboard.done": "تم",
+    "ui.keyboard.hint": "X حذف   Y مسافة   L تبديل   R التخطيط   Start تم   B إلغاء"
   }
 }

@@ -9,6 +9,16 @@
     "ui.menu.off": "Aus",
     "ui.menu.on": "Ein",
     "ui.pause.debug_options": "DEBUG-OPTIONEN",
-    "ui.menu.back": "Zurück"
+    "ui.menu.back": "Zurück",
+    "ui.keyboard.latin": "ABC",
+    "ui.keyboard.accents": "ÀÉÜ",
+    "ui.keyboard.cyrillic": "АБВ",
+    "ui.keyboard.symbols": "#+=",
+    "ui.keyboard.shift": "Umschalt",
+    "ui.keyboard.layout": "Layout",
+    "ui.keyboard.space": "Leertaste",
+    "ui.keyboard.erase": "Löschen",
+    "ui.keyboard.done": "Fertig",
+    "ui.keyboard.hint": "X Löschen   Y Leertaste   L Umschalt   R Layout   Start Fertig   B Abbrechen"
   }
 }

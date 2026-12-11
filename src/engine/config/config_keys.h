@@ -424,6 +424,8 @@ inline constexpr Setting kSettings[] = {
     keys::flag("touch_stick_run", &keys::C::touchStickRun, 1, "the stick pushed most of the way forward runs"),
     keys::word("touch_movement", &keys::C::touchMovement, 0, keys::kTouchMovement, 0,
                "movement by touch: stick (the floating stick) or dpad (four arrows and a run toggle)"),
+    keys::whole("touch_dpad_directions", &keys::C::touchDpadDirections, 8, 4, 8,
+                "the touch d-pad's directions: 8 (four arrows and four diagonals) or 4 (four arrows)"),
     keys::real("touch_opacity", &keys::C::touchOpacity, 0.6, 0.2, 1.0, "opacity of the on-screen controls"),
     keys::real("touch_scale", &keys::C::touchScale, 1.0, 0.6, 1.6, "size of the on-screen controls"),
     keys::real("phone_vibration", &keys::C::phoneVibration, 1.0, 0.0, 1.0,

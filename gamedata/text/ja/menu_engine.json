@@ -9,6 +9,16 @@
     "ui.menu.off": "オフ",
     "ui.menu.on": "オン",
     "ui.pause.debug_options": "デバッグオプション",
-    "ui.menu.back": "戻る"
+    "ui.menu.back": "戻る",
+    "ui.keyboard.latin": "ABC",
+    "ui.keyboard.accents": "ÀÉÜ",
+    "ui.keyboard.cyrillic": "АБВ",
+    "ui.keyboard.symbols": "#+=",
+    "ui.keyboard.shift": "シフト",
+    "ui.keyboard.layout": "配列",
+    "ui.keyboard.space": "スペース",
+    "ui.keyboard.erase": "削除",
+    "ui.keyboard.done": "決定",
+    "ui.keyboard.hint": "X 削除   Y スペース   L シフト   R 配列   Start 決定   B キャンセル"
   }
 }

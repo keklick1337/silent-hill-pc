@@ -283,7 +283,15 @@ bool menu_hooks(lua_State* L, int t, MenuDef& def) {
     if (Fn f = field_fn(L, t, "on_update", wrong)) def.on_update = action_fn(f);
     if (Fn f = field_fn(L, t, "leave_confirm", wrong)) def.leave_confirm = text_fn(f);
     if (Fn f = field_fn(L, t, "on_leave", wrong)) {
-        def.on_leave = [set = value_setter(f)](bool yes) { set(Value{yes}); };
+        // Only a returned false keeps the page.
+        def.on_leave = [f](bool yes) {
+            if (!begin_call(f)) return true;
+            lua_pushboolean(f.st->L, yes ? 1 : 0);
+            if (!protected_call(*f.st, 1, 1, f.ref, "on_leave")) return true;
+            const bool leave = !(lua_isboolean(f.st->L, -1) && lua_toboolean(f.st->L, -1) == 0);
+            lua_pop(f.st->L, 1);
+            return leave;
+        };
     }
     return !wrong;
 }
@@ -440,6 +448,16 @@ bool parse_row(lua_State* L, int t, RowDef& row, std::string& err) {
     lua_pop(L, 1);
     if (double n = 0; field_number(L, t, "cells_before", n)) row.cells_before = static_cast<int>(n);
     if (!row.cells.empty()) row.cut = sh::menu::Cut::End;
+    // portrait: a character's name (before the label), or true on a choice (the chosen character's, before the value).
+    lua_getfield(L, t, "portrait");
+    if (lua_type(L, -1) == LUA_TBOOLEAN) {
+        row.portrait_value = lua_toboolean(L, -1) != 0;
+    } else if (lua_type(L, -1) == LUA_TSTRING) {
+        row.portrait = lua_tostring(L, -1);
+    } else if (lua_type(L, -1) != LUA_TNIL) {
+        wrong = true;
+    }
+    lua_pop(L, 1);
 
     lua_getfield(L, t, "step");  // a number steps a slider, a function steps a setting
     if (lua_type(L, -1) == LUA_TNUMBER) {
@@ -476,7 +494,7 @@ bool parse_row(lua_State* L, int t, RowDef& row, std::string& err) {
     }
     lua_pop(L, 1);
 
-    for (const char* key : {"visible", "enabled"}) {
+    for (const char* key : {"visible", "enabled", "blink"}) {
         lua_getfield(L, t, key);
         std::function<bool()> fn;
         if (lua_type(L, -1) == LUA_TFUNCTION) {
@@ -488,7 +506,7 @@ bool parse_row(lua_State* L, int t, RowDef& row, std::string& err) {
             wrong = true;
         }
         lua_pop(L, 1);
-        (key[0] == 'v' ? row.visible : row.enabled) = std::move(fn);
+        (key[0] == 'v' ? row.visible : key[0] == 'e' ? row.enabled : row.blink) = std::move(fn);
     }
     // small = true: a note under the row before it; cut: how a long text is shortened; args: data for "{name}".
     lua_getfield(L, t, "small");

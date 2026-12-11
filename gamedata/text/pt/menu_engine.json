@@ -9,6 +9,16 @@
     "ui.menu.off": "Desativado",
     "ui.menu.on": "Ativado",
     "ui.pause.debug_options": "OPÇÕES DE DEBUG",
-    "ui.menu.back": "Voltar"
+    "ui.menu.back": "Voltar",
+    "ui.keyboard.latin": "ABC",
+    "ui.keyboard.accents": "ÀÉÜ",
+    "ui.keyboard.cyrillic": "АБВ",
+    "ui.keyboard.symbols": "#+=",
+    "ui.keyboard.shift": "Shift",
+    "ui.keyboard.layout": "Layout",
+    "ui.keyboard.space": "Espaço",
+    "ui.keyboard.erase": "Apagar",
+    "ui.keyboard.done": "Pronto",
+    "ui.keyboard.hint": "X Apagar   Y Espaço   L Shift   R Layout   Start Pronto   B Cancelar"
   }
 }

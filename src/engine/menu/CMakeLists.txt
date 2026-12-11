@@ -7,10 +7,11 @@ add_library(sh_menu STATIC
     menu_model.cpp
     touch_scroll.cpp
     menu_registry.cpp
-    text_fit.cpp)
+    text_fit.cpp
+    screen_keyboard.cpp)
 
 target_compile_features(sh_menu PRIVATE cxx_std_20)
 target_include_directories(sh_menu PUBLIC ${PROJECT_SOURCE_DIR}/src)
-target_link_libraries(sh_menu PUBLIC sh_hooks)
+target_link_libraries(sh_menu PUBLIC sh_hooks sh_common)
 target_compile_options(sh_menu PRIVATE
     $<$<OR:$<CXX_COMPILER_ID:GNU>,$<CXX_COMPILER_ID:Clang>,$<CXX_COMPILER_ID:AppleClang>>:-Wall -Wextra -Wpedantic>)

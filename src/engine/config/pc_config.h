@@ -287,6 +287,7 @@ struct Settings {
     int touchAimToggle;     // 1: a tap raises the weapon and the next lowers it
     int touchStickRun;      // 1: the stick pushed to its rim runs
     int touchMovement;      // 0 the floating stick, 1 the d-pad with its run toggle
+    int touchDpadDirections;  // the d-pad's directions: 8 (four arrows and four diagonals) or 4 (four arrows)
     float touchOpacity;
     float touchScale;
     float phoneVibration;  // the pad rumble on a phone's own vibrator (input/phone_rumble.h): 0 off .. 1 full

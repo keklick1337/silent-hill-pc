@@ -17,6 +17,7 @@
 #include "input/pad.h"
 #include "ui/menu/menu_view.h"
 #include "ui/menu/nm_draw.h"
+#include "ui/menu/screen_keyboard_host.h"
 #include "ui/pause/pause_menu.h"
 
 namespace gs = sh::game_state;
@@ -109,19 +110,32 @@ void typing(bool on) {
     }
 }
 
+sh::menu::PadKeyReader s_pad_keys;
+
 // What was typed since the last frame; Enter keeps the line, Escape (or the phone's Back) drops it.
-void typed_input(sh::menu::MenuInput& mi) {
-    // A pad's confirm and cancel buttons keep and drop the line too (the keyboard's own keys are taken).
+void typed_input(sh::menu::MenuInput& mi, const sh::menu::PadKeys& keys) {
+    // A pad's confirm and cancel buttons keep and drop the line too (the keyboard's own keys are taken). With the
+    // on-screen keyboard up the pad types instead: its directions move over the keys, its buttons are the keyboard's
+    // (the game's binds would make Start a confirm and X, Y cancels).
+    const bool osk = controller().keyboard() != nullptr;
     const bool pad_confirm = mi.confirm, pad_cancel = mi.cancel;
-    mi.up = mi.down = mi.left = mi.right = false;
+    if (!osk) mi.up = mi.down = mi.left = mi.right = false;
     mi.confirm = mi.page_up = mi.page_down = false;
     mi.typed = std::move(s_typing.typed);
     s_typing.typed.clear();
     mi.backspaces = s_typing.backspaces;
     s_typing.backspaces = 0;
     const std::uint32_t enter = enter_presses(), escape = escape_presses();
-    mi.enter = enter != s_typing.enter || pad_confirm;
-    mi.cancel = escape != s_typing.escape || pad_cancel;
+    mi.enter = enter != s_typing.enter || (!osk && pad_confirm);
+    mi.cancel = escape != s_typing.escape || (osk ? keys.cancel : pad_cancel);
+    if (osk) {
+        mi.confirm = keys.press;
+        mi.key_erase = keys.erase;
+        mi.key_space = keys.space;
+        mi.key_shift = keys.shift;
+        mi.key_layout = keys.layout;
+        mi.key_accept = keys.accept;
+    }
     s_typing.enter = enter;
     s_typing.escape = escape;
     // A click elsewhere keeps the line; a click on the row being typed into goes on typing.
@@ -324,8 +338,15 @@ extern "C" void Pc_DebugMenu_Update(void) {
     }
     view().fit(c);
     typing(c.editing());
+    static std::string keyboard_language;
+    if (!c.editing() && keyboard_language != sh::i18n::language().code) {
+        keyboard_language = sh::i18n::language().code;
+        c.set_keyboard_layouts(sh::menu::keyboard_layouts());
+    }
+    const sh::menu::PadKeys pad_keys = s_pad_keys.read();
     sh::menu::MenuInput mi = build_input();
-    if (c.editing()) typed_input(mi);
+    mi.pad = sh::menu::pad_wants_keyboard();
+    if (c.editing()) typed_input(mi, pad_keys);
     if (s_keys_held) {
         const bool* keys = SDL_GetKeyboardState(nullptr);
         s_keys_held = keys != nullptr && (keys[SDL_SCANCODE_RETURN] || keys[SDL_SCANCODE_KP_ENTER] ||

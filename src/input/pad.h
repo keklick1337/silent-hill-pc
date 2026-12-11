@@ -117,6 +117,10 @@ enum class LastDevice
 };
 void set_last_device(LastDevice device);
 LastDevice last_device();
+// A key went down. The keyboard is no LastDevice (it keeps the cursor as it was), but a text line asks which of the
+// pad and the keys was pressed last: the pad's alone gets the menus' on-screen keyboard.
+void note_keyboard();
+bool pad_pressed_last();
 
 // Text typed while a text field owns the keyboard; a null text is Backspace.
 using TextInputHandler = void (*)(const char* text);

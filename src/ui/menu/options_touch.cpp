@@ -112,6 +112,19 @@ void register_touch_rows(sh::menu::Registry& reg) {
     movement.texts = []() { return std::vector<std::string>{value("touch_stick"), value("touch_dpad")}; };
     reg.native_setting("setting.touch_movement", std::move(movement));
 
+    // The d-pad's directions: 8 or 4 (any other value of the config is 4).
+    sh::menu::NativeSetting directions;
+    directions.step = [](int) {
+        int& d = sh::config::settings().touchDpadDirections;
+        d = d == 8 ? 4 : 8;
+        save_int("touch_dpad_directions", d);
+    };
+    directions.text = []() {
+        return value(sh::config::settings().touchDpadDirections == 8 ? "touch_dpad_8" : "touch_dpad_4");
+    };
+    directions.texts = []() { return std::vector<std::string>{value("touch_dpad_8"), value("touch_dpad_4")}; };
+    reg.native_setting("setting.touch_dpad_directions", std::move(directions));
+
     flag_row(reg, "touch_aim_toggle", &sh::config::settings().touchAimToggle);
     flag_row(reg, "touch_stick_run", &sh::config::settings().touchStickRun);
     percent_row(reg, "touch_opacity", &sh::config::settings().touchOpacity, 0.2f, 1.0f);

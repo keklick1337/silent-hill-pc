@@ -9,6 +9,16 @@
     "ui.menu.off": "Wyłączone",
     "ui.menu.on": "Włączone",
     "ui.pause.debug_options": "OPCJE DEBUG",
-    "ui.menu.back": "Wstecz"
+    "ui.menu.back": "Wstecz",
+    "ui.keyboard.latin": "ABC",
+    "ui.keyboard.accents": "ÀÉÜ",
+    "ui.keyboard.cyrillic": "АБВ",
+    "ui.keyboard.symbols": "#+=",
+    "ui.keyboard.shift": "Shift",
+    "ui.keyboard.layout": "Układ",
+    "ui.keyboard.space": "Spacja",
+    "ui.keyboard.erase": "Usuń",
+    "ui.keyboard.done": "Gotowe",
+    "ui.keyboard.hint": "X Usuń   Y Spacja   L Shift   R Układ   Start Gotowe   B Anuluj"
   }
 }

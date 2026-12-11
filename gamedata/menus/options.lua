@@ -332,6 +332,8 @@ local function touch_rows()
         setting("touch_controls"),
         -- The stick or a d-pad of four arrows with a run toggle; a phone's choice (a desktop tests with the mouse).
         phone(setting("touch_movement")),
+        -- Four arrows, or four arrows and the diagonals between them.
+        phone(only(setting("touch_dpad_directions"), { key = "touch_movement", is = "dpad" })),
         setting("touch_action_button"),
         setting("touch_aim_toggle"),
         only(setting("touch_stick_run"), { key = "touch_movement", is = "stick" }),
@@ -469,7 +471,6 @@ sh.menu.define{
 
 sh.menu.define{
     id = "options",
-    background = intro_still(1980, 0.3, 0.85),  -- Cheryl
     title = "ui.options.title",
     rows = {
         action("exit", "options.exit"),

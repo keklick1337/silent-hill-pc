@@ -14,6 +14,7 @@ namespace {
 Bindings s_bindings;
 WheelState s_wheel;
 LastDevice s_lastDevice = LastDevice::Mouse;
+bool s_padPressedLast = false;
 TextInputHandler s_textInput = nullptr;
 bool s_keyboardTaken = false;
 std::array<std::uint32_t, SDL_SCANCODE_COUNT> s_keyPresses{};
@@ -160,8 +161,14 @@ void WheelState::decay()
 
 WheelState& wheel() { return s_wheel; }
 
-void set_last_device(LastDevice device) { s_lastDevice = device; }
+void set_last_device(LastDevice device)
+{
+    s_lastDevice = device;
+    s_padPressedLast = device == LastDevice::Pad;
+}
 LastDevice last_device() { return s_lastDevice; }
+void note_keyboard() { s_padPressedLast = false; }
+bool pad_pressed_last() { return s_padPressedLast; }
 
 void set_text_input_handler(TextInputHandler handler) { s_textInput = handler; }
 TextInputHandler text_input_handler() { return s_textInput; }

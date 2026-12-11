@@ -78,3 +78,32 @@ SH_TEST(menu_confirm_pointer_close_and_disabled) {
     c.open("ask_menu");
     SH_CHECK(c.update(key_confirm()) == Event::Refused && !c.confirm_open());
 }
+
+SH_TEST(menu_leave_confirm_may_keep_the_page) {
+    Registry reg;
+    int left = 0, stayed = 0;
+    MenuDef m;
+    m.id = "room";
+    m.title = "t";
+    m.rows.push_back(RowDef{.kind = RowKind::Action, .id = "a", .label = "A"});
+    m.leave_confirm = [] { return std::string("ui.leave"); };
+    // Yes leaves the room but keeps the page (a lobby turns into the room list); No just stays.
+    m.on_leave = [&](bool yes) {
+        ++(yes ? left : stayed);
+        return false;
+    };
+    reg.define(m);
+    Controller c(reg);
+    c.open("room");
+    SH_CHECK(c.update(key_cancel()) == Event::Entered && c.confirm_question() == "ui.leave");
+    SH_CHECK(c.update(key_confirm()) == Event::Back && c.is_open() && stayed == 1);
+    c.update(key_cancel());
+    c.update(key_left());
+    SH_CHECK(c.update(key_confirm()) == Event::Back && c.is_open() && left == 1);
+    // A hook that lets the page go closes it as before.
+    m.on_leave = [](bool) { return true; };
+    reg.define(m);
+    c.open("room");
+    c.update(key_cancel());
+    SH_CHECK(c.update(key_confirm()) == Event::Closed && !c.is_open());
+}

@@ -9,6 +9,16 @@
     "ui.menu.off": "Kapalı",
     "ui.menu.on": "Açık",
     "ui.pause.debug_options": "HATA AYIKLAMA",
-    "ui.menu.back": "Geri"
+    "ui.menu.back": "Geri",
+    "ui.keyboard.latin": "ABC",
+    "ui.keyboard.accents": "ÀÉÜ",
+    "ui.keyboard.cyrillic": "АБВ",
+    "ui.keyboard.symbols": "#+=",
+    "ui.keyboard.shift": "Büyük harf",
+    "ui.keyboard.layout": "Düzen",
+    "ui.keyboard.space": "Boşluk",
+    "ui.keyboard.erase": "Sil",
+    "ui.keyboard.done": "Tamam",
+    "ui.keyboard.hint": "X Sil   Y Boşluk   L Büyük harf   R Düzen   Start Tamam   B İptal"
   }
 }

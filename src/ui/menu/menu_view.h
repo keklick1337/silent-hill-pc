@@ -5,6 +5,8 @@
 // Everything is drawn through MenuCanvas, so the text layer underneath can be replaced without touching the view.
 #pragma once
 
+#include <cstdint>
+#include <functional>
 #include <map>
 #include <string>
 #include <vector>
@@ -16,7 +18,7 @@
 
 namespace sh::menu {
 
-enum class Tone { Normal, Dim, Info, Header, Group, Warning };
+enum class Tone { Normal, Dim, Info, Header, Group, Warning, Good };
 // Full: the glyphs' own size, whatever the screen mode does to rows (every row of the Options look, notes included:
 // a long label goes on over more lines instead). Fit: the size set_fit_scale picked. Small: a note row's
 // (RowDef::small) outside the Options look, about two thirds of a row.
@@ -113,9 +115,28 @@ public:
     // While rows scroll freely (a finger, the wheel) a line of them is drawn only where it lies wholly between y0
     // and y1 (it would run into the heading or the help); y1 <= y0: everything is drawn.
     virtual void set_row_clip(int /*y0*/, int /*y1*/) {}
+    // A character's portrait (RowDef::portrait), its top left corner at x, y and `size` units square; nothing while
+    // the picture is not ready.
+    virtual void portrait(int /*x*/, int /*y*/, int /*size*/, const std::string& /*type*/) {}
+    // The whole picture of a character, as large as fits the box and standing on its bottom edge.
+    virtual void portrait_box(int /*x*/, int /*y*/, int /*w*/, int /*h*/, const std::string& /*type*/) {}
     // Geometry for the current screen mode (row pitch and window follow the text scale).
     virtual Metrics metrics() = 0;
 };
+
+// A character's picture for RowDef::portrait: rows top first, `rgba` null while it is not ready. The pointer stays
+// valid while the same picture is returned.
+struct PortraitPicture {
+    const std::uint8_t* rgba = nullptr;
+    int width = 0, height = 0;
+};
+// The on-screen keyboard (Controller::keyboard) in a box over the screen, `span` the menu space shown: `title` (a text
+// key or a literal) names the line, typed so far, as stars when `secret`. The canvas's full scale is left at the
+// keyboard's: the caller sets its own.
+void draw_screen_keyboard(MenuCanvas& canvas, const ScreenKeyboard& kb, const std::string& title,
+                          const std::string& line, bool secret, const Span& span);
+// Where the menus find portraits (a feature that draws them sets it; without one no portrait is drawn).
+void set_portrait_source(std::function<PortraitPicture(const std::string& type)> source);
 
 // A MenuCanvas on the game's menu text layer (Nm_*), the look of the pause menu.
 MenuCanvas& nm_canvas();
@@ -192,6 +213,17 @@ private:
     void draw_options(const Controller& c, const Metrics& m);
     // Returns the height on the screen of the row's value (y, or the line under the label).
     int draw_options_row(const RowView& r, int y, bool selected, const RowPlace& place);
+    void draw_keyboard(const Controller& c);  // in place of the page, as draw_confirm
+    // The character a choice row with a portrait value (RowDef::portrait = true) holds, large, at the right of the
+    // rows next to it that leave that place free; `rows` are the rows drawn, top first.
+    struct RowExtent {
+        int top = 0, bottom = 0, end = 0;  // the row's box and the right end of what it drew
+        const std::string* portrait = nullptr;
+    };
+    void draw_large_portrait(const std::vector<RowExtent>& rows);
+    // A character's portrait (RowDef::portrait) at x on the row at y; returns the room it takes (0: no portrait).
+    int draw_portrait(const std::string& type, int x, int y);
+    int portrait_room() const;
     // A row of a table (RowDef::cells): the label, then the cells in columns from the right.
     int draw_cells_row(const RowView& r, int y, bool selected);
     // Where a table's columns lie: the label from label_x to label_end, cell i from x0[i] to x1[i] (x0 = x1 = 0: left
@@ -287,6 +319,8 @@ private:
         int x0 = 0, x1 = 0, y = 0;
     };
     std::vector<BarPlace> bars_;  // the bars of the last draw
+    int row_end_ = 0;             // the right end of what draw_options_row drew last
+    Box large_portrait_;          // where draw_large_portrait drew last (rows beside it keep their frames short)
 
     // The touch screen's list (follow_finger): which list it is, its scroll, the part of a row it shows past the
     // controller's top (menu lines), the clock of the last frame, and where the finger landed.

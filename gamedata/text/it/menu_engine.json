@@ -9,6 +9,16 @@
     "ui.menu.off": "No",
     "ui.menu.on": "Sì",
     "ui.pause.debug_options": "OPZIONI DI DEBUG",
-    "ui.menu.back": "Indietro"
+    "ui.menu.back": "Indietro",
+    "ui.keyboard.latin": "ABC",
+    "ui.keyboard.accents": "ÀÉÜ",
+    "ui.keyboard.cyrillic": "АБВ",
+    "ui.keyboard.symbols": "#+=",
+    "ui.keyboard.shift": "Maiusc",
+    "ui.keyboard.layout": "Layout",
+    "ui.keyboard.space": "Spazio",
+    "ui.keyboard.erase": "Cancella",
+    "ui.keyboard.done": "Fatto",
+    "ui.keyboard.hint": "X Cancella   Y Spazio   L Maiusc   R Layout   Start Fatto   B Annulla"
   }
 }

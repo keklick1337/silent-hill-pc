@@ -9,6 +9,16 @@
     "ui.menu.off": "No",
     "ui.menu.on": "Sí",
     "ui.pause.debug_options": "OPCIONES DE DEPURACIÓN",
-    "ui.menu.back": "Atrás"
+    "ui.menu.back": "Atrás",
+    "ui.keyboard.latin": "ABC",
+    "ui.keyboard.accents": "ÀÉÜ",
+    "ui.keyboard.cyrillic": "АБВ",
+    "ui.keyboard.symbols": "#+=",
+    "ui.keyboard.shift": "Mayús",
+    "ui.keyboard.layout": "Teclado",
+    "ui.keyboard.space": "Espacio",
+    "ui.keyboard.erase": "Borrar",
+    "ui.keyboard.done": "Aceptar",
+    "ui.keyboard.hint": "X Borrar   Y Espacio   L Mayús   R Teclado   Start Aceptar   B Cancelar"
   }
 }

@@ -9,6 +9,16 @@
     "ui.menu.off": "끔",
     "ui.menu.on": "켬",
     "ui.pause.debug_options": "디버그 옵션",
-    "ui.menu.back": "뒤로"
+    "ui.menu.back": "뒤로",
+    "ui.keyboard.latin": "ABC",
+    "ui.keyboard.accents": "ÀÉÜ",
+    "ui.keyboard.cyrillic": "АБВ",
+    "ui.keyboard.symbols": "#+=",
+    "ui.keyboard.shift": "Shift",
+    "ui.keyboard.layout": "자판",
+    "ui.keyboard.space": "스페이스",
+    "ui.keyboard.erase": "지우기",
+    "ui.keyboard.done": "완료",
+    "ui.keyboard.hint": "X 지우기   Y 스페이스   L Shift   R 자판   Start 완료   B 취소"
   }
 }

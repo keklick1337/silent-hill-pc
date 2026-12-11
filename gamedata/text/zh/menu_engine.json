@@ -9,6 +9,16 @@
     "ui.menu.off": "关",
     "ui.menu.on": "开",
     "ui.pause.debug_options": "调试选项",
-    "ui.menu.back": "返回"
+    "ui.menu.back": "返回",
+    "ui.keyboard.latin": "ABC",
+    "ui.keyboard.accents": "ÀÉÜ",
+    "ui.keyboard.cyrillic": "АБВ",
+    "ui.keyboard.symbols": "#+=",
+    "ui.keyboard.shift": "大小写",
+    "ui.keyboard.layout": "布局",
+    "ui.keyboard.space": "空格",
+    "ui.keyboard.erase": "删除",
+    "ui.keyboard.done": "完成",
+    "ui.keyboard.hint": "X 删除   Y 空格   L 大小写   R 布局   Start 完成   B 取消"
   }
 }

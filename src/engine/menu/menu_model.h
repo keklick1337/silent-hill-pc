@@ -21,6 +21,8 @@
 #include <variant>
 #include <vector>
 
+#include "engine/menu/screen_keyboard.h"
+
 namespace sh::menu {
 
 // A bound value. Toggles use bool, sliders double, numbers int64, choices and dropdowns the
@@ -124,6 +126,7 @@ struct RowDef {
     std::vector<VisibleIf> visible_if;          // hidden unless every condition holds (and `visible`)
     bool advanced = false;                      // on a phone or tablet: on the page's Advanced page (kAdvancedSuffix)
     std::function<bool()> enabled;              // drawn dimmed and refused while it returns false
+    std::function<bool()> blink;                // its text blinks green and white while it returns true (news)
     bool close_on_activate = false;             // an Action that also closes the whole menu stack
     std::string confirm;                        // Action: text key / literal of a Yes/No question asked first (default No)
     // A mod setting key (sh.config, `mymod.speed`): Registry::resolve binds get / set and the range
@@ -160,6 +163,10 @@ struct RowDef {
     std::function<void(const std::string&)> on_edit;
     // An Action that goes back one page as Back does (the page's leave_confirm is asked first): a bar's Back button.
     bool back = false;
+    // A character's portrait (a chara/ folder name) drawn before the label; `portrait_value` on a Choice or Dropdown
+    // row draws the portrait of the chosen value before the value instead (a choice of characters).
+    std::string portrait;
+    bool portrait_value = false;
 };
 
 // A tab of a page's tab bar (MenuDef::tabs): its label and the page it shows. The pages of one bar are siblings: a
@@ -227,9 +234,10 @@ struct MenuDef {
     // delivers later (a file the system's dialog picked) looks here and may define itself again.
     std::function<void()> on_update;
     // Asked when the player backs out of this menu: a non-empty text key / literal is a Yes/No question put first
-    // (default No). Yes or No calls `on_leave(yes)`, then the menu is left; cancel stays in the menu.
+    // (default No). Yes or No calls `on_leave(yes)`, then the menu is left unless it returned false (the answer
+    // changed the page instead: a lobby left for the room list); cancel stays in the menu.
     std::function<std::string()> leave_confirm;
-    std::function<void(bool yes)> on_leave;
+    std::function<bool(bool yes)> on_leave;
 };
 
 // Natives are what C++ (and mods through Lua) register by name and rows reference with
@@ -364,6 +372,11 @@ struct MenuInput {
     int hover_button = -1;
     // The column of a table's row under the pointer (RowDef::on_cell: 0 the label's, i the cell i - 1), -1 none.
     int hover_cell = -1;
+    // The player plays with a gamepad (the device he used last, not on a phone): a Text row he opens is typed on the
+    // on-screen keyboard. While it is up, the pad's buttons for it: Backspace (X), Space (Y), Shift (the left
+    // shoulder), the next layout (the right shoulder) and Done (Start); confirm types the key under the cursor.
+    bool pad = false;
+    bool key_erase = false, key_space = false, key_shift = false, key_layout = false, key_accept = false;
 };
 
 enum class Event {
@@ -382,6 +395,7 @@ struct RowView {
     std::string value;          // text to draw in the value column, empty for none
     bool value_is_key = false;  // the value is a text key to localize (On/Off, choice labels)
     bool enabled = true;
+    bool blink = false;         // RowDef::blink said so
     bool selected = false;
     bool has_arrows = false;    // left/right change the value
     double fraction = -1.0;     // 0..1: draw the value as a bar (sliders, volume settings); < 0 = no bar
@@ -389,6 +403,7 @@ struct RowView {
     std::vector<std::string> texts;  // every value the row can show (as `value`, keys or literals); may be empty
     ValueTone value_tone = ValueTone::Normal;
     bool editing = false;  // a Text row being typed into: `value` is the line so far
+    std::string value_portrait;  // RowDef::portrait_value: the character the row has chosen
 };
 
 struct TabView {
@@ -464,6 +479,12 @@ public:
     bool confirm_yes() const { return confirm_ && confirm_->yes; }
     // A Text row is being typed into: the host takes the keyboard (and shows a phone's) and fills MenuInput::typed.
     bool editing() const { return edit_.has_value(); }
+    // The on-screen keyboard's layouts (parse_keyboards); without any a pad types nothing.
+    void set_keyboard_layouts(std::vector<KeyboardLayout> layouts) { keyboard_layouts_ = std::move(layouts); }
+    // While a Text row is typed on the on-screen keyboard: the keyboard, the line so far and whether it is a secret.
+    const ScreenKeyboard* keyboard() const { return keyboard_ ? &*keyboard_ : nullptr; }
+    const std::string& editing_line() const;
+    bool editing_secret() const;
     // Keeps (true) or drops the line being typed (the host's keyboard went away).
     void stop_editing(bool keep);
     // Id of the last row that ran (for tests and the host's sounds).
@@ -546,6 +567,13 @@ private:
         std::string line;
     };
     std::optional<Edit> edit_;
+    std::vector<KeyboardLayout> keyboard_layouts_;
+    std::optional<ScreenKeyboard> keyboard_;  // a Text row typed with the pad
+    bool pad_ = false;                        // MenuInput::pad of the update running
+    void end_edit() {
+        edit_.reset();
+        keyboard_.reset();
+    }
     int visible_rows_ = 8;
     bool tab_focus_ = false;
     std::uint64_t opened_ = 0;

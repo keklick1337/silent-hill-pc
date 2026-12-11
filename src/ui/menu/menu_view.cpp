@@ -78,6 +78,7 @@ int color_of(Tone t) {
     case Tone::Info: return gs::text_color::kLightGrey;
     case Tone::Group: return gs::text_color::kGold;
     case Tone::Warning: return gs::text_color::kRed;
+    case Tone::Good: return gs::text_color::kGreen;
     case Tone::Header:
     case Tone::Normal: break;
     }
@@ -186,6 +187,88 @@ void draw_screen_bars() {
             o.rect(sh::overlay::Space::Picture, {mx, top - out, unit, bottom - top + 2.0f * out},
                    rgb(sh::ui::nm::meter_mark_color(), 1.0f));
         }
+        if (clip) o.list().clear_scissor();
+    }
+}
+
+std::function<PortraitPicture(const std::string&)>& portrait_source() {
+    static std::function<PortraitPicture(const std::string&)> source;
+    return source;
+}
+
+struct ScreenPortrait {
+    int x, y, size;
+    std::string type;
+    int clip_y0 = 0, clip_y1 = 0;
+    int h = 0;  // a whole picture in a box `size` wide and `h` tall (MenuCanvas::portrait_box); 0: a face, square
+};
+struct ScreenPortraits {
+    std::int32_t tick = -1;  // as ScreenBars::tick
+    std::vector<ScreenPortrait> queued;
+    struct Texture {
+        sh::overlay::TextureId id = 0;
+        const std::uint8_t* rgba = nullptr;
+    };
+    std::map<std::string, Texture, std::less<>> textures;  // by character, kept while the program runs
+};
+ScreenPortraits& screen_portraits() {
+    static ScreenPortraits q;
+    return q;
+}
+
+// The portraits on the overlay, over the menu (its own layer draws no pictures in its rows), each in a square.
+void draw_screen_portraits() {
+    ScreenPortraits& q = screen_portraits();
+    const std::int32_t tick = sh::ui::nm_draw_host().frame_counter();
+    if ((q.tick != tick && q.tick + 1 != tick) || !portrait_source()) return;
+    sh::overlay::Overlay& o = sh::overlay::overlay();
+    for (const ScreenPortrait& p : q.queued) {
+        const PortraitPicture pic = portrait_source()(p.type);
+        if (pic.rgba == nullptr || pic.width <= 0 || pic.height <= 0) continue;
+        ScreenPortraits::Texture& t = q.textures[p.type];
+        if (t.id == 0) {
+            t.id = o.textures().create(pic.width, pic.height, sh::overlay::Format::Rgba8, sh::overlay::Filter::Linear,
+                                       pic.rgba);
+            t.rgba = pic.rgba;
+        } else if (t.rgba != pic.rgba) {
+            o.textures().update(t.id, pic.width, pic.height, pic.rgba);
+            t.rgba = pic.rgba;
+        }
+        if (t.id == 0) continue;
+        float l = 0, t0 = 0, r = 0, b = 0;
+        if (!to_picture(static_cast<float>(p.x), static_cast<float>(p.y), &l, &t0) ||
+            !to_picture(static_cast<float>(p.x + p.size), static_cast<float>(p.y + (p.h > 0 ? p.h : p.size)), &r, &b))
+            continue;
+        if (r < l) std::swap(l, r);
+        // A portrait is stored as Harry's inventory picture is: half as wide as it is seen (a texel two units wide
+        // on the inventory's 480-line screen). The menus show what the inventory shows of it, as wide as it shows it.
+        constexpr float kSeenWide = 2.0f;
+        constexpr sh::overlay::Rect kShown{16.0f / 104.0f, 0.0f, 84.0f / 104.0f, 134.0f / 152.0f};
+        const float w = static_cast<float>(pic.width) * kShown.w * kSeenWide;
+        const float h = static_cast<float>(pic.height) * kShown.h;
+        if (p.h > 0) {
+            const float scale = std::min((r - l) / w, (b - t0) / h);
+            const float dw = std::round(w * scale), dh = std::round(h * scale);
+            o.quad(sh::overlay::Space::Picture, {std::round((l + r - dw) * 0.5f), std::round(b - dh), dw, dh},
+                   {1.0f, 1.0f, 1.0f, 1.0f}, t.id, kShown);
+            continue;
+        }
+        float clip_top = 0, clip_bottom = 0, ignored = 0;
+        const bool clip = p.clip_y1 > p.clip_y0 &&
+                          to_picture(0.0f, static_cast<float>(p.clip_y0), &ignored, &clip_top) &&
+                          to_picture(0.0f, static_cast<float>(p.clip_y1), &ignored, &clip_bottom);
+        if (clip) {
+            o.list().set_scissor(sh::overlay::Space::Picture, {0.0f, std::round(clip_top), o.width(),
+                                                               std::round(clip_bottom) - std::round(clip_top)});
+        }
+        // A square as wide as it is tall on the screen: the face, the upper part of what is shown, from its middle.
+        const float side = std::round(b - t0);
+        const float x0 = std::round(l + (r - l - side) * 0.5f);
+        constexpr float kFaceShare = 0.7f, kFaceTop = 0.04f;
+        const float face_v = kShown.h * kFaceShare;
+        const float face_u = face_v * static_cast<float>(pic.height) / static_cast<float>(pic.width) / kSeenWide;
+        const sh::overlay::Rect uv{0.5f - face_u * 0.5f, kFaceTop, face_u, face_v};
+        o.quad(sh::overlay::Space::Picture, {x0, std::round(t0), side, side}, {1.0f, 1.0f, 1.0f, 1.0f}, t.id, uv);
         if (clip) o.list().clear_scissor();
     }
 }
@@ -411,6 +494,27 @@ private:
         return true;
     }
     bool clipped(int y, int h) const { return clip_y1_ > clip_y0_ && (y + h <= clip_y0_ || y >= clip_y1_); }
+    void portrait(int x, int y, int size, const std::string& type) override {
+        // Drawn on the overlay, so only while nothing (a list, a question) lies over the rows.
+        if (!bars_on_top_ || type.empty() || clipped(y, size)) return;
+        ScreenPortraits& q = screen_portraits();
+        const std::int32_t tick = sh::ui::nm_draw_host().frame_counter();
+        if (q.tick != tick) {
+            q.tick = tick;
+            q.queued.clear();
+        }
+        q.queued.push_back({x, y, size, type, clip_y0_, clip_y1_});
+    }
+    void portrait_box(int x, int y, int w, int h, const std::string& type) override {
+        if (!bars_on_top_ || type.empty() || w <= 0 || h <= 0) return;
+        ScreenPortraits& q = screen_portraits();
+        const std::int32_t tick = sh::ui::nm_draw_host().frame_counter();
+        if (q.tick != tick) {
+            q.tick = tick;
+            q.queued.clear();
+        }
+        q.queued.push_back({x, y, w, type, 0, 0, h});
+    }
 
     static void draw(int x, int y, int color, const char* s, bool verbatim) {
         if (verbatim) {
@@ -462,9 +566,129 @@ Tone value_tone_of(const RowView& r, Tone label) {
 
 }  // namespace
 
+void draw_screen_keyboard(MenuCanvas& canvas, const ScreenKeyboard& kb, const std::string& title,
+                          const std::string& line, bool secret, const Span& span) {
+    // In place of the page, as its question is: the line's name, the line, the keys, the row of actions and a line
+    // naming the pad's buttons, in a box in the dialog's look centred on the screen, the text at the rows' size.
+    const int scale = row_scale();
+    const int glyph = 14 * scale / 4096;
+    const int pitch = glyph + glyph * 3 / 4;
+    const std::vector<std::vector<std::string>> keys = kb.keys();
+    const int cx = (span.left + span.right) / 2;
+    const int half = std::min(150, (span.right - span.left) / 2 - 4);
+    const int x0 = cx - half, x1 = cx + half;
+    // The hint wraps between its parts (three spaces apart) into as many lines as the box needs. A text of the game's
+    // writes its spaces as '_'.
+    const int hint_room = x1 - x0 - 16;
+    const Label hint = canvas.localize("ui.keyboard.hint");
+    std::vector<std::string> hint_lines;
+    const std::string gap = hint.text.find("   ") != std::string::npos ? "   " : "___";
+    for (std::size_t at = 0; at <= hint.text.size();) {
+        std::size_t cut = hint.text.find(gap, at);
+        if (cut == std::string::npos) cut = hint.text.size();
+        const std::string part = hint.text.substr(at, cut - at);
+        if (!part.empty()) {
+            const std::string joined = hint_lines.empty() ? part : hint_lines.back() + gap + part;
+            // A little to spare: a line measured to the unit is still cut when drawn.
+            if (!hint_lines.empty() && canvas.text_width(Label{joined, hint.verbatim}, TextSize::Help) <= hint_room - 12) {
+                hint_lines.back() = joined;
+            } else {
+                hint_lines.push_back(part);
+            }
+        }
+        at = cut + 3;
+    }
+    const int hint_pitch = glyph * 3 / 4 + 3;
+    const int height = glyph + pitch + glyph + 8 + pitch * static_cast<int>(keys.size()) +
+                       hint_pitch * static_cast<int>(std::max<std::size_t>(1, hint_lines.size()));
+    const int y0 = std::max(8, 118 - height / 2 - 10), y1 = y0 + height + 20;
+    canvas.set_full_scale(scale);
+    canvas.dialog_box(x0, y0, x1, y1);
+    int y = y0 + 8;
+    // The name of the line and the layout's, then the line in a field; a secret shows a star a character.
+    canvas.text(x0 + 10, y, TextSize::Full, Tone::Group, canvas.localize(title));
+    const Label layout = canvas.localize(kb.layout().label);
+    const int layout_w = canvas.text_width(layout, TextSize::Full);
+    canvas.text(x1 - 10 - layout_w, y, TextSize::Full, Tone::Info, layout);
+    y += pitch;
+    std::string shown = line;
+    if (secret) {
+        std::size_t chars = 0;
+        for (const char b : line) chars += (static_cast<unsigned char>(b) & 0xC0) != 0x80 ? 1 : 0;
+        shown.assign(chars, '*');
+    }
+    canvas.field_box(x0 + 8, y - 3, x1 - 8, y + glyph + 2, true);
+    // A line longer than the field shows its end, where the caret is.
+    const int room = std::max(0, x1 - x0 - 34);
+    Label text = canvas.as_drawn(canvas.literal(shown));
+    std::size_t from = 0;
+    while (from < text.text.size() && canvas.text_width(Label{text.text.substr(from), true}, TextSize::Full) > room) {
+        ++from;
+        while (from < text.text.size() && (static_cast<unsigned char>(text.text[from]) & 0xC0) == 0x80) ++from;
+    }
+    text = Label{text.text.substr(from), true};
+    canvas.text(x0 + 12, y, TextSize::Full, Tone::Normal, text);
+    const int end = x0 + 12 + canvas.text_width(text, TextSize::Full);
+    canvas.highlight(end + 1, end + 7, y + glyph);
+    y += glyph + 8 + pitch / 2;
+    const int inner = x1 - x0 - 20;
+    for (std::size_t r = 0; r < keys.size(); ++r, y += pitch) {
+        const bool actions = r + 1 == keys.size();
+        const int n = static_cast<int>(keys[r].size());
+        // Letters keep one width (twelve to a row at most) and centre their row; the actions share the whole width.
+        const int cell = actions ? inner / std::max(1, n) : inner / std::max(12, n);
+        const int left = cx - cell * n / 2;
+        for (int k = 0; k < n; ++k) {
+            const std::string& key = keys[r][static_cast<std::size_t>(k)];
+            const int kx0 = left + k * cell, kx1 = kx0 + cell;
+            const bool on = static_cast<int>(r) == kb.row() && k == kb.column();
+            if (on) canvas.row_frame(kx0 + 1, y - 3, kx1 - 1, y + glyph + 2);
+            Label label;
+            Tone tone = Tone::Normal;
+            switch (ScreenKeyboard::action_of(key)) {
+                case KeyAction::Type:
+                    label = canvas.literal(key);
+                    break;
+                case KeyAction::Shift:
+                    label = canvas.localize("ui.keyboard.shift");
+                    if (kb.shifted()) tone = Tone::Group;
+                    break;
+                case KeyAction::Layout:
+                    label = canvas.localize("ui.keyboard.layout");
+                    break;
+                case KeyAction::Space:
+                    label = canvas.localize("ui.keyboard.space");
+                    break;
+                case KeyAction::Erase:
+                    label = canvas.localize("ui.keyboard.erase");
+                    break;
+                case KeyAction::Done:
+                    label = canvas.localize("ui.keyboard.done");
+                    break;
+                case KeyAction::None:
+                    break;
+            }
+            const int w = std::min(canvas.text_width(label, TextSize::Full), cell - 4);
+            canvas.fitted((kx0 + kx1 - w) / 2, y, TextSize::Full, tone, label, cell - 4, false);
+        }
+    }
+    int hint_y = y1 - 6 - hint_pitch * static_cast<int>(hint_lines.size());
+    for (const std::string& l : hint_lines) {
+        const Label shown{l, hint.verbatim};
+        const int w = std::min(canvas.text_width(shown, TextSize::Help), hint_room);
+        canvas.fitted(cx - w / 2, hint_y, TextSize::Help, Tone::Info, shown, hint_room, false);
+        hint_y += hint_pitch;
+    }
+}
+
+void set_portrait_source(std::function<PortraitPicture(const std::string& type)> source) {
+    portrait_source() = std::move(source);
+}
+
 MenuCanvas& nm_canvas() {
     static NmCanvas canvas = [] {
         sh::debug::add_overlay_drawer(draw_screen_bars);
+        sh::debug::add_overlay_drawer(draw_screen_portraits);
         return NmCanvas{};
     }();
     return canvas;
@@ -571,8 +795,10 @@ int MenuView::line_pitch() const { return zoomed(kLinePitch); }
 
 void MenuView::mark_row(int y, int label_end, bool selected) {
     if (chrome()) {
-        if (selected)
-            canvas_->row_frame(options_bullet_x() - 6, y - 3, options_right() + 4, y + zoomed(kGlyphHeight) + 2);
+        int right = options_right() + 4;
+        const Box& p = large_portrait_;
+        if (p.x1 > p.x0 && y + zoomed(kGlyphHeight) + 2 > p.y0 && y - 3 < p.y1) right = std::min(right, p.x0 - 4);
+        if (selected) canvas_->row_frame(options_bullet_x() - 6, y - 3, right, y + zoomed(kGlyphHeight) + 2);
         return;
     }
     canvas_->bullet(options_bullet_x(), y, selected);
@@ -790,6 +1016,14 @@ void MenuView::draw_marked(int cx, int y, Tone tone, const Label& label, bool se
     x += open_w;
     canvas_->text(x, y, size, tone, label);
     if (selected) canvas_->text(x + canvas_->text_width(label, size), y, size, tone, close);
+}
+
+void MenuView::draw_keyboard(const Controller& c) {
+    const std::vector<RowView> rows = c.rows();
+    const auto at = static_cast<std::size_t>(std::max(0, c.selection()));
+    const std::string title = at < rows.size() && rows[at].def != nullptr ? rows[at].def->label : c.title();
+    draw_screen_keyboard(*canvas_, *c.keyboard(), title, c.editing_line(), c.editing_secret(), span_);
+    canvas_->set_full_scale(style_ == Style::Options ? zoom_ : kScaleFull);
 }
 
 void MenuView::draw_confirm(const Controller& c) {
@@ -1204,7 +1438,7 @@ void MenuView::keep_toasts_off(const Metrics& m) const {
 
 void MenuView::clip_rows(const Metrics& m) {
     // The viewport, with room for the selected row's frame around the first and the last row.
-    constexpr int kFrameRoom = 2;
+    constexpr int kFrameRoom = 4;  // the frame is drawn from 3 units over the text, and its line is one more
     canvas_->set_row_clip(m.rows_y - kFrameRoom, m.rows_y + std::max(1, m.visible) * m.pitch + kFrameRoom);
 }
 
@@ -1487,7 +1721,15 @@ void MenuView::draw_buttons(const Controller& c) {
         const bool selected = i == c.button_selection();
         if (b.def->back && b.enabled) sh::input::touch::claim_own_back();
         canvas_->bar_button(x, x + w, y, !b.enabled ? 3 : selected ? 2 : 0, bar_zoom_);
-        bar_label(x, x + w, y, row_label(*b.def), b.enabled ? Tone::Normal : Tone::Dim);
+        // A button with news (the lobby's Chat) switches sharply between green and white every 600 ms.
+        Tone tone = b.enabled ? Tone::Normal : Tone::Dim;
+        if (b.enabled && b.blink) {
+            const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                std::chrono::steady_clock::now().time_since_epoch())
+                                .count();
+            if ((ms / 600) % 2 == 0) tone = Tone::Good;
+        }
+        bar_label(x, x + w, y, row_label(*b.def), tone);
         button_boxes_.push_back({x - 2, y - 4, x + w + 2, y + ((20 * bar_zoom_) >> 12)});
         x += w + spare;
     }
@@ -1527,6 +1769,10 @@ void MenuView::draw(const Controller& c) {
             draw_confirm(c);
             return;
         }
+        if (c.keyboard() != nullptr) {
+            draw_keyboard(c);
+            return;
+        }
         if (dialog_) {
             canvas_->dialog_box(dialog_box_.x0, dialog_box_.y0, dialog_box_.x1, dialog_box_.y1);
         } else if (!c.dropdown_open()) {
@@ -1538,6 +1784,10 @@ void MenuView::draw(const Controller& c) {
     }
     if (c.confirm_open()) {
         draw_confirm(c);
+        return;
+    }
+    if (c.keyboard() != nullptr) {
+        draw_keyboard(c);
         return;
     }
     if (style_ == Style::Pause) {
@@ -1663,6 +1913,8 @@ std::string engine_form(std::string_view s) {
 Label MenuView::value_label(const RowView& r) const {
     if (r.value.empty()) return {};
     if (r.value_is_key || (r.value.starts_with("ui.") && looks_like_key(r.value))) return canvas_->localize(r.value);
+    // A secret's stars are no game text: the game's encoding has no '*' (it draws another sign).
+    if (r.def != nullptr && r.def->secret) return canvas_->literal(r.value);
     return Label{engine_form(r.value), false};
 }
 
@@ -1716,11 +1968,13 @@ void MenuView::draw_options(const Controller& c, const Metrics& m) {
     bars_.clear();
     value_left_ = value_right_ = Box{};
     clip_rows(m);
-    canvas_->set_bars_on_top(!c.dropdown_open() && !c.confirm_open());
+    canvas_->set_bars_on_top(!c.dropdown_open() && !c.confirm_open() && c.keyboard() == nullptr);
+    std::vector<RowExtent> extents;
     for (const Slot& s : w.slots) {
         const auto i = static_cast<std::size_t>(s.row);
         if (is_note(rows[i])) {
             draw_note(rows[i], s, m);
+            extents.push_back({s.y - 3, s.y - 3 + s.h, options_right(), nullptr});
             continue;
         }
         const RowPlace place = place_row(layout_in_, layout_, layout_in_.rows[i]);
@@ -1733,8 +1987,11 @@ void MenuView::draw_options(const Controller& c, const Metrics& m) {
             {options_bullet_x() - 6, s.y - 3, std::max(options_right(), options_arrow_x()) + 8, s.y - 3 + s.h});
         if (rows[i].fraction >= 0.0)
             bars_.push_back({s.row - c.scroll_top(), place.value_x, place.value_x + zoomed(kOptBarWidth), value_y});
+        const bool large = rows[i].def != nullptr && rows[i].def->portrait_value && !rows[i].value_portrait.empty();
+        extents.push_back({s.y - 3, s.y - 3 + s.h, row_end_, large ? &rows[i].value_portrait : nullptr});
     }
     canvas_->set_row_clip(0, 0);
+    draw_large_portrait(extents);
     canvas_->set_bars_on_top(false);
     if (w.arrow_up) canvas_->scroll_arrow(options_arrow_x(), w.up_y, true, true);
     if (w.arrow_down) canvas_->scroll_arrow(options_arrow_x(), w.down_y, false, true);
@@ -1798,10 +2055,11 @@ void MenuView::options_layout(const std::vector<RowView>& rows, const std::strin
 
 int MenuView::label_room(const RowView& r) const {
     if (r.def != nullptr && r.def->kind == RowKind::Header) return options_right() - options_bullet_x();
+    const int portrait = r.def != nullptr && !r.def->portrait.empty() ? portrait_room() : 0;
     if (r.def != nullptr && r.def->kind != RowKind::Info && (r.fraction >= 0.0 || !value_label(r).text.empty())) {
-        return std::max(0, layout_.value_x - kOptValueGap - options_label_x());
+        return std::max(0, layout_.value_x - kOptValueGap - options_label_x() - portrait);
     }
-    return options_right() - options_label_x();
+    return options_right() - options_label_x() - portrait;
 }
 
 std::vector<std::string> MenuView::wrap_label(const std::string& text, int room) const {
@@ -2006,7 +2264,7 @@ int MenuView::draw_cells_row(const RowView& r, int y, bool selected) {
     const bool caption = d.kind == RowKind::Info || d.kind == RowKind::Header || static_cast<bool>(d.on_cell);
     const bool info = d.kind == RowKind::Info || d.kind == RowKind::Header;
     const CellPlaces p = cell_places(d);
-    const int label_x = p.label_x;
+    const int label_x = p.label_x + draw_portrait(d.portrait, p.label_x, y);
     const int glyph = zoomed(kGlyphHeight);
     for (std::size_t i = d.cells.size(); i-- > 0;) {
         if (p.x1[i] <= p.x0[i]) continue;
@@ -2059,7 +2317,43 @@ int MenuView::draw_cells_row(const RowView& r, int y, bool selected) {
     return y;
 }
 
+void MenuView::draw_large_portrait(const std::vector<RowExtent>& rows) {
+    // A third of the screen tall, as wide as the inventory shows a portrait (84 texels two units wide by 134 lines),
+    // at the right edge beside the rows that leave its place free around the choice; smaller where they leave less,
+    // and left out under two rows of room. The frame of a row beside it ends before it (mark_row).
+    constexpr int kTall = 80, kGap = 8;
+    large_portrait_ = Box{};
+    const auto at = std::find_if(rows.begin(), rows.end(), [](const RowExtent& e) { return e.portrait != nullptr; });
+    if (at == rows.end()) return;
+    const int right = options_right();
+    const int least = 2 * zoomed(kGlyphHeight + 4);
+    for (int tall = kTall; tall >= least; tall -= 4) {
+        const int width = tall * 168 / 134;
+        const auto clear = [&](const RowExtent& e) { return e.end + kGap <= right - width; };
+        if (!clear(*at)) continue;
+        auto first = at, last = at;
+        while (first != rows.begin() && clear(*(first - 1))) --first;
+        while (last + 1 != rows.end() && clear(*(last + 1))) ++last;
+        const int top = first->top, bottom = last->bottom;
+        if (bottom - top < tall) continue;
+        const int y = std::clamp((at->top + at->bottom - tall) / 2, top, bottom - tall);
+        large_portrait_ = Box{right - width, y, right, y + tall};
+        canvas_->portrait_box(right - width, y, width, tall, *at->portrait);
+        return;
+    }
+}
+
+int MenuView::draw_portrait(const std::string& type, int x, int y) {
+    if (type.empty()) return 0;
+    // A little taller than the text, centred on it, and a gap after it.
+    canvas_->portrait(x, y - zoomed(2), zoomed(kGlyphHeight + 4), type);
+    return portrait_room();
+}
+
+int MenuView::portrait_room() const { return zoomed(kGlyphHeight + 4) + zoomed(4); }
+
 int MenuView::draw_options_row(const RowView& r, int y, bool selected, const RowPlace& place) {
+    row_end_ = options_right();
     if (r.def != nullptr && !r.def->cells.empty()) return draw_cells_row(r, y, selected);
     // A note is all value: its value_tone (a warning in red) colours the whole text.
     const Tone tone = is_note(r) ? value_tone_of(r, tone_of(r)) : tone_of(r);
@@ -2068,9 +2362,12 @@ int MenuView::draw_options_row(const RowView& r, int y, bool selected, const Row
     const std::vector<std::string> lines = label_lines(r);
     if (r.def != nullptr && r.def->kind == RowKind::Header) {
         // A group caption starts where the bullets do, so it reads as the title of the rows under it.
+        const int x = options_bullet_x();
+        row_end_ = x;
         for (std::size_t i = 0; i < lines.size(); ++i) {
-            canvas_->fitted(options_bullet_x(), y + static_cast<int>(i) * line_pitch(), TextSize::Full, tone,
-                            Label{lines[i], true}, std::max(0, options_right() - options_bullet_x()), true);
+            const int drawn = canvas_->fitted(x, y + static_cast<int>(i) * line_pitch(), TextSize::Full, tone,
+                                              Label{lines[i], true}, std::max(0, options_right() - x), true);
+            row_end_ = std::max(row_end_, x + drawn);
         }
         return y;
     }
@@ -2079,7 +2376,8 @@ int MenuView::draw_options_row(const RowView& r, int y, bool selected, const Row
     const bool has_value = bar || !value.text.empty();
 
     const int bullet_x = options_bullet_x();
-    const int label_x = options_label_x();
+    const int portrait_w = r.def != nullptr ? draw_portrait(r.def->portrait, options_label_x(), y) : 0;
+    const int label_x = options_label_x() + portrait_w;
     if (!info && !chrome()) canvas_->bullet(bullet_x, y, selected && r.enabled);
     if (!info && chrome() && selected) mark_row(y, 0, true);
     // A row that opens a page ends in an arrow at the right, as on the group rows of the Graphics tab.
@@ -2088,9 +2386,8 @@ int MenuView::draw_options_row(const RowView& r, int y, bool selected, const Row
     // Text that still does not fit pans on every row, selected or not, so nothing is ever cut (unless the row says
     // how to cut it: RowDef::cut).
     const int right = options_right() - (opens ? kPageArrowRoom : 0);
-    const int value_x = place.value_x;
     const bool below = value_below(r);
-    const int label_max = has_value && !below ? place.label_max : right - label_x;
+    const int label_max = has_value && !below ? place.label_max - portrait_w : right - label_x;
     const Cut cut = r.def != nullptr ? cut_of(*r.def) : Cut::Pan;
     int drawn = 0;
     if (lines.size() <= 1) {
@@ -2103,6 +2400,7 @@ int MenuView::draw_options_row(const RowView& r, int y, bool selected, const Row
     }
     const int last_y = y + static_cast<int>(std::max<std::size_t>(1, lines.size()) - 1) * line_pitch();
     const int vy = below ? last_y + line_pitch() : y;
+    const int value_x = place.value_x + draw_portrait(r.value_portrait, place.value_x, vy);
 
     int value_end = value_x;
     Tone vtone = value_tone_of(r, tone);
@@ -2142,6 +2440,8 @@ int MenuView::draw_options_row(const RowView& r, int y, bool selected, const Row
             value_x + canvas_->fitted(value_x, vy, TextSize::Full, vtone, value, std::max(0, right - value_x), !field);
     }
 
+    // A box to type into reaches the right edge; a value with arrows ends after its right arrow.
+    row_end_ = field || opens ? options_right() : std::max(label_x + drawn, value_end + zoomed(kValueArrowGap) + 4);
     if (r.editing) {
         // The caret blinks after the line being typed.
         const auto ms =
@@ -2155,13 +2455,13 @@ int MenuView::draw_options_row(const RowView& r, int y, bool selected, const Row
     const int glyph = zoomed(kGlyphHeight);
     if (chrome()) {
         const int gap = zoomed(kValueArrowGap);
-        canvas_->value_triangle(value_x - gap, vy, true, zoom_);
+        canvas_->value_triangle(place.value_x - gap, vy, true, zoom_);
         canvas_->value_triangle(value_end + gap, vy, false, zoom_);
-        value_left_ = {value_x - gap - 4, vy - 3, value_x - 1, vy + glyph + 3};
+        value_left_ = {place.value_x - gap - 4, vy - 3, place.value_x - 1, vy + glyph + 3};
         value_right_ = {value_end + 1, vy - 3, value_end + gap + 4, vy + glyph + 3};
     } else {
-        canvas_->value_arrows(value_x, value_end, vy);
-        value_left_ = {value_x - 16, vy - 3, value_x - 4, vy + 17};
+        canvas_->value_arrows(place.value_x, value_end, vy);
+        value_left_ = {place.value_x - 16, vy - 3, place.value_x - 4, vy + 17};
         value_right_ = {value_end + 4, vy - 3, value_end + 16, vy + 17};
     }
     return vy;

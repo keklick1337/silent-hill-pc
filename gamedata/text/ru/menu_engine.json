@@ -9,6 +9,16 @@
     "ui.menu.off": "Выкл",
     "ui.menu.on": "Вкл",
     "ui.pause.debug_options": "ОТЛАДКА",
-    "ui.menu.back": "Назад"
+    "ui.menu.back": "Назад",
+    "ui.keyboard.latin": "ABC",
+    "ui.keyboard.accents": "ÀÉÜ",
+    "ui.keyboard.cyrillic": "АБВ",
+    "ui.keyboard.symbols": "#+=",
+    "ui.keyboard.shift": "Регистр",
+    "ui.keyboard.layout": "Раскладка",
+    "ui.keyboard.space": "Пробел",
+    "ui.keyboard.erase": "Стереть",
+    "ui.keyboard.done": "Готово",
+    "ui.keyboard.hint": "X стереть   Y пробел   L регистр   R раскладка   Start готово   B отмена"
   }
 }

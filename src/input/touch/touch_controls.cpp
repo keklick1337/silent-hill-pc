@@ -197,6 +197,13 @@ State& st() {
 bool device_active() { return Sh_IsMobile() != 0 || sh::config::settings().touchControls == 1; }
 
 bool dpad_mode() { return sh::config::settings().touchMovement == 1; }
+// The d-pad's diagonals (touch_dpad_directions 8) or its four arrows alone.
+bool dpad_diagonals() { return sh::config::settings().touchDpadDirections == 8; }
+DpadTuning dpad_tuning() {
+    DpadTuning t;
+    t.diagonals = dpad_diagonals();
+    return t;
+}
 
 // The controls of the chosen movement: the stick, or the d-pad with its run toggle (also in the layout editor).
 bool in_use(Control c) {
@@ -488,7 +495,7 @@ void down_dpad(Finger& f, const Screen& scr) {
     f.owner = Owner::Dpad;
     s.dpad_finger = index_of(f);
     const Circle k = circle(s.layout[Control::Dpad], scr);
-    s.dpad_bits = dpad_bits(f.pos.x - k.x, f.pos.y - k.y, k.r, 0);
+    s.dpad_bits = dpad_bits(f.pos.x - k.x, f.pos.y - k.y, k.r, 0, dpad_tuning());
     // A tap shorter than a frame still steps or turns, as a button's tap still presses. Held, Harry does not walk.
     if ((s.prompted & bit(Control::Struggle)) != 0) return;
     if (s.dpad_bits & kDpadUp) pulse(Action::MoveForward);
@@ -1064,7 +1071,7 @@ TouchStick frame() {
         if (s.dpad_finger >= 0) {
             const Finger& f = s.fingers[static_cast<std::size_t>(s.dpad_finger)];
             const Circle k = circle(s.layout[Control::Dpad], scr);
-            s.dpad_bits = dpad_bits(f.pos.x - k.x, f.pos.y - k.y, k.r, s.dpad_bits);
+            s.dpad_bits = dpad_bits(f.pos.x - k.x, f.pos.y - k.y, k.r, s.dpad_bits, dpad_tuning());
         }
     }
     const bool struggling = s.mode == Mode::Controls && (s.prompted & bit(Control::Struggle)) != 0;
@@ -1355,7 +1362,7 @@ void draw_button(Painter& p, const Screen& scr, const Place& place, const std::s
 }
 
 // The d-pad: the stick's dark base and on it a cross of four round arrow pads and, between them, four smaller
-// diagonal ones (two arrows at once), each lit while it is pressed.
+// diagonal ones (two arrows at once), each lit while it is pressed; with four directions the arrows alone, larger.
 void draw_dpad(Painter& p, const Screen& scr, float alpha, std::uint8_t pressed) {
     if (alpha <= 0.01f) return;
     const Circle k = circle(st().layout[Control::Dpad], scr);
@@ -1389,11 +1396,14 @@ void draw_dpad(Painter& p, const Screen& scr, float alpha, std::uint8_t pressed)
     for (const Arm& d : kDiagonals) diagonal = diagonal || pressed == d.bit;
     // Arrows of 0.29 radii 0.60 out, diagonals of 0.21 radii 0.71 out: a gap between neighbours, all inside the
     // base's rim.
+    const bool diagonals = dpad_diagonals();
+    const float arm_r = diagonals ? 0.29f : 0.34f;
     for (const Arm& arm : kArms) {
         const Point at{c.x + arm.dx * 0.60f * r, c.y + arm.dy * 0.60f * r};
-        draw_disc_button(p, at, 0.29f * r, arm.icon, alpha, !diagonal && (pressed & arm.bit) != 0);
+        draw_disc_button(p, at, arm_r * r, arm.icon, alpha, !diagonal && (pressed & arm.bit) != 0);
     }
     for (const Arm& d : kDiagonals) {
+        if (!diagonals) break;
         const Point at{c.x + d.dx * 0.71f * r, c.y + d.dy * 0.71f * r};
         draw_disc_button(p, at, 0.21f * r, d.icon, 0.9f * alpha, (pressed & d.bit) == d.bit);
     }

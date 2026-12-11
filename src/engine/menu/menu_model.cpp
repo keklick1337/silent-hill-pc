@@ -473,7 +473,7 @@ void Controller::end_dropdown() {
 
 bool Controller::open(std::string_view id) {
     ++opened_;
-    edit_.reset();
+    end_edit();
     end_dropdown();
     stack_.clear();
     dropdown_.reset();
@@ -516,7 +516,7 @@ bool Controller::enter(std::string_view id) {
 }
 
 void Controller::close() {
-    edit_.reset();
+    end_edit();
     end_dropdown();
     stack_.clear();
     dropdown_.reset();
@@ -622,7 +622,7 @@ Event Controller::pick_tab(int index) {
     if (target == stack_[static_cast<std::size_t>(k)].id && stack_.size() == static_cast<std::size_t>(k) + 1) {
         return Event::None;
     }
-    edit_.reset();
+    end_edit();
     end_dropdown();
     confirm_.reset();
     // The pages opened from the tab go with it; the new tab takes the old one's place, so Back leaves the bar.
@@ -860,6 +860,7 @@ RowView Controller::view_of(const RowDef& r) const {
     v.def = &r;
     v.value = value_text(r, v.value_is_key);
     v.enabled = row_enabled(r);
+    v.blink = r.blink && r.blink();
     if (r.value_tone) v.value_tone = r.value_tone();
     if (r.kind == RowKind::Text && v.value_is_key) v.value_tone = ValueTone::Dim;
     if (r.kind == RowKind::Slider && r.percent && r.get && r.max > r.min) {
@@ -876,6 +877,7 @@ RowView Controller::view_of(const RowDef& r) const {
     } else if (r.kind == RowKind::Setting && r.texts) {
         v.texts = r.texts();
     }
+    if (r.portrait_value && r.get) v.value_portrait = as_string(r.get());
     v.has_arrows = v.enabled && (r.kind == RowKind::Toggle || r.kind == RowKind::Slider ||
                                  r.kind == RowKind::Number || r.kind == RowKind::Choice ||
                                  r.kind == RowKind::Setting);
@@ -1022,7 +1024,7 @@ Event Controller::press_button(Frame& f, int index) {
 }
 
 Event Controller::back() {
-    edit_.reset();
+    end_edit();
     end_dropdown();
     confirm_.reset();
     if (stack_.empty()) return Event::None;
@@ -1051,9 +1053,13 @@ Event Controller::update_confirm(const MenuInput& in) {
         // Copied first: the answer may define the menu again, which replaces the def.
         const std::string id = stack_.back().id;
         const MenuDef* def = registry_->find(id);
-        const std::function<void(bool)> answer = def != nullptr ? def->on_leave : nullptr;
-        if (answer) answer(yes);
+        const std::function<bool(bool)> answer = def != nullptr ? def->on_leave : nullptr;
+        const bool leave = answer ? answer(yes) : true;
         if (stack_.empty() || stack_.back().id != id) return Event::Back;
+        if (!leave) {
+            clamp(stack_.back());
+            return Event::Back;
+        }
         return leave_frame();
     }
     bool moved = false;
@@ -1094,6 +1100,7 @@ Event Controller::activate_row(Frame& f, std::size_t ri) {
             return push(r.submenu) ? Event::Entered : Event::Refused;
         case RowKind::Text:
             edit_ = Edit{ri, r.id, r.get ? as_string(r.get()) : std::string()};
+            if (pad_ && !keyboard_layouts_.empty()) keyboard_.emplace(keyboard_layouts_);
             return Event::Entered;
         case RowKind::Dropdown: {
             Dropdown d;
@@ -1305,6 +1312,7 @@ void Controller::refresh() {
 
 Event Controller::update(const MenuInput& in) {
     touch_ = in.touch;
+    pad_ = in.pad;
     refresh();
     if (!stack_.empty() && !dropdown_ && !confirm_) {
         // A copy: the callback may define the menu again, which replaces the stored def.
@@ -1338,10 +1346,16 @@ Event Controller::update(const MenuInput& in) {
     return e;
 }
 
+const std::string& Controller::editing_line() const { return edit_ ? edit_->line : kEmpty; }
+
+bool Controller::editing_secret() const {
+    return edit_ && !stack_.empty() && edit_->row < stack_.back().rows.size() && stack_.back().rows[edit_->row].secret;
+}
+
 void Controller::stop_editing(bool keep) {
     if (!edit_) return;
     const Edit e = *edit_;
-    edit_.reset();
+    end_edit();
     if (!keep || stack_.empty() || e.row >= stack_.back().rows.size()) return;
     // A copy: the setter may define the menu again, which replaces the stored rows.
     const std::function<void(const Value&)> set = stack_.back().rows[e.row].set;
@@ -1356,33 +1370,57 @@ Event Controller::update_edit(const MenuInput& in) {
         }
     }
     if (stack_.empty() || edit_->row >= stack_.back().rows.size()) {
-        edit_.reset();
+        end_edit();
         return Event::None;
     }
     const RowDef& r = stack_.back().rows[edit_->row];
     std::string& line = edit_->line;
     const std::string before = line;
-    for (int i = 0; i < in.backspaces && !line.empty(); ++i) {
-        // One whole UTF-8 character.
-        while (!line.empty() && (static_cast<unsigned char>(line.back()) & 0xC0) == 0x80) line.pop_back();
-        if (!line.empty()) line.pop_back();
-    }
-    for (std::size_t i = 0; i < in.typed.size();) {
-        const unsigned char c = static_cast<unsigned char>(in.typed[i]);
-        const std::size_t len = c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : (c >> 3) == 0x1E ? 4 : 1;
-        const std::string ch = in.typed.substr(i, len);
-        i += len;
-        if (len == 1 && (c < 0x20 || c == 0x7F)) continue;
-        std::size_t chars = 0;
-        for (const char b : line) chars += (static_cast<unsigned char>(b) & 0xC0) != 0x80 ? 1 : 0;
-        if (r.max_length > 0 && static_cast<int>(chars) >= r.max_length) break;
-        line += ch;
+    const auto erase = [&line](int count) {
+        for (int i = 0; i < count && !line.empty(); ++i) {
+            // One whole UTF-8 character.
+            while (!line.empty() && (static_cast<unsigned char>(line.back()) & 0xC0) == 0x80) line.pop_back();
+            if (!line.empty()) line.pop_back();
+        }
+    };
+    const auto type = [&line, &r](const std::string& typed) {
+        for (std::size_t i = 0; i < typed.size();) {
+            const unsigned char c = static_cast<unsigned char>(typed[i]);
+            const std::size_t len = c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : (c >> 3) == 0x1E ? 4 : 1;
+            const std::string ch = typed.substr(i, len);
+            i += len;
+            if (len == 1 && (c < 0x20 || c == 0x7F)) continue;
+            std::size_t chars = 0;
+            for (const char b : line) chars += (static_cast<unsigned char>(b) & 0xC0) != 0x80 ? 1 : 0;
+            if (r.max_length > 0 && static_cast<int>(chars) >= r.max_length) break;
+            line += ch;
+        }
+    };
+    erase(in.backspaces);
+    type(in.typed);
+    KeyboardResult keys;
+    if (keyboard_) {
+        KeyboardInput k;
+        k.up = in.up;
+        k.down = in.down;
+        // The keys lie left to right in every language.
+        k.left = in.mirrored ? in.right : in.left;
+        k.right = in.mirrored ? in.left : in.right;
+        k.press = in.confirm;
+        k.erase = in.key_erase;
+        k.space = in.key_space;
+        k.shift = in.key_shift;
+        k.layout = in.key_layout;
+        k.accept = in.key_accept;
+        keys = keyboard_->update(k);
+        erase(keys.erase);
+        type(keys.typed);
     }
     if (line != before && r.on_edit) {
         const std::function<void(const std::string&)> fn = r.on_edit;
         fn(line);
     }
-    if (in.enter || in.click) {
+    if (in.enter || in.click || keys.accept) {
         stop_editing(true);
         return Event::Changed;
     }
@@ -1390,6 +1428,7 @@ Event Controller::update_edit(const MenuInput& in) {
         stop_editing(false);
         return Event::Back;
     }
+    if (keys.changed && line == before) return Event::Moved;
     return line != before ? Event::Changed : Event::None;
 }
 
