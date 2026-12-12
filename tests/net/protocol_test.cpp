@@ -163,6 +163,7 @@ SH_TEST(net_every_message_reads_back) {
     ps.pose[5].rotation = {100, -200, 300, 16000};
     ps.pose[5].offset = {-3, 4, 5};
     ps.held = "silenthill:HuntingRifle";
+    ps.paper_map = 11;
     net::Message m;
     m.body = ps;
     SH_CHECK(net::encode(m).size() <= net::kMaxUnreliableMessage);
@@ -272,7 +273,19 @@ SH_TEST(net_every_message_reads_back) {
     net::Flags pages;
     pages.paper_maps = 0x12u;
     pages.changes = {{40, true, false}};
+    pages.enemies_dead = {0xFFFFFFFFu, 0xFFDFFFFFu};
     SH_CHECK(std::get<net::Flags>(round_trip(pages).body) == pages);
+    // What a fallen player left: a joiner's request carries no flags, the host's answer one per item.
+    net::Drops ask{true, "map2_s00", -409600, 0, 1103872, {{"silenthill:HealthDrink", 3, 0}}};
+    SH_CHECK(std::get<net::Drops>(round_trip(ask).body) == ask);
+    net::Drops given = ask;
+    given.request = false;
+    given.items = {{"silenthill:HealthDrink", 3, 1663}, {"silenthill:HandgunBullets", 15, 1662}};
+    SH_CHECK(std::get<net::Drops>(round_trip(given).body) == given);
+    net::Message no_flag;
+    given.items[1].flag = 0;
+    no_flag.body = given;
+    SH_CHECK(!net::decode(net::encode(no_flag)));
     const net::Pickup held{1, "HealthDrink", 300, net::PickupStage::Holds, "map2_s00", 10, -20, 30};
     SH_CHECK(std::get<net::Pickup>(round_trip(held).body) == held);
     net::Message bad_pickup;
@@ -486,6 +499,7 @@ SH_TEST(net_channel_types) {
     SH_CHECK(!net::unreliable(net::MessageType::Flags));
     SH_CHECK(!net::unreliable(net::MessageType::Give));
     SH_CHECK(!net::unreliable(net::MessageType::Cheat));
+    SH_CHECK(!net::unreliable(net::MessageType::Drops));
     SH_CHECK(!net::unreliable(net::MessageType::Hello));
 }
 

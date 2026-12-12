@@ -10,6 +10,7 @@ namespace sh::net {
 namespace {
 
 constexpr std::size_t kHeaderBytes = 7;  // type, sequence, tick
+constexpr std::uint8_t kNoPaperMap = 0xFF;  // a PlayerState's paper map page: none
 
 // One function per body: the writer and the reader of a type sit side by side so they cannot drift apart.
 
@@ -249,6 +250,8 @@ BlobChunk get_blob_chunk(Reader& r) {
 constexpr std::uint32_t kMaxFlag = 1u << 20;
 constexpr std::size_t kMaxFlagWords = kMaxFlag / 32;
 constexpr std::size_t kMaxOwnFlags = 4096;
+constexpr std::size_t kMaxEnemyMaps = 256;  // Flags::enemies_dead
+constexpr std::size_t kItemSlotsMax = 64;    // Drops::items
 
 void put(Writer& w, const Start& m) {
     w.u32(m.snapshot_blob);
@@ -320,6 +323,7 @@ void put(Writer& w, const PlayerState& m) {
         for (std::int16_t t : m.pose[static_cast<std::size_t>(b)].offset) w.i16(t);
     }
     w.str(m.held);
+    w.u8(m.paper_map >= 0 && m.paper_map < kNoPaperMap ? static_cast<std::uint8_t>(m.paper_map) : kNoPaperMap);
 }
 PlayerState get_player_state(Reader& r) {
     PlayerState m;
@@ -341,6 +345,8 @@ PlayerState get_player_state(Reader& r) {
         for (std::int16_t& t : m.pose[static_cast<std::size_t>(b)].offset) t = r.i16();
     }
     m.held = r.str(kIdMax);
+    const std::uint8_t page = r.u8();
+    m.paper_map = page == kNoPaperMap ? -1 : page;
     return m;
 }
 
@@ -351,6 +357,8 @@ void put(Writer& w, const Flags& m) {
         for (std::uint32_t word : m.words) w.u32(word);
     }
     w.u32(m.paper_maps);
+    w.varint(m.enemies_dead.size());
+    for (std::uint32_t word : m.enemies_dead) w.u32(word);
     w.varint(m.changes.size());
     for (const FlagChange& c : m.changes) {
         w.varint(c.flag);
@@ -366,6 +374,8 @@ Flags get_flags(Reader& r) {
         for (std::size_t i = 0; i < n && !r.failed(); ++i) m.words.push_back(r.u32());
     }
     m.paper_maps = r.u32();
+    const std::size_t maps = r.count(kMaxEnemyMaps, 4);
+    for (std::size_t i = 0; i < maps && !r.failed(); ++i) m.enemies_dead.push_back(r.u32());
     const std::size_t n = r.count(4096, 2);
     for (std::size_t i = 0; i < n && !r.failed(); ++i) {
         FlagChange c;
@@ -889,6 +899,40 @@ Cheat get_cheat(Reader& r) {
     return m;
 }
 
+void put(Writer& w, const Drops& m) {
+    w.u8(m.request ? 1 : 0);
+    w.str(m.map);
+    w.i32(m.x);
+    w.i32(m.y);
+    w.i32(m.z);
+    w.varint(m.items.size());
+    for (const DropItem& d : m.items) {
+        w.str(d.item);
+        w.u16(d.count);
+        w.varint(d.flag);
+    }
+}
+Drops get_drops(Reader& r) {
+    Drops m;
+    m.request = get_bool(r);
+    m.map = r.str(kNameMax);
+    m.x = r.i32();
+    m.y = r.i32();
+    m.z = r.i32();
+    const std::size_t n = r.count(kItemSlotsMax, 4);
+    for (std::size_t i = 0; i < n && !r.failed(); ++i) {
+        DropItem d;
+        d.item = r.str(kIdMax);
+        d.count = r.u16();
+        const std::uint64_t flag = r.varint();
+        if (d.item.empty() || d.count == 0 || flag >= kMaxFlag || (!m.request && flag == 0)) r.fail();
+        d.flag = static_cast<std::uint32_t>(flag);
+        m.items.push_back(std::move(d));
+    }
+    if (m.map.empty()) r.fail();
+    return m;
+}
+
 Body read_body(MessageType type, Reader& r) {
     switch (type) {
         case MessageType::HostChallenge: return get_host_challenge(r);
@@ -933,6 +977,7 @@ Body read_body(MessageType type, Reader& r) {
         case MessageType::CameraView: return get_camera_view(r);
         case MessageType::CameraCut: return get_camera_cut(r);
         case MessageType::Cheat: return get_cheat(r);
+        case MessageType::Drops: return get_drops(r);
     }
     r.fail();
     return Ping{};
@@ -985,7 +1030,8 @@ MessageType type_of(const Body& body) {
             else if constexpr (std::is_same_v<T, Watchers>) return MessageType::Watchers;
             else if constexpr (std::is_same_v<T, CameraView>) return MessageType::CameraView;
             else if constexpr (std::is_same_v<T, CameraCut>) return MessageType::CameraCut;
-            else return MessageType::Cheat;
+            else if constexpr (std::is_same_v<T, Cheat>) return MessageType::Cheat;
+            else return MessageType::Drops;
         },
         body);
 }
@@ -1039,6 +1085,7 @@ const char* type_name(MessageType type) {
         case MessageType::CameraView: return "camera_view";
         case MessageType::CameraCut: return "camera_cut";
         case MessageType::Cheat: return "cheat";
+        case MessageType::Drops: return "drops";
     }
     return "unknown";
 }
@@ -1063,7 +1110,7 @@ Result<Message> decode(std::span<const std::uint8_t> bytes, std::size_t channel_
     Reader r(bytes);
     const std::uint8_t raw_type = r.u8();
     if (raw_type < static_cast<std::uint8_t>(MessageType::HostChallenge) ||
-        raw_type > static_cast<std::uint8_t>(MessageType::Cheat)) {
+        raw_type > static_cast<std::uint8_t>(MessageType::Drops)) {
         return R::fail("unknown message type " + std::to_string(raw_type));
     }
     const auto type = static_cast<MessageType>(raw_type);

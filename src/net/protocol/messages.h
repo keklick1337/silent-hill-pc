@@ -21,7 +21,7 @@
 namespace sh::net {
 
 // Raised on any change of the wire format; peers with another number refuse each other.
-inline constexpr std::uint16_t kProtocolVersion = 16;
+inline constexpr std::uint16_t kProtocolVersion = 17;
 inline constexpr std::array<std::uint8_t, 4> kMagic = {'S', 'H', 'M', 'P'};
 
 // Hard limits of the format. The game's own limit of players (gamedata/config/coop.json max_players) is below
@@ -87,6 +87,7 @@ enum class MessageType : std::uint8_t {
     CameraView = 40,
     CameraCut = 41,
     Cheat = 42,
+    Drops = 43,
 };
 
 // Why a host refuses a joiner (Refuse::reason); each has a text key of its own (ui.coop.error.*).
@@ -288,6 +289,8 @@ struct PlayerState {
     std::uint8_t pose_count = 0;
     std::array<BonePose, kPoseBones> pose{};
     std::string held;  // the item in his hands (a weapon, as the game shows it), "" none
+    // The paper map page he is on (its number in the book every player shares: the floor of a building), -1 none.
+    std::int16_t paper_map = -1;
     bool operator==(const PlayerState&) const = default;
 };
 
@@ -306,6 +309,9 @@ struct Flags {
     std::vector<std::uint32_t> words;
     // The paper map pages held (a bit per page): every player has the pages any of them found.
     std::uint32_t paper_maps = 0;
+    // The monsters killed for good, a word per map number (a bit per spawn row, set: dead), as the sender's save has
+    // them; empty: no news. A monster dead in any game is dead in every game.
+    std::vector<std::uint32_t> enemies_dead;
     bool operator==(const Flags&) const = default;
 };
 
@@ -449,6 +455,23 @@ struct PlayerHit {
 struct PlayerDown {
     std::uint8_t player = 0;
     bool operator==(const PlayerDown&) const = default;
+};
+
+// What a fallen player left where he fell (his consumables): a world pickup each that every game shows until one
+// player takes it. A joiner's own fall asks the host (request: no flags yet); the host places them, each with an event
+// flag of its pool (set: taken), and tells everyone, a late joiner the whole list.
+struct DropItem {
+    std::string item;
+    std::uint16_t count = 0;
+    std::uint32_t flag = 0;
+    bool operator==(const DropItem&) const = default;
+};
+struct Drops {
+    bool request = false;
+    std::string map;
+    std::int32_t x = 0, y = 0, z = 0;  // Q12 world; each item lies a little apart around this point
+    std::vector<DropItem> items;
+    bool operator==(const Drops&) const = default;
 };
 
 struct Revive {
@@ -610,7 +633,7 @@ using Body = std::variant<HostChallenge, Hello, Welcome, Refuse, Lobby, Ready, P
                           Start, PlayerState, Flags, Give, MapChange, EventStart, EventEnd, EnemyStates, EnemyHit,
                           PlayerHit, PlayerDown, Revive, Checksum, RepairRequest, Ping, Pong, Leave, ModRequest, Pickup,
                           Voice, Chat, Inventory, ModList, MeshPeers, MeshLinks, SceneSkip, Effects, Rename,
-                          Spectate, Watchers, CameraView, CameraCut, Cheat>;
+                          Spectate, Watchers, CameraView, CameraCut, Cheat, Drops>;
 
 struct Message {
     std::uint16_t sequence = 0;
