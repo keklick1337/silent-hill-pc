@@ -11,6 +11,7 @@
     "ui.options.audio_output.help": "Stéréo, surround ou casque.",
     "ui.options.coop_voice": "Chat vocal",
     "ui.options.coop_voice.help": "En partie multijoueur : coupé, votre micro transmet quand vous parlez, ou seulement tant que vous maintenez Appuyer pour parler. Vous entendez les autres dans tous les cas.",
+    "ui.options.coop_voices": "Voix des joueurs",
     "ui.options.coop_voice.off": "Coupé",
     "ui.options.coop_voice.activation": "Activation vocale",
     "ui.options.coop_voice.push_to_talk": "Appuyer pour parler",

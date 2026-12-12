@@ -11,6 +11,7 @@
     "ui.options.audio_output.help": "ستيريو أو صوت محيطي أو سماعات رأس.",
     "ui.options.coop_voice": "الدردشة الصوتية",
     "ui.options.coop_voice.help": "في اللعب الجماعي: مغلقة، أو يرسل الميكروفون عندما تتكلم، أو فقط ما دمت تضغط زر التحدث. تسمع الآخرين في كل الأحوال.",
+    "ui.options.coop_voices": "أصوات اللاعبين",
     "ui.options.coop_voice.off": "مغلقة",
     "ui.options.coop_voice.activation": "التفعيل بالصوت",
     "ui.options.coop_voice.push_to_talk": "اضغط للتحدث",

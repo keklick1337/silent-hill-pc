@@ -52,7 +52,7 @@ struct Params {
     int col_gap = 8;
     int top = 24;         // first line of the body
     int bottom = 204;     // end of the body (exclusive)
-    int row_h = 10;
+    int row_h = 9;  // 20 lines a column: every action, the multiplayer ones too, fits in two
     int min_col_w = 140;  // a column narrower than this is not worth having
     int label_pct = 46;   // label / keyboard / pad share of a column, in percent
     int keyboard_pct = 30;

@@ -45,6 +45,7 @@
     "ui.bind.press_a_key_for_action": "「{action}」に割り当てるキーを押してください",
     "ui.bind.press_a_key_or_mouse": "「{action}」に割り当てるキーかマウスボタンを押してください",
     "ui.bind.push_to_talk": "プッシュトゥトーク",
+    "ui.bind.microphone_on_off": "マイク オン/オフ",
     "ui.bind.quick_heal": "クイック回復",
     "ui.bind.quick_load": "クイックロード",
     "ui.bind.quick_save": "クイックセーブ",

@@ -11,6 +11,7 @@
     "ui.options.audio_output.help": "Stereo, surround or headphones.",
     "ui.options.coop_voice": "Voice Chat",
     "ui.options.coop_voice.help": "In a multiplayer game: off, your microphone sends when you speak, or only while you hold Push to Talk. You hear the others either way.",
+    "ui.options.coop_voices": "Players' Voices",
     "ui.options.coop_voice.off": "Off",
     "ui.options.coop_voice.activation": "Voice Activation",
     "ui.options.coop_voice.push_to_talk": "Push to Talk",

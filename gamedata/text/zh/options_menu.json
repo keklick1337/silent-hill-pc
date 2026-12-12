@@ -11,6 +11,7 @@
     "ui.options.audio_output.help": "立体声、环绕声或耳机。",
     "ui.options.coop_voice": "语音聊天",
     "ui.options.coop_voice.help": "多人游戏中:关闭、说话时麦克风发送,或仅在按住按键说话时发送。无论哪种都能听到其他玩家。",
+    "ui.options.coop_voices": "玩家语音",
     "ui.options.coop_voice.off": "关闭",
     "ui.options.coop_voice.activation": "语音激活",
     "ui.options.coop_voice.push_to_talk": "按键说话",

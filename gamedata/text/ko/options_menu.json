@@ -11,6 +11,7 @@
     "ui.options.audio_output.help": "스테레오, 서라운드 또는 헤드폰.",
     "ui.options.coop_voice": "음성 채팅",
     "ui.options.coop_voice.help": "멀티플레이 중: 끔, 말할 때 마이크가 전송, 또는 눌러서 말하기 키를 누르고 있는 동안만 전송. 다른 플레이어의 목소리는 어느 경우에나 들립니다.",
+    "ui.options.coop_voices": "플레이어 음성",
     "ui.options.coop_voice.off": "끔",
     "ui.options.coop_voice.activation": "음성 감지",
     "ui.options.coop_voice.push_to_talk": "눌러서 말하기",

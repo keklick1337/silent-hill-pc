@@ -61,6 +61,8 @@ constexpr std::array<ActionInfo, kActionCount> kActions = {{
     {"coop_chat", "Chat", kPc | kFlagGlobal, "key_coop_chat", "", "pad_coop_chat", "", {{{"T", "NONE"}, {"T", "NONE"}}}},
     {"coop_talk", "Push to Talk", kPc | kFlagGlobal | kFlagMouse, "key_coop_talk", "", "pad_coop_talk", "",
      {{{"B", "NONE"}, {"B", "NONE"}}}},
+    {"coop_mute", "Microphone On/Off", kPc | kFlagGlobal, "key_coop_mute", "", "pad_coop_mute", "",
+     {{{"NONE", "NONE"}, {"NONE", "NONE"}}}},
 }};
 
 bool iequals(std::string_view a, std::string_view b) {

@@ -11,6 +11,7 @@
     "ui.options.audio_output.help": "Stereo, surround o cuffie.",
     "ui.options.coop_voice": "Chat vocale",
     "ui.options.coop_voice.help": "In una partita multigiocatore: spenta, il microfono trasmette quando parli, o solo mentre tieni premuto Premi per parlare. Gli altri li senti in ogni caso.",
+    "ui.options.coop_voices": "Voci dei giocatori",
     "ui.options.coop_voice.off": "Spenta",
     "ui.options.coop_voice.activation": "Attivazione vocale",
     "ui.options.coop_voice.push_to_talk": "Premi per parlare",

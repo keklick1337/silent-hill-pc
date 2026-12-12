@@ -320,7 +320,7 @@ sh.menu.define{
         setting("fmv_volume"),
         advanced(setting("audio_output")),
         advanced(setting("cutscene_line_gap_ms")),
-        -- The voice chat of a multiplayer game is set in Multiplayer > Settings (gamedata/menus/multiplayer.lua).
+        -- The voice chat group follows, added by gamedata/menus/multiplayer.lua (the rows of Multiplayer > Settings).
     },
 }
 
@@ -466,6 +466,7 @@ sh.menu.define{
         -- Off by default: the game asks GitHub for a newer release only when the player turns this on.
         setting("check_updates"),
         setting("show_multiplayer"),
+        -- The multiplayer nickname follows, added by gamedata/menus/multiplayer.lua.
     },
 }
 

@@ -30,11 +30,13 @@
 #include "engine/audio/engine.h"
 #include "engine/config/pc_config.h"
 #include "engine/coop/comms_link.h"
+#include "engine/debug/overlay/debug_overlay.h"
 #include "engine/input/input_actions.h"
 #include "engine/log/sh_log.h"
 #include "features/coop/coop_comms.h"
 #include "features/coop/coop_comms_parts.h"
 #include "features/coop/coop_session.h"
+#include "i18n/localization.h"
 #include "input/pad.h"
 #include "input/pc_actions.h"
 #include "net/protocol/messages.h"
@@ -97,6 +99,10 @@ struct State {
     bool sending = false;
     int tail = 0;
     std::uint64_t sent = 0, captured = 0;
+    // The microphone on/off key: its state last frame, the key's presses seen, and the mode it turns back on.
+    bool mute_key_was = false;
+    std::uint32_t mute_presses = 0;
+    int mode_before_off = 1;
     // The settings' microphone test: the level of the last frame, whether voice activation was open, and until when
     // something reads them.
     float level_db = -96.0f;
@@ -307,6 +313,45 @@ bool talk_held() {
     return (PcActions_TouchActions() >> static_cast<int>(sh::input::Action::CoopTalk) & 1u) != 0;
 }
 
+// The microphone on/off key went down since the last frame (a tap shorter than a frame counts too).
+bool mute_pressed() {
+    State& s = st();
+    const sh::config::Settings& c = sh::config::settings();
+    bool down = false, tapped = false;
+    if (!sh::input::keyboard_taken() && !sh::input::is_unbound(c.keyCoopMute)) {
+        const SDL_Scancode sc = SDL_GetScancodeFromName(c.keyCoopMute);
+        int n = 0;
+        const bool* keys = SDL_GetKeyboardState(&n);
+        down = sc != SDL_SCANCODE_UNKNOWN && keys != nullptr && sc < n && keys[sc];
+        const std::uint32_t presses = sh::input::key_presses(sc);
+        tapped = presses != s.mute_presses && !down;
+        s.mute_presses = presses;
+    }
+    if (!sh::input::is_unbound(c.padCoopMute)) {
+        const int bind = sh::input::lookup_controller_bind(c.padCoopMute, -1);
+        down = down || (bind >= 0 && sh::input::controller_bind_held(bind));
+    }
+    const bool pressed = (down && !s.mute_key_was) || tapped;
+    s.mute_key_was = down;
+    return pressed;
+}
+
+// The key switches coop_voice itself, so Options and Multiplayer > Settings show the same state and it is kept.
+void toggle_microphone() {
+    State& s = st();
+    sh::config::Settings& c = sh::config::settings();
+    if (mode() != kOff) {
+        s.mode_before_off = mode();
+        c.coopVoice = kOff;
+    } else {
+        c.coopVoice = s.mode_before_off;
+    }
+    static constexpr const char* kNames[] = {"off", "activation", "push_to_talk"};
+    sh::config::save_value("coop_voice", kNames[mode()]);
+    const std::string line = sh::i18n::ui_text(mode() != kOff ? "ui.coop.voice.mic_on" : "ui.coop.voice.mic_off");
+    sh::debug::show_toast(line.c_str(), sh::debug::ToastKind::Info);
+}
+
 void send_frame(std::span<const std::int16_t> pcm) {
     State& s = st();
     if (s.encoder == nullptr) {
@@ -498,6 +543,7 @@ void voice_detach() {
 void voice_frame(std::uint64_t now) {
     State& s = st();
     if (!s.attached) return;
+    if (mute_pressed()) toggle_microphone();
     follow_settings();
     sh::coop::comms().talk_button = mode() == kPushToTalk && !s.mic_failed;
     capture();

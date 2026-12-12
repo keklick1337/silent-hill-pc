@@ -45,6 +45,7 @@
     "ui.bind.press_a_key_for_action": "Press a key for {action}",
     "ui.bind.press_a_key_or_mouse": "Press a key or mouse button for {action}",
     "ui.bind.push_to_talk": "Push to Talk",
+    "ui.bind.microphone_on_off": "Microphone On/Off",
     "ui.bind.quick_heal": "Quick Heal",
     "ui.bind.quick_load": "Quick Load",
     "ui.bind.quick_save": "Quick Save",

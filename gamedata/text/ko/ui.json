@@ -45,6 +45,7 @@
     "ui.bind.press_a_key_for_action": "{action}에 지정할 키를 누르십시오",
     "ui.bind.press_a_key_or_mouse": "{action}에 지정할 키나 마우스 버튼을 누르십시오",
     "ui.bind.push_to_talk": "눌러서 말하기",
+    "ui.bind.microphone_on_off": "마이크 켜기/끄기",
     "ui.bind.quick_heal": "빠른 회복",
     "ui.bind.quick_load": "빠른 불러오기",
     "ui.bind.quick_save": "빠른 저장",

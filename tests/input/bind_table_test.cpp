@@ -176,6 +176,7 @@ SH_TEST(bind_table_rows_are_the_actions_in_order) {
         {"Quick Load", "action_quick_load", "", "pad_quickload", "", "..G.."},
         {"Chat", "action_coop_chat", "", "pad_coop_chat", "", "..G.."},
         {"Push to Talk", "action_coop_talk", "", "pad_coop_talk", "", "..GM."},
+        {"Microphone On/Off", "action_coop_mute", "", "pad_coop_mute", "", "..G.."},
     };
     SH_CHECK(BindTable::row_count() == static_cast<int>(std::size(want)));
     for (int i = 0; i < BindTable::row_count() && i < static_cast<int>(std::size(want)); ++i) {

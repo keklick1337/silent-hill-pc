@@ -11,6 +11,7 @@
     "ui.options.audio_output.help": "Estéreo, envolvente o auriculares.",
     "ui.options.coop_voice": "Chat de voz",
     "ui.options.coop_voice.help": "En una partida multijugador: apagado, tu micrófono transmite cuando hablas, o solo mientras mantienes Pulsar para hablar. A los demás los oyes en cualquier caso.",
+    "ui.options.coop_voices": "Voces de los jugadores",
     "ui.options.coop_voice.off": "Apagado",
     "ui.options.coop_voice.activation": "Activación por voz",
     "ui.options.coop_voice.push_to_talk": "Pulsar para hablar",

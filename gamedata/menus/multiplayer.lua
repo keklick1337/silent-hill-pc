@@ -716,23 +716,44 @@ local function meter_row()
     return row
 end
 
+-- The microphone's rows, the same on Multiplayer > Settings, Options > Audio and the session's Voice Chat page.
+local function voice_rows(rows, visible_if)
+    local group = {
+        { kind = "header", id = "group.voice", label = "ui.options.group.voice_chat" },
+        setting_row("coop_voice"),
+        setting_row("coop_voice_device"),
+        meter_row(),
+        setting_row("coop_voice_threshold"),
+    }
+    for _, row in ipairs(group) do
+        row.visible_if = visible_if
+        rows[#rows + 1] = row
+    end
+    return rows
+end
+
+-- The nickname: the same row on Multiplayer > Settings and Options > Interface. In a session the others see a new
+-- one at once (the session's rename).
+local function nickname_row(stored)
+    return {
+        kind = "text", id = "nickname", label = "ui.coop.settings.nickname", help = "ui.coop.settings.nickname.help",
+        placeholder = sh.coop.nickname(), max_length = MAX_NICKNAME,
+        get = function() return sh.coop.setting("nickname") end,
+        set = function(v)
+            local ok, err = sh.coop.set_setting("nickname", v)
+            if stored then stored(ok, err) end
+        end,
+    }
+end
+
 define_settings = function()
     local rows = {}
     local function stored(ok, err)
         settings_message = answer_of(ok, err)
         define_settings()
     end
-    rows[#rows + 1] = {
-        kind = "text", id = "nickname", label = "ui.coop.settings.nickname", help = "ui.coop.settings.nickname.help",
-        placeholder = sh.coop.nickname(), max_length = MAX_NICKNAME,
-        get = function() return sh.coop.setting("nickname") end,
-        set = function(v) stored(sh.coop.set_setting("nickname", v)) end,
-    }
-    rows[#rows + 1] = { kind = "header", id = "group.voice", label = "ui.options.group.voice_chat" }
-    rows[#rows + 1] = setting_row("coop_voice")
-    rows[#rows + 1] = setting_row("coop_voice_device")
-    rows[#rows + 1] = meter_row()
-    rows[#rows + 1] = setting_row("coop_voice_threshold")
+    rows[#rows + 1] = nickname_row(stored)
+    voice_rows(rows)
     rows[#rows + 1] = { kind = "header", id = "group.network", label = "ui.coop.settings.network" }
     rows[#rows + 1] = {
         kind = "text", id = "master_url", label = "ui.coop.settings.master", help = "ui.coop.settings.master.help",
@@ -914,10 +935,7 @@ define_voices = function()
             set = function(on) sh.coop.set_voice(name, current().volume, on) end,
         }
     end
-    rows[#rows + 1] = { kind = "header", id = "group.mic", label = "ui.options.group.voice_chat" }
-    rows[#rows + 1] = setting_row("coop_voice")
-    rows[#rows + 1] = meter_row()
-    rows[#rows + 1] = setting_row("coop_voice_threshold")
+    voice_rows(rows)
     sh.menu.define{
         id = VOICES, title = "ui.options.group.voice_chat", rows = rows,
         on_open = function() define_voices() end,
@@ -937,6 +955,17 @@ sh.menu.after_load(function()
             visible = function() return sh.coop.status().state == "playing" end,
         },
     })
+    -- The same settings on the Options pages, while the title offers multiplayer (Options > Interface).
+    local offered = { { key = "show_multiplayer" } }
+    local audio = voice_rows({}, offered)
+    audio[#audio + 1] = {
+        kind = "submenu", id = "coop_voices", label = "ui.options.coop_voices", help = "ui.coop.pause.voices.help",
+        submenu = VOICES, visible = function() return sh.coop.status().state == "playing" end,
+    }
+    sh.menu.append_rows("options.audio", audio)
+    local nickname = nickname_row()
+    nickname.visible_if = offered
+    sh.menu.append_rows("options.interface", { nickname })
 end)
 
 -- ---- the lobby -----------------------------------------------------------------------------------------------------

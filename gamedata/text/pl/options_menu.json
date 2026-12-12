@@ -11,6 +11,7 @@
     "ui.options.audio_output.help": "Stereo, dźwięk przestrzenny lub słuchawki.",
     "ui.options.coop_voice": "Czat głosowy",
     "ui.options.coop_voice.help": "W grze wieloosobowej: wyłączony, mikrofon nadaje, gdy mówisz, albo tylko gdy trzymasz klawisz mówienia. Innych słyszysz zawsze.",
+    "ui.options.coop_voices": "Głosy graczy",
     "ui.options.coop_voice.off": "Wyłączony",
     "ui.options.coop_voice.activation": "Aktywacja głosem",
     "ui.options.coop_voice.push_to_talk": "Naciśnij, by mówić",

@@ -45,6 +45,7 @@
     "ui.bind.press_a_key_for_action": "Aperte uma tecla para {action}",
     "ui.bind.press_a_key_or_mouse": "Aperte uma tecla ou botão do mouse para {action}",
     "ui.bind.push_to_talk": "Pressionar para falar",
+    "ui.bind.microphone_on_off": "Microfone lig./desl.",
     "ui.bind.quick_heal": "Curar Rápido",
     "ui.bind.quick_load": "Carregar Rápido",
     "ui.bind.quick_save": "Salvar Rápido",

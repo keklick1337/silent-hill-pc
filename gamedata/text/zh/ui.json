@@ -45,6 +45,7 @@
     "ui.bind.press_a_key_for_action": "请为“{action}”按下按键",
     "ui.bind.press_a_key_or_mouse": "请为“{action}”按下按键或鼠标键",
     "ui.bind.push_to_talk": "按键说话",
+    "ui.bind.microphone_on_off": "麦克风开/关",
     "ui.bind.quick_heal": "快速治疗",
     "ui.bind.quick_load": "快速读档",
     "ui.bind.quick_save": "快速存档",

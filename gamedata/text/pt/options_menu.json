@@ -11,6 +11,7 @@
     "ui.options.audio_output.help": "Estéreo, surround ou fones de ouvido.",
     "ui.options.coop_voice": "Chat de voz",
     "ui.options.coop_voice.help": "Numa partida multijogador: desligado, seu microfone transmite quando você fala, ou só enquanto segura Pressionar para falar. Você ouve os outros de qualquer forma.",
+    "ui.options.coop_voices": "Vozes dos jogadores",
     "ui.options.coop_voice.off": "Desligado",
     "ui.options.coop_voice.activation": "Ativação por voz",
     "ui.options.coop_voice.push_to_talk": "Pressionar para falar",

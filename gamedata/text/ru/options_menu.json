@@ -11,6 +11,7 @@
     "ui.options.audio_output.help": "Стерео, объёмный звук или наушники.",
     "ui.options.coop_voice": "Голосовой чат",
     "ui.options.coop_voice.help": "В сетевой игре: выключен, микрофон передаёт, когда вы говорите, или только пока удерживается рация. Других игроков слышно в любом случае.",
+    "ui.options.coop_voices": "Голоса игроков",
     "ui.options.coop_voice.off": "Выкл",
     "ui.options.coop_voice.activation": "По голосу",
     "ui.options.coop_voice.push_to_talk": "Рация (удерживать)",

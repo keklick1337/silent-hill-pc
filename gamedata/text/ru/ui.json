@@ -45,6 +45,7 @@
     "ui.bind.press_a_key_for_action": "Назначьте клавишу: {action}",
     "ui.bind.press_a_key_or_mouse": "Назначьте клавишу или кнопку мыши: {action}",
     "ui.bind.push_to_talk": "Рация (удерживать)",
+    "ui.bind.microphone_on_off": "Микрофон вкл./выкл.",
     "ui.bind.quick_heal": "Подлечиться",
     "ui.bind.quick_load": "Быстрая загрузка",
     "ui.bind.quick_save": "Быстрое сохранение",

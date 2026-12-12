@@ -45,6 +45,7 @@
     "ui.bind.press_a_key_for_action": "Taste für {action} wählen",
     "ui.bind.press_a_key_or_mouse": "Taste oder Maustaste für {action} wählen",
     "ui.bind.push_to_talk": "Sprechtaste",
+    "ui.bind.microphone_on_off": "Mikrofon an/aus",
     "ui.bind.quick_heal": "Schnellheilen",
     "ui.bind.quick_load": "Schnell laden",
     "ui.bind.quick_save": "Schnellsichern",

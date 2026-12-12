@@ -45,6 +45,7 @@
     "ui.bind.press_a_key_for_action": "{action} için bir tuşa basın",
     "ui.bind.press_a_key_or_mouse": "{action} için bir tuşa ya da fare düğmesine basın",
     "ui.bind.push_to_talk": "Bas-konuş",
+    "ui.bind.microphone_on_off": "Mikrofon aç/kapat",
     "ui.bind.quick_heal": "Hızlı iyileşme",
     "ui.bind.quick_load": "Hızlı yükleme",
     "ui.bind.quick_save": "Hızlı kayıt",

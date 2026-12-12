@@ -60,6 +60,7 @@ Category category_of(Action action) {
         case Action::QuickLoad:
         case Action::CoopChat:
         case Action::CoopTalk:
+        case Action::CoopMute:
             return Category::System;
         case Action::DebugMenu:
             return Category::Debug;

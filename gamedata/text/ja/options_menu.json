@@ -11,6 +11,7 @@
     "ui.options.audio_output.help": "ステレオ、サラウンド、ヘッドホン。",
     "ui.options.coop_voice": "ボイスチャット",
     "ui.options.coop_voice.help": "マルチプレイ中: オフ、話すとマイクが送信、またはプッシュトゥトークを押している間だけ送信。ほかのプレイヤーの声はどの場合も聞こえます。",
+    "ui.options.coop_voices": "プレイヤーの声",
     "ui.options.coop_voice.off": "オフ",
     "ui.options.coop_voice.activation": "音声検出",
     "ui.options.coop_voice.push_to_talk": "プッシュトゥトーク",

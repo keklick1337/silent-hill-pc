@@ -11,6 +11,7 @@
     "ui.options.audio_output.help": "Stereo, çevresel ses ya da kulaklık.",
     "ui.options.coop_voice": "Sesli Sohbet",
     "ui.options.coop_voice.help": "Çok oyunculu oyunda: kapalı, mikrofon sen konuşunca gönderir ya da yalnızca bas-konuş tuşunu basılı tuttuğunda. Diğerlerini her durumda duyarsın.",
+    "ui.options.coop_voices": "Oyuncu sesleri",
     "ui.options.coop_voice.off": "Kapalı",
     "ui.options.coop_voice.activation": "Sesle Etkinleştirme",
     "ui.options.coop_voice.push_to_talk": "Bas-konuş",

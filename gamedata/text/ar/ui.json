@@ -45,6 +45,7 @@
     "ui.bind.press_a_key_for_action": "اضغط مفتاحا للوظيفة: {action}",
     "ui.bind.press_a_key_or_mouse": "اضغط مفتاحا أو زرا في الفأرة للوظيفة: {action}",
     "ui.bind.push_to_talk": "اضغط للتحدث",
+    "ui.bind.microphone_on_off": "تشغيل/إيقاف الميكروفون",
     "ui.bind.quick_heal": "علاج سريع",
     "ui.bind.quick_load": "تحميل سريع",
     "ui.bind.quick_save": "حفظ سريع",

@@ -249,9 +249,11 @@ struct Settings {
     sh::config::BindSlot padSwapShoulder;
     sh::config::BindSlot keyConsole;
     sh::config::BindSlot keyExitGame;
-    // A multiplayer session's chat line and push to talk (features/coop/coop_chat.cpp, coop_voice.cpp).
+    // A multiplayer session's chat line, push to talk and the microphone on/off (features/coop/coop_chat.cpp,
+    // coop_voice.cpp).
     sh::config::BindSlot keyCoopChat, padCoopChat;
     sh::config::BindSlot keyCoopTalk, padCoopTalk;
+    sh::config::BindSlot keyCoopMute, padCoopMute;
     char languageCode[16];
     int menuStyle;
     char savegameDir[512];

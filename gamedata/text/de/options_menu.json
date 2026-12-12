@@ -11,6 +11,7 @@
     "ui.options.audio_output.help": "Stereo, Surround oder Kopfhörer.",
     "ui.options.coop_voice": "Sprachchat",
     "ui.options.coop_voice.help": "In einer Mehrspielerpartie: aus, dein Mikrofon sendet, wenn du sprichst, oder nur, solange du die Sprechtaste hältst. Die anderen hörst du in jedem Fall.",
+    "ui.options.coop_voices": "Stimmen der Spieler",
     "ui.options.coop_voice.off": "Aus",
     "ui.options.coop_voice.activation": "Sprachaktivierung",
     "ui.options.coop_voice.push_to_talk": "Sprechtaste",

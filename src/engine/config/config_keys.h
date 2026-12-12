@@ -623,6 +623,8 @@ inline constexpr GlobalBind kGlobalBinds[] = {
     {"pad_coop_chat", &sh::config::Settings::padCoopChat, "NONE"},
     {"key_coop_talk", &sh::config::Settings::keyCoopTalk, "B"},
     {"pad_coop_talk", &sh::config::Settings::padCoopTalk, "NONE"},
+    {"key_coop_mute", &sh::config::Settings::keyCoopMute, "NONE"},
+    {"pad_coop_mute", &sh::config::Settings::padCoopMute, "NONE"},
 };
 
 constexpr void put_text(std::span<char> field, std::string_view text) {
