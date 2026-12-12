@@ -109,6 +109,9 @@ bool record_of(const ShSaveSummary* summary, const sh::game::SaveRecord* state, 
     if (const auto partners = sh::coop::link().save_partners) {
         game.partners = partners();
     }
+    if (const auto drops = sh::coop::link().save_drops) {
+        game.drops = drops();
+    }
     record.summary = from_c(*summary);
     record.state = to_json(game);
     record.mods = outgoing_mods();
@@ -175,6 +178,9 @@ int deliver(const SlotRead& read, ShSaveSummary* summary, sh::game::SaveRecord* 
         incoming_remains() = read.record.remains;
         if (const auto partners = sh::coop::link().load_partners) {
             partners(game.value().partners);
+        }
+        if (const auto drops = sh::coop::link().load_drops) {
+            drops(game.value().drops);
         }
     }
     if (summary != nullptr) {

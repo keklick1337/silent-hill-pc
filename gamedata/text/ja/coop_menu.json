@@ -152,6 +152,8 @@
     "ui.coop.pause.lobby_settings": "ロビー設定",
     "ui.coop.pause.chat": "チャット",
     "ui.coop.pause.voices.help": "ほかの各プレイヤーの声の大きさと、自分のマイク。",
+    "ui.coop.voice.mic_off": "マイク オフ",
+    "ui.coop.voice.mic_on": "マイク オン",
     "ui.coop.give": "渡す",
     "ui.coop.give.failed": "渡せませんでした:",
     "ui.coop.spectate.watching": "{name}を観戦中",

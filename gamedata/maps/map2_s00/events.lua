@@ -365,7 +365,8 @@ local function EclipseImageDraw(img)
 end
 
 local function EclipseKeyUse(pickupFlag, openFlag, item, msg)
-    if sh.flag_get(pickupFlag) and not sh.flag_get(openFlag) then
+    -- The key must be in this player's own hands: in a shared game the pickup flag is everyone's, the key is not.
+    if sh.flag_get(pickupFlag) and not sh.flag_get(openFlag) and sh.item.has(item) then
         sh.flag_set(openFlag, true)
         eclipseMsg = msg
         sh.player.item_remove(item, 1)

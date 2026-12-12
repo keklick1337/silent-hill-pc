@@ -578,6 +578,8 @@ template <typename Place>
 void submit_partner_arrows(PaperMapHost& host, const PaperMapBook& book, int page, const Place& place) {
     if (host.input().hold_arrow) return;
     for (const PaperMapPartner& p : host.partners()) {
+        // The floors of a building share one placement: a partner shows on his own floor only, as the player does.
+        if (p.page >= 0 && p.page != page) continue;
         const std::optional<PaperMapPoint> at =
             paper_map_player_point(book, page, PaperMapPlayer{p.x, p.z, p.heading, p.map});
         if (!at) continue;

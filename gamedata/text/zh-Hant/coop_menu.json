@@ -152,6 +152,8 @@
     "ui.coop.pause.lobby_settings": "大廳設定",
     "ui.coop.pause.chat": "聊天",
     "ui.coop.pause.voices.help": "其他每位玩家的音量，以及你的麥克風。",
+    "ui.coop.voice.mic_off": "麥克風已關閉",
+    "ui.coop.voice.mic_on": "麥克風已開啟",
     "ui.coop.give": "給予",
     "ui.coop.give.failed": "無法交給對方：",
     "ui.coop.spectate.watching": "正在觀看 {name}",

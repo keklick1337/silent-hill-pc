@@ -68,8 +68,10 @@ struct Partner {
     std::string map;
     sh::coop::RemoteBody body;
     std::uint64_t last_state_ms = 0;
+    bool drops_sent = false;  // (host) what fallen players left was told to him since his game started
     std::vector<sh::net::KitEntry> items;  // his inventory as he last sent it (the host's save keeps it)
     std::string held;                      // the item in his hands as he last sent it ("" none)
+    int paper_map = -1;                    // the paper map page he is on, -1 none
     std::string player_id;                 // (host) his game's id in sessions: a player who comes back is known by it
     std::uint64_t struck_ms = 0;           // when this player's attack last hurt him (friendly fire)
     std::string weapon_bank;               // the sound bank of his weapon, as his last Effects named it
@@ -251,6 +253,8 @@ public:
     Result<void> open_give_window(const std::string& item);
     static std::vector<sh::coop::SavedPartner> save_partners_hook();
     static void load_partners_hook(const std::vector<sh::coop::SavedPartner>& partners);
+    static std::vector<sh::coop::SavedDrop> save_drops_hook();
+    static void load_drops_hook(const std::vector<sh::coop::SavedDrop>& drops);
     static void new_game_flags_hook();
     static bool scene_skip_hook(bool pressed);
     static void player_sound_hook(int sound, int volume, int pitch, int flags, bool step);
@@ -434,6 +438,7 @@ private:
     void note_hurt(int slot, const std::string& chara, int player);
     void pick_owner(SharedEnemy& e, const sh::entities::Vec3& pos, std::uint64_t now_ms);
     void collide_with_partners();
+    void pushed_by_partners(const sh::entities::Vec3& me, const std::string& map, std::uint64_t now);
     void overlap_frame(const sh::entities::Vec3& me, const std::string& map);
     void checksum_frame();
     void take_checksum(int peer, const sh::net::Checksum& c);
@@ -444,6 +449,21 @@ private:
     void send_full_flags(int peer);
     void on_death();
     void take_down(int peer, const sh::net::PlayerDown& d);
+    // What fallen players left lying (net::Drops): the host places them, every game shows them as world pickups.
+    struct Drop {
+        std::string map;
+        std::string item;
+        int count = 0;
+        std::int32_t x = 0, y = 0, z = 0;
+        int flag = 0;          // its CoopDrop flag: set when a player took it
+        bool failed = false;   // the pickup registry refused it on this map (logged once)
+    };
+    std::vector<Drop> drops_;
+    void take_drops(int peer, const sh::net::Drops& d);
+    void place_drops(sh::net::Drops d);
+    void add_drops(const sh::net::Drops& d);
+    void send_drops(int peer);
+    void drops_frame();
     void take_revive(int peer, const sh::net::Revive& r);
     void revive_here();
     void give_kit();
@@ -587,6 +607,7 @@ private:
     std::uint16_t watchers_ = 0;             // the players watching this one (bit i: player i)
     sh::coop::ViewSender view_sender_;
     sh::coop::ViewTrack watched_view_;       // the view of the partner this player watches
+    int camera_on_ = -1;                     // whom the spectator's camera was last put at
     std::uint8_t watched_mode_ = 0;          // its kind (shared_view.h view_mode) as drawn this frame
     // The shared scene whose text the watched partner shows and its pages there (CameraView scene_event,
     // scene_pages), with his clock of the view that told it and this game's clock when it came.
@@ -619,7 +640,18 @@ private:
         int by = -1;               // the player whose trigger started it
         bool sequel = false;       // a scene's second part (net::kSceneSequel): runs when this game's first part ended
         std::uint64_t got_ms = 0;  // when the start arrived
+        // Where the starter stood when the start arrived: a starter who is far from there right after it was placed
+        // by the event's own script (a warp), which then places this player too.
+        bool starter_known = false;
+        std::int32_t starter_x = 0, starter_z = 0;
+        bool door_run = false;  // the door its start needs was gone through here (see run_pending_events)
     };
+    // The room doors (map, event) this game's player went through in this game: an event that needs one of them
+    // takes a player who did not go through it first.
+    std::set<std::pair<std::string, int>> passed_doors_;
+    void queue_started_event(const std::string& map, int event, int by);
+    // The room door (its event) whose flag `event` needs and that this player did not go through himself, -1 none.
+    int door_needed(const std::string& map, int event) const;
     std::deque<PendingEvent> pending_events_;
     // (Host) events on maps he is not on that he started for the players there, until when a request again is the
     // same start.
@@ -677,6 +709,10 @@ private:
     std::vector<sh::net::Effect> effects_out_;
     // The paper map pages as the partners last heard of them (every player holds the pages any of them found).
     std::uint32_t paper_maps_sent_ = 0;
+    // The monsters killed for good this game told or heard of (Flags::enemies_dead), a word per map number.
+    std::vector<std::uint32_t> enemies_dead_known_;
+    bool note_enemies_dead();
+    bool take_enemies_dead(int peer, const std::vector<std::uint32_t>& dead);
     // This player's pickup whose question is open (the others see a ghost of the item), and the items others take
     // now: by flag bit, who and since when.
     struct OwnPickup {

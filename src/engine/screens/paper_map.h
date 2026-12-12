@@ -127,6 +127,7 @@ struct PaperMapPartner {
     std::int16_t heading = 0;
     std::string map;
     float hue = 0.0f;
+    int page = -1;  // the page he is on (the floor of a building), -1 unknown: shown on every page that places him
 };
 // The player's point on page `page` (map cells from the page's centre) and the heading the arrow shows; nullopt when
 // the page does not place him there.

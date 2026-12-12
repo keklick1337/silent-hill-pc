@@ -48,12 +48,14 @@
 #include "engine/player/harry_states.h"
 #include "engine/player/player.h"
 #include "engine/world/held_item.h"
+#include "engine/world/runtime_pickups.h"
 #include "engine/screens/paper_map_view.h"
 #include "features/coop/coop_comms.h"
 #include "features/coop/coop_data.h"
 #include "features/coop/coop_marks.h"
 #include "features/coop/coop_session.h"
 #include "features/hud/overlay_text.h"
+#include "media/fmv/movie_player.h"
 #include "i18n/localization.h"
 #include "input/camera_style.h"
 #include "input/mouse_pointer.h"
@@ -103,6 +105,8 @@ constexpr std::uint64_t kSceneSequelMs = 500;
 // in the frame a room load moved him, before the state that shows where it put him.
 constexpr std::uint64_t kPullWaitMs = 1000;
 constexpr std::int64_t kPullRespawnDistance = 20 * 4096;  // Q12 metres
+// A move of the player in one frame longer than this is a placing, not a walk or a run (Q12 metres).
+constexpr std::int32_t kCameraSnapJump = 4 * 4096;
 
 std::uint64_t now_ms() {
     return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -247,6 +251,8 @@ void Session::attach_world() {
     l.give_open = &Session::give_open_hook;
     l.save_partners = &Session::save_partners_hook;
     l.load_partners = &Session::load_partners_hook;
+    l.save_drops = &Session::save_drops_hook;
+    l.load_drops = &Session::load_drops_hook;
     l.scene_skip = &Session::scene_skip_hook;
     l.player_sound = &Session::player_sound_hook;
     l.player_flash = &Session::player_flash_hook;
@@ -336,6 +342,8 @@ void Session::detach_world() {
     give_item_.clear();
     l.save_partners = nullptr;
     l.load_partners = nullptr;
+    l.save_drops = nullptr;
+    l.load_drops = nullptr;
     l.scene_skip = nullptr;
     l.new_game_flags = nullptr;
     l.player_sound = nullptr;
@@ -416,19 +424,27 @@ void Session::world_frame(std::uint64_t now) {
     }
     scene_frame();
     pickup_frame();
+    drops_frame();
     effects_frame();
     collide_with_partners();
-    if (dead_) spectate_frame(now);
+    if (dead_) {
+        spectate_frame(now);
+    } else {
+        camera_on_ = -1;
+    }
     if (kit_given_) inventory_frame(now);
-    // The pages of the paper map this player found go to everyone, as the flags do.
+    // The pages of the paper map this player found go to everyone, as the flags do; so do the monsters killed for
+    // good (each game decides that for its own kills, and one that was not there would bring the monster back).
     const std::uint32_t pages = sh::game::save_record().paper_maps;
-    if (!flag_out_.empty() || (kit_given_ && (pages & ~paper_maps_sent_) != 0)) {
+    const bool new_dead = kit_given_ && note_enemies_dead();
+    if (!flag_out_.empty() || (kit_given_ && (pages & ~paper_maps_sent_) != 0) || new_dead) {
         last_flag_sent_ms_ = now;
         net::Flags f;
         f.changes = std::move(flag_out_);
         flag_out_.clear();
         f.paper_maps = pages;
         paper_maps_sent_ |= pages;
+        if (new_dead) f.enemies_dead = enemies_dead_known_;
         if (hosting_) {
             net_->broadcast(f, t);
         } else {
@@ -917,12 +933,24 @@ net::PlayerState Session::own_state() const {
     if (gs::game_state() != gs::GameState::InGame || under_menu()) flags |= net::player_flag::kInMenu;
     if (gs::player_aiming()) flags |= net::player_flag::kAiming;
     if (player_held()) flags |= net::player_flag::kHeld;
+    {
+        sh::game::Player& me = sh::game::player();
+        const std::int64_t upper = me.get(sh::game::PlayerVar::UpperBody);
+        namespace up = sh::game::harry::upper;
+        // A runner blocked by his partner leaves the run animation at once, so the held run counts too.
+        const bool run_held = me.get(sh::game::PlayerVar::RunInput) != 0 &&
+                              me.get(sh::game::PlayerVar::MoveForward) != 0 && !gs::player_aiming();
+        if (upper == up::kRunForward || upper == up::kRunRight || upper == up::kRunLeft || run_held) {
+            flags |= net::player_flag::kRunning;
+        }
+    }
     if (sh::game::session().system.environment.flashlight_on != 0) flags |= net::player_flag::kFlashlight;
     s.flags = flags;
     const sh::world::HeldItemState& held = sh::world::held_item();
     if (held.item() != sh::world::HeldItemState::kNone && !held.hidden()) {
         if (const char* name = held.item() > 0 ? sh::ids::item_name(held.item()) : nullptr) s.held = name;
     }
+    s.paper_map = static_cast<std::int16_t>(gs::save_paper_map());
     const ent::BoneCoord* bones = slots().player_bones;
     s.pose_count = static_cast<std::uint8_t>(std::min(ent::kPlayerBoneCount, net::kPoseBones));
     for (int b = 0; b < s.pose_count; ++b) {
@@ -951,6 +979,12 @@ void Session::take_player_state(int peer, const net::PlayerState& s, std::uint64
     const auto it = partners_.find(who);
     if (it == partners_.end()) return;
     Partner& p = it->second;
+    // His game is in the world now (a game in progress or a save he joined): what lies untaken is told to him, each
+    // where it lies; a message before his map loaded would not reach the game.
+    if (hosting_ && !p.drops_sent && !s.map.empty()) {
+        p.drops_sent = true;
+        send_drops(who);
+    }
     sh::coop::BodyState b;
     b.at_ms = now;
     b.map = s.map;
@@ -975,6 +1009,7 @@ void Session::take_player_state(int peer, const net::PlayerState& s, std::uint64
     p.flags = s.flags;
     p.alive = (s.flags & net::player_flag::kDown) == 0;
     p.held = s.held;
+    p.paper_map = s.paper_map;
     p.last_state_ms = now;
 }
 
@@ -1009,6 +1044,7 @@ std::vector<sh::coop::MapMarker> Session::map_markers() {
         m.z = p.body.newest().z;
         m.heading = static_cast<std::int16_t>(p.body.newest().yaw);
         m.hue = hue_of(p.character);
+        m.paper_map = p.paper_map;
         out.push_back(std::move(m));
     }
     return out;
@@ -1118,6 +1154,18 @@ void Session::collide_with_partners() {
     const std::string map = local_map();
     ent::Vec3 me = gs::chara_position(0);
     const bool had = has_last_spot_ && last_map_ == map;
+    // A jump in one frame is a placing (the script of an event a partner started put him far from where he stood,
+    // which the original's camera never had to follow so far): the camera is put there at once, not flown, and his
+    // room is the one he stands in (a scene's frames take none, its light would stay the old room's).
+    if (had && !dead_) {
+        const double jx = static_cast<double>(me.x) - last_x_, jz = static_cast<double>(me.z) - last_z_;
+        if (jx * jx + jz * jz > static_cast<double>(kCameraSnapJump) * kCameraSnapJump) {
+            gs::snap_camera_to_player();
+            gs::update_player_room();
+            SH_LOG_INFO(GAME, "[COOP] placed %.1f m away: the camera is put there at once",
+                        std::sqrt(jx * jx + jz * jz) / 4096.0);
+        }
+    }
     const std::int32_t radius = rules().player_radius;
     const bool scene = in_scene();
     if (!had || (was_in_scene_ && !scene)) watch_overlap(now_ms());
@@ -1127,6 +1175,7 @@ void Session::collide_with_partners() {
         gs::sys_state() == gs::SysState::Gameplay) {
         const double min = 2.0 * radius;
         const std::uint64_t now = now_ms();
+        if (rules().push_enabled && !scene && !under_menu() && !player_held()) pushed_by_partners(me, map, now);
         bool moved = false;
         for (const auto& [index, p] : partners_) {
             if (!p.body.known() || p.map != map || !p.alive || p.overlapping) continue;
@@ -1165,6 +1214,63 @@ void Session::collide_with_partners() {
     last_x_ = me.x;
     last_z_ = me.z;
     last_map_ = map;
+}
+
+// A partner running into this player pushes him out of his way: along the runner's direction and aside from it, as
+// if he stepped there himself (the push goes into his own next move, through the wall pass). Not off a ledge or onto
+// another height: a push stops where the ground under him would change. Each game pushes only its own player, and his
+// place goes to the others as any move does.
+void Session::pushed_by_partners(const ent::Vec3& me, const std::string& map, std::uint64_t now) {
+    const sh::coop::Rules& r = rules();
+    const double touch = 2.0 * r.player_radius + r.push_reach;
+    double px = 0.0, pz = 0.0;
+    for (const auto& [index, p] : partners_) {
+        if (!p.body.known() || p.map != map || !p.alive || p.overlapping) continue;
+        // Running (his game says so: held up by this player, his speed is none), not in a scene or a menu.
+        if ((p.flags & net::player_flag::kRunning) == 0 ||
+            (p.flags & (net::player_flag::kInScene | net::player_flag::kInMenu)) != 0) {
+            continue;
+        }
+        sh::coop::BodyState b;
+        if (!p.body.sample(now, r.interpolation_ms, b) || b.map != map) continue;
+        if (std::abs(b.y - me.y) > 2 * 4096) continue;  // another floor
+        const double dx = static_cast<double>(me.x) - b.x, dz = static_cast<double>(me.z) - b.z;
+        const double d = std::sqrt(dx * dx + dz * dz);
+        if (d >= touch || d < 1.0) continue;
+        // His facing, as the game steps a player (x by the sine, z by the cosine of the heading).
+        const double turn = 2.0 * 3.14159265358979 * static_cast<double>(b.yaw) / 4096.0;
+        const double ux = std::sin(turn), uz = std::cos(turn);
+        const double along = dx * ux + dz * uz;
+        if (along <= 0.0) continue;  // behind him
+        // Aside: the part of the way from the runner to him across the runner's direction.
+        double sx = dx - along * ux, sz = dz - along * uz;
+        const double side = std::sqrt(sx * sx + sz * sz);
+        if (side > 1.0) {
+            sx /= side;
+            sz /= side;
+        } else {
+            sx = -uz;  // straight ahead of him: to one side all the same
+            sz = ux;
+        }
+        // Mostly along his way, a little aside so he gets past.
+        px += ux + 0.5 * sx;
+        pz += uz + 0.5 * sz;
+    }
+    const double len = std::sqrt(px * px + pz * pz);
+    if (len < 1e-6) return;
+    const double step = static_cast<double>(r.push_speed) * gs::delta_time() / 4096.0;
+    const auto dx = static_cast<std::int32_t>(std::lround(px / len * step));
+    const auto dz = static_cast<std::int32_t>(std::lround(pz / len * step));
+    if (dx == 0 && dz == 0) return;
+    // The ground where the push would take his edge: a ledge, a step or nothing ends it.
+    constexpr std::int32_t kNoGround = 8 * 4096;
+    constexpr std::int32_t kSameGround = 1024;  // 0.25 m
+    const double ahead = static_cast<double>(r.player_radius) / step + 1.0;
+    const std::int32_t here = gs::ground_height(me.x, me.z);
+    const std::int32_t there = gs::ground_height(me.x + static_cast<std::int32_t>(std::lround(dx * ahead)),
+                                                 me.z + static_cast<std::int32_t>(std::lround(dz * ahead)));
+    if (here == kNoGround || there == kNoGround || std::abs(there - here) > kSameGround) return;
+    sh::game::add_outside_push(dx, dz);
 }
 
 // Two players placed inside each other (the start of a new game puts everyone at one point, a revive puts the
@@ -1268,6 +1374,38 @@ void Session::release_held_flags(bool scene_over) {
     SH_LOG_INFO(GAME, "[COOP] %zu flag message(s) of the host taken after the scene", held.size());
 }
 
+// The save's words of monsters killed for good, as bits set for the dead. True when one died that was not known yet
+// (the words are taken as they are, so a save loaded since starts from its own).
+bool Session::note_enemies_dead() {
+    const sh::game::SaveRecord& save = sh::game::save_record();
+    bool news = false;
+    enemies_dead_known_.resize(sh::game::SaveRecord::kEnemyStateMaps, 0);
+    for (int m = 0; m < sh::game::SaveRecord::kEnemyStateMaps; ++m) {
+        const std::uint32_t dead = ~static_cast<std::uint32_t>(save.enemy_states[m]);
+        news = news || (dead & ~enemies_dead_known_[static_cast<std::size_t>(m)]) != 0;
+        enemies_dead_known_[static_cast<std::size_t>(m)] = dead;
+    }
+    return news;
+}
+
+// A partner's kills for good are this game's: a monster dead there does not come back here when this player enters
+// its room. True when one was new here.
+bool Session::take_enemies_dead(int peer, const std::vector<std::uint32_t>& dead) {
+    if (dead.empty()) return false;
+    sh::game::SaveRecord& save = sh::game::save_record();
+    bool news = false;
+    const std::size_t n = std::min<std::size_t>(dead.size(), sh::game::SaveRecord::kEnemyStateMaps);
+    for (std::size_t m = 0; m < n; ++m) {
+        const std::uint32_t alive = static_cast<std::uint32_t>(save.enemy_states[m]);
+        if ((alive & dead[m]) == 0) continue;
+        SH_LOG_INFO(GAME, "[COOP] map %zu: monsters 0x%x killed for good by player %d", m, alive & dead[m], peer);
+        save.enemy_states[m] = static_cast<std::int32_t>(alive & ~dead[m]);
+        news = true;
+    }
+    note_enemies_dead();
+    return news;
+}
+
 void Session::take_flags(int peer, const net::Flags& f) {
     if (!hosting_ && peer != 0) return;
     // A scene every player watches runs on this game's own flags until it ends here. Each game runs its script and
@@ -1289,6 +1427,7 @@ void Session::take_flags(int peer, const net::Flags& f) {
         SH_LOG_INFO(GAME, "[COOP] paper map pages 0x%x from player %d", new_pages, peer);
     }
     paper_maps_sent_ |= f.paper_maps;
+    const bool new_dead = take_enemies_dead(peer, f.enemies_dead);
     applying_remote_ = true;
     // A partner's weapon or tool pickup makes its flag each player's own. A script may have set it as a shared flag
     // first (the steel pipe's before its question): here it then stands only by the partner's pickup, since this
@@ -1372,10 +1511,11 @@ void Session::take_flags(int peer, const net::Flags& f) {
         forward.push_back(c);
     }
     applying_remote_ = false;
-    if (hosting_ && (!forward.empty() || new_pages != 0)) {
+    if (hosting_ && (!forward.empty() || new_pages != 0 || new_dead)) {
         net::Flags out;
         out.changes = std::move(forward);
         out.paper_maps = record.paper_maps;
+        if (new_dead) out.enemies_dead = enemies_dead_known_;
         net_->broadcast(out, tick(), peer);
     }
 }
@@ -1448,6 +1588,9 @@ void Session::send_full_flags(int peer) {
     net::Flags f;
     f.full = true;
     f.paper_maps = save.paper_maps;
+    for (int m = 0; m < sh::game::SaveRecord::kEnemyStateMaps; ++m) {
+        f.enemies_dead.push_back(~static_cast<std::uint32_t>(save.enemy_states[m]));
+    }
     for (int w = 0; w < save.flag_words(); ++w) f.words.push_back(save.flag_word(w));
     for (const int bit : local_flags_) {
         if (bit / 32 < static_cast<int>(f.words.size()))
@@ -1712,6 +1855,13 @@ bool Session::gate(int event, int sys_state, int param) {
             return true;
         }
     }
+    // A start of it from another player waits to run here (run_pending_events): this game's own trigger, which
+    // fires too once the flags it needs came over, is that start, not a second one for everyone.
+    if (sys_state == static_cast<int>(gs::SysState::EventCallback) &&
+        std::any_of(pending_events_.begin(), pending_events_.end(),
+                    [&](const PendingEvent& p) { return !p.sequel && p.map == map && p.event == event; })) {
+        return false;
+    }
     const MapData& md = map_data(map);
     std::string name, handler, shape;
     if (sys_state == static_cast<int>(gs::SysState::EventCallback)) {
@@ -1782,7 +1932,10 @@ bool Session::gate(int event, int sys_state, int param) {
         }
         rule.radius = static_cast<std::int32_t>(std::clamp<std::int64_t>(ev.get_int("radius"), 0, INT32_MAX));
     }
-    if (rule.play == sh::coop::EventPlay::Local) return true;
+    if (rule.play == sh::coop::EventPlay::Local) {
+        if (sys_state == static_cast<int>(gs::SysState::LoadRoom)) passed_doors_.insert({map, event});
+        return true;
+    }
     if (dead_) return false;
     if (rule.radius > 0) {
         std::vector<sh::coop::PlayerSpot> spots;
@@ -1810,6 +1963,12 @@ bool Session::gate(int event, int sys_state, int param) {
     net::EventStart e{map, static_cast<std::uint16_t>(event), handler, static_cast<std::uint8_t>(local_index_)};
     if (hosting_) {
         net_->broadcast(e, tick());
+        // His own trigger fired on the flag a partner's door set (the flags are shared): he goes through that door
+        // first too, then the event runs here (run_pending_events).
+        if (sys_state == static_cast<int>(gs::SysState::EventCallback) && door_needed(map, event) >= 0) {
+            queue_started_event(map, event, local_index_);
+            return false;
+        }
         if (rule.play == sh::coop::EventPlay::Gather) scene_ = SharedScene{map, event, false};
         SH_LOG_INFO(GAME, "[COOP] %s event %d (%s) for everyone", map.c_str(), event,
                     handler.empty() ? (loads_map ? "map door" : "-") : handler.c_str());
@@ -1863,7 +2022,7 @@ void Session::take_event_start(int peer, const net::EventStart& e) {
         net::EventStart out = e;
         out.by_player = static_cast<std::uint8_t>(peer);
         net_->broadcast(out, tick());
-        pending_events_.push_back({e.map, e.event, now_ms() + kEventWaitMs, peer, false, now_ms()});
+        queue_started_event(e.map, e.event, peer);
         SH_LOG_INFO(GAME, "[COOP] player %d starts %s event %d for everyone", peer, e.map.c_str(), e.event);
         return;
     }
@@ -1883,7 +2042,31 @@ void Session::take_event_start(int peer, const net::EventStart& e) {
                     e.map.c_str(), e.event);
         return;
     }
-    pending_events_.push_back({e.map, e.event, now_ms() + kEventWaitMs, e.by_player, false, now_ms()});
+    queue_started_event(e.map, e.event, e.by_player);
+}
+
+int Session::door_needed(const std::string& map, int event) const {
+    if (event < 0 || event >= gs::map_event_count()) return -1;
+    const int needs = gs::map_event(event).required_flag;
+    if (needs == 0) return -1;
+    for (int d = 0; d < gs::map_event_count(); ++d) {
+        const gs::MapEvent door = gs::map_event(d);
+        if (d != event && door.sys_state == static_cast<int>(gs::SysState::LoadRoom) && door.disabled_flag == needs &&
+            passed_doors_.count({map, d}) == 0) {
+            return d;
+        }
+    }
+    return -1;
+}
+
+void Session::queue_started_event(const std::string& map, int event, int by) {
+    PendingEvent p{map, event, now_ms() + kEventWaitMs, by, false, now_ms()};
+    if (const auto it = partners_.find(by); it != partners_.end() && it->second.body.known()) {
+        p.starter_known = true;
+        p.starter_x = it->second.body.newest().x;
+        p.starter_z = it->second.body.newest().z;
+    }
+    pending_events_.push_back(p);
 }
 
 // The scene every player watches is this event, or it waits to start here.
@@ -1924,18 +2107,49 @@ void Session::run_pending_events() {
     // A joiner's request the host's own trigger has played meanwhile is not played twice (a joiner's game follows
     // the host's start, whose done flag may arrive before it runs).
     if (hosting_ && ev.disabled_flag != 0 && gs::event_flag(ev.disabled_flag)) return;
+    // An event whose start needs the flag a room's door sets (the darkness behind the Door of Eclipse) carries a
+    // player who did not come through that door himself: he goes through it first, as its starter did, so the event
+    // finds him where its starter was found (the room the door loads, with its light), then the event runs.
+    if (const int d = e.door_run || dead_ ? -1 : door_needed(e.map, e.event); d >= 0) {
+        passed_doors_.insert({e.map, d});
+        gs::map_event_place_player(d);
+        gs::map_event_start(d);
+        PendingEvent after_door = e;
+        after_door.door_run = true;
+        after_door.until_ms = now + kEventWaitMs;
+        pending_events_.push_front(after_door);
+        SH_LOG_INFO(GAME, "[COOP] %s event %d needs door event %d first: this player goes through it", e.map.c_str(),
+                    e.event, d);
+        return;
+    }
     if (ev.sys_state == static_cast<int>(gs::SysState::LoadOverlay)) gs::map_event_place_player(e.event);
+    if (ev.sys_state == static_cast<int>(gs::SysState::LoadRoom)) passed_doors_.insert({e.map, e.event});
     // A scene another player's trigger started: this player is pulled in where that player stands, facing as he
     // does, so the scene (its walks, its camera about the player, its placings) plays for him as for the one who
     // started it; the two are ghosts to each other until they step apart.
     const auto starter = partners_.find(e.by);
-    if (ev.sys_state == static_cast<int>(gs::SysState::EventCallback) && !dead_ && starter != partners_.end() &&
-        starter->second.alive && starter->second.body.known() && starter->second.body.newest().map == e.map) {
-        const sh::coop::BodyState* after = starter->second.body.first_after(e.got_ms);
+    const bool pull = ev.sys_state == static_cast<int>(gs::SysState::EventCallback) && !dead_ &&
+                      starter != partners_.end() && starter->second.alive && starter->second.body.known() &&
+                      starter->second.body.newest().map == e.map;
+    const sh::coop::BodyState* after = nullptr;
+    bool warp = false;
+    if (pull) {
+        after = starter->second.body.first_after(e.got_ms);
         if (!after && now < e.got_ms + kPullWaitMs) {
             pending_events_.push_front(e);
             return;
         }
+        const sh::coop::BodyState& b = after ? *after : starter->second.body.newest();
+        const double wx = static_cast<double>(b.x) - e.starter_x, wz = static_cast<double>(b.z) - e.starter_z;
+        warp = after && e.starter_known && wx * wx + wz * wz > static_cast<double>(kCameraSnapJump) * kCameraSnapJump;
+    }
+    if (warp) {
+        // The event's script moved its starter (a door, a warp): it runs here as if this player had stepped in himself
+        // and places him the same way, so he is not pulled to the starter first.
+        SH_LOG_INFO(GAME, "[COOP] %s event %d places its players itself: player %d is not pulled first", e.map.c_str(),
+                    e.event, local_index_);
+        watch_overlap(now_ms(), e.by);
+    } else if (pull) {
         const sh::coop::BodyState& b = after ? *after : starter->second.body.newest();
         const ent::Vec3 was = gs::chara_position(0);
         gs::place_player(b.x, b.z, nullptr);
@@ -2676,7 +2890,8 @@ void Session::on_death() {
     died_ms_ = now_ms();
     (void)sh::input::touch::take_free_taps();  // taps of the play before do not switch whom he watches
     SH_LOG_INFO(GAME, "[COOP] this player is down");
-    // Consumables are lost, weapons kept; story items go to the nearest living player in this room, else the host.
+    // Consumables lie where he fell for anyone to take (death_drops), weapons are kept with their rounds; story items
+    // go to the nearest living player in this room, else the host.
     sh::game::SaveRecord& save = sh::game::save_record();
     const std::string map = local_map();
     const ent::Vec3 me = gs::chara_position(0);
@@ -2691,15 +2906,28 @@ void Session::on_death() {
         }
     }
     if (heir < 0 && !hosting_ && partners_.count(0) != 0 && partners_[0].alive) heir = 0;
+    net::Drops left;
+    left.request = true;
+    left.map = map;
+    left.x = me.x;
+    left.y = me.y;
+    left.z = me.z;
+    // What he holds is read first: taking an item out closes its slot up, which would skip the one after it.
+    std::vector<std::pair<int, int>> held;
     for (int slot = 0; slot < sh::game::SaveRecord::kItemSlots; ++slot) {
         const int item = save.items[slot].item;
         const int count = save.items[slot].count;
         if (item == 0xFF || item <= 0 || count <= 0) continue;
+        held.emplace_back(item, count);
+    }
+    for (const auto& [item, count] : held) {
         const char* name = sh::ids::item_name(item);
         if (name == nullptr) continue;
         const ItemRole role = item_role(name);
         if (role == ItemRole::Consumable) {
             for (int k = 0; k < count; ++k) sh::inventory::game::take(item, 1);
+            if (rules().death_drops)
+                left.items.push_back({name, static_cast<std::uint16_t>(std::min(count, 0xFFFF)), 0});
         } else if (role == ItemRole::Story && heir >= 0) {
             for (int k = 0; k < count; ++k) sh::inventory::game::take(item, 1);
             net::Give g{static_cast<std::uint8_t>(local_index_), static_cast<std::uint8_t>(heir), name,
@@ -2712,6 +2940,13 @@ void Session::on_death() {
         }
     }
     sh::inventory::game::tidy_live();
+    if (!left.items.empty()) {
+        if (hosting_) {
+            place_drops(left);
+        } else {
+            net_->send(0, left, tick());
+        }
+    }
     const net::PlayerDown d{static_cast<std::uint8_t>(local_index_)};
     if (hosting_) {
         net_->broadcast(d, tick());
@@ -2719,6 +2954,152 @@ void Session::on_death() {
         net_->send(0, d, tick());
     }
     notice("ui.coop.down");
+}
+
+// ---- what fallen players left lying --------------------------------------------------------------------------------
+
+namespace {
+
+constexpr int kDropPool = 64;  // CoopDrop00.. as gamedata/flags/game.json declares them; the first missing ends it
+
+int drop_flag(int i) {
+    char name[24];
+    std::snprintf(name, sizeof(name), "CoopDrop%02d", i);
+    return sh::ids::flag_number(name);
+}
+
+}  // namespace
+
+void Session::take_drops(int peer, const net::Drops& d) {
+    if (d.request) {
+        if (hosting_) place_drops(d);
+        return;
+    }
+    if (!hosting_ && peer == 0) add_drops(d);
+}
+
+// (Host) Each item gets a flag of the pool: one nobody's pickup holds, else the one of a pickup taken longest ago
+// (cleared first: every game takes that before the new pickup shows, the flags and the drops go in order).
+void Session::place_drops(net::Drops d) {
+    d.request = false;
+    std::set<int> given;  // the flags this call gave already
+    for (net::DropItem& it : d.items) {
+        int flag = 0;
+        for (int i = 0; i < kDropPool && flag == 0; ++i) {
+            const int f = drop_flag(i);
+            if (f <= 0) break;
+            const bool held = std::any_of(drops_.begin(), drops_.end(), [f](const Drop& x) { return x.flag == f; });
+            if (!held && given.count(f) == 0 && !gs::event_flag(f)) flag = f;
+        }
+        for (const Drop& x : drops_) {
+            if (flag == 0 && given.count(x.flag) == 0 && gs::event_flag(x.flag)) flag = x.flag;
+        }
+        if (flag <= 0) {
+            SH_LOG_WARN(GAME, "[COOP] no CoopDrop flag left: %s x%d is lost", it.item.c_str(), it.count);
+            continue;
+        }
+        std::erase_if(drops_, [flag](const Drop& x) { return x.flag == flag; });
+        if (gs::event_flag(flag)) {
+            gs::set_event_flag(flag, false);
+            flag_out_.push_back({static_cast<std::uint32_t>(flag), false});
+        }
+        it.flag = static_cast<std::uint32_t>(flag);
+        given.insert(flag);
+    }
+    std::erase_if(d.items, [](const net::DropItem& it) { return it.flag == 0; });
+    if (d.items.empty()) return;
+    net_->broadcast(d, tick());
+    add_drops(d);
+}
+
+void Session::add_drops(const net::Drops& d) {
+    // Several things lie a little apart around where he fell, so each can be faced and taken.
+    constexpr double kApart = 0.4 * 4096;
+    const std::size_t n = d.items.size();
+    for (std::size_t k = 0; k < n; ++k) {
+        const net::DropItem& it = d.items[k];
+        Drop drop{d.map, it.item, it.count, d.x, d.y, d.z, static_cast<int>(it.flag)};
+        if (n > 1) {
+            const double a = 2.0 * 3.14159265358979 * static_cast<double>(k) / static_cast<double>(n);
+            drop.x += static_cast<std::int32_t>(std::lround(kApart * std::cos(a)));
+            drop.z += static_cast<std::int32_t>(std::lround(kApart * std::sin(a)));
+        }
+        std::erase_if(drops_, [&](const Drop& x) { return x.flag == drop.flag; });
+        SH_LOG_INFO(GAME, "[COOP] %s x%d lies on %s at (%.2f, %.2f)", drop.item.c_str(), drop.count, drop.map.c_str(),
+                    drop.x / 4096.0, drop.z / 4096.0);
+        drops_.push_back(std::move(drop));
+    }
+}
+
+// (Host) A player whose game came into the world gets what lies untaken, each where it lies.
+void Session::send_drops(int peer) {
+    int told = 0;
+    for (const Drop& x : drops_) {
+        if (gs::event_flag(x.flag)) continue;
+        ++told;
+        net::Drops d;
+        d.map = x.map;
+        d.x = x.x;
+        d.y = x.y;
+        d.z = x.z;
+        d.items.push_back({x.item, static_cast<std::uint16_t>(x.count), static_cast<std::uint32_t>(x.flag)});
+        net_->send(peer, d, tick());
+    }
+    if (told > 0) SH_LOG_INFO(GAME, "[COOP] player %d is told of %d things fallen players left", peer, told);
+}
+
+// The pickups of this map's drops, each made again whenever a map load emptied the registry.
+void Session::drops_frame() {
+    if (drops_.empty()) return;
+    sh::world::PickupRegistry& reg = sh::world::pickups();
+    const std::string map = local_map();
+    if (map.empty() || reg.map() != map) return;
+    for (Drop& x : drops_) {
+        if (x.map != map || x.failed || gs::event_flag(x.flag)) continue;
+        const std::string id = "coop_drop" + std::to_string(x.flag);
+        if (reg.find(id) != nullptr) continue;
+        sh::world::PickupSpec spec;
+        spec.id = id;
+        spec.owner = "silenthill";
+        spec.item = x.item;
+        const char* flag = sh::ids::flag_name(x.flag);
+        spec.flag = flag != nullptr ? flag : "";
+        spec.count = x.count;
+        spec.position = {x.x, x.y, x.z};
+        spec.ground = true;
+        if (const Result<std::string> made = reg.create(spec); !made) {
+            x.failed = true;
+            SH_LOG_WARN(GAME, "[COOP] %s x%d cannot lie on %s: %s", x.item.c_str(), x.count, map.c_str(),
+                        made.error().c_str());
+        }
+    }
+}
+
+std::vector<sh::coop::SavedDrop> Session::save_drops_hook() {
+    std::vector<sh::coop::SavedDrop> out;
+    const Session& s = session();
+    if (!s.hosting_ || !s.playing()) return out;
+    for (const Drop& x : s.drops_) {
+        if (!gs::event_flag(x.flag)) out.push_back({x.map, x.item, x.count, x.x, x.y, x.z});
+    }
+    return out;
+}
+
+void Session::load_drops_hook(const std::vector<sh::coop::SavedDrop>& drops) {
+    Session& s = session();
+    if (!s.hosting_ || !s.playing()) return;
+    s.drops_.clear();
+    for (const sh::coop::SavedDrop& x : drops) {
+        net::Drops d;
+        d.map = x.map;
+        d.x = x.x;
+        d.y = x.y;
+        d.z = x.z;
+        d.items.push_back({x.item, static_cast<std::uint16_t>(std::clamp(x.count, 1, 0xFFFF)), 0});
+        s.place_drops(d);
+    }
+    if (!drops.empty())
+        SH_LOG_INFO(GAME, "[COOP] the save holds %d things fallen players left", static_cast<int>(drops.size()));
 }
 
 void Session::take_down(int peer, const net::PlayerDown& d) {
@@ -2828,17 +3209,31 @@ void Session::spectate_frame(std::uint64_t now) {
     std::ptrdiff_t k = (at - list.begin()) + step;
     const std::ptrdiff_t n = static_cast<std::ptrdiff_t>(list.size());
     k = ((k % n) + n) % n;
+    bool switched = false;
     if (watching_ != list[static_cast<std::size_t>(k)]) {
         watching_ = list[static_cast<std::size_t>(k)];
         watched_view_.clear();
         watched_mode_ = 0;
+        switched = true;
         SH_LOG_INFO(GAME, "[COOP] watching player %d (%s)", watching_, partners_.at(watching_).name.c_str());
+    }
+    if (camera_on_ != watching_) {  // also a pick by the coop_spectate command
+        camera_on_ = watching_;
+        switched = true;
     }
     const Partner& p = partners_.at(watching_);
     sh::coop::BodyState b;
     if (!p.body.sample(now, rules().interpolation_ms, b)) b = p.body.newest();
+    const ent::Vec3 was = gs::chara_position(0);
     gs::set_chara_position(0, {b.x, b.y, b.z});
     gs::set_chara_rotation_y(0, b.yaw);
+    // Until the watched player's own view arrives the camera that follows the body shows him: it is put there at
+    // once on the first frame, on a switch and when he was placed elsewhere (a room or map of his), never flown.
+    const double jx = static_cast<double>(b.x) - was.x, jz = static_cast<double>(b.z) - was.z;
+    if (switched || jx * jx + jz * jz > static_cast<double>(kCameraSnapJump) * kCameraSnapJump) {
+        gs::snap_camera_to_player();
+        SH_LOG_INFO(GAME, "[COOP] the watching camera is put at player %d at once", watching_);
+    }
 }
 
 // Every living player left this map (a scene that ended in a map load, a door): the one who is out goes along, through
@@ -3149,7 +3544,8 @@ void Session::view_inventory_frame() {
 
 void Session::draw_overlay() {
     Session& s = session();
-    if (!s.playing()) return;
+    // Nothing of the session is drawn over a movie: names, pings and notices wait until it is over.
+    if (!s.playing() || sh::fmv::movie_playing()) return;
     s.overlay();
     s.comms_overlay();
 }

@@ -172,7 +172,7 @@ Result<Rules> parse_rules(std::string_view text) {
            {"format", "max_players", "characters", "host_character", "joiner_character", "starting_kit", "new_game",
             "roles_by_group", "default_role", "hand_over_radius_m", "events", "revive", "network", "player_radius_m",
             "late_join", "friendly_fire_percent", "friendly_fire_steps", "monster_health_percent",
-            "monster_health_steps", "own_flags", "monster_target"},
+            "monster_health_steps", "own_flags", "monster_target", "push", "death_drops"},
            "coop.json");
     Rules rules;
     rules.max_players = r.integer(root, "max_players", rules.max_players, 1, 16);
@@ -314,6 +314,13 @@ Result<Rules> parse_rules(std::string_view text) {
         if (const Value* door = ev->find("map_door")) rules.map_door = event_rule_of(r, *door, rules.map_door);
         rules.hide_partners_in_scenes = r.boolean(*ev, "hide_partners_in_scenes", rules.hide_partners_in_scenes);
         rules.wait_message = r.text(*ev, "wait_message", rules.wait_message);
+    }
+    rules.death_drops = r.boolean(root, "death_drops", rules.death_drops);
+    if (const Value* push = root.find("push")) {
+        r.keys(*push, {"enabled", "speed_mps", "reach_m"}, "push");
+        rules.push_enabled = r.boolean(*push, "enabled", rules.push_enabled);
+        rules.push_speed = r.metres(*push, "speed_mps", rules.push_speed);
+        rules.push_reach = r.metres(*push, "reach_m", rules.push_reach);
     }
     if (const Value* late = root.find("late_join")) {
         r.keys(*late, {"weapons", "tools"}, "late_join");

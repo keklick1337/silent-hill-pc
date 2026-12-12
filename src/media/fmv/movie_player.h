@@ -27,5 +27,7 @@ const MovieList& movie_list();
 // Plays disc file number `file` (sh::loader::disc_files()). `frame_limit` is where the game cuts the disc movie;
 // 0 takes the movie's own length. False when the file is not a movie or the disc cannot be read.
 bool play_movie(int file, int frame_limit);
+// A movie is on the screen now (play_movie has not returned): what is drawn over the game keeps off it.
+bool movie_playing();
 
 }  // namespace sh::fmv

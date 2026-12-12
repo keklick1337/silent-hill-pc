@@ -235,6 +235,8 @@ struct GroundSample {
 GroundSample ground_sample(std::int32_t x, std::int32_t z);
 // Puts the player at (x, z) on the ground there, or at height *y when `y` is given; the fall stops.
 void place_player(std::int32_t x, std::int32_t z, const std::int32_t* y);
+// The play camera put behind the player where he stands now, as after a map load: it does not travel there.
+void snap_camera_to_player();
 // The room's spawn rows looked at again as on entering it, without its entry hooks: a player put down somewhere in
 // the room after it loaded (a late joiner on the host) gets the monsters standing about him, which a pass during play
 // leaves out on the ground he sees. A row whose monster is live already stays as it is.

@@ -162,6 +162,12 @@ void place_player(std::int32_t x, std::int32_t z, const std::int32_t* y) {
     Vc_CameraFollowTeleport(&at, p.rotation.y);
 }
 
+void snap_camera_to_player() {
+    const ent::CharacterRecord& p = slots().player;
+    const sh::camera::Vec3 at{p.position.x, p.position.y, p.position.z};
+    Vc_CameraFollowTeleport(&at, p.rotation.y);
+}
+
 void spawn_room_npcs_around_player() { Game_NpcRoomSpawnAround(); }
 
 void update_player_room() { Game_MapRoomIdxUpdate(); }

@@ -188,7 +188,7 @@ SH_TEST(flags_many_mod_flags_all_assigned) {
 
 // Saves store the set flags by name; the names win over the numbers, bits without a name stay.
 SH_TEST(flags_save_names_round_trip) {
-    auto w = words_with({626, 1311, 1650});  // past the last flag: no name
+    auto w = words_with({626, 1311, 1645});  // a free bit: no name
     const std::vector<std::string> names = sh::flags::set_flag_names(w, sh::ids::flag_name);
     SH_CHECK(names.size() == 2);
     SH_CHECK(names[0] == "silenthill:M1S03_ShotgunShells0");
@@ -199,11 +199,11 @@ SH_TEST(flags_save_names_round_trip) {
     SH_CHECK(!sh::flags::apply_flag_names(same, names, sh::ids::flag_number, sh::ids::flag_name, unknown));
     SH_CHECK(same == w);
 
-    // The names say 627 instead of 1311: the named bits follow, bit 1650 (unnamed) is kept.
+    // The names say 627 instead of 1311: the named bits follow, bit 1645 (unnamed) is kept.
     auto other = w;
     SH_CHECK(sh::flags::apply_flag_names(other, {"M1S03_ShotgunShells0", "M1S03_HandgunBullets0", "gone:flag"},
                                          sh::ids::flag_number, sh::ids::flag_name, unknown));
-    SH_CHECK(bit_set(other, 626) && bit_set(other, 627) && !bit_set(other, 1311) && bit_set(other, 1650));
+    SH_CHECK(bit_set(other, 626) && bit_set(other, 627) && !bit_set(other, 1311) && bit_set(other, 1645));
     SH_CHECK(unknown == std::vector<std::string>{"gone:flag"});
 }
 

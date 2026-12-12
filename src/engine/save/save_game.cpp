@@ -735,6 +735,18 @@ std::string to_json(const SaveGame& g) {
         }
         w.end_array();
     }
+    if (!g.drops.empty()) {
+        w.key("coop_drops").begin_array();
+        for (const coop::SavedDrop& d : g.drops) {
+            w.inline_next().begin_object();
+            w.member("map", d.map);
+            w.member("item", d.item);
+            w.member("count", d.count);
+            w.key("position").inline_next().begin_array().value(d.x).value(d.y).value(d.z).end_array();
+            w.end_object();
+        }
+        w.end_array();
+    }
 
     w.key("progress").begin_object();
     w.member("play_time", g.play_time);
@@ -922,6 +934,32 @@ Result<SaveGame> from_json(std::string_view text) {
                     p.items.push_back(std::move(entry));
                 }
                 g.partners.push_back(std::move(p));
+            }
+        }
+    }
+
+    if (const json::Value* drops = r.member(v, "coop_drops", false)) {
+        if (!drops->is_array()) {
+            r.fail("\"coop_drops\" is not a list");
+        } else {
+            for (const json::Value& e : drops->array()) {
+                const json::Value* map = e.is_object() ? e.find("map") : nullptr;
+                const json::Value* item = e.is_object() ? e.find("item") : nullptr;
+                const json::Value* pos = e.is_object() ? e.find("position") : nullptr;
+                if (map == nullptr || !map->is_string() || item == nullptr || !item->is_string() || pos == nullptr ||
+                    !pos->is_array() || pos->array().size() != 3 || !pos->array()[0].is_integer() ||
+                    !pos->array()[1].is_integer() || !pos->array()[2].is_integer()) {
+                    r.fail("a coop drop is not {map, item, count, position [x, y, z]}");
+                    break;
+                }
+                coop::SavedDrop d;
+                d.map = map->string();
+                d.item = item->string();
+                r.integer(e, "count", d.count);
+                d.x = static_cast<std::int32_t>(pos->array()[0].integer());
+                d.y = static_cast<std::int32_t>(pos->array()[1].integer());
+                d.z = static_cast<std::int32_t>(pos->array()[2].integer());
+                g.drops.push_back(std::move(d));
             }
         }
     }

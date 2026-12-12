@@ -28,6 +28,9 @@ constexpr std::int32_t kWalkRunBlendLimit = 2048;  // 0.5 s
 constexpr std::int32_t kPinnedDuration = 61440;    // 15 keyframes/s
 constexpr std::int32_t kOnFloorDuration = 40960;   // 10 keyframes/s
 
+// The push from outside add_outside_push() keeps for the next move (Q12 metres).
+std::int32_t g_outside_push_x = 0, g_outside_push_z = 0;
+
 // A room whose floor is level whatever the ground says (overlay.json "level_floor_rooms").
 bool level_floor_room(const sh::maps::MapRules& rules, int room) {
     return std::find(rules.level_floor_rooms.begin(), rules.level_floor_rooms.end(), room) !=
@@ -222,6 +225,11 @@ void Player::integrate() {
         wish.x += push_x;
         wish.z += push_z;
     }
+
+    wish.x += g_outside_push_x;
+    wish.z += g_outside_push_z;
+    g_outside_push_x = 0;
+    g_outside_push_z = 0;
 
     MoveResult moved = r_.move_through_walls(wish.x, fall, wish.z, get(V::DebugNoWalls) == 0, here);
     // The wall pass can miss the floor under its cell; the point query above found the real one.
@@ -629,6 +637,11 @@ std::int32_t Player::clip_duration(int clip_status, int keyframe) {
                                static_cast<std::int32_t>(get(V::StickHold)), r_.stick_radius()};
     return pm::legs_clip_duration(clip, stick, keyframe, static_cast<std::int32_t>(get(V::Health)),
                                   static_cast<std::int32_t>(get(V::Exhaustion)));
+}
+
+void add_outside_push(std::int32_t dx, std::int32_t dz) {
+    g_outside_push_x += dx;
+    g_outside_push_z += dz;
 }
 
 }  // namespace sh::game

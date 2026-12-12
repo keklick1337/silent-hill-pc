@@ -155,6 +155,8 @@ struct Rules {
     std::vector<int> revive_health_steps{10, 25, 50, 75, 100};
     // A player who joins a game in progress: copies of the host's weapons (guns with one full magazine and no
     // spare ammunition) and of his tools; no consumables, no story items. He appears where the host stands.
+    // A fallen player's consumables lie where he fell for anyone to take (death_drops); off: they are lost.
+    bool death_drops = true;
     bool late_weapons = true;
     bool late_tools = true;
 
@@ -176,6 +178,12 @@ struct Rules {
     int rejoin_ms = 60000;
     // Players are solid to each other: the radius of each (Q12 metres).
     std::int32_t player_radius = 1228;  // 0.3 m
+    // A running partner pushes a player out of his way (push): the player moves along the runner's facing and aside at
+    // push_speed while the runner, facing him, comes within push_reach of touching him (Q12 metres, metres a second).
+    // Each game pushes only its own player, so every screen shows the same.
+    bool push_enabled = true;
+    std::int32_t push_speed = 3 * 4096;
+    std::int32_t push_reach = 1024;  // 0.25 m
     // With friendly fire on: the share of an attack's power (as an enemy takes it) a partner loses, in percent. A
     // handgun shot is 100, all of Harry's health. The host picks it in the lobby among friendly_fire_steps.
     int friendly_fire_percent = 10;

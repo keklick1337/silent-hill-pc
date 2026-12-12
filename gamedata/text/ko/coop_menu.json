@@ -152,6 +152,8 @@
     "ui.coop.pause.lobby_settings": "로비 설정",
     "ui.coop.pause.chat": "채팅",
     "ui.coop.pause.voices.help": "다른 각 플레이어의 음량과 내 마이크.",
+    "ui.coop.voice.mic_off": "마이크 꺼짐",
+    "ui.coop.voice.mic_on": "마이크 켜짐",
     "ui.coop.give": "주기",
     "ui.coop.give.failed": "건넬 수 없습니다:",
     "ui.coop.spectate.watching": "{name} 관전 중",

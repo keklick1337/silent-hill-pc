@@ -17,6 +17,7 @@ struct MapMarker {
     std::int16_t heading = 0;   // Q12 turns
     float hue = 0.0f;
     bool local = false;  // this game's own player: only his hue is taken, his place is the game's
+    int paper_map = -1;  // the paper map page he is on (the floor), -1 unknown
 };
 
 // The partner a monster's copy goes for, where this game draws him (Q12 world; speed in Q12 metres a second along
@@ -43,6 +44,15 @@ struct SavedPartner {
     std::vector<Item> items;
     static constexpr std::int32_t kDown = -1;
     bool operator==(const SavedPartner&) const = default;
+};
+
+// A fallen player's consumable lying where he fell; the host's save keeps the ones nobody took yet.
+struct SavedDrop {
+    std::string map;
+    std::string item;  // namespaced item name
+    std::int32_t count = 0;
+    std::int32_t x = 0, y = 0, z = 0;  // Q12 world
+    bool operator==(const SavedDrop&) const = default;
 };
 
 struct Link {
@@ -93,6 +103,9 @@ struct Link {
     // The host's save writes the partners of the session; a loaded save hands them back (empty: a game alone).
     std::vector<SavedPartner> (*save_partners)() = nullptr;
     void (*load_partners)(const std::vector<SavedPartner>& partners) = nullptr;
+    // The same for what fallen players left lying (empty: nothing, or a game alone).
+    std::vector<SavedDrop> (*save_drops)() = nullptr;
+    void (*load_drops)(const std::vector<SavedDrop>& drops) = nullptr;
     // A new game's save was just wiped, before its first map loads: the session sets the flags its start needs (the
     // story done before the shared start, a late joiner's copy of the host's).
     void (*new_game_flags)() = nullptr;

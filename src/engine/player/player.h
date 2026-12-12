@@ -167,4 +167,8 @@ private:
 void bind_player_record(PlayerRecord* record);
 Player& player();
 
+// A push from outside the game's own rules (a partner running into the player in a shared game), Q12 metres added to
+// his next move: it goes through the wall pass with his own step, so it never takes him into a wall.
+void add_outside_push(std::int32_t dx, std::int32_t dz);
+
 }  // namespace sh::game

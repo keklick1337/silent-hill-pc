@@ -241,7 +241,7 @@ public:
     std::vector<PaperMapPartner> partners() override {
         std::vector<PaperMapPartner> out;
         for (sh::coop::MapMarker& m : markers()) {
-            if (!m.local) out.push_back({m.x, m.z, m.heading, std::move(m.map), m.hue});
+            if (!m.local) out.push_back({m.x, m.z, m.heading, std::move(m.map), m.hue, m.paper_map});
         }
         return out;
     }

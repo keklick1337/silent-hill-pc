@@ -152,6 +152,8 @@
     "ui.coop.pause.lobby_settings": "LOBBY-EINSTELLUNGEN",
     "ui.coop.pause.chat": "CHAT",
     "ui.coop.pause.voices.help": "Wie laut du jeden anderen Spieler hörst, und dein Mikrofon.",
+    "ui.coop.voice.mic_off": "Mikrofon aus",
+    "ui.coop.voice.mic_on": "Mikrofon an",
     "ui.coop.give": "Geben",
     "ui.coop.give.failed": "Übergabe fehlgeschlagen:",
     "ui.coop.spectate.watching": "Du siehst {name} zu",

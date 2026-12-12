@@ -152,6 +152,8 @@
     "ui.coop.pause.lobby_settings": "إعدادات الردهة",
     "ui.coop.pause.chat": "الدردشة",
     "ui.coop.pause.voices.help": "مستوى صوت كل لاعب آخر بالنسبة لك، وميكروفونك.",
+    "ui.coop.voice.mic_off": "الميكروفون مغلق",
+    "ui.coop.voice.mic_on": "الميكروفون يعمل",
     "ui.coop.give": "أعطِ",
     "ui.coop.give.failed": "تعذّر التسليم:",
     "ui.coop.spectate.watching": "تشاهد {name}",

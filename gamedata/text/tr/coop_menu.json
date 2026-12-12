@@ -152,6 +152,8 @@
     "ui.coop.pause.lobby_settings": "LOBİ AYARLARI",
     "ui.coop.pause.chat": "SOHBET",
     "ui.coop.pause.voices.help": "Diğer her oyuncunun sizin için ses düzeyi ve mikrofonunuz.",
+    "ui.coop.voice.mic_off": "Mikrofon kapalı",
+    "ui.coop.voice.mic_on": "Mikrofon açık",
     "ui.coop.give": "Ver",
     "ui.coop.give.failed": "Verilemedi:",
     "ui.coop.spectate.watching": "{name} izleniyor",

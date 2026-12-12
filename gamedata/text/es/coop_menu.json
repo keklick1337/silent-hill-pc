@@ -152,6 +152,8 @@
     "ui.coop.pause.lobby_settings": "AJUSTES DE LA SALA",
     "ui.coop.pause.chat": "CHAT",
     "ui.coop.pause.voices.help": "El volumen de cada uno de los demás jugadores para ti, y tu micrófono.",
+    "ui.coop.voice.mic_off": "Micrófono apagado",
+    "ui.coop.voice.mic_on": "Micrófono encendido",
     "ui.coop.give": "Dar",
     "ui.coop.give.failed": "No se pudo entregar:",
     "ui.coop.spectate.watching": "Observando a {name}",

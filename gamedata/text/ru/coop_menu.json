@@ -152,6 +152,8 @@
     "ui.coop.pause.lobby_settings": "НАСТРОЙКИ ЛОББИ",
     "ui.coop.pause.chat": "ЧАТ",
     "ui.coop.pause.voices.help": "Громкость каждого из других игроков для вас и ваш микрофон.",
+    "ui.coop.voice.mic_off": "Микрофон выключен",
+    "ui.coop.voice.mic_on": "Микрофон включён",
     "ui.coop.give": "Отдать",
     "ui.coop.give.failed": "Не удалось передать:",
     "ui.coop.spectate.watching": "Вы наблюдаете: {name}",

@@ -156,6 +156,7 @@ struct SaveGame {
 
     // The host's save of a shared game: every other player by name, his character and inventory; written only then.
     std::vector<coop::SavedPartner> partners;
+    std::vector<coop::SavedDrop> drops;  // a shared game's: what fallen players left lying ("coop_drops")
 
     bool operator==(const SaveGame&) const = default;
 };

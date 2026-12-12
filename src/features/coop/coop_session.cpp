@@ -68,7 +68,8 @@ constexpr bool is_play_message =
     std::is_same_v<T, net::PlayerDown> || std::is_same_v<T, net::Revive> || std::is_same_v<T, net::Checksum> ||
     std::is_same_v<T, net::RepairRequest> || std::is_same_v<T, net::Pickup> || std::is_same_v<T, net::Inventory> ||
     std::is_same_v<T, net::SceneSkip> || std::is_same_v<T, net::Effects> || std::is_same_v<T, net::Spectate> ||
-    std::is_same_v<T, net::Watchers> || std::is_same_v<T, net::CameraView> || std::is_same_v<T, net::CameraCut>;
+    std::is_same_v<T, net::Watchers> || std::is_same_v<T, net::CameraView> || std::is_same_v<T, net::CameraCut> ||
+    std::is_same_v<T, net::Drops>;
 
 std::uint64_t now_ms() {
     return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -739,6 +740,7 @@ Result<void> Session::open_join(std::shared_ptr<net::SignalRoute> route, const s
 void Session::clear_game() {
     enemies_.clear();
     pending_events_.clear();
+    passed_doors_.clear();
     allowed_events_.clear();
     scene_.reset();
     held_flags_.clear();
@@ -791,6 +793,8 @@ void Session::clear_game() {
     dropped_.clear();
     effects_out_.clear();
     paper_maps_sent_ = 0;
+    enemies_dead_known_.clear();
+    drops_.clear();
     own_pickup_ = {};
     ghosts_.clear();
     pickup_claims_.clear();
@@ -871,6 +875,7 @@ void Session::back_to_lobby() {
     lost_ = true;
     for (auto& [i, p] : partners_) {
         p.alive = true;
+        p.drops_sent = false;
         p.map.clear();
         p.body = {};
     }
@@ -1417,6 +1422,8 @@ void Session::on_message(int peer, const net::Message& m) {
                 take_enemy_hit(peer, body);
             } else if constexpr (std::is_same_v<T, net::PlayerDown>) {
                 take_down(peer, body);
+            } else if constexpr (std::is_same_v<T, net::Drops>) {
+                take_drops(peer, body);
             } else if constexpr (std::is_same_v<T, net::Revive>) {
                 take_revive(peer, body);
             } else if constexpr (std::is_same_v<T, net::Cheat>) {

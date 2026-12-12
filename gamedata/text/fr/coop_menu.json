@@ -152,6 +152,8 @@
     "ui.coop.pause.lobby_settings": "PARAMÈTRES DU SALON",
     "ui.coop.pause.chat": "DISCUSSION",
     "ui.coop.pause.voices.help": "Le volume de chaque autre joueur pour vous, et votre micro.",
+    "ui.coop.voice.mic_off": "Micro coupé",
+    "ui.coop.voice.mic_on": "Micro activé",
     "ui.coop.give": "Donner",
     "ui.coop.give.failed": "Impossible de donner :",
     "ui.coop.spectate.watching": "Vous observez {name}",

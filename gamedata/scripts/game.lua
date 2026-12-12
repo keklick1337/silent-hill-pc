@@ -62,7 +62,8 @@ local STORY_SCENES = {
     map0_s00 = {CutsceneCherylIntoFog = true},            -- Cheryl runs off into the fog
     map0_s01 = {MapEvent_AirScreamerDeath = true},        -- the cafe: the Air Screamer falls
     map1_s02 = {CutsceneCourtyardIntro = true,            -- the other school's courtyard
-                CutscenePhoneCall = true},                -- the telephone in the other school
+                CutscenePhoneCall = true,                 -- the telephone in the other school
+                MapEvent_LiftPlatform = true},            -- the lift up to Split Head: every player rides it
     map1_s05 = {Cutscene_CorridorLightFlash = true,       -- Split Head appears
                 Cutscene_SplitHeadDefeated = true},       -- and falls
     map1_s06 = {Cutscene_OldTownBasement = true},         -- awake after the boss

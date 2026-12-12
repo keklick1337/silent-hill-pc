@@ -21,10 +21,18 @@ namespace sh::fmv {
 namespace {
 
 // The journal's bracket around a movie, closed on every way out.
+int s_movies_playing = 0;
+
 class JournalEntry {
 public:
-    JournalEntry(const Movie& movie, int file, int frame_limit) { DbgTrace_FmvBegin(movie.name.c_str(), file, frame_limit); }
-    ~JournalEntry() { DbgTrace_FmvEnd(0); }
+    JournalEntry(const Movie& movie, int file, int frame_limit) {
+        ++s_movies_playing;
+        DbgTrace_FmvBegin(movie.name.c_str(), file, frame_limit);
+    }
+    ~JournalEntry() {
+        DbgTrace_FmvEnd(0);
+        --s_movies_playing;
+    }
     JournalEntry(const JournalEntry&) = delete;
     JournalEntry& operator=(const JournalEntry&) = delete;
 };
@@ -47,6 +55,8 @@ ReplacementSources replacement_sources() {
 }
 
 }  // namespace
+
+bool movie_playing() { return s_movies_playing > 0; }
 
 MovieSound& movie_sound() {
     static MovieSound sound;
