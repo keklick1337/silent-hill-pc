@@ -17,6 +17,7 @@ add_library(sh_camera STATIC
     camera_target.cpp
     camera_matrix.cpp
     camera_view.cpp
+    camera_path.cpp
     view_space.cpp
     camera_config.cpp
     camera_map_rules.cpp

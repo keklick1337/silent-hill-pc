@@ -64,6 +64,7 @@ struct Item {
     std::vector<Point> points;
     double y = 0.0;  // Floor: its height; of a ramp, at the corner points[0] (the least x and z)
     Point slope{};   // Floor: a ramp's height per metre along x and along z (0, 0: level)
+    // Camera of the kind "path": its points in order (x, y, z).
     // Floor of any outline: its corners in order, each with its height (then `points` is the rectangle round them
     // and `y` their mean), and what each edge (corner i to the next) is: 0 a step, 1 a drop, 2 closed.
     std::vector<Vec3> outline;
@@ -175,6 +176,8 @@ public:
     Result<std::string> add_hidden(const std::string& piece);
     // A triple of the record by its key ("position", "look_at").
     Result<void> set_triple(std::string_view key, std::string_view field, const Vec3& value);
+    // The points of a camera of the kind "path" (2 to 64).
+    Result<void> set_path(std::string_view key, const std::vector<Vec3>& path);
     // The script a file says it is written by (its top-level "generated_by"); empty when it says none. A save keeps
     // the key until detach_generated() takes it out (a step of the undo list).
     std::string generated_by(int file) const;

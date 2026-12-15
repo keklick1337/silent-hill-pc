@@ -3,6 +3,7 @@
 // distance's branch structure, the truncating divisions and the exact tie rules. The tests do
 // not link the game layer.
 
+#include "engine/camera/camera_path.h"
 #include "engine/camera/camera_rig.h"
 
 #include "framework/sh_test.h"
@@ -588,4 +589,73 @@ SH_TEST(camera_fixed_shot_travels_to_its_place_and_turns_to_the_character) {
     const cam::Vec3 rest = rig.state().cam_pos;
     SH_CHECK(rest.x > q12(2.8f) && rest.x < q12(3.2f) && rest.y > q12(-4.2f) && rest.y < q12(-3.8f) &&
              rest.z > q12(-3.2f) && rest.z < q12(-2.8f));
+}
+
+// ---- a mod's priority and path ----
+
+SH_TEST(camera_mod_priority_wins_among_zones_stood_on) {
+    std::vector<cam::CameraRoad> roads;
+    cam::CameraRoad event_zone = zone();
+    event_zone.road_type = cam::RoadType::Event;
+    cam::CameraRoad plain_zone = zone();
+    roads.push_back(event_zone);
+    roads.push_back(plain_zone);
+    {
+        // Unranked: the event zone, as the game chooses.
+        cam::CameraRig rig;
+        rig.set_roads(roads, false);
+        rig.state().geom_screen_dist = 240;
+        rig.update_zone(base_input());
+        SH_CHECK(rig.state().current_road.road == 0);
+    }
+    roads[1].rank = 5;
+    {
+        cam::CameraRig rig;
+        rig.set_roads(roads, false);
+        rig.state().geom_screen_dist = 240;
+        rig.update_zone(base_input());
+        SH_CHECK(rig.state().current_road.road == 1);
+        // Off its ground the ranked zone has no say: the event zone the character stands on.
+        roads[1].switch_area = cam::Area{32, 48, -16, 16};
+        cam::CameraRig away;
+        away.set_roads(roads, false);
+        away.state().geom_screen_dist = 240;
+        away.update_zone(base_input());
+        SH_CHECK(away.state().current_road.road == 0);
+    }
+}
+
+SH_TEST(camera_path_place_and_curve) {
+    const std::vector<cam::Vec3> points = {{0, -8192, 0}, {q12(4.0f), -8192, 0}, {q12(4.0f), -4096, q12(4.0f)}};
+    // Straight pieces: the points themselves.
+    SH_CHECK(cam::path_line(points, false).size() == 3);
+    cam::PathShot straight;
+    straight.line = cam::path_line(points, false);
+    // Beside the first piece, 1 m along it.
+    cam::PathPlace at = cam::path_place(straight, q12(1.0f), q12(2.0f));
+    SH_CHECK(at.at.x == q12(1.0f) && at.at.y == -8192 && at.at.z == 0);
+    // Four metres further: three to the corner and one down the sloping second piece (3973 of it on the plan).
+    SH_CHECK(at.ahead.x == q12(4.0f) && at.ahead.z == 3973);
+    // Two metres behind him along the line, not past its start.
+    straight.behind = q12(2.0f);
+    at = cam::path_place(straight, q12(3.0f), q12(1.0f));
+    SH_CHECK(at.at.x == q12(1.0f) && at.at.z == 0);
+    at = cam::path_place(straight, q12(1.0f), 0);
+    SH_CHECK(at.at.x == 0 && at.at.z == 0);
+    // On the second piece the height goes with the line: half way down it.
+    straight.behind = 0;
+    at = cam::path_place(straight, q12(6.0f), q12(2.0f));
+    SH_CHECK(at.at.x == q12(4.0f) && at.at.z == q12(2.0f) && at.at.y == -6144);
+    // Past the end the look goes on along the last piece.
+    at = cam::path_place(straight, q12(4.0f), q12(9.0f));
+    SH_CHECK(at.at.z == q12(4.0f) && at.ahead.x == q12(4.0f) && at.ahead.z > q12(6.0f));
+
+    // The curve passes through every point, eight pieces a span, and is the same numbers on every run.
+    const std::vector<cam::Vec3> curve = cam::path_line(points, true);
+    SH_CHECK(curve.size() == 17);
+    if (curve.size() == 17) {
+        SH_CHECK(curve[0].x == 0 && curve[8].x == q12(4.0f) && curve[8].z == 0 && curve[16].z == q12(4.0f));
+        // Half way along the first span it has left the straight line: it swings out before the turn.
+        SH_CHECK(curve[4].x == q12(2.0f) && curve[4].z == -1024);
+    }
 }

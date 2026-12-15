@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <vector>
 
 namespace sh::camera {
@@ -91,6 +92,16 @@ struct FixedShot {
     std::int16_t projection = 0;  // the projection distance in the zone, 0: unchanged
 };
 
+// A camera that stands on a line while its zone is the current one (a zone a mod adds, "kind": "path"; no zone of
+// the game has one): beside the character, or `behind` him along the line. It travels there with the follow
+// camera's motion and looks at him, or along the line.
+struct PathShot {
+    std::vector<Vec3> line;      // Q12, the line as the camera goes by it (camera_path.h: path_line)
+    std::int32_t behind = 0;     // Q12 metres along the line
+    bool look_along = false;
+    std::int32_t max_speed = 0;  // Q12 metres a second, 0: the follow camera's own
+};
+
 // One camera zone of a map, decoded. Field names follow the keys of
 // gamedata/maps/<map>/cameras.json.
 struct CameraRoad {
@@ -111,6 +122,10 @@ struct CameraRoad {
     // A mod's rule (mod_cameras.json "before_walls"): in this zone the camera is drawn before the nearest collision
     // wall between the character's head and itself. Off in every zone of the game's own data.
     bool before_walls = false;
+    std::shared_ptr<const PathShot> path;  // none in every zone of the game's own data
+    // A mod's "priority": among the zones the character stands on the largest wins, before the nearest-ground rule.
+    // 0 in every zone of the game's own data, and with every zone at 0 the choice is the original's.
+    std::int32_t rank = 0;
 };
 
 // Reference to a zone of the rig's list. kDefaultRoad names the engine's fallback zone (below),

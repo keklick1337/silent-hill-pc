@@ -146,6 +146,7 @@ struct ModCamera {
         Fixed,  // the camera stands at `position` and turns to the character
         Off,    // the replaced zone of the map does not engage
         Walls,  // no zone: while it is on, the map's camera is drawn before collision walls everywhere
+        Path,   // the camera stands on a line through `path`, beside the character or behind him along it
     };
     // The keys of a zone record the file gave (bits of `given`); with `replaces` the others are the replaced zone's.
     enum Key : std::uint32_t {
@@ -179,6 +180,16 @@ struct ModCamera {
     // Zone, Fixed: in this zone the camera is drawn before the nearest collision wall between the character's head
     // and itself ("before_walls").
     bool before_walls = false;
+    // Zone, Fixed, Path: among the zones the character stands on the largest "priority" wins (0 without the key).
+    int priority = 0;
+    // Kind::Path, Q12 metres: the points of the line, whether a curve is drawn through them, how far behind the
+    // character along the line the camera keeps, whether it looks along the line (else at him), and its largest
+    // speed (0: the follow camera's own).
+    std::vector<std::array<std::int32_t, 3>> path;
+    bool smooth = true;
+    std::int32_t behind = 0;
+    bool look_along = false;
+    std::int32_t speed = 0;
 };
 
 // A blood pool lying on the ground of a map (maps/<map>/blood_pools.json): the pool a wounded monster leaves, there

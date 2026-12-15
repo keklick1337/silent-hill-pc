@@ -60,6 +60,28 @@ double number_at(const Value* list, std::size_t i, double fallback = 0.0) {
 
 Vec3 triple_of(const Value* list) { return {number_at(list, 0), number_at(list, 1), number_at(list, 2)}; }
 
+// The points of a camera's path ("points": [[x, y, z], ...]), and the same changed one by one.
+std::vector<Vec3> path_of(const Value& record) {
+    std::vector<Vec3> out;
+    if (const Value* points = record.find("points"); points != nullptr && points->is_array())
+        for (const Value& p : points->array()) out.push_back(triple_of(&p));
+    return out;
+}
+
+void write_path(Value& record, const std::vector<Vec3>& path) {
+    Value list = Value::empty_array();
+    for (const Vec3& p : path) list.array_mut().push_back(triple(p));
+    record.set("points", std::move(list));
+}
+
+template <typename Fn>
+void change_path(Value& record, Fn fn) {
+    std::vector<Vec3> path = path_of(record);
+    if (path.empty()) return;
+    for (Vec3& p : path) fn(p);
+    write_path(record, path);
+}
+
 double member_number(const Value& record, std::string_view key, double fallback = 0.0) {
     const Value* v = record.find(key);
     return v != nullptr && v->is_number() ? v->number() : fallback;
@@ -472,6 +494,7 @@ const std::vector<Item>& Document::items() const {
                     it.has_place = r.find("position") != nullptr;
                     it.position = it.has_place ? triple_of(r.find("position")) : Vec3{mid[0], 0.0, mid[1]};
                     if (const Value* look = r.find("look_at")) it.look_at = triple_of(look);
+                    it.outline = path_of(r);
                     it.story = member_string(r, "story");
                     if (const Value* road = r.find("road_area"); road != nullptr && road->is_array())
                         it.road = {number_at(road, 0), number_at(road, 1), number_at(road, 2), number_at(road, 3)};
@@ -882,6 +905,7 @@ Result<void> Document::translate(std::string_view key, const Vec3& d) {
             case Kind::Camera:
                 shift("position");
                 shift("look_at");
+                change_path(r, [&d](Vec3& c) { c = {c[0] + d[0], c[1] + d[1], c[2] + d[2]}; });
                 if (const Value* road = r.find("road_area"); road != nullptr && road->is_array()) {
                     Value moved = Value::empty_array();
                     for (std::size_t i = 0; i < 4; ++i)
@@ -1245,6 +1269,16 @@ Result<std::string> Document::add_hidden(const std::string& piece) {
     return Result<std::string>::ok("hidden:" + id);
 }
 
+Result<void> Document::set_path(std::string_view key, const std::vector<Vec3>& path) {
+    if (path.size() < 2) return Result<void>::fail("a path has two points or more");
+    if (path.size() > 64) return Result<void>::fail("a path has 64 points at most");
+    return edit(key, "path", [&](Value& r, Kind k) {
+        if (k != Kind::Camera || member_string(r, "kind") != "path") return Result<void>::fail("not a camera path");
+        write_path(r, path);
+        return Result<void>::ok();
+    });
+}
+
 Result<void> Document::set_triple(std::string_view key, std::string_view field, const Vec3& value) {
     return edit(key, "set", [&](Value& r, Kind) {
         r.set(std::string(field), triple(value));
@@ -1317,6 +1351,10 @@ Result<void> Document::rotate_y(std::string_view key, double pivot_x, double piv
         } else if (kind == Kind::Camera) {
             turn("position");
             turn("look_at");
+            change_path(r, [&](Vec3& c) {
+                const Point q = turned({c[0], c[2]}, pivot, degrees);
+                c = {q[0], c[1], q[1]};
+            });
         }
         return Result<void>::ok();
     });
@@ -1470,6 +1508,7 @@ Result<void> Document::mirror(std::string_view key, int axis, double pivot, bool
             case Kind::Camera:
                 flip("position");
                 flip("look_at");
+                change_path(r, [pivot, k](Vec3& c) { c[k] = 2.0 * pivot - c[k]; });
                 if (const Value* road = r.find("road_area"); k != 1 && road != nullptr && road->is_array()) {
                     // min_x, max_x, min_z, max_z as translate moves them.
                     double v[4] = {number_at(road, 0), number_at(road, 1), number_at(road, 2), number_at(road, 3)};
@@ -1620,7 +1659,8 @@ Result<void> Document::remove_point(std::string_view key, int index) {
 Result<void> Document::set_number(std::string_view key, std::string_view field, double value) {
     static constexpr std::string_view kWhole[] = {"room",        "ground",      "kind",        "flags",
                                                   "road_type",   "projection",  "area_size",   "move_y",
-                                                  "camera_move", "fix_angle_x", "fix_angle_y", "lens_flare"};
+                                                  "camera_move", "fix_angle_x", "fix_angle_y", "lens_flare",
+                                                  "priority"};
     static constexpr std::string_view kLocked[] = {"name", "id", "model", "version", "format"};
     if (std::find(std::begin(kLocked), std::end(kLocked), field) != std::end(kLocked))
         return Result<void>::fail("\"" + std::string(field) + "\" is not a number of the record");

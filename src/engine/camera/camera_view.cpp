@@ -2,6 +2,7 @@
 // what the view system gets, and the end-of-frame bookkeeping. The arithmetic is the shipped
 // game's, reproduced exactly.
 
+#include "engine/camera/camera_path.h"
 #include "engine/camera/camera_math.h"
 #include "engine/camera/camera_matrix.h"
 #include "engine/camera/camera_motion.h"
@@ -44,6 +45,9 @@ public:
             if (road.fixed.enabled && !is_move(a.move_type, CameraMove::SelfView) &&
                 !is_move(a.move_type, CameraMove::ThroughDoor)) {
                 fixed_look_at(road);
+            } else if (road.path && !is_move(a.move_type, CameraMove::SelfView) &&
+                       !is_move(a.move_type, CameraMove::ThroughDoor)) {
+                path_look_at(road);
             } else {
                 update_look_at(a.move_type, road.area_size, a.far_look_rate, a.self_view_rate);
                 if ((road.flags & road_flags::limit_far_look_up) != 0 &&
@@ -128,6 +132,18 @@ private:
             aim.x = shot.look_at.x + mul_wide(aim.x - shot.look_at.x, shot.follow);
             aim.y = shot.look_at.y + mul_wide(aim.y - shot.look_at.y, shot.follow);
             aim.z = shot.look_at.z + mul_wide(aim.z - shot.look_at.z, shot.follow);
+        }
+        st_.watch_target_pos = aim;
+    }
+
+    // A path's camera aims at the character, or at the line four metres ahead of its place, at his height.
+    void path_look_at(const CameraRoad& road) {
+        st_.watch_target_roll = 0;
+        Vec3 aim{st_.chara_pos.x, from_q4(road.watch_offset_y) + st_.chara_bottom_y, st_.chara_pos.z};
+        if (road.path->look_along) {
+            const Vec3 ahead = path_place(*road.path, st_.chara_pos.x, st_.chara_pos.z).ahead;
+            aim.x = ahead.x;
+            aim.z = ahead.z;
         }
         st_.watch_target_pos = aim;
     }

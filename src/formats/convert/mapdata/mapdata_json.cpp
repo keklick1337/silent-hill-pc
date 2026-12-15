@@ -2001,7 +2001,9 @@ bool read_metre(Reader& r, const Value& v, const std::string& p, std::string_vie
     return true;
 }
 
-constexpr std::array<NamedValue, 4> kModCameraKinds = {{{"zone", 0}, {"fixed", 1}, {"off", 2}, {"walls", 3}}};
+constexpr std::array<NamedValue, 5> kModCameraKinds = {
+    {{"zone", 0}, {"fixed", 1}, {"off", 2}, {"walls", 3}, {"path", 4}}};
+constexpr std::size_t kPathPointsMost = 64;
 constexpr std::uint8_t kCameraWarpIn = 1u << 1;
 constexpr std::uint8_t kCameraWarpOut = 1u << 2;
 constexpr int kCameraRoadTypeEvent = 2;
@@ -2053,6 +2055,13 @@ bool read_mod_camera_entry(Reader& r, const Value& v, const std::string& p, ModC
             return r.fail(*walls, p + ".before_walls", "expected true or false");
         }
         c.before_walls = walls->boolean();
+    }
+    if (const Value* priority = v.find("priority")) {
+        std::int64_t rank = 0;
+        if (!r.check_int(*priority, p + ".priority", -100, 100, rank)) {
+            return false;
+        }
+        c.priority = static_cast<int>(rank);
     }
 
     ShMapCamera& rec = c.record;
@@ -2128,7 +2137,99 @@ bool read_mod_camera_entry(Reader& r, const Value& v, const std::string& p, ModC
                            "lens_flare",
                            "fix_angle_x",
                            "fix_angle_y",
-                           "before_walls"});
+                           "before_walls",
+                           "priority"});
+    }
+
+    const auto read_cut = [&]() {
+        const Value* cut = v.find("cut");
+        if (cut == nullptr) {
+            return true;
+        }
+        if (!cut->is_bool()) {
+            return r.fail(*cut, p + ".cut", "expected true or false");
+        }
+        if (cut->boolean()) {
+            rec.flags |= kCameraWarpIn | kCameraWarpOut;
+            c.given |= ModCamera::kFlags;
+        }
+        return true;
+    };
+    // A camera of its own goes before the map's zones inside its box, as the game's event cameras do.
+    const auto own_camera_defaults = [&]() {
+        if (!(c.given & ModCamera::kRoadType)) rec.roadType = kCameraRoadTypeEvent;
+        if (!(c.given & ModCamera::kWatchOffsetY)) rec.watchOffsetY = -16;
+        if (!(c.given & ModCamera::kAreaSize)) rec.areaSizeType = 1;
+        c.given |= ModCamera::kRoadType | ModCamera::kWatchOffsetY | ModCamera::kAreaSize | ModCamera::kSwitchArea |
+                   ModCamera::kFlags | ModCamera::kLensFlare;
+    };
+
+    if (c.kind == ModCamera::Kind::Path) {
+        if (c.replaces >= 0) {
+            return r.fail(v, p, "a \"path\" entry is a camera of its own: it replaces no zone");
+        }
+        const Value* points = r.member(v, p, "points");
+        if (points == nullptr) {
+            return false;
+        }
+        if (!points->is_array() || points->array().size() < 2 || points->array().size() > kPathPointsMost) {
+            return r.fail(*points, p + ".points", "expected 2 to 64 points, each [x, y, z] in metres");
+        }
+        for (const Value& point : points->array()) {
+            if (!point.is_array() || point.array().size() != 3) {
+                return r.fail(point, p + ".points", "a point is [x, y, z] in metres");
+            }
+            std::array<std::int32_t, 3> at{};
+            for (std::size_t i = 0; i < 3; ++i) {
+                const Value& e = point.array()[i];
+                if (!e.is_number() || e.number() < -2000.0 || e.number() > 2000.0) {
+                    return r.fail(e, p + ".points", "expected a number of metres from -2000 to 2000");
+                }
+                at[i] = static_cast<std::int32_t>(e.number() * 4096.0);
+            }
+            c.path.push_back(at);
+        }
+        if (const Value* smooth = v.find("smooth")) {
+            if (!smooth->is_bool()) {
+                return r.fail(*smooth, p + ".smooth", "expected true or false");
+            }
+            c.smooth = smooth->boolean();
+        }
+        if (const Value* along = v.find("look_along")) {
+            if (!along->is_bool()) {
+                return r.fail(*along, p + ".look_along", "expected true or false");
+            }
+            c.look_along = along->boolean();
+        }
+        if ((v.find("behind") != nullptr && !read_metre(r, v, p, "behind", 0.0, 20.0, c.behind)) ||
+            (v.find("speed") != nullptr && !read_metre(r, v, p, "speed", 0.1, 30.0, c.speed)) || !read_cut()) {
+            return false;
+        }
+        own_camera_defaults();
+        return known_keys(r, v, p,
+                          {"id",
+                           "kind",
+                           "enabled",
+                           "story",
+                           "required_flags",
+                           "forbidden_flags",
+                           "description",
+                           "switch_area",
+                           "switch_area_q4",
+                           "flags",
+                           "area_size",
+                           "road_type",
+                           "watch_offset_y",
+                           "watch_offset_y_q4",
+                           "lens_flare",
+                           "before_walls",
+                           "priority",
+                           "points",
+                           "smooth",
+                           "look_along",
+                           "behind",
+                           "speed",
+                           "cut"});
     }
 
     // Fixed: the camera's place, and optionally the point it keeps in the picture with the character.
@@ -2157,22 +2258,11 @@ bool read_mod_camera_entry(Reader& r, const Value& v, const std::string& p, ModC
         }
         c.projection = static_cast<int>(distance);
     }
-    if (const Value* cut = v.find("cut")) {
-        if (!cut->is_bool()) {
-            return r.fail(*cut, p + ".cut", "expected true or false");
-        }
-        if (cut->boolean()) {
-            rec.flags |= kCameraWarpIn | kCameraWarpOut;
-            c.given |= ModCamera::kFlags;
-        }
+    if (!read_cut()) {
+        return false;
     }
     if (c.replaces < 0) {
-        // Inside its box a camera of its own goes before the map's zones, as the game's event cameras do.
-        if (!(c.given & ModCamera::kRoadType)) rec.roadType = kCameraRoadTypeEvent;
-        if (!(c.given & ModCamera::kWatchOffsetY)) rec.watchOffsetY = -16;
-        if (!(c.given & ModCamera::kAreaSize)) rec.areaSizeType = 1;
-        c.given |= ModCamera::kRoadType | ModCamera::kWatchOffsetY | ModCamera::kAreaSize | ModCamera::kSwitchArea |
-                   ModCamera::kFlags | ModCamera::kLensFlare;
+        own_camera_defaults();
     }
     return known_keys(r, v, p,
                       {"id",
@@ -2192,6 +2282,7 @@ bool read_mod_camera_entry(Reader& r, const Value& v, const std::string& p, ModC
                        "watch_offset_y_q4",
                        "lens_flare",
                        "before_walls",
+                       "priority",
                        "position",
                        "look_at",
                        "follow",

@@ -209,6 +209,39 @@ void gather_near_roads(const CameraRig& rig, CameraState& st, const FrameInput& 
     }
 }
 
+// A mod's "priority" (CameraRoad::rank): of the zones the character stands on, those ranked below the highest leave
+// the list, so the choice below is made among the rest. Nothing happens while every zone near is ranked 0.
+void keep_highest_rank(const CameraRig& rig, CameraState& st) {
+    bool ranked = false;
+    for (int i = 0; i < st.near_road_count; ++i) {
+        ranked = ranked || rig.road(st.near_roads[i].road).rank != 0;
+    }
+    if (!ranked) {
+        return;
+    }
+    const auto stood_on = [&st](const NearRoad& near) {
+        const Area& a = near.switch_area;
+        return st.chara_pos.x >= (static_cast<std::int32_t>(a.min_x) << 8) &&
+               st.chara_pos.x <= (static_cast<std::int32_t>(a.max_x) << 8) &&
+               st.chara_pos.z >= (static_cast<std::int32_t>(a.min_z) << 8) &&
+               st.chara_pos.z <= (static_cast<std::int32_t>(a.max_z) << 8);
+    };
+    std::int32_t top = INT_MIN;
+    for (int i = 0; i < st.near_road_count; ++i) {
+        if (stood_on(st.near_roads[i])) {
+            top = std::max(top, rig.road(st.near_roads[i].road).rank);
+        }
+    }
+    int kept = 0;
+    for (int i = 0; i < st.near_road_count; ++i) {
+        const NearRoad near = st.near_roads[i];
+        if (!stood_on(near) || rig.road(near.road).rank == top) {
+            st.near_roads[kept++] = near;
+        }
+    }
+    st.near_road_count = kept;
+}
+
 // --- current-zone selection ---
 
 // Nearest near-list entry of one zone kind, by the switch-box distance. Ties keep the LATER entry
@@ -740,6 +773,7 @@ StageAResult CameraRig::update_zone(const FrameInput& input) {
     // 4. Nearest enemy, 5. near-zone gathering.
     update_nearest_enemy(st, input, result.npc_dead_time);
     gather_near_roads(*this, st, input);
+    keep_highest_rank(*this, st);
 
     // 6. Current zone with hysteresis.
     result.warp = select_current_road(*this, st);

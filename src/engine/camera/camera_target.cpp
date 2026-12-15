@@ -4,6 +4,7 @@
 
 #include <climits>
 
+#include "engine/camera/camera_path.h"
 #include "engine/camera/camera_math.h"
 #include "engine/camera/camera_motion.h"
 #include "engine/camera/camera_rig.h"
@@ -65,6 +66,9 @@ public:
             if (shot.enabled && !is_move(a.move_type, CameraMove::SelfView) &&
                 !is_move(a.move_type, CameraMove::ThroughDoor)) {
                 hold_fixed(shot);
+            } else if (current_road().path && !is_move(a.move_type, CameraMove::SelfView) &&
+                       !is_move(a.move_type, CameraMove::ThroughDoor)) {
+                hold_path(*current_road().path, result.cam_params);
             } else {
                 update_target(a.move_type, result.cam_params);
             }
@@ -102,6 +106,17 @@ private:
         st_.cam_target_pos = shot.position;
         st_.cam_target_velocity = Vec3{};
         st_.cam_target_speed = 0;
+    }
+
+    // The target is the path's place for the character; the camera travels after it by follow_target.
+    void hold_path(const PathShot& path, CamMoveParams& params) {
+        st_.cam_target_pos = path_place(path, st_.chara_pos.x, st_.chara_pos.z).at;
+        st_.cam_target_velocity = Vec3{};
+        st_.cam_target_speed = 0;
+        if (path.max_speed > 0) {
+            params.max_speed_xz = path.max_speed;
+            params.max_speed_y = path.max_speed;
+        }
     }
 
     // --- ideal camera positions per move type ---

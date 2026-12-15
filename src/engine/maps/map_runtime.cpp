@@ -1,7 +1,9 @@
 #include "engine/maps/map_runtime.h"
 
 #include <algorithm>
+#include <memory>
 
+#include "engine/camera/camera_path.h"
 #include "engine/log/sh_log.h"
 #include "engine/maps/weather_control.h"
 #include "formats/common/json.h"
@@ -434,6 +436,20 @@ cam::CameraRoad mod_camera_road(const sh::convert::mapdata::ModCamera& c, const 
     if (given(Mod::kFixAngleX)) road.fix_angle_x = own.fix_angle_x;
     if (given(Mod::kFixAngleY)) road.fix_angle_y = own.fix_angle_y;
     road.before_walls = c.before_walls;
+    road.rank = c.priority;
+    if (c.kind == Mod::Kind::Path) {
+        // The path's camera does not steer by a zone's rule either: its box is the ground it is for.
+        road.camera_move = cam::CameraMove::Chase;
+        road.road_area = road.switch_area;
+        std::vector<cam::Vec3> points;
+        for (const auto& at : c.path) points.push_back({at[0], at[1], at[2]});
+        auto path = std::make_shared<cam::PathShot>();
+        path->line = cam::path_line(points, c.smooth);
+        path->behind = c.behind;
+        path->look_along = c.look_along;
+        path->max_speed = c.speed;
+        road.path = std::move(path);
+    }
     if (c.kind == Mod::Kind::Walls) {
         // A rule, not a zone: its place in the list engages nowhere.
         road = cam::CameraRoad{};

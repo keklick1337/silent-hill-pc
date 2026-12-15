@@ -385,4 +385,20 @@ SH_TEST(camera_is_drawn_before_a_mod_wall) {
     }
     SH_CHECK(!sh::convert::mapdata::read_mod_cameras(
         R"({"cameras": [{"id": "m:walls", "kind": "walls", "replaces": 2}]})", warnings));
+
+    // A path and a priority, the keys only mods have.
+    const auto path = sh::convert::mapdata::read_mod_cameras(
+        R"({"cameras": [{"id": "m:lane", "kind": "path", "switch_area": [0, 8, 0, 4], "priority": 3,
+            "points": [[0, -2, 0], [4, -2, 0.5], [8, -2.5, 0]], "behind": 1.5, "look_along": true, "speed": 2}]})",
+        warnings);
+    SH_CHECK(path && path.value().size() == 1);
+    if (path && path.value().size() == 1) {
+        const sh::convert::mapdata::ModCamera& c = path.value()[0];
+        SH_CHECK(c.kind == sh::convert::mapdata::ModCamera::Kind::Path && c.path.size() == 3 && c.smooth);
+        SH_CHECK(c.priority == 3 && c.behind == 6144 && c.look_along && c.speed == 8192);
+        SH_CHECK(c.path[2][0] == 32768 && c.path[2][1] == -10240);
+    }
+    SH_CHECK(!sh::convert::mapdata::read_mod_cameras(
+        R"({"cameras": [{"id": "m:lane", "kind": "path", "switch_area": [0, 8, 0, 4], "points": [[0, 0, 0]]}]})",
+        warnings));
 }
