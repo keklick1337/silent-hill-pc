@@ -75,7 +75,8 @@ void stand_on_floor();
 // The player to (x, z) metres: held there until the floor of the place has loaded, then the editor's camera goes
 // behind him. The play camera follows at once (gs::place_player).
 // With `yaw_deg` he faces that way there (0 is +z, 90 is +x).
-void teleport_player(double x, double z, std::optional<double> yaw_deg = std::nullopt);
+// `fly`: the tool's view goes to him once he stands there (a warp of the editor; not for a preview's figure).
+void teleport_player(double x, double z, std::optional<double> yaw_deg = std::nullopt, bool fly = true);
 // The teleport is still waiting for its floor; and what the last one could not do (empty when it stood him there).
 bool player_settling();
 std::string teleport_problem();

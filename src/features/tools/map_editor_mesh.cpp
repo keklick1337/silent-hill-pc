@@ -3255,13 +3255,13 @@ bool mesh_overlay(Draw3D& d) {
             char text[96];
             std::snprintf(text, sizeof(text), "%.3f m  (level %.3f, height %.3f)", length(sub(b, a)),
                           std::hypot(b[0] - a[0], b[2] - a[2]), std::abs(b[1] - a[1]));
-            d.label(v3(mul(add(a, b), 0.5)), text, kSelected);
+            d.label(v3(mul(add(a, b), 0.5)), text, kSelected, kChosenLabel);
         } else if (const std::optional<me::Vec3> at = pointer_on_level(last[1]); at && !io.WantCaptureMouse) {
             d.line(v3(last), v3(*at), {line.r, line.g, line.b, 0.5f}, 1.5f);
             if (s.tool == Tool::Measure || s.tool == Tool::AddPlane || s.tool == Tool::CollisionFloor) {
                 char text[48];
                 std::snprintf(text, sizeof(text), "%.2f m", length(sub(*at, last)));
-                d.label(v3(*at), text, line);
+                d.label(v3(*at), text, line, kChosenLabel);
             }
             if (s.tool == Tool::CollisionFloor && s.pending.size() == 1) {
                 d.line({last[0], last[1], last[2]}, {(*at)[0], last[1], last[2]}, line, 1.5f);

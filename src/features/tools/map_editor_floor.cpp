@@ -466,7 +466,7 @@ void draw_mismatches(Draw3D& d) {
         } else {
             std::snprintf(text, sizeof(text), "gap %.1f mm", m.gap * 1000.0);
         }
-        d.label(v3(add(m.at, {0.0, -0.08, 0.0})), text, pink);
+        d.label(v3(add(m.at, {0.0, -0.08, 0.0})), text, pink, kChosenLabel);
     }
 }
 
@@ -906,7 +906,7 @@ void draw_floor_outline(Draw3D& d, const me::Item& it, bool selected) {
         if (selected) {
             char text[32];
             std::snprintf(text, sizeof(text), "%.2f", a[1]);
-            d.label(v3(a), text, color);
+            d.label(v3(a), text, color, kChosenLabel);
         }
     }
     if (!selected && length(sub(it.position, a3(camera_position()))) < 12.0) {
@@ -1007,7 +1007,7 @@ bool floor_overlay(Draw3D& d) {
                         if (!to->height) by[1] = 0.0;
                         const Color cyan{0.2f, 1.0f, 1.0f, 1.0f};
                         d.knob(v3(to->at), 10.0f, cyan);
-                        d.label(v3(add(to->at, {0.0, -0.1, 0.0})), to->what, cyan);
+                        d.label(v3(add(to->at, {0.0, -0.1, 0.0})), to->what, cyan, kChosenLabel);
                     }
             }
             for (std::size_t k = 0; k < s_drag.moved.size(); ++k)

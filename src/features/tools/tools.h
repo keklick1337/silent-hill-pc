@@ -38,6 +38,23 @@ struct Color {
 std::int32_t q12(double metres);
 double metres(std::int32_t q12);
 
+// How a label is weighed against the others of the frame (Draw3D::label). A label is not drawn at once: at the end
+// of the frame the chosen ones are placed first, then the others nearest first, and one that would cover a label
+// already placed is left out, so the texts never pile up.
+struct LabelRule {
+    double size = 0.0;    // metres across of the thing it names; 0: a point, read up to LabelSettings::range
+    bool chosen = false;  // of the selected or hovered thing, or of the tool in hand: always shown
+    bool note = false;    // a remark beside a name: only for a chosen thing or from near
+};
+inline constexpr LabelRule kChosenLabel{0.0, true, false};
+// Layers > labels: which are shown (0 all that are near enough to read, 1 only the chosen, 2 none) and the distance
+// in metres beyond which the label of a point is not shown.
+struct LabelSettings {
+    int mode = 0;
+    float range = 40.0f;
+};
+LabelSettings& label_settings();
+
 // Draws over the world picture of this frame, in the frozen camera's projection. Points behind the camera are
 // clipped; a label is skipped when its point is not in view.
 class Draw3D {
@@ -54,7 +71,9 @@ public:
               float width = 1.5f);
     // A filled dot of `pixels` radius at the point (a handle to drag), the same size at any distance.
     void knob(const Vec3& p, float pixels, const Color& color);
-    void label(const Vec3& p, const std::string& text, const Color& color);
+    void label(const Vec3& p, const std::string& text, const Color& color, const LabelRule& rule = {});
+    // How many pixels a length of `metres` standing at `p` takes on the screen; 0 behind the camera.
+    float pixels(const Vec3& p, double metres) const;
     // The point on the overlay (ImGui screen pixels); false behind the camera.
     bool project(const Vec3& p, float* x, float* y) const;
 };

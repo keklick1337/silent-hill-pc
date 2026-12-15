@@ -299,7 +299,7 @@ bool marker_overlay(Draw3D& d) {
     if (s.mark_preview) {
         d.line(m->pos, v3(at), kSelected, 1.5f);
         d.circle_xz(v3(at), m->radius > 0.05 ? m->radius : 0.6, kSelected, 28, 2.0f);
-        d.label(v3(at), "would stand here (copy as Lua)", kSelected);
+        d.label(v3(at), "would stand here (copy as Lua)", kSelected, kChosenLabel);
     }
     const ImGuiIO& io = ImGui::GetIO();
     if (over && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.WantCaptureMouse) dragging = true;

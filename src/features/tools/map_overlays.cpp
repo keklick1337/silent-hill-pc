@@ -714,6 +714,7 @@ struct SettlingStop {
     int waited = 0;
     int search = -1;  // looking for a floor: the index of the stop tried, -1 for a single stop
     std::optional<std::int16_t> yaw;  // the way he faces there (Q12 turns); the way he faced when not set
+    bool fly = true;                  // the tool's view goes to him when he stands
 };
 SettlingStop s_stop;
 std::string s_stop_problem;
@@ -739,13 +740,14 @@ void go_to_room_stop(const RoomStop& stop) {
     defer([x, z] { start_stop(x, z, gs::chara_position(0), -1); });
 }
 
-void teleport_player(double x, double z, std::optional<double> yaw_deg) {
+void teleport_player(double x, double z, std::optional<double> yaw_deg, bool fly) {
     const std::int32_t qx = q12(x), qz = q12(z);
     s_stop_problem.clear();
-    defer([qx, qz, yaw_deg] {
+    defer([qx, qz, yaw_deg, fly] {
         std::optional<std::int16_t> yaw;
         if (yaw_deg) yaw = static_cast<std::int16_t>(std::lround(*yaw_deg / 360.0 * 4096.0) & 0xFFF);
         start_stop(qx, qz, gs::chara_position(0), -1, yaw);
+        s_stop.fly = fly;
     });
 }
 
@@ -822,7 +824,7 @@ void room_stop_tick() {
     }
     if (mode.run_frames <= 1) {
         const sh::entities::Vec3 p = gs::chara_position(0);
-        fly_to({metres(p.x), metres(p.y), metres(p.z)});
+        if (s_stop.fly) fly_to({metres(p.x), metres(p.y), metres(p.z)});
         s_stop.active = false;
     }
 }
@@ -911,7 +913,8 @@ void each_visible(Kind k, Fn&& fn) {
 }
 
 void maybe_label(Draw3D& d, const Marker& m, double dist, const Vec3& at, const Color& c) {
-    if (is_selected(m.kind, m.index) || (s_settings.labels && dist <= s_settings.label_distance)) d.label(at, m.label, c);
+    if (is_selected(m.kind, m.index) || (s_settings.labels && dist <= s_settings.label_distance))
+        d.label(at, m.label, c, is_selected(m.kind, m.index) ? kChosenLabel : LabelRule{});
 }
 
 // With stories to choose from, a thing whose flags shut it now is drawn grey: the map as the story shown has it. The
@@ -936,7 +939,7 @@ bool object_shut(int i) {
 
 void maybe_label_off(Draw3D& d, const Marker& m, double dist, const Vec3& at, const Color& c, bool shut) {
     if (is_selected(m.kind, m.index) || (s_settings.labels && dist <= s_settings.label_distance)) {
-        d.label(at, m.label + (shut ? "  (off)" : ""), c);
+        d.label(at, m.label + (shut ? "  (off)" : ""), c, is_selected(m.kind, m.index) ? kChosenLabel : LabelRule{});
     }
 }
 
@@ -1041,7 +1044,8 @@ void draw_cameras(Draw3D& d) {
                                : mod == nullptr ? ""
                                : !mod->enabled  ? "  (switched off)"
                                                 : story_view_suffix(mod->when)),
-                    c);
+                    c,
+                    {std::max(m.max_x - m.min_x, m.max_z - m.min_z), on || sel, false});
     });
     // The game camera itself and where it looks (Q12 state of the rig, frozen while the editor is open).
     const cam::CameraState& st = cam::game_camera().state();
@@ -1098,7 +1102,8 @@ void draw_rooms(Draw3D& d) {
             if (z + 1 < n && at(x, z) != at(x, z + 1)) d.line({x0, y, z0 + 1}, {x0 + 1, y, z0 + 1}, c, 2.0f);
         }
     each_visible(Kind::Room, [&](const Marker& m, double) {
-        d.label(m.pos, m.label, is_selected(m.kind, m.index) ? kSelected : c);
+        d.label(m.pos, m.label, is_selected(m.kind, m.index) ? kSelected : c,
+                is_selected(m.kind, m.index) ? kChosenLabel : LabelRule{});
     });
 }
 

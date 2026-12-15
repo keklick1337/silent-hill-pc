@@ -1044,14 +1044,77 @@ void Draw3D::cross(const Vec3& p, double size, const Color& color, float width) 
     line({p.x, p.y, p.z - size}, {p.x, p.y, p.z + size}, color, width);
 }
 
-void Draw3D::label(const Vec3& p, const std::string& text, const Color& color) {
-    float x, y;
-    if (!project(p, &x, &y)) return;
-    if (s_depth.mode == 1 && point_hidden(p)) return;
+namespace {
+
+// The labels asked this frame, placed together at its end.
+struct QueuedLabel {
+    float x = 0, y = 0;
+    double depth = 0;
+    std::string text;
+    Color color;
+    bool chosen = false;
+};
+std::vector<QueuedLabel> s_labels;
+
+// Under this many pixels across a thing is an outline without its name; a remark needs it this large.
+constexpr float kLabelPixels = 80.0f, kNotePixels = 300.0f;
+
+void place_labels() {
+    std::stable_sort(s_labels.begin(), s_labels.end(), [](const QueuedLabel& a, const QueuedLabel& b) {
+        return a.chosen != b.chosen ? a.chosen : a.depth < b.depth;
+    });
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
-    const ImVec2 size = ImGui::CalcTextSize(text.c_str());
-    dl->AddRectFilled(ImVec2(x - 2, y - 2), ImVec2(x + size.x + 2, y + size.y + 2), IM_COL32(0, 0, 0, 150), 2.0f);
-    dl->AddText(ImVec2(x, y), im_color(color), text.c_str());
+    std::vector<ImVec4> placed;
+    for (const QueuedLabel& l : s_labels) {
+        const ImVec2 size = ImGui::CalcTextSize(l.text.c_str());
+        const ImVec4 box(l.x - 2, l.y - 2, l.x + size.x + 2, l.y + size.y + 2);
+        const auto meets = [&box](const ImVec4& o) { return box.x < o.z && o.x < box.z && box.y < o.w && o.y < box.w; };
+        if (std::any_of(placed.begin(), placed.end(), meets)) continue;
+        placed.push_back(box);
+        dl->AddRectFilled(ImVec2(box.x, box.y), ImVec2(box.z, box.w), IM_COL32(0, 0, 0, 150), 2.0f);
+        dl->AddText(ImVec2(l.x, l.y), im_color(l.color), l.text.c_str());
+    }
+    s_labels.clear();
+}
+
+}  // namespace
+
+LabelSettings& label_settings() {
+    static LabelSettings settings;
+    return settings;
+}
+
+void Draw3D::label(const Vec3& p, const std::string& text, const Color& color, const LabelRule& rule) {
+    const LabelSettings& set = label_settings();
+    if (set.mode == 2 || (set.mode == 1 && !rule.chosen) || !s_view.valid) return;
+    double v[3];
+    to_view(p, v);
+    if (v[2] < kNearView) return;
+    float x, y;
+    view_to_screen(v, &x, &y);
+    // Outside the picture nothing is named: the text would hang over the panels with nothing under it.
+    if (x < s_view.picture.x || y < s_view.picture.y || x > s_view.picture.x + s_view.picture.w ||
+        y > s_view.picture.y + s_view.picture.h)
+        return;
+    if (!rule.chosen) {
+        const float across = rule.size > 0.0 ? pixels(p, rule.size) : 0.0f;
+        if (rule.note && across < kNotePixels) return;
+        if (rule.size > 0.0 ? across < kLabelPixels : v[2] / kGeomPerMetre > set.range) return;
+    }
+    if (s_depth.mode == 1 && point_hidden(p)) return;
+    s_labels.push_back({x, y, v[2], text, color, rule.chosen});
+}
+
+float Draw3D::pixels(const Vec3& p, double metres) const {
+    if (!s_view.valid) return 0.0f;
+    double v[3];
+    to_view(p, v);
+    if (v[2] < kNearView) return 0.0f;
+    double w[3] = {v[0] + metres * kGeomPerMetre, v[1], v[2]};
+    float x0, y0, x1, y1;
+    view_to_screen(v, &x0, &y0);
+    view_to_screen(w, &x1, &y1);
+    return std::abs(x1 - x0);
 }
 
 bool Draw3D::project(const Vec3& p, float* x, float* y) const {
@@ -1387,6 +1450,7 @@ void draw_ui() {
     if (h.pick.hit && h.pick_marker) {
         d3.cross(h.pick.point, 0.25, {1.f, 0.85f, 0.1f, 1.f}, 2.0f);
     }
+    place_labels();
 
     draw_menu_bar();
     draw_dock_space();

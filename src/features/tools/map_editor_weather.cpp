@@ -424,7 +424,9 @@ void draw_area_item(Draw3D& d, const me::Item& it, bool selected, const Color& c
     } else {
         label += ": room " + std::to_string(it.number);
     }
-    d.label({it.points[0][0], top, it.points[0][1]}, label, line);
+    const double across =
+        std::max(std::abs(it.points[1][0] - it.points[0][0]), std::abs(it.points[1][1] - it.points[0][1]));
+    d.label({it.points[0][0], top, it.points[0][1]}, label, line, {across, selected, false});
     for (const std::array<double, 4>& o : it.openings) {
         const double sill = ground - 0.9, head = ground - 2.1;
         d.line({o[0], sill, o[1]}, {o[2], sill, o[3]}, kOpeningColor, 3.0f);
