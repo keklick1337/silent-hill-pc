@@ -70,6 +70,7 @@ constexpr std::array<CategoryInfo, kCategoryCount> kCategories{{
     {"import", "", "disc image import"},
     {"config", "cfg", "config.cfg"},
     {"console", "cmd,cheat", "console commands, cheats"},
+    {"net", "coop,multiplayer,network", "multiplayer: sessions, links, relays"},
 }};
 
 // Leading "[TAG]" of the legacy messages -> category. First match wins, so a
@@ -250,15 +251,28 @@ const char* category_help(int category)
     return (category >= 0 && category < kCategoryCount) ? kCategories[category].help : "";
 }
 
-void rotate_logs(const std::filesystem::path& dir, int keep)
+void rotate_logs(const std::filesystem::path& dir, int keep, std::string_view family)
 {
     std::error_code ec;
     std::vector<std::filesystem::path> logs;
-    const std::string prefix = log_file_prefix();
+    const std::string prefix = log_file_prefix() + std::string(family);
+    // The families nest (silenthill-, silenthill-net-, silenthill-net-drop-): a name of a longer one is not counted
+    // in a shorter one, so writing one kind never removes a file of another, an open one least of all.
+    const std::string net_prefix  = log_file_prefix() + "net-";
+    const std::string drop_prefix = net_prefix + "drop-";
+    const auto of_family = [&](const std::string& name) {
+        if (name.rfind(prefix, 0) != 0)
+            return false;
+        if (family.empty())
+            return name.rfind(net_prefix, 0) != 0;
+        if (family == "net-")
+            return name.rfind(drop_prefix, 0) != 0;
+        return true;
+    };
     for (const auto& entry : std::filesystem::directory_iterator(dir, ec))
     {
         const std::string name = entry.path().filename().string();
-        if (entry.is_regular_file(ec) && name.rfind(prefix, 0) == 0 && name.size() > 4 &&
+        if (entry.is_regular_file(ec) && of_family(name) && name.size() > 4 &&
             name.compare(name.size() - 4, 4, ".log") == 0)
             logs.push_back(entry.path());
     }
@@ -337,6 +351,10 @@ bool Logger::config_key(std::string_view key, std::string_view value)
         file_wanted_   = value == "1" || iequals(value, "on") || iequals(value, "true");
         file_explicit_ = true;
     }
+    else if (key == "log_net")
+    {
+        net_wanted_ = value == "1" || iequals(value, "on") || iequals(value, "true");
+    }
     else if (key == "log_file_level")
     {
         const int lv = parse_level(value);
@@ -379,15 +397,11 @@ void Logger::set_legacy_debug_log(bool on)
     recompute_gates();
 }
 
-bool Logger::start_file(const std::filesystem::path& exe_dir)
-{
-    if (file_)
-        return true;
-    std::error_code ec;
-    const std::filesystem::path dir = exe_dir / "logs";
-    std::filesystem::create_directories(dir, ec);
-    rotate_logs(dir, kKeepLogFiles);
+namespace {
 
+// <dir>/<prefix><name><YYYYMMDD-HHMMSS>[-n].log, a name no file has yet.
+std::filesystem::path new_log_path(const std::filesystem::path& dir, const std::string& name)
+{
     char stamp_buf[32];
     const std::time_t now = std::time(nullptr);
     std::tm tm{};
@@ -397,10 +411,25 @@ bool Logger::start_file(const std::filesystem::path& exe_dir)
     localtime_r(&now, &tm);
 #endif
     std::strftime(stamp_buf, sizeof(stamp_buf), "%Y%m%d-%H%M%S", &tm);
-
-    std::filesystem::path path = dir / (log_file_prefix() + std::string(stamp_buf) + ".log");
+    std::error_code ec;
+    const std::string base = log_file_prefix() + name + std::string(stamp_buf);
+    std::filesystem::path path = dir / (base + ".log");
     for (int n = 2; std::filesystem::exists(path, ec) && n < 100; ++n)
-        path = dir / (log_file_prefix() + std::string(stamp_buf) + "-" + std::to_string(n) + ".log");
+        path = dir / (base + "-" + std::to_string(n) + ".log");
+    return path;
+}
+
+}  // namespace
+
+bool Logger::start_file(const std::filesystem::path& exe_dir)
+{
+    if (file_)
+        return true;
+    std::error_code ec;
+    const std::filesystem::path dir = exe_dir / "logs";
+    std::filesystem::create_directories(dir, ec);
+    rotate_logs(dir, kKeepLogFiles);
+    const std::filesystem::path path = new_log_path(dir, "");
 
     // Append mode: stdout/stderr are redirected into the same file with "a",
     // and O_APPEND on both keeps one writer from overwriting the other.
@@ -418,6 +447,71 @@ bool Logger::start_file(const std::filesystem::path& exe_dir)
     g_ShDebugLog = f;
     recompute_gates();
     return true;
+}
+
+bool Logger::start_net_file(const std::filesystem::path& exe_dir)
+{
+    {
+        std::lock_guard lock(mutex_);
+        exe_dir_ = exe_dir;
+    }
+    if (!net_wanted_ || net_file_)
+        return net_file_ != nullptr;
+    std::error_code ec;
+    const std::filesystem::path dir = exe_dir / "logs";
+    std::filesystem::create_directories(dir, ec);
+    rotate_logs(dir, kKeepLogFiles, "net-");
+    const std::filesystem::path path = new_log_path(dir, "net-");
+    std::FILE* f = std::fopen(path.string().c_str(), "a");
+    if (!f)
+        return false;
+    {
+        std::lock_guard lock(mutex_);
+        net_file_ = f;
+        net_path_ = path.string();
+    }
+    recompute_gates();
+    return true;
+}
+
+void Logger::net_note(std::string_view line)
+{
+    const std::string time_stamp = stamp();
+    std::lock_guard lock(mutex_);
+    if (net_ring_.size() >= kNetRingLines)
+        net_ring_.pop_front();
+    net_ring_.push_back(time_stamp + " - net      " + std::string(line));
+    if (net_file_)
+        std::fprintf(net_file_, "%s\n", net_ring_.back().c_str());
+}
+
+std::string Logger::dump_net_ring(std::string_view why)
+{
+    std::deque<std::string> lines;
+    std::filesystem::path dir;
+    {
+        std::lock_guard lock(mutex_);
+        lines = net_ring_;
+        dir   = exe_dir_;
+        if (net_file_)
+            std::fflush(net_file_);
+    }
+    if (dir.empty())
+        return {};
+    std::error_code ec;
+    dir /= "logs";
+    std::filesystem::create_directories(dir, ec);
+    rotate_logs(dir, kKeepLogFiles, "net-drop-");
+    const std::filesystem::path path = new_log_path(dir, "net-drop-");
+    std::FILE* f = std::fopen(path.string().c_str(), "w");
+    if (!f)
+        return {};
+    std::fprintf(f, "# the multiplayer session ended: %.*s\n# the last %zu network lines, oldest first\n",
+                 static_cast<int>(why.size()), why.data(), lines.size());
+    for (const std::string& line : lines)
+        std::fprintf(f, "%s\n", line.c_str());
+    std::fclose(f);
+    return path.string();
 }
 
 FileTail unwritten_file_tail() noexcept
@@ -440,6 +534,8 @@ void Logger::flush()
     std::lock_guard lock(mutex_);
     if (file_)
         std::fflush(file_);
+    if (net_file_)
+        std::fflush(net_file_);
     if (terminal_)
         std::fflush(terminal_);
 }
@@ -537,6 +633,12 @@ void Logger::recompute_gates()
         g_ShLogGate[c] = g;
         any = std::max(any, g);
     }
+    // The net ring keeps every network line of info whatever the levels say; the net file takes debug too.
+    {
+        const int net_floor = net_wanted_ ? SH_LOGLV_DEBUG : SH_LOGLV_INFO;
+        g_ShLogGate[SH_LOGCAT_NET] = static_cast<unsigned char>(std::max<int>(g_ShLogGate[SH_LOGCAT_NET], net_floor));
+        any = std::max(any, g_ShLogGate[SH_LOGCAT_NET]);
+    }
     g_ShLogGateAny = any;
 }
 
@@ -598,6 +700,15 @@ void Logger::deliver(int category, int level, std::string_view message, bool ech
             std::fprintf(terminal_, "%s %s %.*s\n", time_stamp.c_str(), head, static_cast<int>(message.size()),
                          message.data());
     }
+    if (category == SH_LOGCAT_NET)
+    {
+        if (net_ring_.size() >= kNetRingLines)
+            net_ring_.pop_front();
+        net_ring_.push_back(time_stamp + " " + head + " " + std::string(message));
+    }
+    if (net_file_ && (category == SH_LOGCAT_NET || level <= SH_LOGLV_WARN))
+        std::fprintf(net_file_, "%s %s %.*s\n", time_stamp.c_str(), head, static_cast<int>(message.size()),
+                     message.data());
     if (file_ && to_file)
     {
         std::fprintf(file_, "%s %s %.*s\n", time_stamp.c_str(), head, static_cast<int>(message.size()),
@@ -608,7 +719,7 @@ void Logger::deliver(int category, int level, std::string_view message, bool ech
     if (to_con)
     {
         std::string text;
-        if (echo || category == SH_LOGCAT_GAME)
+        if (echo || category == SH_LOGCAT_GAME || category == SH_LOGCAT_NET)
             text.assign(message);
         else
             text = std::string(kCategories[category].name) + ": " + std::string(message);
@@ -706,6 +817,17 @@ int ShLog_StartFile(const char* exeDir)
 const char* ShLog_FilePath(void)
 {
     return Logger::instance().file_path().c_str();
+}
+
+int ShLog_StartNetFile(const char* exeDir)
+{
+    const std::filesystem::path dir = (exeDir && exeDir[0]) ? std::filesystem::path(exeDir) : std::filesystem::path(".");
+    return Logger::instance().start_net_file(dir) ? 1 : 0;
+}
+
+const char* ShLog_NetFilePath(void)
+{
+    return Logger::instance().net_file_path().c_str();
 }
 
 void ShLog_SetTerminalStream(FILE* stream)

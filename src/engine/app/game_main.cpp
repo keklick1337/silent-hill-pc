@@ -424,6 +424,10 @@ void start_log_file(const std::string& config) {
     if (ShLog_FileWanted() && ShLog_StartFile(PcPaths_ExeDir())) {
         SH_LOG_INFO(GAME, "log file %s", ShLog_FilePath());
     }
+    // Called whether or not the net file is wanted: a disconnect writes the net ring beside the logs either way.
+    if (ShLog_StartNetFile(PcPaths_ExeDir())) {
+        SH_LOG_INFO(GAME, "network log file %s", ShLog_NetFilePath());
+    }
     SH_LOG_INFO(GAME, "Silent Hill PC engine %s (build %d, commit %s, %s)", std::string(sh::version::kText).c_str(),
                 sh::version::build_number(), sh::version::commit(), sh::version::build_stamp());
     if (sh::config::settings().enableDebugLog != 0) {
@@ -958,6 +962,7 @@ int main(int argc, char* argv[]) {
     start_scripts(gamedata);
     // A run a tool drives through the command inbox keeps its log too (shdbg log reads it), whatever log_file says.
     if (args.command_inbox) ShLog_ConfigKey("log_file", "1");
+    if (args.debug_net) ShLog_ConfigKey("log_net", "1");
     start_log_file(config);
     apply_picture_settings();
     route_standard_output();

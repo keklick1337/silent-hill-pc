@@ -192,5 +192,22 @@ SH_TEST(log_rotation_keeps_the_newest_files)
     SH_CHECK(fs::exists(dir / "other.log"));
     SH_CHECK(!fs::exists(dir / "silenthill-20260101-000004.log"));
     SH_CHECK(fs::exists(dir / "silenthill-20260101-000005.log"));
+
+    // The network log and the rings written at a disconnect are kinds of their own: rotating one leaves the others.
+    for (int i = 0; i < 12; ++i)
+    {
+        char name[64];
+        std::snprintf(name, sizeof(name), "silenthill-net-drop-20260101-0000%02d.log", i);
+        std::ofstream(dir / name) << i;
+    }
+    std::ofstream(dir / "silenthill-net-20260101-000000.log") << "open";
+    sh::log::rotate_logs(dir, 10);
+    sh::log::rotate_logs(dir, 10, "net-");
+    SH_CHECK(fs::exists(dir / "silenthill-net-drop-20260101-000000.log"));
+    sh::log::rotate_logs(dir, 10, "net-drop-");
+    SH_CHECK(fs::exists(dir / "silenthill-net-20260101-000000.log"));
+    SH_CHECK(fs::exists(dir / "silenthill-20260101-000005.log"));
+    SH_CHECK(!fs::exists(dir / "silenthill-net-drop-20260101-000002.log"));
+    SH_CHECK(fs::exists(dir / "silenthill-net-drop-20260101-000003.log"));
     fs::remove_all(dir, ec);
 }

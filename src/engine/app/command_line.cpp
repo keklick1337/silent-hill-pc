@@ -39,6 +39,7 @@ constexpr SwitchOption kSwitches[] = {
     {"--setup", &CommandLine::setup},
     {"--mapeditor", &CommandLine::map_editor},
     {"--list-mods", &CommandLine::list_mods},
+    {"--debug-net", &CommandLine::debug_net},
 };
 
 }  // namespace
@@ -109,6 +110,11 @@ const char* usage_text() {
            "  --renderer <name>        gl, vulkan or sdlgpu for this run, whatever config.cfg says\n"
            "  --skip-title             go past the title straight to the map named by the config key map\n"
            "  --setup                  open the quick setup (language, renderer, graphics, display) first\n"
+           "\n"
+           "Multiplayer\n"
+           "  --debug-net              write a detailed network log for this run to logs/silenthill-net-<date>.log\n"
+           "                           beside the program (the newest 10 are kept): links, relays, round trips,\n"
+           "                           losses, timeouts, joins and leaves; the same as log_net = 1 in config.cfg\n"
            "\n"
            "Map editor (docs/modding/map-editor.md)\n"
            "  --mapeditor              open the map editor instead of the game: a map held still, a free camera\n"

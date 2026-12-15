@@ -46,6 +46,7 @@ typedef enum ShLogCategory
     SH_LOGCAT_IMPORT,   /* disc image import */
     SH_LOGCAT_CONFIG,   /* config.cfg */
     SH_LOGCAT_CONSOLE,  /* console commands, cheats */
+    SH_LOGCAT_NET,      /* multiplayer: sessions, links, relays */
     SH_LOGCAT_COUNT
 } ShLogCategory;
 
@@ -93,6 +94,9 @@ int  ShLog_ConfigKey(const char* key, const char* value); /* 1 = a log_* key it 
 void ShLog_SetLegacyDebugLog(int enabled);              /* enable_debug_log = 1 */
 int  ShLog_FileWanted(void);
 int  ShLog_StartFile(const char* exeDir);               /* <exeDir>/logs/silenthill-<time>.log */
+/* <exeDir>/logs/silenthill-net-<time>.log with every multiplayer line (log_net = 1, --debug-net); 0 when off. */
+int  ShLog_StartNetFile(const char* exeDir);
+const char* ShLog_NetFilePath(void);                    /* "" when no net file */
 const char* ShLog_FilePath(void);                       /* "" when no file */
 void ShLog_SetTerminalStream(FILE* stream);             /* NULL = no terminal output */
 void ShLog_SetFrame(unsigned frame);

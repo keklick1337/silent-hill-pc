@@ -34,6 +34,7 @@ struct CommandLine {
     std::optional<std::string> import_script;  // --import-script <file>
     bool map_editor = false;                   // --mapeditor
     bool list_mods = false;                    // --list-mods: print the mods found and leave
+    bool debug_net = false;                    // --debug-net: the multiplayer log file (config log_net = 1)
     std::optional<std::string> map;            // --map <name>
     std::optional<std::string> mod;            // --mod <id or folder>
     std::optional<std::string> story;          // --story <id>: the story the map editor holds the map in

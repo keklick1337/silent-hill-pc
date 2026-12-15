@@ -32,8 +32,10 @@ const char* category_name(int category);
 const char* category_help(int category);
 
 // Keeps the newest kKeepLogFiles - 1 files named silenthill-*.log in dir, so
-// the one about to be created makes kKeepLogFiles.
-void rotate_logs(const std::filesystem::path& dir, int keep);
+// the one about to be created makes kKeepLogFiles. `family` names another
+// kind: "net-" (silenthill-net-*.log, the network log) or "net-drop-" (the
+// network ring written at a disconnect); each kind is rotated alone.
+void rotate_logs(const std::filesystem::path& dir, int keep, std::string_view family = {});
 
 // The log file as a crash handler has to finish it, without stdio: its descriptor (-1: no log file) and the bytes
 // stdio holds for it but has not written yet (none where the C library does not tell how many there are). Reads
@@ -59,6 +61,16 @@ public:
     bool file_wanted() const { return file_wanted_; }
     bool start_file(const std::filesystem::path& exe_dir);
     const std::string& file_path() const { return file_path_; }
+    // The multiplayer file (log_net = 1, --debug-net): every net line down to debug, the warnings of the rest.
+    bool net_file_wanted() const { return net_wanted_; }
+    bool start_net_file(const std::filesystem::path& exe_dir);
+    const std::string& net_file_path() const { return net_path_; }
+    // A line for the net ring and the net file only (the per-second link figures): never the terminal.
+    void net_note(std::string_view line);
+    // The net ring (the last kNetRingLines net lines, kept whatever the levels say) to logs/silenthill-net-drop-
+    // <time>.log, headed by `why`; the file's path, "" when there is no place to write it.
+    std::string dump_net_ring(std::string_view why);
+    static constexpr std::size_t kNetRingLines = 400;
     void set_terminal(std::FILE* stream);
     void set_frame(unsigned frame) { frame_.store(frame, std::memory_order_relaxed); }
     void flush();
@@ -104,6 +116,11 @@ private:
     std::FILE* terminal_ = nullptr;
     std::FILE* file_     = nullptr;
     std::string file_path_;
+    bool net_wanted_     = false;
+    std::FILE* net_file_ = nullptr;
+    std::string net_path_;
+    std::filesystem::path exe_dir_;
+    std::deque<std::string> net_ring_;
     std::atomic<unsigned> frame_{0};
     std::chrono::steady_clock::time_point last_flush_{};
 
