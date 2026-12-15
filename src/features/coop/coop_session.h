@@ -35,6 +35,7 @@
 #include "net/discovery/lan_discovery.h"
 #include "net/discovery/stun_ping.h"
 #include "net/protocol/messages.h"
+#include "net/session/net_session.h"
 #include "render/overlay/overlay.h"
 
 namespace sh::net {
@@ -203,6 +204,9 @@ public:
     void seat_frame();
     // (Joiner) The seat file deleted: he left the room (or the game ended cleanly).
     void drop_seat();
+    // (Joiner) A session that ended on a plain timeout joins its room again by itself for coop.json's
+    // auto_rejoin_s once the title shows (the seat as the file would hold it, kept in memory).
+    void auto_rejoin_frame();
     void pump();  // the network alone, from a loop that holds the main loop
     std::string describe() const;
 
@@ -259,6 +263,10 @@ public:
     static bool scene_skip_hook(bool pressed);
     static void player_sound_hook(int sound, int volume, int pitch, int flags, bool step);
     static void door_opened_hook(const char* sound);
+    static void door_closed_hook(const char* sound);
+    static void event_sound_hook(int sound, const std::int32_t* point);
+    static void player_blood_hook(int slot, const std::int32_t* point, int strength, int kind);
+    void door_sound_out(const char* sound);
     static void player_flash_hook(int attack, int yaw, int pitch);
     static void player_bullet_mark_hook(const std::int32_t* point, const std::int32_t* direction,
                                         const std::int32_t* origin);
@@ -340,10 +348,19 @@ private:
     void host_wait_frame(std::uint64_t now);
     // (Joiner) The seat file kept up to date while he is in a room.
     void keep_seat(std::uint64_t now);
+    // (Joiner) This room as a seat file holds it; none for a join by address with a password.
+    std::optional<Seat> current_seat() const;
+    // Who ended what, why and when each side was last heard: one line in the log, and the network ring written to
+    // logs/ beside the game (whatever log_file says) so a report has the moments before it.
+    void report_end(const std::string& what);
+    // Once a second: each link's round trip, silence, losses and queue, the traffic (by message type with the
+    // network log on), into the network ring and the network log.
+    void net_figures_frame(std::uint64_t now);
     Result<void> join_seat(const Seat& seat);
 
     void on_event_joined(int peer);
-    void on_event_left(int peer, const std::string& why, sh::net::LeaveReason leave = sh::net::LeaveReason::Quit);
+    void on_event_left(int peer, const std::string& why, sh::net::LeaveReason leave = sh::net::LeaveReason::Quit,
+                       std::uint64_t silent_ms = 0);
     void on_message(int peer, const sh::net::Message& m);
     // `changed`: who is in it or what they chose changed (the LAN announcement and the master hear of it too), not
     // only the pings.
@@ -473,7 +490,8 @@ private:
     std::string local_map() const;
     std::uint32_t flags_crc() const;
     std::string glb_of(const std::string& character) const;
-    void notice(const char* key, const std::string& value = {});
+    // `seconds` takes the place of "{seconds}" in the text.
+    void notice(const char* key, const std::string& value = {}, const std::string& seconds = {});
     // The host's Start waits for every joiner to say he is ready: refused, with a notice naming who is not.
     Result<void> everyone_ready();
 
@@ -541,6 +559,19 @@ private:
     // for one at this start.
     std::uint64_t seat_written_ms_ = 0;
     bool seat_checked_ = false;
+    // (Joiner) The room to join again after a plain timeout, until when it is tried, and when the next try starts.
+    std::optional<Seat> auto_seat_;
+    std::uint64_t auto_until_ms_ = 0;
+    std::uint64_t auto_next_ms_ = 0;
+    // The text the title shows once a session ended under a game (title_notice_ translated, its figures in place).
+    std::string title_line_;
+    // The network figures of the last second (net_figures_frame).
+    std::uint64_t figures_ms_ = 0;
+    std::uint64_t figures_sent_ = 0;
+    std::uint64_t figures_received_ = 0;
+    std::array<sh::net::NetSession::KindCount, sh::net::NetSession::kKindSlots> figures_out_{};
+    std::array<sh::net::NetSession::KindCount, sh::net::NetSession::kKindSlots> figures_in_{};
+    std::map<int, std::pair<std::uint64_t, std::uint64_t>> figures_loss_;  // per player: unreliable got, lost
 
     // The lobby.
     std::string name_;
@@ -583,6 +614,7 @@ private:
     std::string worn_model_;  // the as_player model this player wears (empty: Harry's own)
     std::string worn_portrait_;  // Harry's portrait path while the worn character's stands in for it ("" none)
     bool dead_ = false;
+    bool light_before_death_ = false;  // his flashlight was on when he fell: it is lit again at his revive
     // Every player is down (or the last living one left): the game over runs for all, and its end ends the session.
     bool all_down_ = false;
     // A game everyone lost went back to the room's lobby (cleared by the next start), when the lobby's screen began to

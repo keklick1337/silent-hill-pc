@@ -53,9 +53,9 @@ sh::coop::Rules load_rules() {
     if (text) {
         Result<sh::coop::Rules> r = sh::coop::parse_rules(*text);
         if (r) return std::move(r).value();
-        SH_LOG_ERROR(GAME, "[COOP] config/coop.json: %s; the built-in rules apply", r.error().c_str());
+        SH_LOG_ERROR(NET, "[COOP] config/coop.json: %s; the built-in rules apply", r.error().c_str());
     } else {
-        SH_LOG_ERROR(GAME, "[COOP] config/coop.json is missing; the built-in rules apply");
+        SH_LOG_ERROR(NET, "[COOP] config/coop.json is missing; the built-in rules apply");
     }
     sh::coop::Rules fallback;
     fallback.characters = {{"Harry", "Harry", "Harry", true}, {"Cybil", "Cybil", "Cybil", true}};
@@ -83,7 +83,7 @@ const MapData& map_data(const std::string& map) {
             data.rules = std::move(r).value();
             data.has_rules = true;
         } else {
-            SH_LOG_ERROR(GAME, "[COOP] %scoop.json: %s", base.c_str(), r.error().c_str());
+            SH_LOG_ERROR(NET, "[COOP] %scoop.json: %s", base.c_str(), r.error().c_str());
         }
     }
     if (const std::optional<std::string> text = ShVfs_ReadDataJsonText((base + "handlers.json").c_str())) {

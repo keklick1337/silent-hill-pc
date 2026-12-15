@@ -347,7 +347,7 @@ Result<Rules> parse_rules(std::string_view text) {
     if (const Value* net = root.find("network")) {
         r.keys(*net,
                {"pose_every_ticks", "enemies_every_ticks", "checksum_every_ticks", "interpolation_ms", "enemy_blend",
-                "enemy_snap_m", "host_silent_s", "host_wait_s", "rejoin_s"},
+                "enemy_snap_m", "host_silent_s", "host_wait_s", "rejoin_s", "auto_rejoin_s"},
                "network");
         rules.pose_every_ticks = r.integer(*net, "pose_every_ticks", rules.pose_every_ticks, 1, 30);
         rules.enemies_every_ticks = r.integer(*net, "enemies_every_ticks", rules.enemies_every_ticks, 1, 30);
@@ -364,6 +364,7 @@ Result<Rules> parse_rules(std::string_view text) {
         rules.host_silent_ms = r.milliseconds(*net, "host_silent_s", rules.host_silent_ms);
         rules.host_wait_ms = r.milliseconds(*net, "host_wait_s", rules.host_wait_ms);
         rules.rejoin_ms = r.milliseconds(*net, "rejoin_s", rules.rejoin_ms);
+        rules.auto_rejoin_ms = r.milliseconds(*net, "auto_rejoin_s", rules.auto_rejoin_ms);
         if (rules.host_wait_ms <= rules.host_silent_ms)
             r.fail(*net, "\"host_wait_s\" must be longer than \"host_silent_s\"");
     }

@@ -204,7 +204,7 @@ void give_window_open() {
     State& s = st();
     if (s.open) return;
     if (!controller().open(kGiveMenu)) {
-        SH_LOG_WARN(GAME, "[COOP] no menu \"%s\" (gamedata/menus/multiplayer.lua)", kGiveMenu);
+        SH_LOG_WARN(NET, "[COOP] no menu \"%s\" (gamedata/menus/multiplayer.lua)", kGiveMenu);
         session().close_give();
         return;
     }

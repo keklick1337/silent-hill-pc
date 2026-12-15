@@ -117,8 +117,14 @@ struct Link {
     // mark on a wall (Q12 world points).
     void (*player_sound)(int sound, int volume, int pitch, int flags, bool step) = nullptr;
     void (*player_flash)(int attack, int yaw, int pitch) = nullptr;
-    // A door this player opened, by the name of its open sound (gamedata/config/door_sounds.json).
+    // A door this player opened, by the name of its open sound, and the one he came out of, by its close sound
+    // played when the next room appears (gamedata/config/door_sounds.json): each where he stands then.
     void (*door_opened)(const char* sound) = nullptr;
+    void (*door_closed)(const char* sound) = nullptr;
+    // The sound of an event this player ran with its message (a locked or jammed door), at `point` (Q12 world).
+    void (*event_sound)(int sound, const std::int32_t* point) = nullptr;
+    // This player's attack made the NPC in slot `slot` bleed at `point` (Q12 world): the partners show that blood.
+    void (*player_blood)(int slot, const std::int32_t* point, int strength, int kind) = nullptr;
     void (*player_bullet_mark)(const std::int32_t* point, const std::int32_t* direction,
                                const std::int32_t* origin) = nullptr;
     // A stretch this player's attack `attack` shoots or sweeps through (Q12 world: its start and its length on each

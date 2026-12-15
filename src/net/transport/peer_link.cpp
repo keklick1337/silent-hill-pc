@@ -327,6 +327,13 @@ std::shared_ptr<PeerLink> PeerLink::create(const IceSettings& ice, bool offerer,
 
 bool transport_available() { return true; }
 
+void set_transport_log(std::function<void(bool error, const std::string& text)> sink, bool verbose) {
+    rtc::InitLogger(verbose ? rtc::LogLevel::Info : rtc::LogLevel::Warning,
+                    [sink = std::move(sink)](rtc::LogLevel level, const std::string& text) {
+                        sink(level <= rtc::LogLevel::Error, text);
+                    });
+}
+
 #else
 
 std::shared_ptr<PeerLink> PeerLink::create(const IceSettings&, bool, std::function<void(std::string)>, NetemSettings) {
@@ -334,6 +341,8 @@ std::shared_ptr<PeerLink> PeerLink::create(const IceSettings&, bool, std::functi
 }
 
 bool transport_available() { return false; }
+
+void set_transport_log(std::function<void(bool, const std::string&)>, bool) {}
 
 #endif
 

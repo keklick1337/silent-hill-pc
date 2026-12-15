@@ -202,6 +202,14 @@ public:
         (void)damage;
         (void)push;
     }
+    // The player's attack made NPC `target` bleed at `point` (the strength and kind of blood it spilled): only a
+    // multiplayer game looks at it (the other games show the same blood, whatever their copy's health says).
+    virtual void player_blood(int target, const Vec3& point, int strength, int kind) {
+        (void)target;
+        (void)point;
+        (void)strength;
+        (void)kind;
+    }
     // A monster's attack `attack` struck the player at `point`: only a multiplayer game looks at it (the partners
     // show the blood and the impact where his body is drawn).
     virtual void player_struck(int attack, const Vec3& point) {

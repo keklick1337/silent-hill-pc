@@ -239,7 +239,7 @@ void open_line() {
     s.opened_ms = now_ms();
     s.enter_presses = sh::input::key_presses(SDL_SCANCODE_RETURN) + sh::input::key_presses(SDL_SCANCODE_KP_ENTER);
     s.escape_presses = sh::input::key_presses(SDL_SCANCODE_ESCAPE) + sh::input::key_presses(SDL_SCANCODE_AC_BACK);
-    SH_LOG_INFO(GAME, "[COOP] chat: the line opened");
+    SH_LOG_INFO(NET, "[COOP] chat: the line opened");
     s.keyboard.reset();
     if (sh::menu::pad_wants_keyboard() && !sh::menu::keyboard_layouts().empty()) {
         s.keyboard.emplace(sh::menu::keyboard_layouts());
@@ -372,7 +372,7 @@ bool chat_take_input() {
         close_line();
         if (!text.empty()) {
             const Result<void> r = session().say(text);
-            if (!r) SH_LOG_WARN(GAME, "[COOP] chat: %s", r.error().c_str());
+            if (!r) SH_LOG_WARN(NET, "[COOP] chat: %s", r.error().c_str());
         }
     } else if (escape) {
         close_line();
@@ -390,6 +390,7 @@ void chat_show(int player, const std::string& text) {
     l.text = clean_chat_text(text, net::kChatMax);
     l.at_ms = now_ms();
     if (l.text.empty()) return;
+    // GAME, not NET: what players wrote stays out of the network file and the ring written at a disconnect.
     SH_LOG_INFO(GAME, "[COOP] chat %s: %s", l.name.c_str(), l.text.c_str());
     s.lines.push_back(std::move(l));
     while (s.lines.size() > kKept) s.lines.pop_front();

@@ -847,6 +847,17 @@ void put(Writer& w, const Effects& m) {
                 break;
             case EffectKind::Door:
                 w.str(e.name);
+                for (const std::int32_t c : e.point) w.i32(c);
+                break;
+            case EffectKind::Blood:
+                w.u8(e.slot);
+                w.u8(e.strength);
+                w.i8(e.blood_kind);
+                for (const std::int32_t c : e.point) w.i32(c);
+                break;
+            case EffectKind::EventSound:
+                w.u16(e.sound);
+                for (const std::int32_t c : e.point) w.i32(c);
                 break;
         }
     }
@@ -860,7 +871,7 @@ Effects get_effects(Reader& r) {
     for (std::size_t i = 0; i < n && !r.failed(); ++i) {
         Effect e;
         const std::uint8_t kind = r.u8();
-        if (kind > 3) {
+        if (kind > static_cast<std::uint8_t>(EffectKind::EventSound)) {
             r.fail();
             break;
         }
@@ -885,6 +896,18 @@ Effects get_effects(Reader& r) {
             case EffectKind::Door:
                 e.name = r.str(2 * kNameMax);  // a mod's sound has its namespace before it
                 if (e.name.empty()) r.fail();
+                for (std::int32_t& c : e.point) c = r.i32();
+                break;
+            case EffectKind::Blood:
+                e.slot = r.u8();
+                e.strength = r.u8();
+                e.blood_kind = r.i8();
+                for (std::int32_t& c : e.point) c = r.i32();
+                if (e.strength == 0 || e.strength > 7) r.fail();
+                break;
+            case EffectKind::EventSound:
+                e.sound = r.u16();
+                for (std::int32_t& c : e.point) c = r.i32();
                 break;
         }
         m.effects.push_back(std::move(e));

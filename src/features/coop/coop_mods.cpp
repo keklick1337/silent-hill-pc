@@ -95,7 +95,7 @@ Session::~Session() = default;
 
 bool Session::admit_mod_guest(const net::Hello& hello) {
     if (!hosting_ || lobby_closed_ || mod_serves_.size() >= kMaxGuests) return false;
-    SH_LOG_INFO(GAME, "[COOP] %s has other mods (%zu, this game %zu): offering this game's", hello.player_name.c_str(),
+    SH_LOG_INFO(NET, "[COOP] %s has other mods (%zu, this game %zu): offering this game's", hello.player_name.c_str(),
                 hello.mods.size(), own_mods_.size());
     return true;
 }
@@ -121,7 +121,7 @@ void Session::on_mod_guest(int peer) {
 
 bool Session::forget_mod_guest(int peer, const std::string& why) {
     if (mod_serves_.erase(peer) == 0) return false;
-    SH_LOG_INFO(GAME, "[COOP] mod guest %d left: %s", peer, why.c_str());
+    SH_LOG_INFO(NET, "[COOP] mod guest %d left: %s", peer, why.c_str());
     return true;
 }
 
@@ -131,7 +131,7 @@ void Session::take_mod_request(int peer, const net::ModRequest& r) {
     const bool known =
         std::any_of(own_mods_.begin(), own_mods_.end(), [&](const net::ModInfo& m) { return m.id == r.id; });
     if (!known || it->second->queue.size() >= static_cast<std::size_t>(net::kMaxMods)) {
-        SH_LOG_WARN(GAME, "[COOP] guest %d asked for '%s', which this game does not offer", peer, r.id.c_str());
+        SH_LOG_WARN(NET, "[COOP] guest %d asked for '%s', which this game does not offer", peer, r.id.c_str());
         net_->drop(peer, net::LeaveReason::Error);
         mod_serves_.erase(it);
         return;
@@ -152,7 +152,7 @@ void Session::mods_frame() {
             net_->close(net::LeaveReason::Quit);
             const Result<void> r = sh::mods::request_restart();
             // Here only when this game cannot start itself again (a phone): the player does, within a few minutes.
-            SH_LOG_WARN(GAME, "[COOP] restart: %s; start the game again to play with the host's mods",
+            SH_LOG_WARN(NET, "[COOP] restart: %s; start the game again to play with the host's mods",
                         r ? "" : r.error().c_str());
             fetch_->stage = "manual";
             notice("ui.coop.mods.manual");
@@ -196,7 +196,7 @@ void Session::mods_frame() {
                             error = "mod " + id + " has a file no joiner may take: " + f.path;
                         }
                     }
-                    SH_LOG_INFO(GAME, "[COOP] sending mod %s (%zu files) to guest %d", id.c_str(), sv.files.size(),
+                    SH_LOG_INFO(NET, "[COOP] sending mod %s (%zu files) to guest %d", id.c_str(), sv.files.size(),
                                 peer);
                     continue;
                 }
@@ -246,7 +246,7 @@ void Session::mods_frame() {
             }
         }
         if (!error.empty()) {
-            SH_LOG_WARN(GAME, "[COOP] mods for guest %d: %s", peer, error.c_str());
+            SH_LOG_WARN(NET, "[COOP] mods for guest %d: %s", peer, error.c_str());
             drops.push_back(peer);
         }
     }
@@ -263,7 +263,7 @@ void Session::on_mods_only() {
     fetch_ = std::make_unique<ModFetch>();
     // Who fetches the host's mods means to play: he comes back from the restart ready, unless he says otherwise.
     ready_ = true;
-    SH_LOG_INFO(GAME, "[COOP] the host plays with other mods: waiting for its list");
+    SH_LOG_INFO(NET, "[COOP] the host plays with other mods: waiting for its list");
 }
 
 void Session::take_mod_list(int peer, const net::ModList& m) {
@@ -297,10 +297,10 @@ void Session::take_mod_list(int peer, const net::ModList& m) {
     }
     fetch_->total = total;
     fetch_->stage = "offer";
-    SH_LOG_INFO(GAME, "[COOP] the host plays with %zu mod(s); %llu bytes to download", m.mods.size(),
+    SH_LOG_INFO(NET, "[COOP] the host plays with %zu mod(s); %llu bytes to download", m.mods.size(),
                 static_cast<unsigned long long>(total));
     for (std::size_t i = 0; i < m.mods.size(); ++i) {
-        SH_LOG_INFO(GAME, "[COOP]   %s %s, %u files, %llu bytes%s", m.mods[i].mod.id.c_str(),
+        SH_LOG_INFO(NET, "[COOP]   %s %s, %u files, %llu bytes%s", m.mods[i].mod.id.c_str(),
                     m.mods[i].mod.version.c_str(), m.mods[i].files, static_cast<unsigned long long>(m.mods[i].bytes),
                     fetch_->have[i] ? ", already here" : "");
     }
@@ -336,7 +336,7 @@ void Session::request_next_mod() {
         fail_mods(started.error());
         return;
     }
-    SH_LOG_INFO(GAME, "[COOP] downloading mod %s (%u files)", o.mod.id.c_str(), o.files);
+    SH_LOG_INFO(NET, "[COOP] downloading mod %s (%u files)", o.mod.id.c_str(), o.files);
     if (f.rx.complete()) {
         complete_mod();
         return;
@@ -377,7 +377,7 @@ void Session::complete_mod() {
         fail_mods("cannot move " + o.mod.id + " into place: " + ec.message());
         return;
     }
-    SH_LOG_INFO(GAME, "[COOP] mod %s %s verified (%u files) in %s", o.mod.id.c_str(), o.mod.version.c_str(), o.files,
+    SH_LOG_INFO(NET, "[COOP] mod %s %s verified (%u files) in %s", o.mod.id.c_str(), o.mod.version.c_str(), o.files,
                 final_dir.string().c_str());
     f.have[f.current] = true;
     f.done += o.bytes;
@@ -393,7 +393,7 @@ void Session::finish_mods() {
     next.ready = ready_;
     for (const net::ModOffer& o : f.offers) next.mods.push_back({o.mod.id, net::mod_folder(o.mod)});
     if (mods_apply_live(next)) {
-        SH_LOG_INFO(GAME, "[COOP] the host's %zu mod(s) are in place; switching to them without a restart",
+        SH_LOG_INFO(NET, "[COOP] the host's %zu mod(s) are in place; switching to them without a restart",
                     f.offers.size());
         f.next = std::move(next);
         f.stage = "apply";
@@ -404,7 +404,7 @@ void Session::finish_mods() {
         fail_mods(written.error());
         return;
     }
-    SH_LOG_INFO(GAME, "[COOP] the host's %zu mod(s) are in place; restarting with them", f.offers.size());
+    SH_LOG_INFO(NET, "[COOP] the host's %zu mod(s) are in place; restarting with them", f.offers.size());
     f.stage = "restart";
     f.restart_at_ms = clock_ms() + kRestartDelayMs;
     notice("ui.coop.mods.restart");
@@ -442,13 +442,13 @@ void Session::apply_mods_live() {
                              own_mods_config_->stands_for.end());
     std::vector<std::string> lines;
     sh::mods::reconfigure_live(reg, std::move(config), &lines);
-    for (const std::string& line : lines) SH_LOG_INFO(GAME, "[COOP] mods: %s", line.c_str());
+    for (const std::string& line : lines) SH_LOG_INFO(NET, "[COOP] mods: %s", line.c_str());
     sh::mods::mark_session_used(next);
     sh::mods::set_running_session(next);
     close_all({}, {});
     phase_ = Phase::Off;
     rejoin_checked_ = false;
-    SH_LOG_INFO(GAME, "[COOP] the host's mods apply now; joining again");
+    SH_LOG_INFO(NET, "[COOP] the host's mods apply now; joining again");
 }
 
 // The session that switched to the host's mods without a restart is over (left, refused, failed): the player's own
@@ -457,7 +457,7 @@ void Session::own_mods_frame() {
     if (active() || !rejoin_checked_ || rejoin_) return;
     if (pace_.active()) {
         for (const sh::coop::PaceChange& c : pace_.restore(config_pace())) {
-            SH_LOG_INFO(GAME, "[COOP] the player's own pace again: %s %s", c.key.c_str(), c.after.c_str());
+            SH_LOG_INFO(NET, "[COOP] the player's own pace again: %s %s", c.key.c_str(), c.after.c_str());
         }
     }
     if (!own_mods_config_) return;
@@ -465,13 +465,13 @@ void Session::own_mods_frame() {
     sh::mods::reconfigure_live(sh::mods::registry(), std::move(*own_mods_config_), &lines);
     own_mods_config_.reset();
     sh::mods::set_running_session(std::nullopt);
-    for (const std::string& line : lines) SH_LOG_INFO(GAME, "[COOP] mods: %s", line.c_str());
-    SH_LOG_INFO(GAME, "[COOP] the session is over: the player's own mods again");
+    for (const std::string& line : lines) SH_LOG_INFO(NET, "[COOP] mods: %s", line.c_str());
+    SH_LOG_INFO(NET, "[COOP] the session is over: the player's own mods again");
 }
 
 void Session::fail_mods(const std::string& detail) {
     if (fetch_) fetch_->rx.abort();
-    SH_LOG_WARN(GAME, "[COOP] the host's mods: %s", detail.c_str());
+    SH_LOG_WARN(NET, "[COOP] the host's mods: %s", detail.c_str());
     fail("ui.coop.error.mod_download", detail);
 }
 
@@ -509,7 +509,7 @@ void Session::rejoin_frame() {
         rejoin_checked_ = true;
         const std::optional<sh::mods::SessionMods>& running = sh::mods::running_session();
         if (!running || running->rejoin.empty()) return;
-        SH_LOG_INFO(GAME, "[COOP] joining the host again with its mods (%s, %s)",
+        SH_LOG_INFO(NET, "[COOP] joining the host again with its mods (%s, %s)",
                     running->character.empty() ? "any character" : running->character.c_str(),
                     running->ready ? "ready" : "not ready");
         const Result<void> r = join(running->rejoin);
@@ -523,7 +523,7 @@ void Session::rejoin_frame() {
     if (!rejoin_->menu_open) {
         if (Pc_DebugMenu_OpenById("multiplayer") != 0) {
             rejoin_->menu_open = true;
-            SH_LOG_INFO(GAME, "[COOP] the Multiplayer screen opened for the re-join");
+            SH_LOG_INFO(NET, "[COOP] the Multiplayer screen opened for the re-join");
         } else if (clock_ms() - rejoin_->since_ms > kRejoinMenuMs) {
             rejoin_->menu_open = true;
         }
@@ -531,11 +531,11 @@ void Session::rejoin_frame() {
     if (phase_ == Phase::Lobby) {
         if (!rejoin_->character.empty() && rejoin_->character != character_) {
             if (const Result<void> r = pick_character(rejoin_->character); !r) {
-                SH_LOG_INFO(GAME, "[COOP] re-join: %s", r.error().c_str());
+                SH_LOG_INFO(NET, "[COOP] re-join: %s", r.error().c_str());
             }
         }
         if (rejoin_->ready) (void)set_ready(true);
-        SH_LOG_INFO(GAME, "[COOP] re-joined the lobby%s", rejoin_->ready ? ", ready" : "");
+        SH_LOG_INFO(NET, "[COOP] re-joined the lobby%s", rejoin_->ready ? ", ready" : "");
         rejoin_.reset();
     } else if (phase_ != Phase::Connecting) {
         rejoin_.reset();

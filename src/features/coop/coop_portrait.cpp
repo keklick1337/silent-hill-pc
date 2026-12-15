@@ -332,7 +332,7 @@ void start(const std::string& type) {
         return;
     }
     s.failed[type] = true;
-    SH_LOG_WARN(GAME, "[COOP] no portrait of %s: %s", type.c_str(), why.c_str());
+    SH_LOG_WARN(NET, "[COOP] no portrait of %s: %s", type.c_str(), why.c_str());
 }
 
 // Halves the picture; a pixel is solid where most of its four were the model, coloured by those.
@@ -368,7 +368,7 @@ void show_worn() {
     const auto it = s.drawn.find(s.worn);
     if (it == s.drawn.end()) return;
     sh::app::set_generated_picture(s.worn_target, {it->second.rgba, it->second.width, it->second.height});
-    SH_LOG_INFO(GAME, "[COOP] %s's drawn portrait stands in for %s", s.worn.c_str(), s.worn_target.c_str());
+    SH_LOG_INFO(NET, "[COOP] %s's drawn portrait stands in for %s", s.worn.c_str(), s.worn_target.c_str());
 }
 
 void ask(const std::string& type) {
@@ -457,7 +457,7 @@ void next_profile() {
             s.pending_frames = 0;
             return;
         }
-        SH_LOG_WARN(GAME, "[COOP] coop_profile: no picture of %s: %s", p.type.c_str(), why.c_str());
+        SH_LOG_WARN(NET, "[COOP] coop_profile: no picture of %s: %s", p.type.c_str(), why.c_str());
         s.profiles.erase(s.profiles.begin());
     }
 }
@@ -476,9 +476,9 @@ void profile_frame() {
         sh::debug::FrameImage image{p.width, p.height, shrink(rgba, w, h, p.width, p.height)};
         const Result<std::size_t> written = sh::debug::write_png(image, p.path);
         if (written) {
-            SH_LOG_INFO(GAME, "[COOP] coop_profile: %s (%dx%d)", p.path.c_str(), p.width, p.height);
+            SH_LOG_INFO(NET, "[COOP] coop_profile: %s (%dx%d)", p.path.c_str(), p.width, p.height);
         } else {
-            SH_LOG_WARN(GAME, "[COOP] coop_profile: %s", written.error().c_str());
+            SH_LOG_WARN(NET, "[COOP] coop_profile: %s", written.error().c_str());
         }
     }
     next_profile();
@@ -512,7 +512,7 @@ void watch_portrait(const std::string& character) {
     }
     s.watched = character;
     s.worn_target = target;
-    SH_LOG_INFO(GAME, "[COOP] the inventory shows %s's portrait", def->id.c_str());
+    SH_LOG_INFO(NET, "[COOP] the inventory shows %s's portrait", def->id.c_str());
 }
 
 void portrait_frame() {
@@ -542,11 +542,11 @@ void portrait_frame() {
     const std::string type = s.pending;
     s.pending.clear();
     Portrait p = halve(rgba);
-    SH_LOG_INFO(GAME, "[COOP] drew the portrait of %s (%dx%d)", type.c_str(), p.width, p.height);
+    SH_LOG_INFO(NET, "[COOP] drew the portrait of %s (%dx%d)", type.c_str(), p.width, p.height);
     if (!s.write_to.empty()) {
         sh::debug::FrameImage image{p.width, p.height, p.rgba};
         const Result<std::size_t> written = sh::debug::write_png(image, s.write_to);
-        if (!written) SH_LOG_WARN(GAME, "[COOP] coop_portrait: %s", written.error().c_str());
+        if (!written) SH_LOG_WARN(NET, "[COOP] coop_portrait: %s", written.error().c_str());
         s.write_to.clear();
     }
     s.drawn[type] = std::move(p);
@@ -600,7 +600,7 @@ const Portrait* own_picture(const sh::chara::CharacterDef& def, const std::strin
             }
         }
         if (it->second.rgba.empty()) {
-            SH_LOG_WARN(GAME, "[COOP] cannot read %s's portrait %s: %s", type.c_str(), own.c_str(), why.c_str());
+            SH_LOG_WARN(NET, "[COOP] cannot read %s's portrait %s: %s", type.c_str(), own.c_str(), why.c_str());
         }
     }
     return it->second.rgba.empty() ? nullptr : &it->second;

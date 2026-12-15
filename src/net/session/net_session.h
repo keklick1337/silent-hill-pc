@@ -12,6 +12,7 @@
 // Everything runs on the game's frame through update(); the network's own threads only fill queues.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -101,6 +102,9 @@ struct PeerInfo {
     std::string platform;
     int ping_ms = -1;  // the round trip in ms; -1 until the first answer
     std::string path;   // "direct", "relay <address>:<port>"
+    // Messages of the unreliable channel that came from him and that never came (gaps in their numbers).
+    std::uint64_t unreliable_got = 0;
+    std::uint64_t unreliable_lost = 0;
     bool mesh = false;  // a joiner's direct link to another joiner (states and voice only)
     // (Host) what a ban of this joiner holds on to: his own id, and his address when he came by a direct route.
     std::string player_id;
@@ -117,6 +121,7 @@ struct NetEvent {
     std::string text;  // why (Left, Refused, Failed)
     RefuseReason reason = RefuseReason::Malformed;
     LeaveReason leave = LeaveReason::Quit;
+    std::uint64_t silent_ms = 0;  // (Left, Failed) how long nothing had come from him
 };
 
 // The host's decision on a Hello that passed the key, version and data checks: a refusal, or the character the
@@ -210,6 +215,15 @@ public:
     // (Host) joiners' states and voice passed on to others, and those not passed on because the pair has a mesh link.
     std::uint64_t relayed() const;
     std::uint64_t relays_spared() const;
+    // Messages and bytes of each type sent and received since the session started (the network log's figures),
+    // indexed by MessageType.
+    struct KindCount {
+        std::uint64_t count = 0;
+        std::uint64_t bytes = 0;
+    };
+    static constexpr std::size_t kKindSlots = 64;
+    const std::array<KindCount, kKindSlots>& sent_kinds() const;
+    const std::array<KindCount, kKindSlots>& received_kinds() const;
 
 private:
     struct Impl;

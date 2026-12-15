@@ -21,7 +21,7 @@
 namespace sh::net {
 
 // Raised on any change of the wire format; peers with another number refuse each other.
-inline constexpr std::uint16_t kProtocolVersion = 19;
+inline constexpr std::uint16_t kProtocolVersion = 20;
 inline constexpr std::array<std::uint8_t, 4> kMagic = {'S', 'H', 'M', 'P'};
 
 // Hard limits of the format. The game's own limit of players (gamedata/config/coop.json max_players) is below
@@ -386,7 +386,9 @@ struct SceneSkip {
 // What a player's body did that the others see and hear where his body is drawn: a sound of his (a shot, a swing,
 // a footstep), the flash of his gun, the mark a bullet of his left on a wall.
 // Door: a door this player opened, its sound by name (sounds/sounds.json), heard by the others by distance.
-enum class EffectKind : std::uint8_t { Sound = 0, Flash = 1, Decal = 2, Door = 3 };
+// Door: a door's open or close sound by name where he stood (`point`); Blood: blood his attack spilled on the NPC in
+// `slot` (0: none) at `point`; EventSound: an event's sound by number at `point` (a locked door's rattle).
+enum class EffectKind : std::uint8_t { Sound = 0, Flash = 1, Decal = 2, Door = 3, Blood = 4, EventSound = 5 };
 struct Effect {
     EffectKind kind = EffectKind::Sound;
     std::uint16_t sound = 0;  // Sound: its number, as both games agreed on their data
@@ -396,7 +398,10 @@ struct Effect {
     std::int32_t attack = 0;  // Flash: the weapon's attack, the aim
     std::int16_t yaw = 0, aim_pitch = 0;
     std::array<std::int32_t, 3> point{}, direction{}, origin{};  // Decal: Q12 world
-    std::string name;                                             // Door: the door's open sound
+    std::string name;                                            // Door: the door's open or close sound
+    std::uint8_t slot = 0;                                       // Blood
+    std::uint8_t strength = 0;
+    std::int8_t blood_kind = 0;
     bool operator==(const Effect&) const = default;
 };
 inline constexpr int kMaxEffects = 32;

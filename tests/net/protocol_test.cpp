@@ -233,13 +233,31 @@ SH_TEST(net_every_message_reads_back) {
     net::Effect door;
     door.kind = net::EffectKind::Door;
     door.name = "school_otherworld_door_open";
-    fx.effects = {sound, flash, decal, door};
+    door.point = {90931, -608, 231424};
+    // The blood his blow spilled on a monster (since protocol 20) and a locked door's rattle at its event point.
+    net::Effect blood;
+    blood.kind = net::EffectKind::Blood;
+    blood.slot = 32;
+    blood.strength = 3;
+    blood.blood_kind = 1;
+    blood.point = {-5, 6, -7};
+    net::Effect rattle;
+    rattle.kind = net::EffectKind::EventSound;
+    rattle.sound = 1350;
+    rattle.point = {8, 9, 10};
+    fx.effects = {sound, flash, decal, door, blood, rattle};
     SH_CHECK(std::get<net::Effects>(round_trip(fx).body) == fx);
     // A door without its sound's name says nothing.
     net::Message no_door;
     fx.effects = {net::Effect{net::EffectKind::Door}};
     no_door.body = fx;
     SH_CHECK(!net::decode(net::encode(no_door)));
+    // Blood of no strength (or past the strongest) is refused.
+    net::Message no_blood;
+    blood.strength = 0;
+    fx.effects = {blood};
+    no_blood.body = fx;
+    SH_CHECK(!net::decode(net::encode(no_blood)));
 
     // A partner's hit on a monster and on a player, with where it struck and its knock-back.
     net::EnemyHit eh{4, "Groaner", 40960, 1, 2, {100, -200, 300}, {-4, 5, 6}, "map2_s00"};

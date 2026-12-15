@@ -58,14 +58,14 @@ bool digits(const std::string& word) {
 // A line the command prints, and the same in the log (a scripted run reads it there).
 void tell(Context& ctx, const std::string& line) {
     ctx.out.info(line);
-    SH_LOG_INFO(GAME, "[COOP] %s", line.c_str());
+    SH_LOG_INFO(NET, "[COOP] %s", line.c_str());
 }
 
 // What another game's cheat prints, or a give run for it: into the log only.
 class LogOutput final : public sh::console::Output {
 public:
     void print(sh::console::Level, std::string_view line) override {
-        SH_LOG_INFO(GAME, "[COOP] %.*s", static_cast<int>(line.size()), line.data());
+        SH_LOG_INFO(NET, "[COOP] %.*s", static_cast<int>(line.size()), line.data());
     }
 };
 
@@ -358,7 +358,7 @@ struct DebugCommands {
 void Session::take_cheat(int peer, const net::Cheat& c) {
     // A session that allows no cheats takes none, whatever another game sent.
     if (!allow_cheats_) {
-        SH_LOG_WARN(GAME, "[COOP] a cheat from player %d dropped: the room allows no cheats", peer);
+        SH_LOG_WARN(NET, "[COOP] a cheat from player %d dropped: the room allows no cheats", peer);
         return;
     }
     const int from = hosting_ ? peer : c.from;
@@ -374,7 +374,7 @@ void Session::take_cheat(int peer, const net::Cheat& c) {
     switch (c.kind) {
         case net::CheatKind::Bring:
             if (dead_ || c.map != local_map()) {
-                SH_LOG_INFO(GAME, "[COOP] cheat: %s brings this player to %s, who is %s", by.c_str(), c.map.c_str(),
+                SH_LOG_INFO(NET, "[COOP] cheat: %s brings this player to %s, who is %s", by.c_str(), c.map.c_str(),
                             dead_ ? "out" : "on another map");
                 return;
             }
@@ -402,7 +402,7 @@ void Session::take_cheat(int peer, const net::Cheat& c) {
             break;
         }
     }
-    SH_LOG_INFO(GAME, "[COOP] cheat %d from %s (player %d) done here", static_cast<int>(c.kind), by.c_str(), from);
+    SH_LOG_INFO(NET, "[COOP] cheat %d from %s (player %d) done here", static_cast<int>(c.kind), by.c_str(), from);
 }
 
 // ---- coop_status --------------------------------------------------------------------------------------------------

@@ -164,7 +164,7 @@ Result<void> Session::start_save(const std::string& slot_text) {
     net_->broadcast(s, 0);
     phase_ = Phase::Playing;
     broadcast_lobby();
-    SH_LOG_INFO(GAME, "[COOP] the session starts from save %s (%s, %zu bytes to every joiner)", slot_text.c_str(),
+    SH_LOG_INFO(NET, "[COOP] the session starts from save %s (%s, %zu bytes to every joiner)", slot_text.c_str(),
                 game.value().map.name.c_str(), text.size());
     begin_game(own.string());
     return Result<void>::ok();
@@ -174,7 +174,7 @@ void Session::take_snapshot_begin(const net::BlobBegin& b) {
     if (phase_ != Phase::Lobby) return;
     snapshot_ = {};
     if (b.size > kMaxSnapshot) {
-        SH_LOG_WARN(GAME, "[COOP] the host's save is %u bytes: refused", b.size);
+        SH_LOG_WARN(NET, "[COOP] the host's save is %u bytes: refused", b.size);
         return;
     }
     snapshot_.id = b.id;
@@ -186,7 +186,7 @@ void Session::take_snapshot_begin(const net::BlobBegin& b) {
 void Session::take_snapshot_chunk(const net::BlobChunk& c) {
     // In order on the reliable channel; anything else spoils the snapshot, and the Start that names it then fails.
     if (c.offset != snapshot_.bytes.size() || snapshot_.bytes.size() + c.bytes.size() > snapshot_.size) {
-        SH_LOG_WARN(GAME, "[COOP] the host's save came out of order (offset %u)", c.offset);
+        SH_LOG_WARN(NET, "[COOP] the host's save came out of order (offset %u)", c.offset);
         snapshot_.id = 0;
         return;
     }
@@ -229,7 +229,7 @@ std::string Session::joiner_save_file(std::uint32_t blob) {
         fail("ui.coop.error.snapshot", w.error());
         return {};
     }
-    SH_LOG_INFO(GAME, "[COOP] the host's save (%zu bytes) is this game's start on %s, %s", snapshot_.bytes.size(),
+    SH_LOG_INFO(NET, "[COOP] the host's save (%zu bytes) is this game's start on %s, %s", snapshot_.bytes.size(),
                 own.game.map.name.c_str(), own.saved ? "with what this player carried in it" : "with the starting kit");
     snapshot_ = {};
     return path.string();

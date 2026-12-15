@@ -166,7 +166,14 @@ public:
         return (sh::game::session().game.pads[0].clicked & (binds.enter | binds.cancel)) != 0;
     }
     void set_background_gamma(std::int32_t gamma) override { link::set_background_gamma(gamma); }
-    void play_sound(int sound, const gf::Waypoint* at) override { link::play_sound_at(sound, at); }
+    void play_sound(int sound, const gf::Waypoint* at) override {
+        link::play_sound_at(sound, at);
+        // The rattle of a locked or jammed door (a message with its sound) is heard by the partners near it too.
+        if (const auto heard = sh::coop::link().event_sound; heard != nullptr && at != nullptr) {
+            const std::int32_t p[3] = {at->x, at->y, at->z};
+            heard(sound, p);
+        }
+    }
     void set_flag(std::int16_t flag, bool on) override { sh::game_state::set_event_flag(flag, on); }
 
     bool is_player(gf::CharaHandle chara) const override { return chara == link::player_record(); }

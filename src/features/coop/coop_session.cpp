@@ -22,6 +22,7 @@
 #include "engine/debug/commands/command_kit.h"
 #include "engine/debug/overlay/debug_overlay.h"
 #include "engine/game_state/game_state.h"
+#include "engine/log/log.h"
 #include "engine/log/sh_log.h"
 #include "engine/mods/registry.h"
 #include "engine/mods/session_mods.h"
@@ -266,6 +267,7 @@ void frame() {
     s.pick_frame();
     s.title_frame();
     s.seat_frame();
+    s.auto_rejoin_frame();
     if (s.busy()) s.frame();
     portrait_frame();
     voice_idle(now_ms());
@@ -281,6 +283,24 @@ void draw_screens() {
 // ---- opening and closing ----------------------------------------------------------------------------------------
 
 net::IceSettings Session::ice() const {
+    // The WebRTC library's warnings (a relay refusing an allocation, a consent lost) go to the network ring and the
+    // network log, not the terminal: they explain a drop, and are noise otherwise. Set before the links are made,
+    // once the config (log_net) is read.
+    static const bool logged = [] {
+        net::set_transport_log(
+            [](bool error, const std::string& text) {
+                std::string line = text;
+                // The player's own public address (a STUN server's answer) stays out: these files are sent to others.
+                if (const std::size_t at = line.find("mapped address "); at != std::string::npos) {
+                    line.erase(at + 15).append("(left out)");
+                }
+                sh::log::Logger::instance().net_note("[RTC] " + line);
+                if (error) SH_LOG_WARN(NET, "[COOP] WebRTC: %s", line.c_str());
+            },
+            sh::log::Logger::instance().net_file_wanted());
+        return true;
+    }();
+    (void)logged;
     net::IceSettings ice;
     ice.relay_only = sh::config::settings().coopRelayOnly != 0;
     // Tests only: a direct path made impossible (docs/coop/api.md).
@@ -298,7 +318,7 @@ net::IceSettings Session::ice() const {
     std::string servers;
     for (const std::string& u : ice.stun) servers += " " + u;
     for (const net::TurnServer& t : ice.turn) servers += " " + t.url;
-    SH_LOG_INFO(GAME, "[COOP] ICE: %zu STUN, %zu TURN%s%s%s%s;%s", ice.stun.size(), ice.turn.size(),
+    SH_LOG_INFO(NET, "[COOP] ICE: %zu STUN, %zu TURN%s%s%s%s;%s", ice.stun.size(), ice.turn.size(),
                 ice.relay_only ? ", relay only" : "", ice.block_direct ? ", direct candidates blocked (test)" : "",
                 ice.bind_address.empty() ? "" : ", bound to ", ice.bind_address.c_str(), servers.c_str());
     return ice;
@@ -429,7 +449,7 @@ Result<void> Session::open_host(std::unique_ptr<net::RouteSource> source, const 
         const std::string from = address_host(address);
         for (const Ban& b : bans_) {
             if ((!b.id.empty() && b.id == hello.player_id) || (!b.address.empty() && b.address == from)) {
-                SH_LOG_INFO(GAME, "[COOP] %s is banned from this room: refused", hello.player_name.c_str());
+                SH_LOG_INFO(NET, "[COOP] %s is banned from this room: refused", hello.player_name.c_str());
                 return true;
             }
         }
@@ -450,7 +470,7 @@ Result<void> Session::open_host(std::unique_ptr<net::RouteSource> source, const 
         }
         if (stale >= 0) {
             const std::uint64_t quiet = net_->silent_ms(stale);
-            SH_LOG_INFO(GAME, "[COOP] %s comes back: player %d's old link (%s%llu ms silent) gives its place up",
+            SH_LOG_INFO(NET, "[COOP] %s comes back: player %d's old link (%s%llu ms silent) gives its place up",
                         hello.player_name.c_str(), stale, quiet > 3600000 ? "gone, " : "",
                         static_cast<unsigned long long>(quiet > 3600000 ? 0 : quiet));
             net_->drop(stale, net::LeaveReason::Timeout);
@@ -524,7 +544,7 @@ Result<void> Session::open_host(std::unique_ptr<net::RouteSource> source, const 
     // The browser's room dialog lists the players from the start, the host among them.
     update_master_room();
     attach_link();
-    SH_LOG_INFO(GAME, "[COOP] hosting: code %s, %s, lobby %s", net::room::group_code(code_).c_str(),
+    SH_LOG_INFO(NET, "[COOP] hosting: code %s, %s, lobby %s", net::room::group_code(code_).c_str(),
                 address_.empty() ? "no direct port" : address_.c_str(), lobby_id_.c_str());
     return Result<void>::ok();
 }
@@ -730,7 +750,7 @@ Result<void> Session::open_join(std::shared_ptr<net::SignalRoute> route, const s
     phase_ = Phase::Connecting;
     error_.clear();
     attach_link();
-    SH_LOG_INFO(GAME, "[COOP] joining %s (lobby %s)", address_.empty() ? "through the master" : address_.c_str(),
+    SH_LOG_INFO(NET, "[COOP] joining %s (lobby %s)", address_.empty() ? "through the master" : address_.c_str(),
                 lobby_id_.c_str());
     return Result<void>::ok();
 }
@@ -768,6 +788,7 @@ void Session::clear_game() {
     wears_model_ = false;
     worn_model_.clear();
     dead_ = false;
+    light_before_death_ = false;
     all_down_ = false;
     game_over_again_ = false;
     watching_ = -1;
@@ -813,6 +834,10 @@ void Session::close_all(const std::string& why_key, const std::string& detail) {
     if (world_attached_) detach_world();
     drop_seat();
     host_lost_ms_ = 0;
+    figures_ms_ = figures_sent_ = figures_received_ = 0;
+    figures_out_ = {};
+    figures_in_ = {};
+    figures_loss_.clear();
     // The lobby's voice and chat (the game's went with the world).
     voice_detach();
     chat_clear();
@@ -845,9 +870,48 @@ void Session::close_all(const std::string& why_key, const std::string& detail) {
     detach_link();
     if (!why_key.empty()) {
         error_ = why_key + (detail.empty() ? std::string() : "|" + detail);
-        SH_LOG_INFO(GAME, "[COOP] session ended: %s %s", why_key.c_str(), detail.c_str());
+        SH_LOG_INFO(NET, "[COOP] session ended: %s %s", why_key.c_str(), detail.c_str());
     }
 }
+
+namespace {
+
+// A session that ends because the host went quiet or its link went away, not because anyone said so.
+bool plain_timeout(const std::string& key) {
+    return key == "ui.coop.error.host_lost" || key == "ui.coop.error.host_silent";
+}
+
+// An attempt to join again that may be tried once more: the host could not be reached (yet).
+bool worth_another_try(const std::string& key) {
+    return plain_timeout(key) || key == "ui.coop.error.connect" || key == "ui.coop.error.master" ||
+           key == "ui.coop.error.host_left";
+}
+
+const char* leave_name(net::LeaveReason leave) {
+    switch (leave) {
+        case net::LeaveReason::Quit:
+            return "quit";
+        case net::LeaveReason::HostClosed:
+            return "the host closed the room";
+        case net::LeaveReason::Timeout:
+            return "timeout";
+        case net::LeaveReason::Error:
+            return "unreadable data";
+        case net::LeaveReason::Kicked:
+            return "kicked";
+        case net::LeaveReason::Banned:
+            return "banned";
+    }
+    return "?";
+}
+
+std::string seconds_text(std::uint64_t ms) {
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%.0f", static_cast<double>(ms) / 1000.0);
+    return buf;
+}
+
+}  // namespace
 
 void Session::fail(const std::string& key, const std::string& detail) {
     // The world of a shared game is the session's: a joiner's is the host's copy and a player who is out has no
@@ -855,16 +919,64 @@ void Session::fail(const std::string& key, const std::string& detail) {
     // game over everyone lost plays out first (it ends at the title by itself).
     const bool in_game = phase_ == Phase::Playing && key != "ui.coop.game_over" &&
                          static_cast<int>(gs::game_state()) > static_cast<int>(gs::GameState::MainMenu);
+    const std::uint64_t now = now_ms();
+    // A try to join again that failed: another one a moment later while there is time, else the player hears so.
+    const bool retrying = auto_seat_.has_value();
+    std::optional<Seat> again;
+    if (!retrying && !hosting_ && plain_timeout(key) && rules().auto_rejoin_ms > 0 &&
+        (phase_ == Phase::Lobby || phase_ == Phase::Playing)) {
+        again = current_seat();
+    }
+    report_end(key + (detail.empty() ? std::string() : " (" + detail + ")"));
     close_all(key, detail);
     phase_ = Phase::Failed;
+    if (retrying) {
+        if (worth_another_try(key) && now < auto_until_ms_) {
+            auto_next_ms_ = now + 3000;
+            SH_LOG_INFO(NET, "[COOP] joining again failed (%s): the next try in 3 s, %llu s left", key.c_str(),
+                        static_cast<unsigned long long>((auto_until_ms_ - now) / 1000));
+            return;
+        }
+        auto_seat_.reset();
+        SH_LOG_INFO(NET, "[COOP] joining again failed (%s): no more tries", key.c_str());
+        notice("ui.coop.rejoin_failed", detail);
+        return;
+    }
+    if (again) {
+        auto_seat_ = std::move(again);
+        auto_until_ms_ = now + static_cast<std::uint64_t>(rules().auto_rejoin_ms);
+        auto_next_ms_ = 0;
+        SH_LOG_INFO(NET, "[COOP] a plain timeout: this game joins the room again by itself for %d s (as %s)",
+                    rules().auto_rejoin_ms / 1000, auto_seat_->character.c_str());
+    }
+    std::string line = sh::i18n::ui_text(key.c_str());
+    if (const std::size_t at = line.find("{error}"); at != std::string::npos) line.replace(at, 7, detail);
     if (!in_game) {
         notice(key.c_str(), detail);
         return;
     }
-    SH_LOG_INFO(GAME, "[COOP] the session ended under the game: back to the title");
+    SH_LOG_INFO(NET, "[COOP] the session ended under the game: back to the title");
     title_notice_ = key;
+    title_line_ = line;
     notice_text_.clear();
     gs::request_warm_reset();
+}
+
+void Session::report_end(const std::string& what) {
+    std::string line = what;
+    if (net_) {
+        for (const net::PeerInfo& p : net_->peers()) {
+            char buf[160];
+            std::snprintf(buf, sizeof(buf), "; player %d%s last heard %.1f s ago, round trip %d ms, path %s", p.index,
+                          p.mesh ? " (mesh)" : "", static_cast<double>(net_->silent_ms(p.index)) / 1000.0, p.ping_ms,
+                          p.path.empty() ? "none" : p.path.c_str());
+            line += buf;
+        }
+    }
+    SH_LOG_INFO(NET, "[COOP] the session ends (%s, player %d): %s", hosting_ ? "host" : "joiner", local_index_,
+                line.c_str());
+    const std::string path = sh::log::Logger::instance().dump_net_ring(line);
+    if (!path.empty()) SH_LOG_INFO(NET, "[COOP] the network lines before it: %s", path.c_str());
 }
 
 // Every game of a game everyone lost goes back to the room's lobby by itself when its game over has played out; the
@@ -888,7 +1000,7 @@ void Session::back_to_lobby() {
     }
     lobby_menu_since_ms_ = now_ms();
     notice("ui.coop.game_over");
-    SH_LOG_INFO(GAME, "[COOP] the game everyone lost is over: back in the room's lobby (checkpoint %s)",
+    SH_LOG_INFO(NET, "[COOP] the game everyone lost is over: back in the room's lobby (checkpoint %s)",
                 checkpoint_.empty() ? "none" : checkpoint_.c_str());
 }
 
@@ -914,13 +1026,14 @@ void Session::game_lost() {
 }
 
 void Session::leave() {
+    auto_seat_.reset();
     browser_.reset();
     scanner_.reset();
     if (phase_ == Phase::Off) return;
     close_all({}, {});
     phase_ = Phase::Off;
     error_.clear();
-    SH_LOG_INFO(GAME, "[COOP] left the session");
+    SH_LOG_INFO(NET, "[COOP] left the session");
 }
 
 // ---- the lobby --------------------------------------------------------------------------------------------------
@@ -1065,7 +1178,7 @@ Result<void> Session::rename_room(const std::string& name) {
     if (announcer_) announcer_->rename(clean);
     if (master_) master_->set_name(clean);
     broadcast_lobby();
-    SH_LOG_INFO(GAME, "[COOP] the room is now called '%s'", clean.c_str());
+    SH_LOG_INFO(NET, "[COOP] the room is now called '%s'", clean.c_str());
     return Result<void>::ok();
 }
 
@@ -1084,7 +1197,7 @@ Result<void> Session::kick(int index, bool ban) {
         }
         bans_.push_back(std::move(b));
     }
-    SH_LOG_INFO(GAME, "[COOP] %s player %d (%s)%s", ban ? "banned" : "kicked", index, name.c_str(),
+    SH_LOG_INFO(NET, "[COOP] %s player %d (%s)%s", ban ? "banned" : "kicked", index, name.c_str(),
                 ban && !bans_.back().address.empty() ? (" at " + bans_.back().address).c_str() : "");
     net_->drop(index, ban ? net::LeaveReason::Banned : net::LeaveReason::Kicked);
     notice(ban ? "ui.coop.banned_notice" : "ui.coop.kicked_notice", name);
@@ -1096,7 +1209,7 @@ Result<void> Session::unban(const std::string& name) {
     const auto it = std::find_if(bans_.begin(), bans_.end(), [&](const Ban& b) { return b.name == name; });
     if (it == bans_.end()) return Result<void>::fail("no ban of " + name);
     bans_.erase(it);
-    SH_LOG_INFO(GAME, "[COOP] %s may join again", name.c_str());
+    SH_LOG_INFO(NET, "[COOP] %s may join again", name.c_str());
     return Result<void>::ok();
 }
 
@@ -1124,7 +1237,7 @@ std::string Session::clipboard() const {
 }
 
 void Session::copy(const std::string& text) {
-    if (!SDL_SetClipboardText(text.c_str())) SH_LOG_WARN(GAME, "[COOP] clipboard: %s", SDL_GetError());
+    if (!SDL_SetClipboardText(text.c_str())) SH_LOG_WARN(NET, "[COOP] clipboard: %s", SDL_GetError());
 }
 
 Result<void> Session::everyone_ready() {
@@ -1206,18 +1319,18 @@ void Session::begin_game(const std::string& save_file) {
             sh::mods::registry().set_override(harry->portrait, def->player_portrait)) {
             worn_portrait_ = harry->portrait;
         }
-        SH_LOG_INFO(GAME, "[COOP] this player wears %s (portrait %s)", def->player_model.c_str(),
+        SH_LOG_INFO(NET, "[COOP] this player wears %s (portrait %s)", def->player_model.c_str(),
                     worn_portrait_.empty() ? "Harry's: the character has none" : def->player_portrait.c_str());
     }
-    SH_LOG_INFO(GAME, "[COOP] the game starts on %s, difficulty %d, story '%s', %d players", name.c_str(),
-                difficulty_, story_.c_str(), static_cast<int>(partners_.size()) + 1);
+    SH_LOG_INFO(NET, "[COOP] the game starts on %s, difficulty %d, story '%s', %d players", name.c_str(), difficulty_,
+                story_.c_str(), static_cast<int>(partners_.size()) + 1);
 }
 
 // ---- the network of a frame ---------------------------------------------------------------------------------------
 
 void Session::on_event_joined(int peer) {
     if (hosting_) {
-        SH_LOG_INFO(GAME, "[COOP] player %d joined: %s as %s", peer, partners_[peer].name.c_str(),
+        SH_LOG_INFO(NET, "[COOP] player %d joined: %s as %s", peer, partners_[peer].name.c_str(),
                     partners_[peer].character.c_str());
         notice("ui.coop.joined", partners_[peer].name);
         for (const net::PeerInfo& info : net_->peers()) {
@@ -1229,7 +1342,7 @@ void Session::on_event_joined(int peer) {
             const auto back = dropped_of(p);
             if (back != dropped_.end() && !back->second.character.empty() && back->second.character != p.character &&
                 free_character(back->second.character, peer) == back->second.character) {
-                SH_LOG_INFO(GAME, "[COOP] player %d comes back as %s", peer, back->second.character.c_str());
+                SH_LOG_INFO(NET, "[COOP] player %d comes back as %s", peer, back->second.character.c_str());
                 if (p.name == p.character) p.name = back->second.character;
                 p.character = back->second.character;
             }
@@ -1246,22 +1359,42 @@ void Session::on_event_joined(int peer) {
     local_index_ = net_->local_index();
 }
 
-void Session::on_event_left(int peer, const std::string& why, net::LeaveReason leave) {
+void Session::on_event_left(int peer, const std::string& why, net::LeaveReason leave, std::uint64_t silent_ms) {
     if (!hosting_ && peer == 0) {
+        SH_LOG_INFO(NET, "[COOP] the host's link ends: %s (%s)", leave_name(leave), why.c_str());
         if (leave == net::LeaveReason::Kicked || leave == net::LeaveReason::Banned) {
             fail(leave == net::LeaveReason::Banned ? "ui.coop.error.banned" : "ui.coop.error.kicked", "");
             return;
         }
+        // Nobody closed it: the network did. Said as the silence it was, and the room is joined again (fail).
+        if (leave == net::LeaveReason::Timeout && !all_down_) {
+            if (silent_ms >= 1000) {
+                fail("ui.coop.error.host_silent", seconds_text(silent_ms));
+            } else {
+                fail("ui.coop.error.host_lost", why);
+            }
+            return;
+        }
         // After a game over for everyone the host's session ends with it: the same end as this game's own.
-        fail(all_down_ ? "ui.coop.game_over" : "ui.coop.error.host_left", all_down_ ? std::string() : why);
+        fail(all_down_ ? "ui.coop.game_over" : "ui.coop.error.host_left",
+             all_down_ ? std::string() : std::string(leave_name(leave)) + ": " + why);
         return;
     }
     if (forget_mod_guest(peer, why)) return;
     const auto it = partners_.find(peer);
     if (it == partners_.end()) return;
-    // A player the host sent away has had his notice (kick).
-    if (leave != net::LeaveReason::Kicked && leave != net::LeaveReason::Banned) notice("ui.coop.left", it->second.name);
-    SH_LOG_INFO(GAME, "[COOP] player %d (%s) left: %s", peer, it->second.name.c_str(), why.c_str());
+    // A player the host sent away has had his notice (kick); one the network lost is said as such.
+    if (leave == net::LeaveReason::Timeout && silent_ms >= 1000) {
+        notice("ui.coop.left_lost", it->second.name, seconds_text(silent_ms));
+    } else if (leave != net::LeaveReason::Kicked && leave != net::LeaveReason::Banned) {
+        notice("ui.coop.left", it->second.name);
+    }
+    SH_LOG_INFO(NET, "[COOP] player %d (%s) left: %s (%s)", peer, it->second.name.c_str(), leave_name(leave),
+                why.c_str());
+    if (leave != net::LeaveReason::Quit && leave != net::LeaveReason::Kicked && leave != net::LeaveReason::Banned) {
+        report_end("player " + std::to_string(peer) + " (" + it->second.name + ") left: " + leave_name(leave) + ", " +
+                   why);
+    }
     // What he had stays with the host: a player who comes back (the same game, else the same name) gets it again.
     // His story items go to the host at once, so the story never waits for a player who may not come back.
     if (hosting_ && phase_ == Phase::Playing && (!it->second.items.empty() || !it->second.alive)) {
@@ -1278,7 +1411,7 @@ void Session::on_event_left(int peer, const std::string& why, net::LeaveReason l
             }
             kept.items.push_back({k.item, k.count});
         }
-        SH_LOG_INFO(GAME, "[COOP] kept player %d's inventory (%d items, health %d) for his return", peer,
+        SH_LOG_INFO(NET, "[COOP] kept player %d's inventory (%d items, health %d) for his return", peer,
                     static_cast<int>(kept.items.size()), it->second.health);
         dropped_[it->second.player_id.empty() ? "name:" + kept.name : it->second.player_id] = std::move(kept);
     }
@@ -1340,7 +1473,7 @@ void Session::on_message(int peer, const net::Message& m) {
                 sh::coop::PaceValues pace;
                 for (const net::PaceSetting& p : body.pace) pace.emplace_back(p.key, p.value);
                 for (const sh::coop::PaceChange& c : pace_.apply(pace, config_pace())) {
-                    SH_LOG_INFO(GAME, "[COOP] the host's pace: %s %s -> %s for this session", c.key.c_str(),
+                    SH_LOG_INFO(NET, "[COOP] the host's pace: %s %s -> %s for this session", c.key.c_str(),
                                 c.before.c_str(), c.after.c_str());
                 }
             } else if constexpr (std::is_same_v<T, net::Ready>) {
@@ -1361,7 +1494,7 @@ void Session::on_message(int peer, const net::Message& m) {
                 const auto it = partners_.find(peer);
                 const std::string name = clean_name(body.name, kNicknameChars);
                 if (it == partners_.end() || name.empty() || name == it->second.name) return;
-                SH_LOG_INFO(GAME, "[COOP] player %d (%s) is now called '%s'", peer, it->second.name.c_str(),
+                SH_LOG_INFO(NET, "[COOP] player %d (%s) is now called '%s'", peer, it->second.name.c_str(),
                             name.c_str());
                 it->second.name = name;
                 broadcast_lobby();
@@ -1463,10 +1596,11 @@ void Session::pump() {
 void Session::title_frame() {
     if (title_notice_.empty() || gs::game_state() != gs::GameState::MainMenu) return;
     // Said on the title, where the player now is: a toast under the reset's fade would pass unseen.
-    const std::string line = sh::i18n::ui_text(title_notice_.c_str());
-    SH_LOG_INFO(GAME, "[COOP] %s", line.c_str());
+    const std::string line = title_line_.empty() ? sh::i18n::ui_text(title_notice_.c_str()) : title_line_;
+    SH_LOG_INFO(NET, "[COOP] %s", line.c_str());
     sh::debug::show_toast(line.c_str(), sh::debug::ToastKind::Error);
     title_notice_.clear();
+    title_line_.clear();
 }
 
 // ---- a session kept over a break (coop_reconnect.h) ----------------------------------------------------------------
@@ -1504,7 +1638,7 @@ void Session::host_wait_frame(std::uint64_t now) {
     const HostSilence s = host_silence(silent, r.host_silent_ms, r.host_wait_ms);
     if (!s.lost) {
         if (host_lost_ms_ != 0) {
-            SH_LOG_INFO(GAME, "[COOP] the host is heard again after about %llu ms of silence",
+            SH_LOG_INFO(NET, "[COOP] the host is heard again after about %llu ms of silence",
                         static_cast<unsigned long long>(now - host_lost_ms_ + r.host_silent_ms));
             host_lost_ms_ = 0;
             if (phase_ == Phase::Playing) notice("ui.coop.host_back");
@@ -1514,17 +1648,17 @@ void Session::host_wait_frame(std::uint64_t now) {
     if (host_lost_ms_ == 0) {
         host_lost_ms_ = now;
         host_seconds_left_ = s.seconds_left;
-        SH_LOG_INFO(GAME, "[COOP] nothing from the host for %llu ms: this game plays on and waits %d s at most",
+        SH_LOG_INFO(NET, "[COOP] nothing from the host for %llu ms: this game plays on and waits %d s at most",
                     static_cast<unsigned long long>(silent), s.seconds_left);
     }
     if (s.seconds_left != host_seconds_left_) {
         host_seconds_left_ = s.seconds_left;
-        SH_LOG_DEBUG(GAME, "[COOP] waiting for the host: %d s left", s.seconds_left);
+        SH_LOG_DEBUG(NET, "[COOP] waiting for the host: %d s left", s.seconds_left);
     }
     if (s.over) {
-        SH_LOG_INFO(GAME, "[COOP] the host stayed silent for %llu ms: the session is over",
+        SH_LOG_INFO(NET, "[COOP] the host stayed silent for %llu ms: the session is over",
                     static_cast<unsigned long long>(silent));
-        fail("ui.coop.error.host_lost", "");
+        fail("ui.coop.error.host_silent", seconds_text(silent));
     }
 }
 
@@ -1533,25 +1667,11 @@ void Session::keep_seat(std::uint64_t now) {
     if (hosting_ || !net_ || (phase_ != Phase::Lobby && phase_ != Phase::Playing) || host_lost_ms_ != 0) return;
     if (seat_written_ms_ != 0 && now - seat_written_ms_ < kSeatEveryMs) return;
     seat_written_ms_ = now;
-    Seat seat;
-    seat.player_id = player_id();
-    seat.lobby = lobby_id_;
-    seat.code = code_;
-    seat.character = character_;
-    seat.ready = ready_;
-    if (password_key_) seat.password_key = net::room::hex(*password_key_);
-    if (master_) {
-        seat.seat = master_->seat();
-        seat.password_verifier = master_->join_verifier();
-    } else {
-        // A join by address with a password is not kept: the password itself is never written down.
-        if (code_.empty() && password_key_) return;
-        seat.lobby = "direct";
-        seat.address = address_;
-    }
-    seat.until_s = wall_s() + rules().rejoin_ms / 1000;
+    std::optional<Seat> kept = current_seat();
+    if (!kept) return;
+    Seat& seat = *kept;
     if (!write_seat(sh::mods::multiplayer_dir(), seat)) {
-        SH_LOG_WARN(GAME, "[COOP] the seat file could not be written in %s",
+        SH_LOG_WARN(NET, "[COOP] the seat file could not be written in %s",
                     sh::mods::multiplayer_dir().string().c_str());
         return;
     }
@@ -1564,12 +1684,61 @@ void Session::keep_seat(std::uint64_t now) {
     s_seat_player = seat.player_id;
 }
 
+std::optional<Seat> Session::current_seat() const {
+    Seat seat;
+    seat.player_id = player_id();
+    seat.lobby = lobby_id_;
+    seat.code = code_;
+    seat.character = character_;
+    seat.ready = ready_;
+    if (password_key_) seat.password_key = net::room::hex(*password_key_);
+    if (master_) {
+        seat.seat = master_->seat();
+        seat.password_verifier = master_->join_verifier();
+    } else {
+        // A join by address with a password is not kept: the password itself is never written down.
+        if (code_.empty() && password_key_) return std::nullopt;
+        seat.lobby = "direct";
+        seat.address = address_;
+    }
+    seat.until_s = wall_s() + rules().rejoin_ms / 1000;
+    return seat;
+}
+
+void Session::auto_rejoin_frame() {
+    if (!auto_seat_) return;
+    const std::uint64_t now = now_ms();
+    // Back in the room: the lobby, or the game the host plays (a late join puts him where the host stands).
+    if (active() && (phase_ == Phase::Lobby || phase_ == Phase::Playing)) {
+        SH_LOG_INFO(NET, "[COOP] joined the room again after the timeout");
+        auto_seat_.reset();
+        return;
+    }
+    if (active() || gs::game_state() != gs::GameState::MainMenu || now < auto_next_ms_) return;
+    if (now >= auto_until_ms_) {
+        auto_seat_.reset();
+        SH_LOG_INFO(NET, "[COOP] joining again: the time is over");
+        notice("ui.coop.rejoin_failed");
+        return;
+    }
+    auto_next_ms_ = now + 3000;
+    notice("ui.coop.rejoining", {}, seconds_text(auto_until_ms_ - now));
+    SH_LOG_INFO(NET, "[COOP] joining the room again (%s, as %s)",
+                auto_seat_->lobby == "direct" ? auto_seat_->address.c_str() : auto_seat_->lobby.c_str(),
+                auto_seat_->character.c_str());
+    if (const Result<void> r = join_seat(*auto_seat_); !r) {
+        SH_LOG_INFO(NET, "[COOP] joining again: %s", r.error().c_str());
+        return;
+    }
+    rejoin_ = Rejoin{auto_seat_->character, auto_seat_->ready, now, false};
+}
+
 void Session::drop_seat() {
     if (seat_written_ms_ == 0) return;
     seat_written_ms_ = 0;
     if (s_seat_player.empty()) return;
     clear_seat(sh::mods::multiplayer_dir(), s_seat_player);
-    SH_LOG_INFO(GAME, "[COOP] the seat file is deleted: this game left its room");
+    SH_LOG_INFO(NET, "[COOP] the seat file is deleted: this game left its room");
     s_seat_player.clear();
 }
 
@@ -1593,10 +1762,10 @@ void Session::seat_frame() {
     std::string why;
     const std::optional<Seat> seat = take_seat(sh::mods::multiplayer_dir(), id, wall_s(), &why);
     if (!seat) {
-        if (!why.empty()) SH_LOG_INFO(GAME, "[COOP] the seat file of an earlier start is %s: no join", why.c_str());
+        if (!why.empty()) SH_LOG_INFO(NET, "[COOP] the seat file of an earlier start is %s: no join", why.c_str());
         return;
     }
-    SH_LOG_INFO(GAME, "[COOP] this game stopped in a room without leaving it: joining %s again (seat %s)",
+    SH_LOG_INFO(NET, "[COOP] this game stopped in a room without leaving it: joining %s again (seat %s)",
                 seat->lobby == "direct" ? seat->address.c_str() : seat->lobby.c_str(),
                 seat->seat.empty() ? "none" : "kept");
     const Result<void> r = join_seat(*seat);
@@ -1658,6 +1827,7 @@ void Session::frame() {
     if (!net_) return;
     host_wait_frame(now);
     if (!net_) return;
+    net_figures_frame(now);
     keep_seat(now);
     // The game over of a game everyone lost has played out (this game is at the title): the room's lobby again.
     if (phase_ == Phase::Playing && all_down_ &&
@@ -1718,10 +1888,10 @@ void Session::network_frame(std::uint64_t now) {
             }
             case net::NetEvent::Kind::Guest: on_mod_guest(e.peer); break;
             case net::NetEvent::Kind::Link:
-                SH_LOG_INFO(GAME, "[COOP] player %d %s", e.peer, e.text.c_str());
+                SH_LOG_INFO(NET, "[COOP] player %d %s", e.peer, e.text.c_str());
                 break;
             case net::NetEvent::Kind::Left:
-                if (replaced_.erase(e.peer) == 0) on_event_left(e.peer, e.text, e.leave);
+                if (replaced_.erase(e.peer) == 0) on_event_left(e.peer, e.text, e.leave, e.silent_ms);
                 break;
             case net::NetEvent::Kind::Message: on_message(e.peer, e.message); break;
             case net::NetEvent::Kind::Refused:
@@ -1762,6 +1932,57 @@ void Session::network_frame(std::uint64_t now) {
     }
 }
 
+void Session::net_figures_frame(std::uint64_t now) {
+    if (figures_ms_ != 0 && now - figures_ms_ < 1000) return;
+    const double seconds = figures_ms_ == 0 ? 1.0 : static_cast<double>(now - figures_ms_) / 1000.0;
+    figures_ms_ = now;
+    const std::uint64_t sent = net_->bytes_sent();
+    const std::uint64_t received = net_->bytes_received();
+    char buf[256];
+    std::snprintf(buf, sizeof(buf), "[COOP] net: out %.1f KB/s, in %.1f KB/s",
+                  (sent - figures_sent_) / 1024.0 / seconds, (received - figures_received_) / 1024.0 / seconds);
+    figures_sent_ = sent;
+    figures_received_ = received;
+    std::string line = buf;
+    for (const net::PeerInfo& p : net_->peers()) {
+        auto& [got_before, lost_before] = figures_loss_[p.index * 2 + (p.mesh ? 1 : 0)];
+        const std::uint64_t got = p.unreliable_got - std::min(got_before, p.unreliable_got);
+        const std::uint64_t lost = p.unreliable_lost - std::min(lost_before, p.unreliable_lost);
+        got_before = p.unreliable_got;
+        lost_before = p.unreliable_lost;
+        std::snprintf(buf, sizeof(buf),
+                      "; player %d%s: %s, round trip %d ms, heard %llu ms ago (gives up at 10000), lost %llu of %llu, "
+                      "waiting to leave %zu B",
+                      p.index, p.mesh ? " mesh" : "", p.path.empty() ? "no link" : p.path.c_str(), p.ping_ms,
+                      static_cast<unsigned long long>(net_->silent_ms(p.index)), static_cast<unsigned long long>(lost),
+                      static_cast<unsigned long long>(got + lost), p.mesh ? std::size_t{0} : net_->buffered(p.index));
+        line += buf;
+    }
+    if (host_lost_ms_ != 0) {
+        std::snprintf(buf, sizeof(buf), "; the host silent, %d s left of host_wait_s", host_seconds_left_);
+        line += buf;
+    }
+    // By message type only with the network log on: the busiest line of all, kept out of the ring otherwise.
+    if (sh::log::Logger::instance().net_file_wanted()) {
+        const auto kinds = [&line](const char* label, const auto& now_kinds, auto& before) {
+            line += label;
+            for (std::size_t i = 0; i < now_kinds.size(); ++i) {
+                const std::uint64_t count = now_kinds[i].count - before[i].count;
+                if (count == 0) continue;
+                char part[96];
+                std::snprintf(part, sizeof(part), " %s %llu (%.1f KB)",
+                              net::type_name(static_cast<net::MessageType>(i)), static_cast<unsigned long long>(count),
+                              (now_kinds[i].bytes - before[i].bytes) / 1024.0);
+                line += part;
+            }
+            before = now_kinds;
+        };
+        kinds("; sent:", net_->sent_kinds(), figures_out_);
+        kinds("; received:", net_->received_kinds(), figures_in_);
+    }
+    sh::log::Logger::instance().net_note(line);
+}
+
 // The master's answers a host or a joiner waits for before its own connections open.
 void Session::pending_frame(std::uint64_t now) {
     constexpr std::uint64_t kMasterTimeoutMs = 15000;
@@ -1778,7 +1999,7 @@ void Session::pending_frame(std::uint64_t now) {
         if (late || !master_->error().empty()) {
             // Without the master the game is still open on the host's own port (direct and LAN joins).
             const std::string why = master_->error().empty() ? "no answer" : master_->error();
-            SH_LOG_WARN(GAME, "[COOP] master server: %s; hosting on the port only", why.c_str());
+            SH_LOG_WARN(NET, "[COOP] master server: %s; hosting on the port only", why.c_str());
             notice("ui.coop.error.master", why);
             pending_ = Pending::None;
             master_.reset();
@@ -1934,7 +2155,7 @@ void Session::rename_self() {
     const std::string name = player_name(character_);
     if (name == name_) return;
     name_ = name;
-    SH_LOG_INFO(GAME, "[COOP] this player is now called '%s'", name.c_str());
+    SH_LOG_INFO(NET, "[COOP] this player is now called '%s'", name.c_str());
     if (hosting_) {
         broadcast_lobby();
     } else {
@@ -1964,7 +2185,7 @@ void Session::search() {
     if (!scanner_) {
         scanner_ = std::make_unique<net::LanScanner>();
         if (!scanner_->start()) {
-            SH_LOG_WARN(GAME, "[COOP] the LAN search port %d is taken; only the master's list is searched",
+            SH_LOG_WARN(NET, "[COOP] the LAN search port %d is taken; only the master's list is searched",
                         net::kLanPort);
             scanner_.reset();
         }
@@ -1984,7 +2205,7 @@ void Session::browse(const std::string& source, const std::string& query) {
         if (!scanner_) {
             scanner_ = std::make_unique<net::LanScanner>();
             if (!scanner_->start()) {
-                SH_LOG_WARN(GAME, "[COOP] the LAN search port %d is taken", net::kLanPort);
+                SH_LOG_WARN(NET, "[COOP] the LAN search port %d is taken", net::kLanPort);
                 scanner_.reset();
             }
         }
@@ -2091,7 +2312,7 @@ void Session::measure_relays() {
     if (!pinger_) pinger_ = std::make_unique<net::StunPinger>();
     if (pinger_->running()) return;
     pinger_->start(targets);
-    SH_LOG_INFO(GAME, "[COOP] measuring the round trip to %zu relays", targets.size());
+    SH_LOG_INFO(NET, "[COOP] measuring the round trip to %zu relays", targets.size());
 }
 
 std::vector<sh::coop::FoundGame> Session::games() const {
@@ -2156,7 +2377,7 @@ Result<void> Session::pick_save() {
     pick_pending_ = true;
     pick_since_ms_ = now_ms();
     PcSaveGame_OpenPick();
-    SH_LOG_INFO(GAME, "[COOP] the load screen opens to pick the room's save");
+    SH_LOG_INFO(NET, "[COOP] the load screen opens to pick the room's save");
     return Result<void>::ok();
 }
 
@@ -2166,7 +2387,7 @@ void Session::pick_frame() {
     if (picked < 0) return;
     if (picked > 0) {
         picked_save_ = std::to_string(picked);
-        SH_LOG_INFO(GAME, "[COOP] the room begins from save %d", picked);
+        SH_LOG_INFO(NET, "[COOP] the room begins from save %d", picked);
     }
     // The title may take a few frames before it lets a menu open over it.
     if (Pc_DebugMenu_OpenById("multiplayer") == 0) {
@@ -2335,10 +2556,13 @@ std::string Session::describe() const {
     return out;
 }
 
-void Session::notice(const char* key, const std::string& value) {
+void Session::notice(const char* key, const std::string& value, const std::string& seconds) {
     // A text with "{name}" or "{error}" takes the value there, an error keeps its detail for the log, others get it
     // after them.
     std::string line = sh::i18n::ui_text(key);
+    if (const std::size_t at = line.find("{seconds}"); at != std::string::npos && !seconds.empty()) {
+        line.replace(at, 9, seconds);
+    }
     const bool error = key != nullptr && std::strncmp(key, "ui.coop.error.", 14) == 0;
     if (const std::size_t at = line.find("{name}"); at != std::string::npos) {
         line.replace(at, 6, value);
@@ -2347,7 +2571,7 @@ void Session::notice(const char* key, const std::string& value) {
     } else if (!value.empty() && !error) {
         line += " " + value;
     }
-    SH_LOG_INFO(GAME, "%s%s%s%s", line.c_str(), error && !value.empty() ? " (" : "", error ? value.c_str() : "",
+    SH_LOG_INFO(NET, "%s%s%s%s", line.c_str(), error && !value.empty() ? " (" : "", error ? value.c_str() : "",
                 error && !value.empty() ? ")" : "");
     const bool joined = key != nullptr && std::strcmp(key, "ui.coop.joined") == 0;
     // Out of play the browser and the lobby show an error in their own red line: a toast would say it twice.

@@ -361,6 +361,8 @@ struct NetSession::Impl {
         // (host) the key this joiner proved when it is not the room's (Connect by address: the open key).
         std::optional<Digest> key;
         int route_resumed = 0;  // the route's resumed() when last seen
+        bool any_unreliable = false;
+        std::uint16_t newest_unreliable = 0;
     };
 
     const Digest& key_of(const Peer& p) const { return p.key ? *p.key : key; }
@@ -461,9 +463,36 @@ struct NetSession::Impl {
         const std::vector<std::uint8_t> bytes = encode(m);
         if (bytes.size() > (unrel ? kMaxUnreliableMessage : kMaxReliableMessage)) return false;
         sent += bytes.size();
+        count_kind(sent_kinds, type_of(body), bytes.size());
         return link->send(!unrel, bytes);
     }
     bool send_raw(Peer& p, const Body& body, std::uint32_t tick) { return send_on(p.link.get(), p, body, tick); }
+
+    std::array<NetSession::KindCount, NetSession::kKindSlots> sent_kinds{};
+    std::array<NetSession::KindCount, NetSession::kKindSlots> received_kinds{};
+    static void count_kind(std::array<NetSession::KindCount, NetSession::kKindSlots>& kinds, MessageType type,
+                           std::size_t bytes) {
+        NetSession::KindCount& k = kinds[static_cast<std::size_t>(type) % NetSession::kKindSlots];
+        ++k.count;
+        k.bytes += bytes;
+    }
+    // The unreliable channel numbers its messages per link: a jump forward counts the skipped ones as lost, one that
+    // comes late (out of order) takes its loss back.
+    static void count_unreliable(Peer& p, std::uint16_t sequence) {
+        ++p.info.unreliable_got;
+        if (!p.any_unreliable) {
+            p.any_unreliable = true;
+            p.newest_unreliable = sequence;
+            return;
+        }
+        const auto ahead = static_cast<std::uint16_t>(sequence - p.newest_unreliable);
+        if (ahead != 0 && ahead < 0x8000) {
+            p.info.unreliable_lost += ahead - 1u;
+            p.newest_unreliable = sequence;
+        } else if (ahead != 0 && p.info.unreliable_lost > 0) {
+            --p.info.unreliable_lost;
+        }
+    }
 
     void link_event(const Peer& p, const std::string& text) {
         NetEvent e;
@@ -478,14 +507,23 @@ struct NetSession::Impl {
     void fail_peer(Peer& p, NetEvent::Kind kind, const std::string& why, LeaveReason leave = LeaveReason::Error) {
         if (p.gone) return;
         p.gone = true;
+        const std::uint64_t silent = now > p.last_heard_ms ? now - p.last_heard_ms : 0;
+        // What both ends need to tell a network that went from a game that stopped: the state of each way to him.
+        static constexpr const char* kStates[] = {"connecting", "open", "closed", "failed"};
+        char detail[192];
+        std::snprintf(detail, sizeof(detail), "; last heard %.1f s ago, link %s, signaling %s, path %s",
+                      static_cast<double>(silent) / 1000.0,
+                      p.link ? kStates[static_cast<int>(p.link->state())] : "none", route_alive(p) ? "alive" : "closed",
+                      p.info.path.empty() ? "none" : p.info.path.c_str());
         if (p.link) p.link->close();
         if (p.next) p.next->link->close();
         if (p.admitted || !hosting) {
             NetEvent e;
             e.kind = kind;
             e.peer = p.index;
-            e.text = why;
+            e.text = why + detail;
             e.leave = leave;
+            e.silent_ms = silent;
             events.push_back(std::move(e));
         }
     }
@@ -884,6 +922,8 @@ struct NetSession::Impl {
             if (lm.reliable == unreliable(type_of(decoded.value().body))) {
                 continue;  // a message on the other channel than its type's is ignored
             }
+            count_kind(received_kinds, type_of(decoded.value().body), lm.bytes.size());
+            if (!lm.reliable) count_unreliable(p, decoded.value().sequence);
             take_message(p, decoded.value());
             if (p.gone) return true;
         }
@@ -1203,12 +1243,16 @@ void NetSession::update(std::uint64_t now_ms, std::uint32_t tick) {
         s.route_signals(p);
         if (p.route && p.route->resumed() != p.route_resumed) {
             // The signaling came back after a break: the link (most likely gone with the network) is made anew at
-            // once, and the silence is counted from now.
+            // once, and the silence is counted from now. A link still heard from is kept: only the master's
+            // connection broke, and a new link would cost a renewal (new relay allocations) for nothing.
+            const bool heard = p.link && !p.down && p.link->state() == PeerLink::State::Open &&
+                               now_ms - p.last_heard_ms < kRenewAfterMs;
             p.route_resumed = p.route->resumed();
             p.last_heard_ms = now_ms;
             if (p.admitted && !p.mesh) {
-                s.link_event(p, "signaling made again");
-                if (p.offerer) {
+                s.link_event(p, heard ? "signaling made again; the link still works and is kept"
+                                      : "signaling made again");
+                if (p.offerer && !heard) {
                     s.abandon(p, "the signaling broke");
                     p.down = true;
                     p.last_attempt_ms = 0;
@@ -1457,5 +1501,11 @@ std::uint64_t NetSession::bytes_sent() const { return impl_->sent; }
 std::uint64_t NetSession::bytes_received() const { return impl_->received; }
 std::uint64_t NetSession::relayed() const { return impl_->relayed; }
 std::uint64_t NetSession::relays_spared() const { return impl_->spared; }
+const std::array<NetSession::KindCount, NetSession::kKindSlots>& NetSession::sent_kinds() const {
+    return impl_->sent_kinds;
+}
+const std::array<NetSession::KindCount, NetSession::kKindSlots>& NetSession::received_kinds() const {
+    return impl_->received_kinds;
+}
 
 }  // namespace sh::net

@@ -301,7 +301,7 @@ std::unique_ptr<MasterClient> MasterClient::create(const std::string& url, const
     m->version_ = game_version;
     m->socket_ = net::SignalSocket::connect(m->url_);
     if (!m->socket_) {
-        SH_LOG_WARN(GAME, "[COOP] master server %s: cannot open a connection", ws.c_str());
+        SH_LOG_WARN(NET, "[COOP] master server %s: cannot open a connection", ws.c_str());
         return nullptr;
     }
     m->send(json::write(object({{"op", str("hello")},
@@ -394,7 +394,7 @@ bool MasterClient::rejoin() {
     if (rejoin_since_ms_ == 0) {
         rejoin_since_ms_ = now;
         rejoin_try_ms_ = 0;
-        SH_LOG_WARN(GAME, "[COOP] master server: the connection broke; connecting again");
+        SH_LOG_WARN(NET, "[COOP] master server: the connection broke; connecting again");
         std::lock_guard<std::mutex> lock(shared_->mutex);
         shared_->resuming = true;
     }
@@ -452,7 +452,7 @@ void MasterClient::on_text(const std::string& text) {
         error_left_ = int_of(m, "left", -1);
         error_retry_s_ = int_of(m, "retry_s");
         if (const std::string salt = text_of(m, "password_salt"); !salt.empty()) password_salt_ = salt;
-        SH_LOG_WARN(GAME, "[COOP] master server: %s", error_.c_str());
+        SH_LOG_WARN(NET, "[COOP] master server: %s", error_.c_str());
         if (rejoining_) {
             // The join again was refused (the room still counts his old place, say): tried again until the grace ends.
             clear_error();
@@ -478,7 +478,7 @@ void MasterClient::on_text(const std::string& text) {
         }
         socket_->send(json::write(
             object({{"op", str("signal")}, {"to", str("host")}, {"data", str(net::route_text(token, true))}})));
-        SH_LOG_INFO(GAME, "[COOP] master server: connected again, the route to the host resumes");
+        SH_LOG_INFO(NET, "[COOP] master server: connected again, the route to the host resumes");
     } else if (op == "joined") {
         found_ = text_of(m, "lobby");
         joined_ = true;

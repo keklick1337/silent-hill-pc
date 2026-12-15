@@ -151,7 +151,7 @@ void load_prefs() {
 void save_prefs() {
     std::ofstream out(prefs_path(), std::ios::binary | std::ios::trunc);
     if (!out) {
-        SH_LOG_WARN(GAME, "[COOP] voice: cannot write %s", prefs_path().c_str());
+        SH_LOG_WARN(NET, "[COOP] voice: cannot write %s", prefs_path().c_str());
         return;
     }
     out << format_voice_prefs(st().prefs);
@@ -229,7 +229,7 @@ SDL_AudioDeviceID chosen_device(const std::string& name) {
         if (n != nullptr && name == n) found = ids[i];
     }
     if (found == SDL_AUDIO_DEVICE_DEFAULT_RECORDING) {
-        SH_LOG_WARN(GAME, "[COOP] voice: no microphone named \"%s\": the default one", name.c_str());
+        SH_LOG_WARN(NET, "[COOP] voice: no microphone named \"%s\": the default one", name.c_str());
     }
     SDL_free(ids);
     return found;
@@ -260,19 +260,19 @@ void follow_settings() {
     if (m == kOff && !metering) {
         if (s.mic != nullptr) {
             close_mic();
-            SH_LOG_INFO(GAME, "[COOP] voice: microphone test over");
+            SH_LOG_INFO(NET, "[COOP] voice: microphone test over");
         }
         return;
     }
     if (s.mic != nullptr || s.mic_failed || !permission_ready()) return;
     if (static_cast<Permission>(s.permission.load()) == Permission::Denied) {
-        SH_LOG_INFO(GAME, "[COOP] voice: no permission to record: voice is off");
+        SH_LOG_INFO(NET, "[COOP] voice: no permission to record: voice is off");
         s.mic_failed = true;
         return;
     }
     if (!SDL_WasInit(SDL_INIT_AUDIO)) {
         if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
-            SH_LOG_INFO(GAME, "[COOP] voice: no audio (%s): voice is off", SDL_GetError());
+            SH_LOG_INFO(NET, "[COOP] voice: no audio (%s): voice is off", SDL_GetError());
             s.mic_failed = true;
             return;
         }
@@ -281,13 +281,13 @@ void follow_settings() {
     const SDL_AudioSpec spec{SDL_AUDIO_S16, 1, kRate};
     s.mic = SDL_OpenAudioDeviceStream(chosen_device(device), &spec, nullptr, nullptr);
     if (s.mic == nullptr) {
-        SH_LOG_INFO(GAME, "[COOP] voice: no microphone (%s): voice is off", SDL_GetError());
+        SH_LOG_INFO(NET, "[COOP] voice: no microphone (%s): voice is off", SDL_GetError());
         close_mic();
         s.mic_failed = true;
         return;
     }
     SDL_ResumeAudioStreamDevice(s.mic);
-    SH_LOG_INFO(GAME, "[COOP] voice: microphone %s, %s", device.empty() ? "(default)" : device.c_str(),
+    SH_LOG_INFO(NET, "[COOP] voice: microphone %s, %s", device.empty() ? "(default)" : device.c_str(),
                 m == kActivation   ? "voice activation"
                 : m == kPushToTalk ? "push to talk"
                                    : "only the microphone test");
@@ -358,7 +358,7 @@ void send_frame(std::span<const std::int16_t> pcm) {
         int error = 0;
         s.encoder = opus_encoder_create(kRate, 1, OPUS_APPLICATION_VOIP, &error);
         if (s.encoder == nullptr) {
-            SH_LOG_WARN(GAME, "[COOP] voice: no Opus encoder (%s)", opus_strerror(error));
+            SH_LOG_WARN(NET, "[COOP] voice: no Opus encoder (%s)", opus_strerror(error));
             return;
         }
         opus_encoder_ctl(s.encoder, OPUS_SET_BITRATE(kBitrate));
@@ -450,7 +450,7 @@ void test_tone(std::uint64_t now) {
     if (now >= s.test_until_ms) {
         s.test_until_ms = 0;
         end_run();
-        SH_LOG_INFO(GAME, "[COOP] voice test: done, %llu frames sent", static_cast<unsigned long long>(s.sent));
+        SH_LOG_INFO(NET, "[COOP] voice test: done, %llu frames sent", static_cast<unsigned long long>(s.sent));
         return;
     }
     // A tone that rises and falls like a voice, at the frames' own pace.
@@ -562,11 +562,11 @@ void voice_receive(int speaker, std::uint16_t sequence, bool last, std::vector<s
         int error = 0;
         sp->decoder = opus_decoder_create(kRate, 1, &error);
         if (sp->decoder == nullptr) {
-            SH_LOG_WARN(GAME, "[COOP] voice: no Opus decoder (%s)", opus_strerror(error));
+            SH_LOG_WARN(NET, "[COOP] voice: no Opus decoder (%s)", opus_strerror(error));
             s.speakers.erase(speaker);
             return;
         }
-        SH_LOG_INFO(GAME, "[COOP] voice: hearing player %d", speaker);
+        SH_LOG_INFO(NET, "[COOP] voice: hearing player %d", speaker);
     }
     ++sp->packets;
     sp->jitter.push(sequence, std::move(opus), last);
@@ -665,7 +665,7 @@ void voice_idle(std::uint64_t now) {
     if (s.attached || s.mic == nullptr || now < s.meter_until_ms) return;
     close_mic();
     s.mic_mode = -1;
-    SH_LOG_INFO(GAME, "[COOP] voice: microphone test over");
+    SH_LOG_INFO(NET, "[COOP] voice: microphone test over");
 }
 
 // ---- the session's side -------------------------------------------------------------------------------------------
@@ -702,7 +702,7 @@ void voice_test(double seconds) {
     State& s = st();
     s.test_until_ms = now_ms() + static_cast<std::uint64_t>(std::max(0.0, seconds) * 1000.0);
     s.test_clock_ms = now_ms();
-    SH_LOG_INFO(GAME, "[COOP] voice test: a tone for %.1f s", seconds);
+    SH_LOG_INFO(NET, "[COOP] voice test: a tone for %.1f s", seconds);
 }
 
 }  // namespace sh::features::coop

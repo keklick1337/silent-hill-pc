@@ -403,7 +403,12 @@ extern "C" std::int32_t Map_TypeGet(void) {
 
 extern "C" void AreaLoad_TransitionSound(void) {
     extern std::int32_t GameFlow_DoorCloseSound(std::int32_t set);
-    sh::game_state::sound_command(GameFlow_DoorCloseSound(sh::game::session().system.scene.sfx_pair));
+    extern const char* GameFlow_DoorCloseSoundName(std::int32_t set);
+    const std::int32_t set = sh::game::session().system.scene.sfx_pair;
+    sh::game_state::sound_command(GameFlow_DoorCloseSound(set));
+    if (const auto heard = sh::coop::link().door_closed; heard != nullptr) {
+        if (const char* sound = GameFlow_DoorCloseSoundName(set)) heard(sound);
+    }
 }
 
 extern "C" std::int8_t GameState_UnkS8Get(void) {

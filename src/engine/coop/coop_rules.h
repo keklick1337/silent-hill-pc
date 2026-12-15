@@ -176,6 +176,9 @@ struct Rules {
     int host_silent_ms = 2000;
     int host_wait_ms = 20000;
     int rejoin_ms = 60000;
+    // A joiner whose session ended on a plain timeout (the host silent, the link gone) joins the room again by
+    // itself for this long; 0: never.
+    int auto_rejoin_ms = 30000;
     // Players are solid to each other: the radius of each (Q12 metres).
     std::int32_t player_radius = 1228;  // 0.3 m
     // A running partner pushes a player out of his way (push): the player moves along the runner's facing and aside at

@@ -111,7 +111,8 @@
       "MapEvent_PlateDoorPuzzle": "local",
       "MapEvent_CabinetPush": "local",
       "InspectLockerRoomLocker": "local",
-      "MapEvent_MapItemTake": "local"
+      "MapEvent_MapItemTake": "local",
+      "MapEvent_StonePanelPuzzle": "local"
     },
     "map_door": {"play": "local"},
     "hide_partners_in_scenes": true,
@@ -130,7 +131,9 @@
     "M6S02_LighthouseRoomWarpDone", "M6S02_LighthouseRoomStairEntered", "M6S02_LighthouseStairWarpDone",
     "M6S03_HatchDescendCutsceneDone", "M6S03_AfterHatchDescendWarpDone", "M4S03_FenceSteppedOn", "M4S03_FenceFallen",
     "M4S03_FenceFallAltLanding", "M4S03_TwinfeelerArenaEntered", "M4S03_TwinfeelerFightAssetsLoaded",
-    "M4S03_TwinfeelerFightResumePending", "M6S04_CybilBossArenaEntered", "TownStairwellEntryTriggered"
+    "M4S03_TwinfeelerFightResumePending", "M6S04_CybilBossArenaEntered", "TownStairwellEntryTriggered",
+    "M7S01_StonePanel0Viewing", "M7S01_StonePanel1Viewing", "M7S01_StonePanel2Viewing", "M7S01_StonePanel3Viewing",
+    "M7S01_StonePanel4Viewing", "M7S01_StonePanel5Viewing", "M7S01_StonePanel6Viewing"
   ],
   "revive": {"question": "ui.coop.revive_question", "health_percent": 50, "health_steps": [10, 25, 50, 75, 100]},
   "late_join": {"weapons": true, "tools": true},
@@ -141,9 +144,10 @@
     "interpolation_ms": 100,
     "enemy_blend": 0.25,
     "enemy_snap_m": 3.0,
-    "description": "host_silent_s: a joiner who hears nothing from the host this long holds his world (nothing runs, he cannot act) and shows that the connection is lost, counting down to host_wait_s of silence, when he goes back to the title; the world runs on as soon as the host is heard again. rejoin_s: a joiner's game that stopped without leaving the session (killed, crashed, the phone's app closed) keeps the room and its place on the master server in a file beside the game this long; started again within that time, it joins the room at once, into its old place even in a full room.",
+    "description": "host_silent_s: a joiner who hears nothing from the host this long holds his world (nothing runs, he cannot act) and shows that the connection is lost, counting down to host_wait_s of silence, when he goes back to the title; the world runs on as soon as the host is heard again. rejoin_s: a joiner's game that stopped without leaving the session (killed, crashed, the phone's app closed) keeps the room and its place on the master server in a file beside the game this long; started again within that time, it joins the room at once, into its old place even in a full room. auto_rejoin_s: a joiner whose session ended on a plain timeout (nothing from the host, the link gone) goes back to the title and joins the room again by itself, trying this long (0: never); the host kept his inventory and character for him.",
     "host_silent_s": 2.0,
     "host_wait_s": 20.0,
-    "rejoin_s": 60.0
+    "rejoin_s": 60.0,
+    "auto_rejoin_s": 30.0
   }
 }

@@ -75,4 +75,9 @@ public:
 // Whether this build has the WebRTC transport (libdatachannel and Mbed TLS were found at configure time).
 bool transport_available();
 
+// The WebRTC library's own messages (a relay's error answer, a lost ICE consent, the data channels) to `sink`, from
+// any thread: its errors and warnings, and its information lines too when `verbose`. `error` marks the errors. Takes
+// effect for the links made after it.
+void set_transport_log(std::function<void(bool error, const std::string& text)> sink, bool verbose);
+
 }  // namespace sh::net

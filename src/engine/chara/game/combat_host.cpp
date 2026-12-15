@@ -254,6 +254,12 @@ public:
             strike(f, o, damage, attack);
         }
     }
+    void player_blood(int target, const cb::Vec3& point, int strength, int kind) override {
+        if (const auto shown = sh::coop::link().player_blood; shown != nullptr) {
+            const std::int32_t p[3] = {point.x, point.y, point.z};
+            shown(target, p, strength, kind);
+        }
+    }
     void player_hit(int target, int attack, const cb::Vec3& point, std::int32_t damage, const cb::Vec3& push) override {
         set_partner_strike(target, nullptr);
         if (const auto hit = sh::coop::link().player_hit; hit != nullptr) {
@@ -503,6 +509,15 @@ void PcCombat_PartnerStruck(int attack, const std::int32_t* point) {
     const int strength = traits.blood_strength >= 0 ? traits.blood_strength : row.blood_splatter;
     if (strength > 0 && strength < 8 && traits.blood_kind >= 0) {
         Pc_Combat_BloodAt(point, strength, traits.blood_kind);
+    }
+}
+
+void PcCombat_BloodOn(int slot, const std::int32_t* point, int strength, int kind) {
+    // On the NPC's record when this game has it, so the blood follows the body as the striker's does.
+    if (slot >= 1 && view().record(slot) != nullptr) {
+        view().blood(slot, cb::Vec3{point[0], point[1], point[2]}, strength, kind);
+    } else {
+        Pc_Combat_BloodAt(point, strength, kind);
     }
 }
 

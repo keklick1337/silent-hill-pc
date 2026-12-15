@@ -83,11 +83,14 @@ extern "C" void Sfx_WithPitchPlay(int sfx, const std::int32_t* position, std::in
 extern "C" void PcCombat_RemoteStrike(int slot, int attack, const std::int32_t* point, std::int32_t damage,
                                       const std::int32_t* push, const std::int32_t* from);
 extern "C" void PcCombat_PartnerStruck(int attack, const std::int32_t* point);
+extern "C" void PcCombat_BloodOn(int slot, const std::int32_t* point, int strength, int kind);
 // Harry's control and clips (src/engine/entities/game/player_scene_host.cpp): a revived player stands up and moves.
 extern "C" void Player_ControlUnfreeze(bool set_idle);
 extern "C" int g_PcAltCamApplied;    // the alternate camera made this frame's view (input/alt_camera_host.cpp)
 extern "C" int g_playerHeadHidden;   // the last draw of Harry left his head out (render/world/chara_draw.cpp)
 extern "C" void Player_AnimUnlock(void);
+extern "C" void Game_TurnFlashlightOn(void);
+extern "C" void Game_TurnFlashlightOff(void);
 
 namespace sh::features::coop {
 
@@ -257,6 +260,9 @@ void Session::attach_world() {
     l.scene_skip = &Session::scene_skip_hook;
     l.player_sound = &Session::player_sound_hook;
     l.door_opened = &Session::door_opened_hook;
+    l.door_closed = &Session::door_closed_hook;
+    l.event_sound = &Session::event_sound_hook;
+    l.player_blood = &Session::player_blood_hook;
     l.player_flash = &Session::player_flash_hook;
     l.player_bullet_mark = &Session::player_bullet_mark_hook;
     l.player_strike = &Session::player_strike_hook;
@@ -304,7 +310,7 @@ void Session::attach_world() {
             if (!hosting_) return;
             const std::int64_t slot = ev.get_int("slot");
             checkpoint_ = (ev.get_bool("quick") ? "q" : "") + std::to_string(slot);
-            SH_LOG_INFO(GAME, "[COOP] the session's last save point is save %s", checkpoint_.c_str());
+            SH_LOG_INFO(NET, "[COOP] the session's last save point is save %s", checkpoint_.c_str());
         },
         o));
     hook_tokens_.push_back(sh::hooks::bus().on(
@@ -349,6 +355,9 @@ void Session::detach_world() {
     l.new_game_flags = nullptr;
     l.player_sound = nullptr;
     l.door_opened = nullptr;
+    l.door_closed = nullptr;
+    l.event_sound = nullptr;
+    l.player_blood = nullptr;
     l.player_flash = nullptr;
     l.player_bullet_mark = nullptr;
     l.player_strike = nullptr;
@@ -386,7 +395,7 @@ void Session::world_frame(std::uint64_t now) {
     if (all_down_ && dead_ && !game_over_again_ && gs::game_state() == gs::GameState::InGame &&
         gs::sys_state() == gs::SysState::Gameplay) {
         game_over_again_ = true;
-        SH_LOG_INFO(GAME, "[COOP] every player is down: the game over starts again here");
+        SH_LOG_INFO(NET, "[COOP] every player is down: the game over starts again here");
         gs::set_sys_state_next(gs::SysState::GameOver);
     }
     view_frame(now);
@@ -483,7 +492,7 @@ void Session::world_frame(std::uint64_t now) {
             std::int32_t anim_time = 0;
             gs::chara_control(slot, &control, &step);
             gs::chara_anim(slot, &status, &anim_time);
-            SH_LOG_INFO(GAME, "[COOP] trace %s slot %d %s x %d z %d health %d state %d/%d clip %d report %d/%d clip %d",
+            SH_LOG_INFO(NET, "[COOP] trace %s slot %d %s x %d z %d health %d state %d/%d clip %d report %d/%d clip %d",
                         e.chara.c_str(), slot, e.owner == local_index_ ? "own" : "copy", at.x, at.z,
                         gs::chara_health(slot), control, step, status >> 1, e.state.control, e.state.step,
                         e.state.anim_status >> 1);
@@ -518,8 +527,7 @@ void Session::world_under_screen() {
     }
     if (asked && !closing_screen_) {
         closing_screen_ = true;
-        SH_LOG_INFO(GAME, "[COOP] dying under a screen (game state %d): it closes",
-                    static_cast<int>(gs::game_state()));
+        SH_LOG_INFO(NET, "[COOP] dying under a screen (game state %d): it closes", static_cast<int>(gs::game_state()));
     }
 }
 
@@ -571,9 +579,10 @@ void Session::give_kit() {
         gs::spawn_room_npcs_around_player();
         has_last_spot_ = false;
         watch_overlap(now_ms(), 0);
-        SH_LOG_INFO(GAME, "[COOP] placed on the host at (%.3f, %.3f) facing %d", x / 4096.0, z / 4096.0,
+        SH_LOG_INFO(NET, "[COOP] placed on the host at (%.3f, %.3f) facing %d", x / 4096.0, z / 4096.0,
                     static_cast<int>(yaw));
-        SH_LOG_INFO(GAME, "[COOP] joined a game in progress: %d items from the host", static_cast<int>(late_kit_.size()));
+        SH_LOG_INFO(NET, "[COOP] joined a game in progress: %d items from the host",
+                    static_cast<int>(late_kit_.size()));
         if (restore_items_) restore_items(*std::exchange(restore_items_, std::nullopt));
         return;
     }
@@ -581,7 +590,7 @@ void Session::give_kit() {
     for (const sh::coop::KitItem& k : rules().starting_kit) {
         const int id = sh::ids::item_number(k.item.c_str());
         if (id < 0) {
-            SH_LOG_WARN(GAME, "[COOP] starting kit: no item %s", k.item.c_str());
+            SH_LOG_WARN(NET, "[COOP] starting kit: no item %s", k.item.c_str());
             continue;
         }
         const ItemRole role = item_role(k.item);
@@ -596,12 +605,12 @@ void Session::give_kit() {
         gs::inventory_add(id, count);
     }
     if (loaded) hand_from_slots();
-    SH_LOG_INFO(GAME, "[COOP] starting kit given (%d items)", static_cast<int>(rules().starting_kit.size()));
+    SH_LOG_INFO(NET, "[COOP] starting kit given (%d items)", static_cast<int>(rules().starting_kit.size()));
     if (!start_story_flags_) return;
     // Every game put its player on the same map point with the same facing: the players stand inside each other, as
     // ghosts until they step apart (watch_overlap as the map arrives).
     const ent::Vec3 at = gs::chara_position(0);
-    SH_LOG_INFO(GAME, "[COOP] the shared start: on %s at (%.3f, %.3f, %.3f) facing %d with every player",
+    SH_LOG_INFO(NET, "[COOP] the shared start: on %s at (%.3f, %.3f, %.3f) facing %d with every player",
                 local_map().c_str(), at.x / 4096.0, at.y / 4096.0, at.z / 4096.0,
                 static_cast<int>(gs::chara_rotation(0).y));
 }
@@ -619,7 +628,7 @@ void Session::new_game_flags_hook() {
         for (const std::uint32_t bit : s.start_own_) {
             if (static_cast<int>(bit) < end) s.local_flags_.insert(static_cast<int>(bit));
         }
-        SH_LOG_INFO(GAME, "[COOP] the host's flags set before the map loads (%d words, %d own)", words,
+        SH_LOG_INFO(NET, "[COOP] the host's flags set before the map loads (%d words, %d own)", words,
                     static_cast<int>(s.start_own_.size()));
         s.start_words_.clear();
         s.start_own_.clear();
@@ -632,7 +641,7 @@ void Session::new_game_flags_hook() {
     for (const std::string& name : rules().start_flags) {
         const int bit = sh::ids::flag_number(name.c_str());
         if (bit < 0) {
-            SH_LOG_WARN(GAME, "[COOP] new_game: no flag %s", name.c_str());
+            SH_LOG_WARN(NET, "[COOP] new_game: no flag %s", name.c_str());
             continue;
         }
         gs::set_event_flag(bit, true);
@@ -644,12 +653,12 @@ void Session::new_game_flags_hook() {
     for (const std::string& page : rules().start_paper_maps) {
         const int number = sh::ids::paper_map_number(page.c_str());
         if (number < 0 || number >= 32) {
-            SH_LOG_WARN(GAME, "[COOP] new_game: no paper map %s", page.c_str());
+            SH_LOG_WARN(NET, "[COOP] new_game: no paper map %s", page.c_str());
             continue;
         }
         gs::grant_paper_map(number);
     }
-    SH_LOG_INFO(GAME, "[COOP] the shared start: %d flags of the story before it set, %d paper map pages held", set,
+    SH_LOG_INFO(NET, "[COOP] the shared start: %d flags of the story before it set, %d paper map pages held", set,
                 static_cast<int>(rules().start_paper_maps.size()));
 }
 
@@ -754,7 +763,7 @@ void Session::restore_items(const std::vector<net::KitEntry>& items) {
     hand_from_slots();
     sent_items_.clear();
     if (restore_health_) gs::set_chara_health(0, *std::exchange(restore_health_, std::nullopt));
-    SH_LOG_INFO(GAME, "[COOP] inventory restored as the host kept it (%d items, health %d)",
+    SH_LOG_INFO(NET, "[COOP] inventory restored as the host kept it (%d items, health %d)",
                 static_cast<int>(items.size()), gs::chara_health(0));
 }
 
@@ -770,7 +779,7 @@ void Session::send_restore(int peer) {
     const sh::coop::SavedPartner kept = returned ? back->second : from_save->second;
     if (returned) {
         dropped_.erase(back);
-        SH_LOG_INFO(GAME, "[COOP] player %d (%s) is back: his inventory (%d items) and health %d given back", peer,
+        SH_LOG_INFO(NET, "[COOP] player %d (%s) is back: his inventory (%d items) and health %d given back", peer,
                     p->second.name.c_str(), static_cast<int>(kept.items.size()), kept.health);
     }
     const sh::coop::SavedPartner* saved_partner = &kept;
@@ -817,7 +826,7 @@ void Session::load_partners_hook(const std::vector<sh::coop::SavedPartner>& part
     s.restore_.clear();
     for (const sh::coop::SavedPartner& p : partners) s.restore_[p.name] = p;
     for (const auto& [i, p] : s.partners_) s.send_restore(i);
-    SH_LOG_INFO(GAME, "[COOP] the save holds %d partners", static_cast<int>(partners.size()));
+    SH_LOG_INFO(NET, "[COOP] the save holds %d partners", static_cast<int>(partners.size()));
 }
 
 // A gun's slot holds at least `rounds`; true when it had fewer.
@@ -845,7 +854,7 @@ void Session::hand_from_slots() {
         combat.weapon_slot = static_cast<std::int8_t>(i);
         combat.ammo_loaded = hand.clip;
         combat.ammo_total = hand.reserve;
-        SH_LOG_INFO(GAME, "[COOP] the gun in hand has %d rounds and %d in reserve", hand.clip, hand.reserve);
+        SH_LOG_INFO(NET, "[COOP] the gun in hand has %d rounds and %d in reserve", hand.clip, hand.reserve);
         return;
     }
 }
@@ -903,7 +912,7 @@ void Session::late_start(int peer) {
     }
     net_->send(peer, s, tick());
     send_restore(peer);
-    SH_LOG_INFO(GAME, "[COOP] player %d joins the game in progress on %s at (%.2f, %.2f) (%d kit items, %d flag words)",
+    SH_LOG_INFO(NET, "[COOP] player %d joins the game in progress on %s at (%.2f, %.2f) (%d kit items, %d flag words)",
                 peer, s.map.c_str(), s.x / 4096.0, s.z / 4096.0, static_cast<int>(s.kit.size()),
                 static_cast<int>(s.flag_words.size()));
 }
@@ -1169,7 +1178,7 @@ void Session::collide_with_partners() {
         if (jx * jx + jz * jz > static_cast<double>(kCameraSnapJump) * kCameraSnapJump) {
             gs::snap_camera_to_player();
             gs::update_player_room();
-            SH_LOG_INFO(GAME, "[COOP] placed %.1f m away: the camera is put there at once",
+            SH_LOG_INFO(NET, "[COOP] placed %.1f m away: the camera is put there at once",
                         std::sqrt(jx * jx + jz * jz) / 4096.0);
         }
     }
@@ -1305,11 +1314,11 @@ void Session::overlap_frame(const ent::Vec3& me, const std::string& map) {
         }
         if (p.overlapping && d >= min) {
             p.overlapping = false;
-            SH_LOG_INFO(GAME, "[COOP] this player and player %d (%s) stand apart: solid again", i, p.name.c_str());
+            SH_LOG_INFO(NET, "[COOP] this player and player %d (%s) stand apart: solid again", i, p.name.c_str());
         } else if (!p.overlapping && d < min && now < p.overlap_check_ms) {
             p.overlapping = true;
             p.overlap_check_ms = 0;
-            SH_LOG_INFO(GAME,
+            SH_LOG_INFO(NET,
                         "[COOP] this player and player %d (%s) were placed inside each other (%.2f m): ghosts "
                         "until they step apart",
                         i, p.name.c_str(), d / 4096.0);
@@ -1359,7 +1368,7 @@ void Session::adopt_own_flags() {
         if (bit >= 0 && bit < end) {
             local_flags_.insert(bit);
         } else {
-            SH_LOG_WARN(GAME, "[COOP] own_flags: no flag %s", name.c_str());
+            SH_LOG_WARN(NET, "[COOP] own_flags: no flag %s", name.c_str());
         }
     }
 }
@@ -1378,7 +1387,7 @@ void Session::release_held_flags(bool scene_over) {
     releasing_held_ = true;
     for (const net::Flags& f : held) take_flags(0, f);
     releasing_held_ = false;
-    SH_LOG_INFO(GAME, "[COOP] %zu flag message(s) of the host taken after the scene", held.size());
+    SH_LOG_INFO(NET, "[COOP] %zu flag message(s) of the host taken after the scene", held.size());
 }
 
 // The save's words of monsters killed for good, as bits set for the dead. True when one died that was not known yet
@@ -1405,7 +1414,7 @@ bool Session::take_enemies_dead(int peer, const std::vector<std::uint32_t>& dead
     for (std::size_t m = 0; m < n; ++m) {
         const std::uint32_t alive = static_cast<std::uint32_t>(save.enemy_states[m]);
         if ((alive & dead[m]) == 0) continue;
-        SH_LOG_INFO(GAME, "[COOP] map %zu: monsters 0x%x killed for good by player %d", m, alive & dead[m], peer);
+        SH_LOG_INFO(NET, "[COOP] map %zu: monsters 0x%x killed for good by player %d", m, alive & dead[m], peer);
         save.enemy_states[m] = static_cast<std::int32_t>(alive & ~dead[m]);
         news = true;
     }
@@ -1419,11 +1428,11 @@ void Session::take_map_vars(int peer, const std::vector<net::MapVarChange>& vars
     if (vars.empty()) return;
     std::vector<net::MapVarChange> taken = map_vars_.take(vars);
     if (taken.size() != vars.size()) {
-        SH_LOG_WARN(GAME, "[COOP] %zu map variable value(s) from player %d name no variable here",
+        SH_LOG_WARN(NET, "[COOP] %zu map variable value(s) from player %d name no variable here",
                     vars.size() - taken.size(), peer);
     }
     if (taken.empty()) return;
-    SH_LOG_INFO(GAME, "[COOP] %zu map variable value(s) from player %d (%s[%u] = %d%s)", taken.size(), peer,
+    SH_LOG_INFO(NET, "[COOP] %zu map variable value(s) from player %d (%s[%u] = %d%s)", taken.size(), peer,
                 sh::scripting::saved_map_vars()[taken.front().var].name.c_str(), taken.front().element,
                 taken.front().value, taken.size() > 1 ? ", ..." : "");
     if (!hosting_) return;
@@ -1451,7 +1460,7 @@ void Session::take_flags(int peer, const net::Flags& f) {
     const std::uint32_t new_pages = f.paper_maps & ~record.paper_maps;
     if (new_pages != 0) {
         record.paper_maps |= new_pages;
-        SH_LOG_INFO(GAME, "[COOP] paper map pages 0x%x from player %d", new_pages, peer);
+        SH_LOG_INFO(NET, "[COOP] paper map pages 0x%x from player %d", new_pages, peer);
     }
     paper_maps_sent_ |= f.paper_maps;
     const bool new_dead = take_enemies_dead(peer, f.enemies_dead);
@@ -1510,7 +1519,7 @@ void Session::take_flags(int peer, const net::Flags& f) {
                 }
             }
         }
-        SH_LOG_INFO(GAME, "[COOP] flags %s from the host (%d words)%s%s", start_sync_ ? "taken" : "repaired", words,
+        SH_LOG_INFO(NET, "[COOP] flags %s from the host (%d words)%s%s", start_sync_ ? "taken" : "repaired", words,
                     differed.empty() ? "" : ": ", differed.c_str());
         start_sync_ = false;
         if (flags_diff_asked_) {
@@ -1519,7 +1528,7 @@ void Session::take_flags(int peer, const net::Flags& f) {
             flags_diff_ = listed_count == 0 ? std::string("none")
                                             : std::to_string(listed_count) + " differed, now as the host has them: " +
                                                   listed + (listed_count > 64 ? ", ..." : "");
-            SH_LOG_INFO(GAME, "[COOP] coop_flags_diff: %s", flags_diff_.c_str());
+            SH_LOG_INFO(NET, "[COOP] coop_flags_diff: %s", flags_diff_.c_str());
         }
     }
     std::vector<net::FlagChange> forward;
@@ -1614,7 +1623,7 @@ void Session::take_checksum(int peer, const net::Checksum& c) {
         if (tick() - repair_requested_tick_ < 60) return;
         ++repairs_;
         repair_requested_tick_ = tick();
-        SH_LOG_INFO(GAME, "[COOP] flags differ from the host's: repair asked");
+        SH_LOG_INFO(NET, "[COOP] flags differ from the host's: repair asked");
         net_->send(0, net::RepairRequest{1u << static_cast<int>(net::ChecksumPart::Flags)}, tick());
     }
 }
@@ -1649,7 +1658,7 @@ void Session::on_pickup(sh::hooks::Event& ev) {
         if (bit >= 0 && hosting_) {
             // The host's own pickup counts the moment it starts, unless a joiner's came first.
             if (const auto c = pickup_claims_.find(bit); c != pickup_claims_.end() && c->second.player != 0) {
-                SH_LOG_INFO(GAME, "[COOP] %s is player %d's: this player's pickup is cancelled", item.c_str(),
+                SH_LOG_INFO(NET, "[COOP] %s is player %d's: this player's pickup is cancelled", item.c_str(),
                             c->second.player);
                 ev.cancel("coop");
                 return;
@@ -1798,7 +1807,7 @@ Result<void> Session::hand_over(const std::string& item, int to, int count) {
         net_->send(0, g, tick());
     }
     notice("ui.coop.give.done", name_of(to));
-    SH_LOG_INFO(GAME, "[COOP] gave %d x %s to player %d", taken, item.c_str(), to);
+    SH_LOG_INFO(NET, "[COOP] gave %d x %s to player %d", taken, item.c_str(), to);
     return Result<void>::ok();
 }
 
@@ -1834,14 +1843,14 @@ void Session::take_give(int peer, const net::Give& g) {
     const auto it = partners_.find(from);
     const std::string from_name = it != partners_.end() ? it->second.name : std::string();
     if (taken > 0) notice(g.back ? "ui.coop.give.no_room" : "ui.coop.give.got", from_name);
-    SH_LOG_INFO(GAME, "[COOP] got %d x %s %s player %d", taken, g.item.c_str(), g.back ? "back from" : "from", from);
+    SH_LOG_INFO(NET, "[COOP] got %d x %s %s player %d", taken, g.item.c_str(), g.back ? "back from" : "from", from);
     if (taken < g.count && !g.back) {
         net::Give back{static_cast<std::uint8_t>(local_index_), static_cast<std::uint8_t>(from), g.item,
                        static_cast<std::uint16_t>(g.count - taken), true};
         net_->send(hosting_ ? from : 0, back, tick());
-        SH_LOG_INFO(GAME, "[COOP] no room for %d x %s: back to player %d", g.count - taken, g.item.c_str(), from);
+        SH_LOG_INFO(NET, "[COOP] no room for %d x %s: back to player %d", g.count - taken, g.item.c_str(), from);
     } else if (taken < g.count) {
-        SH_LOG_WARN(GAME, "[COOP] %d x %s handed back found no room either", g.count - taken, g.item.c_str());
+        SH_LOG_WARN(NET, "[COOP] %d x %s handed back found no room either", g.count - taken, g.item.c_str());
     }
 }
 
@@ -1888,7 +1897,7 @@ bool Session::gate(int event, int sys_state, int param) {
                               [&](const PendingEvent& p) { return p.sequel && p.map == map && p.event == event; });
                 sequel_ran_ = EndedScene{map, event, now_ms()};
             }
-            SH_LOG_INFO(GAME, "[COOP] %s event %d goes on here where its scene returned to play", map.c_str(), event);
+            SH_LOG_INFO(NET, "[COOP] %s event %d goes on here where its scene returned to play", map.c_str(), event);
             return true;
         }
     }
@@ -2007,7 +2016,7 @@ bool Session::gate(int event, int sys_state, int param) {
             return false;
         }
         if (rule.play == sh::coop::EventPlay::Gather) scene_ = SharedScene{map, event, false};
-        SH_LOG_INFO(GAME, "[COOP] %s event %d (%s) for everyone", map.c_str(), event,
+        SH_LOG_INFO(NET, "[COOP] %s event %d (%s) for everyone", map.c_str(), event,
                     handler.empty() ? (loads_map ? "map door" : "-") : handler.c_str());
         return true;
     }
@@ -2036,7 +2045,7 @@ void Session::take_event_start(int peer, const net::EventStart& e) {
             net::EventStart out = e;
             out.by_player = static_cast<std::uint8_t>(peer);
             net_->broadcast(out, tick());
-            SH_LOG_INFO(GAME, "[COOP] player %d starts %s event %d for the players there (the host is on %s)", peer,
+            SH_LOG_INFO(NET, "[COOP] player %d starts %s event %d for the players there (the host is on %s)", peer,
                         e.map.c_str(), e.event, local_map().c_str());
             return;
         }
@@ -2045,14 +2054,14 @@ void Session::take_event_start(int peer, const net::EventStart& e) {
         if (e.event >= gs::map_event_count()) return;
         // A request crossing the host's own start of the same event (both triggers fired at once) is that start.
         if (event_started(e.map, e.event)) {
-            SH_LOG_INFO(GAME, "[COOP] player %d asked for %s event %d, which plays for everyone already", peer,
+            SH_LOG_INFO(NET, "[COOP] player %d asked for %s event %d, which plays for everyone already", peer,
                         e.map.c_str(), e.event);
             return;
         }
         const gs::MapEvent ev = gs::map_event(e.event);
         if ((ev.disabled_flag != 0 && gs::event_flag(ev.disabled_flag)) ||
             (ev.required_flag != 0 && !gs::event_flag(ev.required_flag))) {
-            SH_LOG_INFO(GAME, "[COOP] player %d asked for %s event %d, which cannot start here: refused", peer,
+            SH_LOG_INFO(NET, "[COOP] player %d asked for %s event %d, which cannot start here: refused", peer,
                         e.map.c_str(), e.event);
             return;
         }
@@ -2060,7 +2069,7 @@ void Session::take_event_start(int peer, const net::EventStart& e) {
         out.by_player = static_cast<std::uint8_t>(peer);
         net_->broadcast(out, tick());
         queue_started_event(e.map, e.event, peer);
-        SH_LOG_INFO(GAME, "[COOP] player %d starts %s event %d for everyone", peer, e.map.c_str(), e.event);
+        SH_LOG_INFO(NET, "[COOP] player %d starts %s event %d for everyone", peer, e.map.c_str(), e.event);
         return;
     }
     if (peer != 0) return;
@@ -2070,12 +2079,12 @@ void Session::take_event_start(int peer, const net::EventStart& e) {
             return;
         }
         pending_events_.push_back({e.map, e.event, now_ms() + kEventWaitMs, -1, true});
-        SH_LOG_INFO(GAME, "[COOP] %s event %d: the second part of its scene waits for this game's first", e.map.c_str(),
+        SH_LOG_INFO(NET, "[COOP] %s event %d: the second part of its scene waits for this game's first", e.map.c_str(),
                     e.event);
         return;
     }
     if (event_started(e.map, e.event)) {
-        SH_LOG_INFO(GAME, "[COOP] %s event %d plays here already: the host's second start of it is dropped",
+        SH_LOG_INFO(NET, "[COOP] %s event %d plays here already: the host's second start of it is dropped",
                     e.map.c_str(), e.event);
         return;
     }
@@ -2131,14 +2140,14 @@ void Session::run_pending_events() {
             return;
         }
         if (!here && !(ended_scene_ && ended_scene_->map == e.map && ended_scene_->event == e.event)) {
-            SH_LOG_INFO(GAME, "[COOP] %s event %d: its scene did not play here, so neither does its second part",
+            SH_LOG_INFO(NET, "[COOP] %s event %d: its scene did not play here, so neither does its second part",
                         e.map.c_str(), e.event);
             return;
         }
         ended_scene_.reset();
         gs::map_event_start(e.event);
         scene_ = SharedScene{e.map, e.event, false};
-        SH_LOG_INFO(GAME, "[COOP] runs the second part of %s event %d as the host's did", e.map.c_str(), e.event);
+        SH_LOG_INFO(NET, "[COOP] runs the second part of %s event %d as the host's did", e.map.c_str(), e.event);
         return;
     }
     // A joiner's request the host's own trigger has played meanwhile is not played twice (a joiner's game follows
@@ -2155,7 +2164,7 @@ void Session::run_pending_events() {
         after_door.door_run = true;
         after_door.until_ms = now + kEventWaitMs;
         pending_events_.push_front(after_door);
-        SH_LOG_INFO(GAME, "[COOP] %s event %d needs door event %d first: this player goes through it", e.map.c_str(),
+        SH_LOG_INFO(NET, "[COOP] %s event %d needs door event %d first: this player goes through it", e.map.c_str(),
                     e.event, d);
         return;
     }
@@ -2183,7 +2192,7 @@ void Session::run_pending_events() {
     if (warp) {
         // The event's script moved its starter (a door, a warp): it runs here as if this player had stepped in himself
         // and places him the same way, so he is not pulled to the starter first.
-        SH_LOG_INFO(GAME, "[COOP] %s event %d places its players itself: player %d is not pulled first", e.map.c_str(),
+        SH_LOG_INFO(NET, "[COOP] %s event %d places its players itself: player %d is not pulled first", e.map.c_str(),
                     e.event, local_index_);
         watch_overlap(now_ms(), e.by);
     } else if (pull) {
@@ -2199,12 +2208,12 @@ void Session::run_pending_events() {
         if (dx * dx + dz * dz > kPullRespawnDistance * kPullRespawnDistance) gs::spawn_room_npcs_around_player();
         has_last_spot_ = false;
         watch_overlap(now_ms(), e.by);
-        SH_LOG_INFO(GAME, "[COOP] pulled into %s event %d where player %d stands (%.3f, %.3f)", e.map.c_str(), e.event,
+        SH_LOG_INFO(NET, "[COOP] pulled into %s event %d where player %d stands (%.3f, %.3f)", e.map.c_str(), e.event,
                     e.by, b.x / 4096.0, b.z / 4096.0);
     }
     gs::map_event_start(e.event);
     if (ev.sys_state == static_cast<int>(gs::SysState::EventCallback)) scene_ = SharedScene{e.map, e.event, false};
-    SH_LOG_INFO(GAME, "[COOP] runs %s event %d as the host started it", e.map.c_str(), e.event);
+    SH_LOG_INFO(NET, "[COOP] runs %s event %d as the host started it", e.map.c_str(), e.event);
 }
 
 // ---- scenes every player watches: one skip for all ----------------------------------------------------------------
@@ -2251,7 +2260,7 @@ Result<void> Session::set_skip_mode(const std::string& mode) {
     }
     skip_mode_ = mode == "anyone" ? net::SkipMode::Anyone : net::SkipMode::Host;
     broadcast_lobby();
-    SH_LOG_INFO(GAME, "[COOP] scenes are skipped by %s, for everyone", mode.c_str());
+    SH_LOG_INFO(NET, "[COOP] scenes are skipped by %s, for everyone", mode.c_str());
     return Result<void>::ok();
 }
 
@@ -2259,7 +2268,7 @@ Result<void> Session::set_friendly_fire(bool on) {
     if (!hosting_) return Result<void>::fail("only the host chooses friendly fire");
     friendly_fire_ = on;
     broadcast_lobby();
-    SH_LOG_INFO(GAME, "[COOP] friendly fire %s", on ? "on" : "off");
+    SH_LOG_INFO(NET, "[COOP] friendly fire %s", on ? "on" : "off");
     return Result<void>::ok();
 }
 
@@ -2267,7 +2276,7 @@ Result<void> Session::set_friendly_fire_percent(int percent) {
     if (!hosting_) return Result<void>::fail("only the host chooses friendly fire");
     friendly_fire_percent_ = sh::coop::nearest_step(rules().friendly_fire_steps, percent);
     broadcast_lobby();
-    SH_LOG_INFO(GAME, "[COOP] friendly fire hurts a partner with %d%% of an attack's power", friendly_fire_percent_);
+    SH_LOG_INFO(NET, "[COOP] friendly fire hurts a partner with %d%% of an attack's power", friendly_fire_percent_);
     return Result<void>::ok();
 }
 
@@ -2277,7 +2286,7 @@ Result<void> Session::set_monster_health(int percent) {
     if (phase_ != Phase::Hosting) return Result<void>::fail("ui.coop.monster_health.lobby_only");
     monster_health_percent_ = sh::coop::nearest_step(rules().monster_health_steps, percent);
     broadcast_lobby();
-    SH_LOG_INFO(GAME, "[COOP] the monsters have %d%% of their health", monster_health_percent_);
+    SH_LOG_INFO(NET, "[COOP] the monsters have %d%% of their health", monster_health_percent_);
     return Result<void>::ok();
 }
 
@@ -2287,7 +2296,7 @@ Result<void> Session::set_revive_health(int percent) {
     if (phase_ != Phase::Hosting) return Result<void>::fail("ui.coop.revive_health.lobby_only");
     revive_health_percent_ = sh::coop::nearest_step(rules().revive_health_steps, percent);
     broadcast_lobby();
-    SH_LOG_INFO(GAME, "[COOP] a revived player gets up with %d%% of his health", revive_health_percent_);
+    SH_LOG_INFO(NET, "[COOP] a revived player gets up with %d%% of his health", revive_health_percent_);
     return Result<void>::ok();
 }
 
@@ -2312,7 +2321,7 @@ bool Session::scene_skip_hook(bool pressed) {
         if (pressed && s.skip_sent_step_ != step) {
             s.skip_sent_step_ = step;
             s.net_->broadcast(net::SceneSkip{s.scene_->map, static_cast<std::uint16_t>(s.scene_->event), step}, tick());
-            SH_LOG_INFO(GAME, "[COOP] the host skips %s event %d at step %d for everyone", s.scene_->map.c_str(),
+            SH_LOG_INFO(NET, "[COOP] the host skips %s event %d at step %d for everyone", s.scene_->map.c_str(),
                         s.scene_->event, step);
         }
         return pressed;
@@ -2323,7 +2332,7 @@ bool Session::scene_skip_hook(bool pressed) {
     if (pressed && s.leads_scene(s.scene_->map) && s.skip_asked_step_ != step) {
         s.skip_asked_step_ = step;
         s.net_->send(0, net::SceneSkip{s.scene_->map, static_cast<std::uint16_t>(s.scene_->event), step}, tick());
-        SH_LOG_INFO(GAME, "[COOP] asks the host to skip %s event %d at step %d for everyone", s.scene_->map.c_str(),
+        SH_LOG_INFO(NET, "[COOP] asks the host to skip %s event %d at step %d for everyone", s.scene_->map.c_str(),
                     s.scene_->event, step);
     }
     if (s.skip_in_ && s.skip_in_->map == s.scene_->map && s.skip_in_->event == s.scene_->event) {
@@ -2331,14 +2340,14 @@ bool Session::scene_skip_hook(bool pressed) {
         // to the host's step). A script that took it jumps; one that is where it cannot skip yet goes on a step and
         // asks again, so the skip stays until the script jumps or comes to the host's step.
         if (s.skip_taken_step_ >= 0 && step != s.skip_taken_step_ && step != s.skip_taken_step_ + 1) {
-            SH_LOG_INFO(GAME, "[COOP] %s event %d skipped (step %d to %d) as the host skipped it at step %d",
+            SH_LOG_INFO(NET, "[COOP] %s event %d skipped (step %d to %d) as the host skipped it at step %d",
                         s.scene_->map.c_str(), s.scene_->event, s.skip_taken_step_, step, s.skip_in_->step);
             s.skip_in_.reset();
             s.skip_taken_step_ = -1;
             return false;
         }
         if (step >= s.skip_in_->step && s.skip_taken_step_ >= 0) {
-            SH_LOG_INFO(GAME, "[COOP] %s event %d at the host's skip step %d", s.scene_->map.c_str(), s.scene_->event,
+            SH_LOG_INFO(NET, "[COOP] %s event %d at the host's skip step %d", s.scene_->map.c_str(), s.scene_->event,
                         step);
             s.skip_in_.reset();
             s.skip_taken_step_ = -1;
@@ -2368,7 +2377,7 @@ int Session::scene_text_advance_hook(bool pressed) {
         } else {
             s.net_->send(0, m, tick());
         }
-        SH_LOG_INFO(GAME, "[COOP] %s event %d: this player turns the text to page %d for everyone (step %d)",
+        SH_LOG_INFO(NET, "[COOP] %s event %d: this player turns the text to page %d for everyone (step %d)",
                     sc.map.c_str(), sc.event, sc.target, step);
     }
     // A player who is out shows the text as the partner he watches shows it: his page turns when the partner's does,
@@ -2383,7 +2392,7 @@ int Session::scene_text_follow_hook() {
     const int followed = s.followed_pages();
     if ((followed >= 0) != s.scene_->followed) {
         s.scene_->followed = followed >= 0;
-        SH_LOG_INFO(GAME, "[COOP] %s event %d: the text %s player %d's pages (here at %d)", s.scene_->map.c_str(),
+        SH_LOG_INFO(NET, "[COOP] %s event %d: the text %s player %d's pages (here at %d)", s.scene_->map.c_str(),
                     s.scene_->event, followed >= 0 ? "follows" : "no longer follows", s.watching_, s.scene_->pages);
     }
     if (followed < 0) return -1;
@@ -2405,7 +2414,7 @@ void Session::scene_page_turned_hook() {
     Session& s = session();
     if (!s.scene_shared()) return;
     ++s.scene_->pages;
-    SH_LOG_INFO(GAME, "[COOP] %s event %d: text page %d turned here (the players are at %d)", s.scene_->map.c_str(),
+    SH_LOG_INFO(NET, "[COOP] %s event %d: text page %d turned here (the players are at %d)", s.scene_->map.c_str(),
                 s.scene_->event, s.scene_->pages, s.scene_->target);
 }
 
@@ -2413,7 +2422,7 @@ void Session::take_scene_page(int peer, const net::SceneSkip& m) {
     if (hosting_) {
         if (peer == 0) return;
         if (skip_mode_ != net::SkipMode::Anyone && m.map == local_map()) {
-            SH_LOG_INFO(GAME, "[COOP] player %d asked to turn a scene's text: only the host does", peer);
+            SH_LOG_INFO(NET, "[COOP] player %d asked to turn a scene's text: only the host does", peer);
             return;
         }
         net_->broadcast(m, tick(), peer);
@@ -2423,7 +2432,7 @@ void Session::take_scene_page(int peer, const net::SceneSkip& m) {
     if (scene_ && scene_->map == m.map && scene_->event == m.event) {
         if (m.page > scene_->target) {
             scene_->target = m.page;
-            SH_LOG_INFO(GAME, "[COOP] %s event %d: the text goes on to page %d (here at %d, step %d there)",
+            SH_LOG_INFO(NET, "[COOP] %s event %d: the text goes on to page %d (here at %d, step %d there)",
                         m.map.c_str(), m.event, m.page, scene_->pages, m.step);
         }
     } else {
@@ -2453,10 +2462,10 @@ void Session::take_scene_skip(int peer, const net::SceneSkip& m) {
         // A joiner's skip: for everyone when the room lets anyone skip. The host's own scene is skipped here (its skip
         // goes to everyone); a scene the host does not watch is skipped by the others as the joiner asked.
         if (peer == 0 || (skip_mode_ != net::SkipMode::Anyone && m.map == local_map())) {
-            SH_LOG_INFO(GAME, "[COOP] player %d asked to skip a scene: only the host skips", peer);
+            SH_LOG_INFO(NET, "[COOP] player %d asked to skip a scene: only the host skips", peer);
             return;
         }
-        SH_LOG_INFO(GAME, "[COOP] player %d skips %s event %d for everyone", peer, m.map.c_str(), m.event);
+        SH_LOG_INFO(NET, "[COOP] player %d skips %s event %d for everyone", peer, m.map.c_str(), m.event);
         if (scene_shared() && scene_->map == m.map && scene_->event == m.event) {
             skip_requested_ = true;
         } else {
@@ -2467,7 +2476,7 @@ void Session::take_scene_skip(int peer, const net::SceneSkip& m) {
     if (peer != 0) return;
     skip_in_ = m;
     skip_taken_step_ = -1;
-    SH_LOG_INFO(GAME, "[COOP] the host skipped %s event %d at step %d", m.map.c_str(), m.event, m.step);
+    SH_LOG_INFO(NET, "[COOP] the host skipped %s event %d at step %d", m.map.c_str(), m.event, m.step);
 }
 
 // ---- monsters -----------------------------------------------------------------------------------------------------
@@ -2514,8 +2523,7 @@ void Session::enemies_frame(std::uint64_t now) {
             e.owner = local_index_;
         } else if (e.at_ms == 0 && e.owner != local_index_ && now - e.since_ms > kUnreportedMs) {
             // The host's game has no such monster (it spawned only here): it is this game's own, not a harmless copy.
-            SH_LOG_INFO(GAME, "[COOP] %s (slot %d) has no report from the host: this game runs it", name.c_str(),
-                        slot);
+            SH_LOG_INFO(NET, "[COOP] %s (slot %d) has no report from the host: this game runs it", name.c_str(), slot);
             e.owner = local_index_;
         }
         const std::int32_t health = gs::chara_health(slot);
@@ -2570,7 +2578,7 @@ void Session::enemies_frame(std::uint64_t now) {
             s.health = copy;
             s.target = static_cast<std::uint8_t>(local_index_);
             if (hosting_) {
-                SH_LOG_INFO(GAME, "[COOP] %s (slot %d) died here before player %d's: this game runs it now",
+                SH_LOG_INFO(NET, "[COOP] %s (slot %d) died here before player %d's: this game runs it now",
                             name.c_str(), slot, e.owner);
                 e.owner = local_index_;
                 e.owner_since_ms = now;
@@ -2622,7 +2630,7 @@ std::int32_t Session::monster_health_hook(int slot, std::int32_t health) {
     const int chara = gs::chara_id(slot);
     if (chara <= 0 || !is_enemy(chara)) return health;
     const std::int32_t scaled = sh::coop::scaled_health(health, s.monster_health_percent_);
-    SH_LOG_INFO(GAME, "[COOP] %s (slot %d) set up with %d health: %d at %d%%", chara_name(chara).c_str(), slot, health,
+    SH_LOG_INFO(NET, "[COOP] %s (slot %d) set up with %d health: %d at %d%%", chara_name(chara).c_str(), slot, health,
                 scaled, s.monster_health_percent_);
     return scaled;
 }
@@ -2711,7 +2719,7 @@ void Session::follow_owner(int slot, SharedEnemy& e, std::uint64_t now) {
     gs::set_chara_behaviour(slot, e.state.control, e.state.step, e.state.anim_status);
     e.apart_ms = 0;
     e.changed_ms = 0;
-    SH_LOG_DEBUG(GAME, "[COOP] %s (slot %d) here took its owner's state %d/%d, clip %d (was %d/%d, clip %d)",
+    SH_LOG_DEBUG(NET, "[COOP] %s (slot %d) here took its owner's state %d/%d, clip %d (was %d/%d, clip %d)",
                  e.chara.c_str(), slot, e.state.control, e.state.step, e.state.anim_status >> 1, control, step,
                  status >> 1);
 }
@@ -2719,7 +2727,7 @@ void Session::follow_owner(int slot, SharedEnemy& e, std::uint64_t now) {
 void Session::take_over(SharedEnemy& e, const net::EnemyState& last, std::uint64_t now) {
     if (!last.alert) return;
     e.hunt_until_ms = now + static_cast<std::uint64_t>(rules().monster_target.hunt_ms);
-    SH_LOG_INFO(GAME, "[COOP] %s (slot %d) comes to this game hunting", e.chara.c_str(), last.slot);
+    SH_LOG_INFO(NET, "[COOP] %s (slot %d) comes to this game hunting", e.chara.c_str(), last.slot);
 }
 
 // A monster's AI looks or listens for this game's player. The owner's game remembers when it found him (its reports
@@ -2759,7 +2767,7 @@ void Session::take_enemies(int peer, const net::EnemyStates& states, std::uint64
             // A joiner reports only what it owns, or a copy that died in his game before the owner's: it is his now.
             if (e.owner != peer) {
                 if (s.target != peer || !sh::coop::copy_died_first(s.health, e.state.health, e.lived)) continue;
-                SH_LOG_INFO(GAME, "[COOP] %s (slot %d) died in player %d's game before player %d's: that game runs it",
+                SH_LOG_INFO(NET, "[COOP] %s (slot %d) died in player %d's game before player %d's: that game runs it",
                             s.chara.c_str(), s.slot, peer, e.owner);
                 e.owner = peer;
                 e.owner_since_ms = now;
@@ -2812,7 +2820,7 @@ void Session::player_hit_hook(int slot, int attack, const std::int32_t* point, s
     } else {
         s.net_->send(0, h, tick());
     }
-    SH_LOG_INFO(GAME, "[COOP] this player hit %s (slot %d) for %d with attack %d", h.chara.c_str(), slot, h.amount,
+    SH_LOG_INFO(NET, "[COOP] this player hit %s (slot %d) for %d with attack %d", h.chara.c_str(), slot, h.amount,
                 attack);
 }
 
@@ -2839,7 +2847,7 @@ void Session::take_enemy_hit(int peer, const net::EnemyHit& h) {
         from[2] = p->second.body.newest().z;
     }
     PcCombat_RemoteStrike(h.slot, h.attack, h.point.data(), h.amount, h.push.data(), from);
-    SH_LOG_INFO(GAME, "[COOP] player %d hit %s (slot %d, %s here) for %d with attack %d (health %d)", by,
+    SH_LOG_INFO(NET, "[COOP] player %d hit %s (slot %d, %s here) for %d with attack %d (health %d)", by,
                 h.chara.c_str(), h.slot, it->second.owner == local_index_ ? "owned" : "a copy", h.amount, h.attack,
                 before);
 }
@@ -2897,7 +2905,7 @@ void Session::pick_owner(SharedEnemy& e, const ent::Vec3& pos, std::uint64_t now
     }
     const int owner = sh::coop::pick_target(rule, pos.x, pos.z, players, e.owner, now - e.owner_since_ms, held);
     if (owner < 0 || owner == e.owner) return;
-    SH_LOG_INFO(GAME, "[COOP] %s goes for player %d now (was %d)%s%s", e.chara.c_str(), owner, e.owner,
+    SH_LOG_INFO(NET, "[COOP] %s goes for player %d now (was %d)%s%s", e.chara.c_str(), owner, e.owner,
                 owner == e.hurt_by && hurt_lately ? ", who hurt it" : "", e.state.alert ? ", hunting" : "");
     // The last report of the old owner says whether it hunted; one that is older says nothing any more.
     if (owner == local_index_ && e.at_ms != 0 && now - e.at_ms < static_cast<std::uint64_t>(rule.hunt_ms)) {
@@ -2925,8 +2933,15 @@ void Session::on_death() {
     dead_ = true;
     watching_ = -1;
     died_ms_ = now_ms();
+    // His light goes out with him: a spectator stands hidden on the partner he watches, and a lamp left on there would
+    // be a second flashlight beside the partner's.
+    light_before_death_ = sh::game::session().system.environment.flashlight_on != 0;
+    if (light_before_death_) {
+        Game_TurnFlashlightOff();
+        SH_LOG_INFO(NET, "[COOP] his flashlight goes out with him (lit again at a revive)");
+    }
     (void)sh::input::touch::take_free_taps();  // taps of the play before do not switch whom he watches
-    SH_LOG_INFO(GAME, "[COOP] this player is down");
+    SH_LOG_INFO(NET, "[COOP] this player is down");
     // Consumables lie where he fell for anyone to take (death_drops), weapons are kept with their rounds; story items
     // go to the nearest living player in this room, else the host.
     sh::game::SaveRecord& save = sh::game::save_record();
@@ -3032,7 +3047,7 @@ void Session::place_drops(net::Drops d) {
             if (flag == 0 && given.count(x.flag) == 0 && gs::event_flag(x.flag)) flag = x.flag;
         }
         if (flag <= 0) {
-            SH_LOG_WARN(GAME, "[COOP] no CoopDrop flag left: %s x%d is lost", it.item.c_str(), it.count);
+            SH_LOG_WARN(NET, "[COOP] no CoopDrop flag left: %s x%d is lost", it.item.c_str(), it.count);
             continue;
         }
         std::erase_if(drops_, [flag](const Drop& x) { return x.flag == flag; });
@@ -3062,7 +3077,7 @@ void Session::add_drops(const net::Drops& d) {
             drop.z += static_cast<std::int32_t>(std::lround(kApart * std::sin(a)));
         }
         std::erase_if(drops_, [&](const Drop& x) { return x.flag == drop.flag; });
-        SH_LOG_INFO(GAME, "[COOP] %s x%d lies on %s at (%.2f, %.2f)", drop.item.c_str(), drop.count, drop.map.c_str(),
+        SH_LOG_INFO(NET, "[COOP] %s x%d lies on %s at (%.2f, %.2f)", drop.item.c_str(), drop.count, drop.map.c_str(),
                     drop.x / 4096.0, drop.z / 4096.0);
         drops_.push_back(std::move(drop));
     }
@@ -3082,7 +3097,7 @@ void Session::send_drops(int peer) {
         d.items.push_back({x.item, static_cast<std::uint16_t>(x.count), static_cast<std::uint32_t>(x.flag)});
         net_->send(peer, d, tick());
     }
-    if (told > 0) SH_LOG_INFO(GAME, "[COOP] player %d is told of %d things fallen players left", peer, told);
+    if (told > 0) SH_LOG_INFO(NET, "[COOP] player %d is told of %d things fallen players left", peer, told);
 }
 
 // The pickups of this map's drops, each made again whenever a map load emptied the registry.
@@ -3106,7 +3121,7 @@ void Session::drops_frame() {
         spec.ground = true;
         if (const Result<std::string> made = reg.create(spec); !made) {
             x.failed = true;
-            SH_LOG_WARN(GAME, "[COOP] %s x%d cannot lie on %s: %s", x.item.c_str(), x.count, map.c_str(),
+            SH_LOG_WARN(NET, "[COOP] %s x%d cannot lie on %s: %s", x.item.c_str(), x.count, map.c_str(),
                         made.error().c_str());
         }
     }
@@ -3136,7 +3151,7 @@ void Session::load_drops_hook(const std::vector<sh::coop::SavedDrop>& drops) {
         s.place_drops(d);
     }
     if (!drops.empty())
-        SH_LOG_INFO(GAME, "[COOP] the save holds %d things fallen players left", static_cast<int>(drops.size()));
+        SH_LOG_INFO(NET, "[COOP] the save holds %d things fallen players left", static_cast<int>(drops.size()));
 }
 
 void Session::take_down(int peer, const net::PlayerDown& d) {
@@ -3156,7 +3171,7 @@ void Session::check_all_down() {
         if (p.alive) return;
     }
     game_lost();
-    SH_LOG_INFO(GAME, "[COOP] every player is down: the game is over for everyone");
+    SH_LOG_INFO(NET, "[COOP] every player is down: the game is over for everyone");
     gs::set_sys_state_next(gs::SysState::GameOver);
 }
 
@@ -3170,6 +3185,7 @@ void Session::take_revive(int peer, const net::Revive& r) {
     stop_watching();
     dead_ = false;
     watching_ = -1;
+    if (std::exchange(light_before_death_, false)) Game_TurnFlashlightOn();
     sh::game::player().reset_state();
     const std::int64_t most = Gameplay_MaxHealthQ12();
     const auto health = static_cast<std::int32_t>(most * revive_health_percent_ / 100);
@@ -3193,7 +3209,7 @@ void Session::take_revive(int peer, const net::Revive& r) {
     has_last_spot_ = false;
     watch_overlap(now_ms());
     notice("ui.coop.back");
-    SH_LOG_INFO(GAME, "[COOP] revived at a save point, %s (%.2f, %.2f), health %.1f (%d%%)",
+    SH_LOG_INFO(NET, "[COOP] revived at a save point, %s (%.2f, %.2f), health %.1f (%d%%)",
                 reviver_here ? "where the reviver stands" : "where he fell: the reviver is on another map",
                 r.x / 4096.0, r.z / 4096.0, gs::chara_health(0) / 4096.0, revive_health_percent_);
 }
@@ -3220,6 +3236,7 @@ std::vector<int> Session::watchable() const {
 // next partner. He starts watching once his death has played out.
 void Session::spectate_frame(std::uint64_t now) {
     constexpr std::uint64_t kFallMs = 3000;
+    if (sh::game::session().system.environment.flashlight_on != 0) Game_TurnFlashlightOff();  // the switch key
     view_inventory_frame();
     if (gs::game_state() != gs::GameState::InGame) return;
     if (watching_ < 0 && now - died_ms_ < kFallMs) return;
@@ -3252,7 +3269,7 @@ void Session::spectate_frame(std::uint64_t now) {
         watched_view_.clear();
         watched_mode_ = 0;
         switched = true;
-        SH_LOG_INFO(GAME, "[COOP] watching player %d (%s)", watching_, partners_.at(watching_).name.c_str());
+        SH_LOG_INFO(NET, "[COOP] watching player %d (%s)", watching_, partners_.at(watching_).name.c_str());
     }
     if (camera_on_ != watching_) {  // also a pick by the coop_spectate command
         camera_on_ = watching_;
@@ -3269,7 +3286,7 @@ void Session::spectate_frame(std::uint64_t now) {
     const double jx = static_cast<double>(b.x) - was.x, jz = static_cast<double>(b.z) - was.z;
     if (switched || jx * jx + jz * jz > static_cast<double>(kCameraSnapJump) * kCameraSnapJump) {
         gs::snap_camera_to_player();
-        SH_LOG_INFO(GAME, "[COOP] the watching camera is put at player %d at once", watching_);
+        SH_LOG_INFO(NET, "[COOP] the watching camera is put at player %d at once", watching_);
     }
 }
 
@@ -3290,12 +3307,12 @@ void Session::follow_to_map(std::uint64_t now) {
     for (int e = 0; e < gs::map_event_count(); ++e) {
         const gs::MapEvent ev = gs::map_event(e);
         if (ev.sys_state != static_cast<int>(gs::SysState::LoadOverlay) || ev.map != number) continue;
-        SH_LOG_INFO(GAME, "[COOP] nobody to watch on %s: this player follows the others to %s (event %d)",
+        SH_LOG_INFO(NET, "[COOP] nobody to watch on %s: this player follows the others to %s (event %d)",
                     local_map().c_str(), target.c_str(), e);
         gs::map_event_start(e);
         return;
     }
-    SH_LOG_INFO(GAME, "[COOP] nobody to watch on %s and no way from it to %s", local_map().c_str(), target.c_str());
+    SH_LOG_INFO(NET, "[COOP] nobody to watch on %s and no way from it to %s", local_map().c_str(), target.c_str());
 }
 
 // The end of watching (a revive, the end of the game): his own camera, controls and inventory again.
@@ -3450,7 +3467,7 @@ void Session::take_camera(int peer, const net::CameraView& v, bool cut, std::uin
     if (w.player != who || static_cast<std::int32_t>(v.at_ms - w.at_ms) >= 0) {
         if (w.player == who && (w.event != v.scene_event || w.pages != v.scene_pages) &&
             v.scene_event != net::kNoScene) {
-            SH_LOG_DEBUG(GAME, "[COOP] the watched player %d shows page %d of event %d", who, v.scene_pages,
+            SH_LOG_DEBUG(NET, "[COOP] the watched player %d shows page %d of event %d", who, v.scene_pages,
                          v.scene_event);
         }
         w.player = who;
@@ -3545,7 +3562,7 @@ void Session::inventory_view_hook(bool open) {
     }
     save.equipped_weapon = 0;
     sh::inventory::game::tidy_live();
-    SH_LOG_INFO(GAME, "[COOP] looking at the inventory of player %d (%s): %d items", s.watching_,
+    SH_LOG_INFO(NET, "[COOP] looking at the inventory of player %d (%s): %d items", s.watching_,
                 it->second.name.c_str(), slot);
 }
 
@@ -3563,7 +3580,7 @@ void Session::restore_view_inventory() {
     save.equipped_weapon = view_kept_weapon_;
     view_kept_.clear();
     sh::inventory::game::tidy_live();
-    SH_LOG_INFO(GAME, "[COOP] own inventory back");
+    SH_LOG_INFO(NET, "[COOP] own inventory back");
 }
 
 // A screen left some other way than the inventory's own exit (a map opened from it and closed into the game): his own
@@ -3816,12 +3833,43 @@ void Session::player_sound_hook(int sound, int volume, int pitch, int flags, boo
     s.effects_out_.push_back(e);
 }
 
-void Session::door_opened_hook(const char* sound) {
-    Session& s = session();
-    if (!s.playing() || sound == nullptr || *sound == '\0' || s.effects_out_.size() >= kMaxEffectsQueued) return;
+// A door's sound where this player stands as it plays: the open sound at the door he goes into (heard by those in
+// the room he leaves), the close sound at the door he comes out of when the next room appears (heard by those there).
+void Session::door_sound_out(const char* sound) {
+    if (!playing() || sound == nullptr || *sound == '\0' || effects_out_.size() >= kMaxEffectsQueued) return;
     net::Effect e;
     e.kind = net::EffectKind::Door;
     e.name = sound;
+    const ent::Vec3 me = gs::chara_position(0);
+    e.point = {me.x, me.y, me.z};
+    effects_out_.push_back(e);
+}
+
+void Session::door_opened_hook(const char* sound) { session().door_sound_out(sound); }
+void Session::door_closed_hook(const char* sound) { session().door_sound_out(sound); }
+
+void Session::event_sound_hook(int sound, const std::int32_t* point) {
+    Session& s = session();
+    // A scene every player watches plays its sounds in every game itself.
+    if (!s.playing() || sound <= 0 || sound > 0xFFFF || s.effects_out_.size() >= kMaxEffectsQueued ||
+        (s.scene_ && s.scene_->running))
+        return;
+    net::Effect e;
+    e.kind = net::EffectKind::EventSound;
+    e.sound = static_cast<std::uint16_t>(sound);
+    e.point = {point[0], point[1], point[2]};
+    s.effects_out_.push_back(e);
+}
+
+void Session::player_blood_hook(int slot, const std::int32_t* point, int strength, int kind) {
+    Session& s = session();
+    if (!s.playing() || strength <= 0 || strength > 7 || s.effects_out_.size() >= kMaxEffectsQueued) return;
+    net::Effect e;
+    e.kind = net::EffectKind::Blood;
+    e.slot = static_cast<std::uint8_t>(std::clamp(slot, 0, 255));
+    e.strength = static_cast<std::uint8_t>(strength);
+    e.blood_kind = static_cast<std::int8_t>(std::clamp(kind, -128, 127));
+    e.point = {point[0], point[1], point[2]};
     s.effects_out_.push_back(e);
 }
 
@@ -3888,14 +3936,18 @@ void Session::take_effects(int peer, const net::Effects& m) {
     const auto it = partners_.find(who);
     if (it == partners_.end()) return;
     it->second.weapon_bank = m.weapon_bank;
-    if (m.map != local_map() || !in_play() || !it->second.body.known()) return;
+    if (m.map != local_map() || !in_play()) return;
+    // What happened at a point of its own (a door, blood, an event's sound) needs no body: one who just came out of a
+    // door may not be drawn here yet.
+    const bool known = it->second.body.known();
     sh::coop::BodyState b;
-    if (!it->second.body.sample(now_ms(), rules().interpolation_ms, b)) b = it->second.body.newest();
+    if (known && !it->second.body.sample(now_ms(), rules().interpolation_ms, b)) b = it->second.body.newest();
     const std::int32_t at[3] = {b.x, b.y, b.z};
-    int flashes = 0, marks = 0, sounds = 0;
+    int flashes = 0, marks = 0, sounds = 0, blood = 0;
     // His weapon's sounds are tones of his weapon's bank, not of the one this game holds for its own weapon.
     const WeaponSounds bank(it->second.weapon_bank);
     for (const net::Effect& e : m.effects) {
+        if (!known && (e.kind == net::EffectKind::Sound || e.kind == net::EffectKind::Flash)) continue;
         switch (e.kind) {
             case net::EffectKind::Sound:
                 if ((e.sound_flags & kSoundStep) != 0) {
@@ -3917,15 +3969,15 @@ void Session::take_effects(int peer, const net::Effects& m) {
                 // right of this player, its own distance fade left out.
                 const sh::coop::Rules& r = rules();
                 const ent::Vec3 me = gs::chara_position(0);
-                const double d = std::sqrt(static_cast<double>(dist2(me.x, me.z, b.x, b.z)));
+                const double d = std::sqrt(static_cast<double>(dist2(me.x, me.z, e.point[0], e.point[2])));
                 const double share = std::clamp(
                     (r.door_sound_silent - d) / static_cast<double>(r.door_sound_silent - r.door_sound_full), 0.0, 1.0);
                 const int volume = static_cast<int>(std::lround(255.0 * share));
                 const int number = sh::ids::sound_number(e.name.c_str());
-                SH_LOG_INFO(GAME, "[COOP] player %d opened a door (%s) %.1f m away: volume %d", who, e.name.c_str(),
-                            d / 4096.0, volume);
+                SH_LOG_INFO(NET, "[COOP] player %d's door (%s) %.1f m away: volume %d", who, e.name.c_str(), d / 4096.0,
+                            volume);
                 constexpr std::int32_t kNoDistance = 1 << 1;
-                if (number > 0 && volume > 0) Sfx_WithFlagsAndPitchPlay(number, at, volume, kNoDistance, 0);
+                if (number > 0 && volume > 0) Sfx_WithFlagsAndPitchPlay(number, e.point.data(), volume, kNoDistance, 0);
                 ++sounds;
                 break;
             }
@@ -3935,13 +3987,29 @@ void Session::take_effects(int peer, const net::Effects& m) {
                                              {e.origin[0], e.origin[1], e.origin[2]});
                 ++marks;
                 break;
+            case net::EffectKind::Blood: {
+                // On this game's copy of the monster when the slot holds one, else where it was spilled.
+                const int chara = e.slot >= 1 && e.slot <= gs::kNpcSlots ? gs::chara_id(e.slot) : 0;
+                PcCombat_BloodOn(chara > 0 && is_enemy(chara) ? e.slot : 0, e.point.data(), e.strength, e.blood_kind);
+                ++blood;
+                break;
+            }
+            case net::EffectKind::EventSound: {
+                constexpr int kHalfVolume = 128;
+                Sfx_WithFlagsAndPitchPlay(e.sound, e.point.data(), kHalfVolume, 0, 0);
+                SH_LOG_INFO(NET, "[COOP] player %d's event sound %d at (%.2f, %.2f)", who, e.sound, e.point[0] / 4096.0,
+                            e.point[2] / 4096.0);
+                ++sounds;
+                break;
+            }
         }
     }
+    if (blood > 0) SH_LOG_INFO(NET, "[COOP] player %d's blow: %d blood", who, blood);
     if (flashes + marks > 0) {
-        SH_LOG_INFO(GAME, "[COOP] player %d shot: %d flash, %d bullet marks, %d sounds (bank %s) at (%.2f, %.2f)", who,
+        SH_LOG_INFO(NET, "[COOP] player %d shot: %d flash, %d bullet marks, %d sounds (bank %s) at (%.2f, %.2f)", who,
                     flashes, marks, sounds, m.weapon_bank.c_str(), b.x / 4096.0, b.z / 4096.0);
     } else {
-        SH_LOG_DEBUG(GAME, "[COOP] player %d: %d sounds (bank %s)", who, sounds, m.weapon_bank.c_str());
+        SH_LOG_DEBUG(NET, "[COOP] player %d: %d sounds (bank %s)", who, sounds, m.weapon_bank.c_str());
     }
 }
 
@@ -3980,7 +4048,7 @@ void Session::player_strike_hook(const std::int32_t* from, const std::int32_t* o
         const double y = from[1] + oy * t;
         if (dx * dx + dz * dz > reach * reach || y < b.y - kHeight || y > b.y + 410) {
             if (dx * dx + dz * dz < 4.0 * reach * reach) {
-                SH_LOG_DEBUG(GAME, "[COOP] friendly fire: this player's attack %d passed %.2f m beside player %d (%s)",
+                SH_LOG_DEBUG(NET, "[COOP] friendly fire: this player's attack %d passed %.2f m beside player %d (%s)",
                              attack, std::sqrt(dx * dx + dz * dz) / 4096.0, i, p.name.c_str());
             }
             continue;
@@ -4004,7 +4072,7 @@ void Session::player_strike_hook(const std::int32_t* from, const std::int32_t* o
     }
     // Here he is no character: the weapon's impact sound and his blood where it struck him.
     PcCombat_PartnerStruck(attack, h.point.data());
-    SH_LOG_INFO(GAME, "[COOP] friendly fire: this player's attack %d hit player %d (%s) for %d at (%.2f, %.2f, %.2f)",
+    SH_LOG_INFO(NET, "[COOP] friendly fire: this player's attack %d hit player %d (%s) for %d at (%.2f, %.2f, %.2f)",
                 attack, hit, p.name.c_str(), damage, h.point[0] / 4096.0, h.point[1] / 4096.0, h.point[2] / 4096.0);
 }
 
@@ -4036,7 +4104,7 @@ void Session::take_player_hit(int peer, const net::PlayerHit& h) {
         const WeaponSounds bank(p != partners_.end() ? p->second.weapon_bank : std::string());
         PcCombat_RemoteStrike(0, h.attack, h.point.data(), std::min(h.amount, 1000 * 4096), no_push, nullptr);
     }
-    SH_LOG_INFO(GAME, "[COOP] friendly fire: hit by player %d (attack %d) for %d (health %d before)", by, h.attack,
+    SH_LOG_INFO(NET, "[COOP] friendly fire: hit by player %d (attack %d) for %d (health %d before)", by, h.attack,
                 h.amount, health);
 }
 
@@ -4052,7 +4120,7 @@ void Session::player_struck_hook(int attack, const std::int32_t* point) {
     } else {
         s.net_->send(0, h, tick());
     }
-    SH_LOG_INFO(GAME, "[COOP] a monster's attack %d struck this player: the partners see it", attack);
+    SH_LOG_INFO(NET, "[COOP] a monster's attack %d struck this player: the partners see it", attack);
 }
 
 void Session::take_player_struck(int peer, const net::PlayerHit& h) {
@@ -4067,7 +4135,7 @@ void Session::take_player_struck(int peer, const net::PlayerHit& h) {
     const auto p = partners_.find(who);
     if (who == local_index_ || p == partners_.end() || p->second.map != local_map()) return;
     PcCombat_PartnerStruck(h.attack, h.point.data());
-    SH_LOG_INFO(GAME, "[COOP] a monster's attack %d struck player %d (%s) at (%.2f, %.2f, %.2f)", h.attack, who,
+    SH_LOG_INFO(NET, "[COOP] a monster's attack %d struck player %d (%s) at (%.2f, %.2f, %.2f)", h.attack, who,
                 p->second.name.c_str(), h.point[0] / 4096.0, h.point[1] / 4096.0, h.point[2] / 4096.0);
 }
 
@@ -4076,7 +4144,7 @@ int Session::partner_blow_hook() {
     const int yaw = s.blow_yaw_;
     s.blow_yaw_ = -1;
     if (yaw < 0 || now_ms() - s.blow_ms_ > kBlowMs) return -1;
-    SH_LOG_INFO(GAME, "[COOP] friendly fire: Harry flinches from a blow facing %d", yaw);
+    SH_LOG_INFO(NET, "[COOP] friendly fire: Harry flinches from a blow facing %d", yaw);
     return yaw;
 }
 
@@ -4090,7 +4158,7 @@ void Session::take_pickup(int peer, const net::Pickup& m) {
         if (own_pickup_.flag != static_cast<int>(m.flag) || own_pickup_.clearance != 0) return;
         own_pickup_.clearance = m.stage == net::PickupStage::Granted ? 1 : -1;
         if (m.stage == net::PickupStage::Refused) {
-            SH_LOG_INFO(GAME, "[COOP] player %d was first to %s: this player's pickup ends without it", m.player,
+            SH_LOG_INFO(NET, "[COOP] player %d was first to %s: this player's pickup ends without it", m.player,
                         m.item.c_str());
         }
         return;
@@ -4106,7 +4174,7 @@ void Session::take_pickup(int peer, const net::Pickup& m) {
             refused.player = static_cast<std::uint8_t>(c != pickup_claims_.end() ? c->second.player : 0);
             refused.stage = net::PickupStage::Refused;
             net_->send(peer, refused, tick());
-            SH_LOG_INFO(GAME, "[COOP] player %d reached for %s, which player %d %s: refused", peer, m.item.c_str(),
+            SH_LOG_INFO(NET, "[COOP] player %d reached for %s, which player %d %s: refused", peer, m.item.c_str(),
                         refused.player, taken ? "took" : "holds");
             return;
         }
@@ -4131,11 +4199,11 @@ void Session::take_pickup(int peer, const net::Pickup& m) {
     if (m.stage == net::PickupStage::Holds) {
         if (m.map != local_map()) return;
         ghosts_[static_cast<int>(m.flag)] = Ghost{who, now_ms()};
-        SH_LOG_INFO(GAME, "[COOP] player %d is taking %s: its ghost shows here", who, m.item.c_str());
+        SH_LOG_INFO(NET, "[COOP] player %d is taking %s: its ghost shows here", who, m.item.c_str());
         return;
     }
     if (ghosts_.erase(static_cast<int>(m.flag)) != 0) {
-        SH_LOG_INFO(GAME, "[COOP] player %d %s %s", who, m.stage == net::PickupStage::Took ? "took" : "left",
+        SH_LOG_INFO(NET, "[COOP] player %d %s %s", who, m.stage == net::PickupStage::Took ? "took" : "left",
                     m.item.c_str());
     }
 }
@@ -4174,7 +4242,7 @@ int Session::pickup_clearance_hook(int flag) {
     if (!s.playing() || s.own_pickup_.flag != flag) return 1;
     if (s.own_pickup_.clearance == 0 && now_ms() - s.own_pickup_.asked_ms > 3000) {
         // A host that does not answer (an old message lost on a link made again) does not keep the player crouched.
-        SH_LOG_INFO(GAME, "[COOP] no word from the host on %s: the pickup goes on", s.own_pickup_.item.c_str());
+        SH_LOG_INFO(NET, "[COOP] no word from the host on %s: the pickup goes on", s.own_pickup_.item.c_str());
         s.own_pickup_.clearance = 1;
     }
     return s.own_pickup_.clearance;
@@ -4239,7 +4307,7 @@ int Session::partners_long_gun_ammo() const {
     }
     if (n != long_gun_partners_) {
         long_gun_partners_ = n;
-        SH_LOG_INFO(GAME, "[COOP] %d partner(s) on %s carry a gun with ammunition", n, map.c_str());
+        SH_LOG_INFO(NET, "[COOP] %d partner(s) on %s carry a gun with ammunition", n, map.c_str());
     }
     return n;
 }
@@ -4251,7 +4319,7 @@ bool Session::gather(std::int32_t radius, const std::string& message) {
         wait_notice_ms_ = now;
         const std::string key = message.empty() ? rules().wait_message : message;
         notice(key.c_str());
-        SH_LOG_INFO(GAME, "[COOP] the story waits for every player within %.1f m", radius / 4096.0);
+        SH_LOG_INFO(NET, "[COOP] the story waits for every player within %.1f m", radius / 4096.0);
     }
     return false;
 }

@@ -76,7 +76,8 @@ void impact_sound(CombatView& view, const Vec3& point, const WeaponAttack& row) 
 }
 
 // The blood of a hit of attack row `row` on `target` (`victim` as it stood when struck) at `point`.
-void bleed(CombatView& view, int target, const Combatant& victim, const WeaponAttack& row, const Vec3& point) {
+// Returns the strength of the blood spilled, 0 for none.
+int bleed(CombatView& view, int target, const Combatant& victim, const WeaponAttack& row, const Vec3& point) {
     int strength = row.blood_splatter;
     if (strength > 0 && strength < 8) {
         const CombatTraits& traits = victim.traits;
@@ -94,8 +95,10 @@ void bleed(CombatView& view, int target, const Combatant& victim, const WeaponAt
         const bool bleeds = traits.blood_at_zero_health ? victim.health >= 0 : victim.health > 0;
         if (kind >= 0 && bleeds) {
             view.blood(target, point, strength, kind);
+            return strength;
         }
     }
+    return 0;
 }
 
 // The hit of `attacker`'s attack on `target` at `point`. `scale` (Q12) shares a light sweep's damage over the steps
@@ -239,8 +242,9 @@ std::int32_t strike(CombatView& view, int attacker, AttackState& state, int targ
     state.hit_mask = already | bit;
 
     if ((static_cast<std::uint32_t>(damage) | push) != 0) {
-        bleed(view, target, victim, row, point);
+        const int bled = bleed(view, target, victim, row, point);
         if (attacker == kPlayerSlot && target != kPlayerSlot) {
+            if (bled > 0) view.player_blood(target, point, bled, victim.traits.blood_kind);
             view.player_hit(target, attack, point, damage, shove);
         } else if (target == kPlayerSlot && attacker != kPlayerSlot) {
             view.player_struck(attack, point);
@@ -860,7 +864,9 @@ void remote_strike(CombatView& view, int target, int attack, const Vec3& point, 
     }
     if (damage != 0 || push.x != 0 || push.y != 0 || push.z != 0) {
         view.add_damage(target, damage, push);
-        bleed(view, target, victim, row, point);
+        // A monster's blood comes from the game whose player struck (player_blood): a copy here may already be
+        // dead by its owner's report, and would spill none.
+        if (target == kPlayerSlot) bleed(view, target, victim, row, point);
     }
     // A partner's weapon is no attack the player's reactions know: his damage script learns of the blow from the
     // session instead (sh.entity.harry_partner_blow).
