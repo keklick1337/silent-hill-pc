@@ -711,6 +711,9 @@ bool camera_overlay(Draw3D& d);
 void draw_camera_item(Draw3D& d, const me::Item& it, bool selected);
 void camera_rows(const me::Item& it);
 void camera_panel_rows();
+// The Cameras tab (docs/modding/map-editor.md, "Cameras"), and what the Selection panel shows of a camera.
+void draw_cameras_panel();
+void camera_selection_rows(const me::Item& it);
 // The document's zones to the game, when the document has changed.
 void push_cameras();
 // The look through the game's camera for a character standing at `at` and facing `facing` degrees: the player is put
@@ -748,6 +751,8 @@ ListKeys list_keys(int count, int current, const std::function<std::string(int)>
 // click on it does), list_end after the rows (true: Enter on the selected row).
 void list_begin(bool letters = false);
 bool list_row(bool selected, const std::string& name = {});
+// After a row: scrolls its list just enough for the row to be in view.
+void list_row_in_view();
 bool list_end();
 // Asked inside the list's window when a row opens another window (a preview): the keys stay with the list.
 void list_keep_focus();

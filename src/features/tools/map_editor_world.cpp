@@ -24,6 +24,7 @@
 #include "engine/mods/manifest.h"
 #include "engine/devtools/mod_authoring.h"
 #include "engine/version/engine_version.h"
+#include "features/tools/combo_row.h"
 #include "features/tools/map_editor_internal.h"
 #include "formats/common/json.h"
 #include "imgui.h"
@@ -456,8 +457,10 @@ bool remember_window() {
 }
 
 void dock_default(bool rebuild) {
-    dock_panels({"mapedit.scene", "mapedit.models"},
-                {"mapedit.main", "mapedit.mesh", "mapedit.textures", "mapedit.layers", "mapedit.rooms"}, {}, rebuild);
+    dock_panels(
+        {"mapedit.scene", "mapedit.models"},
+        {"mapedit.main", "mapedit.cameras", "mapedit.mesh", "mapedit.textures", "mapedit.layers", "mapedit.rooms"}, {},
+        rebuild);
 }
 
 void forget_windows() { dock_default(true); }
@@ -663,10 +666,10 @@ void draw_story_rows() {
             : s.story;
     ImGui::SetNextItemWidth(220.0f * ui_scale());
     if (ImGui::BeginCombo("##story", shown.c_str())) {
-        if (ImGui::Selectable("the mod's own, when it has one", s.story.empty())) s.story.clear();
-        if (ImGui::Selectable("main (the game's story)", s.story == "main")) s.story = "main";
+        if (sh::tools::combo_row("the mod's own, when it has one", s.story.empty())) s.story.clear();
+        if (sh::tools::combo_row("main (the game's story)", s.story == "main")) s.story = "main";
         for (const sh::mods::Story& story : sh::mods::active_stories())
-            if (ImGui::Selectable(story.decl.id.c_str(), s.story == story.decl.id)) s.story = story.decl.id;
+            if (sh::tools::combo_row(story.decl.id.c_str(), s.story == story.decl.id)) s.story = story.decl.id;
         ImGui::EndCombo();
     }
     if (ImGui::IsItemHovered())

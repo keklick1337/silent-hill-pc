@@ -8,19 +8,26 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <numbers>
 #include <optional>
 #include <string>
+#include <filesystem>
+#include <fstream>
+#include <unordered_map>
 #include <vector>
 
 #include <imgui.h>
 
 #include "engine/camera/game_camera.h"
 #include "engine/devtools/tool_mode.h"
+#include "engine/game_state/game_state.h"
 #include "engine/log/sh_log.h"
 #include "engine/maps/map_runtime.h"
+#include "engine/world/game/character_world.h"
+#include "features/tools/combo_row.h"
 #include "features/tools/map_editor_internal.h"
 #include "features/tools/tools_internal.h"
 #include "formats/common/json.h"
@@ -371,7 +378,8 @@ void added(const Result<std::string>& made, const char* what) {
         set_tool(Tool::Move);
         select({made.value()});
         state().layers.cameras = true;
-        state().status = std::string(what) + " " + made.value() + ": its rows are in the Selection panel";
+        state().status = std::string(what) + " " + made.value() + ": its rows are in the Cameras tab";
+        show_panel("mapedit.cameras");
     } else {
         state().status = made.error();
     }
@@ -396,7 +404,7 @@ void draw_asking() {
         ImGui::Combo("behaviour", &s_ask.preset, kPresetWords, 4);
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 420.0f);
         ImGui::TextDisabled("%s", kPresetTips[s_ask.preset]);
-        ImGui::TextDisabled("Every number of it is in the Selection panel afterwards.");
+        ImGui::TextDisabled("Every number of it is in the Cameras tab afterwards.");
         ImGui::PopTextWrapPos();
         if (!s_ask.error.empty()) ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", s_ask.error.c_str());
         if (ImGui::Button("create") || ImGui::IsKeyPressed(ImGuiKey_Enter, false)) {
@@ -427,7 +435,19 @@ bool drag_row(const char* label, double* v, float speed, const char* format) {
     return changed;
 }
 
+// The explanation of the row above: written out under it, or (the Cameras tab's short rows) shown over it.
+bool s_hints = false;
 void hint(const char* text) {
+    if (!s_hints) {
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            ImGui::BeginTooltip();
+            ImGui::PushTextWrapPos(ImGui::GetFontSize() * 28.0f);
+            ImGui::TextUnformatted(text);
+            ImGui::PopTextWrapPos();
+            ImGui::EndTooltip();
+        }
+        return;
+    }
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextDisabled("%s", text);
     ImGui::PopTextWrapPos();
@@ -624,8 +644,26 @@ struct Grab {
 };
 Grab s_grab;
 
-// Where the road box is drawn and dragged: the ground the zone lies on.
-double zone_level(const me::Item&) { return 0.0; }
+// Where a zone is drawn, dragged and clicked: the floor under its middle (asked again twice a second).
+double level_at(const std::string& key, double x, double z) {
+    struct Kept {
+        int frame = -1000;
+        double y = 0.0;
+    };
+    static std::unordered_map<std::string, Kept> kept;
+    Kept& k = kept[key];
+    if (const int now = ImGui::GetFrameCount(); now - k.frame > 30) {
+        k.frame = now;
+        const std::optional<double> ground = ground_height(x, z);
+        k.y = ground ? *ground : 0.0;
+    }
+    return k.y;
+}
+
+double zone_level(const me::Item& it) {
+    if (it.points.size() != 2) return 0.0;
+    return level_at(it.key, (it.points[0][0] + it.points[1][0]) * 0.5, (it.points[0][1] + it.points[1][1]) * 0.5);
+}
 
 me::Vec3 shot_direction(const Shape& s) {
     const double yaw = angle_degrees(s.angle_y) * kPi / 180.0, pitch = angle_degrees(s.angle_x) * kPi / 180.0;
@@ -771,6 +809,733 @@ void arrow(Draw3D& d, const me::Vec3& from, const me::Vec3& to, const Color& col
     d.line(v3(to), {neck[0] - side[0], neck[1], neck[2] - side[2]}, color, width);
 }
 
+// --- the Cameras tab ---
+
+namespace gs = sh::game_state;
+
+bool s_pick_only = true;
+int s_tab_frame = -100;
+bool s_sort_priority = false;
+char s_game_filter[48] = "";
+bool s_game_near = true;
+std::string s_inline_rename;
+bool s_inline_focus = false;
+ImVec2 s_cycle_at{-1e9f, -1e9f};
+std::string s_hover;
+int s_box_armed = 0;  // 1, 2: the corners of the camera's box are being clicked
+std::string s_box_of;
+me::Vec3 s_box_first{};
+
+bool has_words(const std::string& text, const char* filter) {
+    if (filter[0] == 0) return true;
+    const auto lower = [](std::string s) {
+        for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return s;
+    };
+    return lower(text).find(lower(filter)) != std::string::npos;
+}
+
+bool tab_in_use() { return ImGui::GetFrameCount() - s_tab_frame <= 2; }
+
+struct ZoneUnder {
+    std::string key, name;
+    std::array<double, 4> box{};
+    double level = 0.0;
+};
+
+// Every zone that can be clicked now: the mod's whose layer shows, and the game's while their layer is drawn.
+std::vector<ZoneUnder> clickable_zones() {
+    std::vector<ZoneUnder> out;
+    if (doc() == nullptr) return out;
+    for (const me::Item& it : doc()->items())
+        if (it.kind == me::Kind::Camera && it.points.size() == 2 && layer_shows(it))
+            out.push_back({it.key, it.id, switch_box(it), zone_level(it)});
+    if (overlay_enabled("map.cameras"))
+        for (const GameCameraRow& r : game_camera_rows()) {
+            const std::string key = "map:camera:" + std::to_string(r.index);
+            out.push_back({key, "the game's " + r.words, r.zone,
+                           level_at(key, (r.zone[0] + r.zone[1]) * 0.5, (r.zone[2] + r.zone[3]) * 0.5)});
+        }
+    return out;
+}
+
+// Those of them whose ground the ray meets, the smallest first.
+std::vector<ZoneUnder> zones_under(const me::Vec3& o, const me::Vec3& d) {
+    std::vector<ZoneUnder> out;
+    if (std::abs(d[1]) < 1e-9) return out;
+    for (ZoneUnder& z : clickable_zones()) {
+        const double t = (z.level - o[1]) / d[1];
+        if (t <= 0.0) continue;
+        const double x = o[0] + d[0] * t, zz = o[2] + d[2] * t;
+        if (x >= z.box[0] && x <= z.box[1] && zz >= z.box[2] && zz <= z.box[3]) out.push_back(std::move(z));
+    }
+    std::sort(out.begin(), out.end(), [](const ZoneUnder& a, const ZoneUnder& b) {
+        return (a.box[1] - a.box[0]) * (a.box[3] - a.box[2]) < (b.box[1] - b.box[0]) * (b.box[3] - b.box[2]);
+    });
+    return out;
+}
+
+// The zone a click means: the smallest under it, and at the same spot again the next one.
+std::string cycle_zone(const Pick& pick) {
+    const std::vector<ZoneUnder> under = zones_under(a3(pick.ray_origin), a3(pick.ray_dir));
+    if (under.empty()) return {};
+    State& s = state();
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    std::size_t at = 0;
+    if (std::hypot(mouse.x - s_cycle_at.x, mouse.y - s_cycle_at.y) < 6.0f && !s.selection.empty())
+        for (std::size_t i = 0; i < under.size(); ++i)
+            if (under[i].key == s.selection.back()) at = (i + 1) % under.size();
+    s_cycle_at = mouse;
+    s.status =
+        under[at].name + (under.size() > 1 ? "  (" + std::to_string(at + 1) + " of " + std::to_string(under.size()) +
+                                                 " zones here: click again for the next)"
+                                           : std::string());
+    return under[at].key;
+}
+
+std::string hovered_zone(ZoneUnder* out) {
+    if (ImGui::GetIO().WantCaptureMouse || view_flies()) return {};
+    std::string best;
+    double best_area = 1e30;
+    for (const ZoneUnder& z : clickable_zones()) {
+        const std::optional<me::Vec3> at = pointer_on_level(z.level);
+        if (!at || (*at)[0] < z.box[0] || (*at)[0] > z.box[1] || (*at)[2] < z.box[2] || (*at)[2] > z.box[3]) continue;
+        const double area = (z.box[1] - z.box[0]) * (z.box[3] - z.box[2]);
+        if (area < best_area) best_area = area, best = z.key, *out = z;
+    }
+    return best;
+}
+
+const me::Item* selected_camera() {
+    State& s = state();
+    if (doc() == nullptr || s.selection.empty()) return nullptr;
+    const me::Item* it = doc()->find(s.selection.back());
+    return it != nullptr && it->kind == me::Kind::Camera ? it : nullptr;
+}
+
+// A readable name for a zone made at a place: after the mod's room it stands in.
+std::string name_for(const std::array<double, 4>& zone) {
+    const double x = (zone[0] + zone[1]) * 0.5, z = (zone[2] + zone[3]) * 0.5;
+    for (const me::Item& it : doc()->items()) {
+        if (it.kind != me::Kind::Room || it.points.size() != 2) continue;
+        if (x < it.points[0][0] || x > it.points[1][0] || z < it.points[0][1] || z > it.points[1][1]) continue;
+        const std::size_t colon = it.id.find(':');
+        return free_name(("camera_" + (colon == std::string::npos ? it.id : it.id.substr(colon + 1))).c_str());
+    }
+    return free_name("camera");
+}
+
+// Where the mod's Lua still spells a name: "<file> (<times>)", for the author to change by hand.
+std::string lua_uses(const std::string& id) {
+    namespace fs = std::filesystem;
+    std::string said;
+    std::error_code ec;
+    for (fs::recursive_directory_iterator it(state().mod_root, ec), end; !ec && it != end; it.increment(ec)) {
+        if (!it->is_regular_file(ec) || it->path().extension() != ".lua") continue;
+        std::ifstream in(it->path(), std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        int times = 0;
+        for (std::size_t at = text.find(id); at != std::string::npos; at = text.find(id, at + 1)) ++times;
+        if (times > 0)
+            said += (said.empty() ? "" : ", ") + fs::relative(it->path(), state().mod_root, ec).generic_string() +
+                    " (" + std::to_string(times) + ")";
+    }
+    return said;
+}
+
+void rename_zone(const me::Item& it, const std::string& name) {
+    const std::string old = it.id;
+    const Result<std::string> done = doc()->rename(it.key, name);
+    if (!done) {
+        state().status = done.error();
+        return;
+    }
+    s_rename_of.clear();
+    select({done.value()});
+    const std::string uses = lua_uses(old);
+    state().status =
+        "renamed to " + name +
+        (uses.empty() ? std::string() : "; the old name " + old + " is still written in the mod's Lua: " + uses);
+}
+
+// --- the camera's box fitted to the walls round a point ---
+
+constexpr double kHeadUp = 1.6;
+// The engine keeps the camera a metre inside its box (camera_rig: keep_inside_road).
+constexpr double kRoadMargin = 1.0;
+constexpr double kFromWall = 0.3;
+
+std::optional<double> wall_distance(const me::Vec3& from, const me::Vec3& way, double reach) {
+    const auto q = [](double m) { return static_cast<std::int32_t>(std::lround(m * 4096.0)); };
+    const std::int32_t hit =
+        sh::world::game::peek_wall(sh::world::Vec3{q(from[0]), q(from[1]), q(from[2])},
+                                   sh::world::Vec3{q(way[0] * reach), q(way[1] * reach), q(way[2] * reach)});
+    if (hit < 0) return std::nullopt;
+    return hit / 4096.0;
+}
+
+void fit_box(const me::Item& it) {
+    const std::array<double, 4> zone = switch_box(it);
+    me::Vec3 mid{(zone[0] + zone[1]) * 0.5, 0.0, (zone[2] + zone[3]) * 0.5};
+    const Pick& pick = last_pick();
+    if (pick.hit && pick.point.x > zone[0] && pick.point.x < zone[1] && pick.point.z > zone[2] &&
+        pick.point.z < zone[3])
+        mid = {pick.point.x, 0.0, pick.point.z};
+    mid[1] = zone_level(it) - kHeadUp;
+    const double ways[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+    double far[4];
+    int walls = 0;
+    for (int i = 0; i < 4; ++i) {
+        const double reach = i < 2 ? (i == 0 ? mid[0] - zone[0] : zone[1] - mid[0]) + 3.0
+                                   : (i == 2 ? mid[2] - zone[2] : zone[3] - mid[2]) + 3.0;
+        const std::optional<double> hit = wall_distance(mid, {ways[i][0], 0.0, ways[i][1]}, std::min(reach, 19.0));
+        walls += hit ? 1 : 0;
+        // No wall on that side: the ground's own edge.
+        far[i] = hit ? *hit - kFromWall + kRoadMargin : reach - 3.0;
+    }
+    if (walls == 0) {
+        state().status =
+            "no collision wall within reach of the zone's middle: the box is left as it is (walls "
+            "are the mod's collision and the map's; draw them first)";
+        return;
+    }
+    std::array<double, 4> box{mid[0] - far[0], mid[0] + far[1], mid[2] - far[2], mid[2] + far[3]};
+    if (box[1] - box[0] < 0.05) box[0] = box[1] = mid[0];
+    if (box[3] - box[2] < 0.05) box[2] = box[3] = mid[2];
+    set_box(it, "road_area", box);
+    char text[240];
+    std::snprintf(text, sizeof text,
+                  "the camera's box of %s reaches %d wall(s) seen from %.1f, %.1f: the camera stays %.1f m or more "
+                  "from them (the engine keeps it %.0f m inside its box, so the box goes %.1f m past a wall)",
+                  it.id.c_str(), walls, mid[0], mid[2], kFromWall, kRoadMargin, kRoadMargin - kFromWall);
+    state().status = text;
+}
+
+// --- where the camera would be behind a wall ---
+
+struct Check {
+    bool shown = false;
+    std::uint32_t of = 0;
+    int points = 0, bad = 0, held = 0;
+    struct Dot {
+        me::Vec3 at;
+        int state = 0;  // 0 clear, 1 behind a wall, 2 would be, but the zone's rule holds it before the wall
+    };
+    std::vector<Dot> dots;
+    struct Glide {
+        me::Vec3 a, b;
+        std::string words;
+    };
+    std::vector<Glide> glides;
+};
+Check s_check;
+
+bool walls_rule_on() {
+    for (const me::Item& it : doc()->items())
+        if (it.kind == me::Kind::Camera && it.detail == "walls" && number_of(it, "enabled", 1) != 0) return true;
+    return false;
+}
+
+// Where the camera of a zone stands for a character at `at` (feet): the fixed place; the point of its box nearest
+// to him, the engine's metre inside it; or, for a camera that follows, `behind` him.
+me::Vec3 eye_for(const me::Item& it, const Shape& s, const me::Vec3& at, const me::Vec3& behind) {
+    if (it.detail == "fixed" && it.has_place) return it.position;
+    const double reach = s.area_size == 0 ? 1.8 : s.area_size == 1 ? 2.0 : 2.5;
+    me::Vec3 eye{at[0] + behind[0] * reach, at[1] - kHeadUp - 0.5, at[2] + behind[2] * reach};
+    const auto inside = [](double v, double lo, double hi) {
+        return hi - lo < 2.0 * kRoadMargin ? (lo + hi) * 0.5 : std::clamp(v, lo + kRoadMargin, hi - kRoadMargin);
+    };
+    if (it.road || s.camera_move != 0) {
+        eye[0] = inside(s.camera_move == 0 ? eye[0] : at[0], s.road[0], s.road[1]);
+        eye[2] = inside(s.camera_move == 0 ? eye[2] : at[2], s.road[2], s.road[3]);
+    }
+    if (s.move_y != 0) eye[1] = (s.min_y + s.max_y) * 0.5;
+    return eye;
+}
+
+void run_check() {
+    s_check.dots.clear();
+    s_check.glides.clear();
+    s_check.points = s_check.bad = s_check.held = 0;
+    s_check.of = doc()->revision();
+    const bool everywhere = walls_rule_on();
+    std::vector<const me::Item*> zones;
+    for (const me::Item& it : doc()->items())
+        if (it.kind == me::Kind::Camera && it.points.size() == 2 && it.detail != "off") zones.push_back(&it);
+    for (const me::Item* it : zones) {
+        const Shape s = shape_of(*it);
+        const std::array<double, 4> zone = switch_box(*it);
+        const bool rule = everywhere || number_of(*it, "before_walls", 0) != 0;
+        const double step = std::max(1.0, std::sqrt((zone[1] - zone[0]) * (zone[3] - zone[2]) / 400.0));
+        for (double x = zone[0] + step * 0.5; x < zone[1]; x += step)
+            for (double z = zone[2] + step * 0.5; z < zone[3]; z += step) {
+                const std::optional<double> ground = ground_height(x, z);
+                if (!ground) continue;
+                const me::Vec3 at{x, *ground, z}, head{x, *ground - kHeadUp, z};
+                bool blocked = false;
+                // A camera that follows stands behind the character whichever way he faces: eight ways are tried.
+                const int ways = it->detail == "fixed" || s.camera_move != 0 ? 1 : 8;
+                for (int w = 0; w < ways && !blocked; ++w) {
+                    const double turn = w * kPi / 4.0;
+                    const me::Vec3 eye = eye_for(*it, s, at, {std::sin(turn), 0.0, std::cos(turn)});
+                    const me::Vec3 way{eye[0] - head[0], eye[1] - head[1], eye[2] - head[2]};
+                    const double far = std::hypot(way[0], way[2]);
+                    if (far < 0.05 || far > 19.0) continue;
+                    blocked = wall_distance(head, way, 1.0).has_value();
+                }
+                ++s_check.points;
+                s_check.bad += blocked && !rule ? 1 : 0;
+                s_check.held += blocked && rule ? 1 : 0;
+                s_check.dots.push_back({at, blocked ? (rule ? 2 : 1) : 0});
+            }
+    }
+    // A glide between two zones that touch: the straight way between where their cameras stand.
+    for (std::size_t i = 0; i < zones.size(); ++i)
+        for (std::size_t j = i + 1; j < zones.size(); ++j) {
+            const std::array<double, 4> a = switch_box(*zones[i]), b = switch_box(*zones[j]);
+            if (a[0] > b[1] + 0.3 || b[0] > a[1] + 0.3 || a[2] > b[3] + 0.3 || b[2] > a[3] + 0.3) continue;
+            const Shape sa = shape_of(*zones[i]), sb = shape_of(*zones[j]);
+            if ((sa.flags & 4) != 0 && (sb.flags & 2) != 0 && (sb.flags & 4) != 0 && (sa.flags & 2) != 0) continue;
+            // The character on the border between them.
+            const me::Vec3 border{(std::max(a[0], b[0]) + std::min(a[1], b[1])) * 0.5, zone_level(*zones[i]),
+                                  (std::max(a[2], b[2]) + std::min(a[3], b[3])) * 0.5};
+            const me::Vec3 ea = eye_for(*zones[i], sa, border, {0, 0, -1}),
+                           eb = eye_for(*zones[j], sb, border, {0, 0, -1});
+            const me::Vec3 way{eb[0] - ea[0], eb[1] - ea[1], eb[2] - ea[2]};
+            const double far = std::hypot(way[0], way[2]);
+            if (far < 0.3 || far > 19.0 || !wall_distance(ea, way, 1.0)) continue;
+            s_check.glides.push_back({ea, eb,
+                                      zones[i]->id + " <-> " + zones[j]->id +
+                                          ": the glide crosses a wall; tick \"cut in\" and \"cut out\""});
+        }
+}
+
+void draw_check(Draw3D& d) {
+    if (!s_check.shown || doc() == nullptr) return;
+    for (const Check::Dot& dot : s_check.dots) {
+        if (dot.state == 0) continue;
+        const Color c = dot.state == 1 ? Color{1.0f, 0.15f, 0.1f, 0.95f} : Color{0.3f, 0.9f, 0.4f, 0.9f};
+        d.cross({dot.at[0], dot.at[1] - 0.03, dot.at[2]}, 0.18, c, 2.5f);
+    }
+    for (const Check::Glide& g : s_check.glides) {
+        d.line(v3(g.a), v3(g.b), kOverlapColor, 3.0f);
+        d.label({(g.a[0] + g.b[0]) * 0.5, (g.a[1] + g.b[1]) * 0.5, (g.a[2] + g.b[2]) * 0.5}, g.words, kOverlapColor);
+    }
+}
+
+// --- the walk along a line: the camera's real travel, recorded and scrubbed ---
+
+struct Walk {
+    int armed = 0;  // 1, 2: the ends of the line are being clicked
+    int phase = 0;  // 0 nothing, 1 the character is put at the start, 2 he walks and the camera is recorded, 3 kept
+    me::Vec3 a{}, b{};
+    double done = 0.0;
+    struct Frame {
+        me::Vec3 at, eye;
+        double yaw = 0.0, pitch = 0.0;
+        std::string zone;
+    };
+    std::vector<Frame> frames;
+    int shown = 0;
+    bool playing = false;
+    double played_from = 0.0;
+};
+Walk s_walk;
+constexpr double kWalkStep = 0.05;  // metres a game frame: a walk of 1.5 m/s
+
+void show_walk_frame(int index) {
+    if (s_walk.frames.empty()) return;
+    s_walk.shown = std::clamp(index, 0, static_cast<int>(s_walk.frames.size()) - 1);
+    const Walk::Frame& f = s_walk.frames[static_cast<std::size_t>(s_walk.shown)];
+    place_camera(v3(f.eye), f.yaw, f.pitch);
+}
+
+void walk_update() {
+    if (s_walk.phase == 1) {
+        // The look through the camera puts him at the start; the walk begins once that view is still.
+        if (!s_preview.on) {
+            s_walk.phase = 0;
+        } else if (s_preview.phase == 2) {
+            s_walk.phase = 2;
+            s_walk.done = 0.0;
+            s_walk.frames.clear();
+        }
+        return;
+    }
+    if (s_walk.phase == 2) {
+        const me::Vec3 way{s_walk.b[0] - s_walk.a[0], 0.0, s_walk.b[2] - s_walk.a[2]};
+        const double far = std::max(std::hypot(way[0], way[2]), 1e-6);
+        s_walk.done = std::min(s_walk.done + kWalkStep, far);
+        const double x = s_walk.a[0] + way[0] / far * s_walk.done, z = s_walk.a[2] + way[2] / far * s_walk.done;
+        defer([x, z] {
+            sh::entities::Vec3 p = gs::chara_position(0);
+            p.x = static_cast<std::int32_t>(std::lround(x * 4096.0));
+            p.z = static_cast<std::int32_t>(std::lround(z * 4096.0));
+            gs::set_chara_position(0, p);
+        });
+        sh::devtools::tool_mode().run_frames = std::max(sh::devtools::tool_mode().run_frames, 1);
+        read_game_camera();
+        place_camera(v3(s_preview.eye), s_preview.yaw, s_preview.pitch);
+        s_walk.frames.push_back({{x, s_walk.a[1], z}, s_preview.eye, s_preview.yaw, s_preview.pitch, s_preview.zone});
+        if (s_walk.done >= far || s_walk.frames.size() > 3000) {
+            s_walk.phase = 3;
+            s_walk.shown = static_cast<int>(s_walk.frames.size()) - 1;
+            s_preview.at = {x, s_walk.a[1], z};
+            state().status = "the walk is recorded: " + std::to_string(s_walk.frames.size()) +
+                             " frames; drag \"moment\" in Cameras to see any of them";
+        }
+        return;
+    }
+    if (s_walk.phase == 3 && s_walk.playing) {
+        const int at = static_cast<int>((ImGui::GetTime() - s_walk.played_from) * 30.0);
+        if (at >= static_cast<int>(s_walk.frames.size())) s_walk.playing = false;
+        show_walk_frame(at);
+    }
+}
+
+void start_walk() {
+    const double facing = std::atan2(s_walk.b[0] - s_walk.a[0], s_walk.b[2] - s_walk.a[2]) * 180.0 / kPi;
+    s_walk.phase = 1;
+    s_walk.playing = false;
+    report(camera_preview(s_walk.a, facing));
+}
+
+void walk_rows() {
+    ImGui::SeparatorText("walk the character along a line");
+    if (ImGui::Button(s_walk.armed != 0 ? "click the two ends... (Esc)" : "draw the line of the walk")) {
+        s_walk.armed = s_walk.armed != 0 ? 0 : 1;
+        if (s_walk.armed != 0) state().status = "the walk: click where the character starts, then where he stops";
+    }
+    hint(
+        "The character walks the line in the running game and the camera's own travel is recorded: the glides and "
+        "the switches between zones are then seen at any moment without starting the game.");
+    if (s_walk.phase == 1 || s_walk.phase == 2) {
+        ImGui::TextDisabled(s_walk.phase == 1 ? "the character goes to the start..." : "walking: %d frames",
+                            static_cast<int>(s_walk.frames.size()));
+        return;
+    }
+    if (s_walk.phase != 3 || s_walk.frames.empty()) return;
+    ImGui::SameLine();
+    if (ImGui::Button("again")) start_walk();
+    int shown = s_walk.shown;
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::SliderInt("##moment", &shown, 0, static_cast<int>(s_walk.frames.size()) - 1, "moment %d")) {
+        s_walk.playing = false;
+        show_walk_frame(shown);
+    }
+    if (ImGui::Button(s_walk.playing ? "stop" : "play the walk")) {
+        s_walk.playing = !s_walk.playing;
+        s_walk.played_from = ImGui::GetTime();
+    }
+    const Walk::Frame& f = s_walk.frames[static_cast<std::size_t>(s_walk.shown)];
+    ImGui::TextWrapped("at %.1f, %.1f the camera is %s", f.at[0], f.at[2], f.zone.c_str());
+    // Where the zone changes along the walk.
+    std::string changes;
+    for (std::size_t i = 1; i < s_walk.frames.size(); ++i)
+        if (s_walk.frames[i].zone != s_walk.frames[i - 1].zone)
+            changes += (changes.empty() ? "" : "; ") + std::to_string(i) + ": " + s_walk.frames[i].zone;
+    if (!changes.empty()) ImGui::TextWrapped("switches at moment %s", changes.c_str());
+}
+
+// --- script cameras ---
+
+struct LuaShot {
+    bool set = false;
+    Shot shot;
+};
+LuaShot s_shot_a, s_shot_b;
+float s_move_seconds = 3.0f;
+double s_move_from = -1.0;
+
+me::Vec3 aim_of(const Shot& s) {
+    const double yaw = s.yaw * kPi / 180.0, pitch = s.pitch * kPi / 180.0;
+    return {s.eye[0] + std::sin(yaw) * std::cos(pitch) * 4.0, s.eye[1] + std::sin(pitch) * 4.0,
+            s.eye[2] + std::cos(yaw) * std::cos(pitch) * 4.0};
+}
+
+std::string lua_shot(const Shot& s, bool warp) {
+    const me::Vec3 aim = aim_of(s);
+    char text[320];
+    std::snprintf(text, sizeof text,
+                  "sh.camera.position(nil, %.2f, %.2f, %.2f, 0, 0, 0, 0, %s)\n"
+                  "sh.camera.look_at(nil, %.2f, %.2f, %.2f, 0, 0, 0, 0, %s)\n",
+                  s.eye[0], s.eye[1], s.eye[2], warp ? "true" : "false", aim[0], aim[1], aim[2],
+                  warp ? "true" : "false");
+    return text;
+}
+
+void copy_line(const char* label, const char* line, const char* tip) {
+    if (ImGui::SmallButton(label)) {
+        copy_to_clipboard(line);
+        state().status = std::string("copied: ") + line;
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\n\n%s", line, tip);
+}
+
+void script_rows() {
+    ImGui::TextWrapped(
+        "A cutscene's camera is moved by the mod's Lua, not by a file of the map. Fly to a picture and "
+        "take it as a shot: the lines are copied, ready for a handler.");
+    const auto shot_row = [](const char* name, LuaShot& shot) {
+        ImGui::PushID(name);
+        if (ImGui::Button((std::string("shot ") + name + " = this view").c_str())) {
+            shot.set = true;
+            shot.shot = view_shot();
+            copy_to_clipboard(lua_shot(shot.shot, true));
+            state().status = std::string("shot ") + name + " taken and copied as Lua (camera position and look-at)";
+        }
+        if (shot.set) {
+            ImGui::SameLine();
+            if (ImGui::SmallButton("go")) place_camera(v3(shot.shot.eye), shot.shot.yaw, shot.shot.pitch);
+            ImGui::SameLine();
+            if (ImGui::SmallButton("copy")) copy_to_clipboard(lua_shot(shot.shot, true));
+        }
+        ImGui::PopID();
+    };
+    shot_row("A", s_shot_a);
+    shot_row("B", s_shot_b);
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.4f);
+    ImGui::SliderFloat("seconds", &s_move_seconds, 0.5f, 15.0f, "%.1f");
+    ImGui::BeginDisabled(!s_shot_a.set || !s_shot_b.set);
+    if (ImGui::Button("play the move A -> B")) s_move_from = ImGui::GetTime();
+    ImGui::SameLine();
+    if (ImGui::Button("copy the move as Lua")) {
+        // The script camera's speed limits are metres a second in Q12: the way over the time.
+        const me::Vec3& a = s_shot_a.shot.eye;
+        const me::Vec3& b = s_shot_b.shot.eye;
+        const double speed = std::hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) / s_move_seconds;
+        const me::Vec3 aim = aim_of(s_shot_b.shot);
+        char text[640];
+        std::snprintf(text, sizeof text,
+                      "-- shot A at once, then the camera travels to shot B in about %.1f s\n%s"
+                      "sh.camera.position(nil, %.2f, %.2f, %.2f, 0, 0, %d, %d, false)\n"
+                      "sh.camera.look_at(nil, %.2f, %.2f, %.2f, 0, 0, 0, 0, false)\n"
+                      "-- and back to the game's camera: sh.camera.auto_return(false)\n",
+                      s_move_seconds, lua_shot(s_shot_a.shot, true).c_str(), b[0], b[1], b[2],
+                      static_cast<int>(speed * 4096.0), static_cast<int>(speed * 4096.0), aim[0], aim[1], aim[2]);
+        copy_to_clipboard(text);
+        state().status = "the move A -> B is copied as Lua";
+    }
+    ImGui::EndDisabled();
+    hint(
+        "The preview eases between the two views in the editor; in the game the script camera travels with its own "
+        "acceleration and the speed limit written into the copied lines.");
+    ImGui::SeparatorText("what else a script can do (click copies the line)");
+    copy_line("back to the game's camera", "sh.camera.auto_return(false)",
+              "Ends the script's position and aim; true jumps, false glides.");
+    copy_line("zoom", "sh.camera.projection(320)", "The lens: the game's is 224, larger zooms in.");
+    copy_line("black bars", "sh.cutscene.border_show()",
+              "The cutscene's bars; sh.cutscene.border_reset() removes them.");
+    copy_line("switch a zone", "sh.camera.zone_enable(\"<mod>:<name>\", false)",
+              "A zone of this tab on or off while the map runs.");
+    copy_line("a zone from a script",
+              "sh.camera.zone_add(\"<mod>:<name>\", {kind = \"fixed\", switch_area = {x0, x1, z0, z1}, position = "
+              "{x, y, z}})",
+              "A zone that lives until the map changes or sh.camera.zone_remove.");
+    copy_line("look from the head", "sh.camera.look_at_point_update()",
+              "For the next step the view is taken from the character's head bone.");
+    copy_line("the speed of the script camera", "sh.camera.set_user_max_speed_xz(q12)",
+              "The largest horizontal speed of the script's camera; _y for the vertical.");
+    ImGui::TextDisabled(
+        "Not in data, set by the game itself: the camera through a door, the view button's\n"
+        "self view, the far look at an enemy. Shakes are not a camera call of the Lua API.");
+}
+
+void script_move_update() {
+    if (s_move_from < 0.0) return;
+    const double t = std::clamp((ImGui::GetTime() - s_move_from) / s_move_seconds, 0.0, 1.0);
+    const double e = t * t * (3.0 - 2.0 * t);
+    const Shot& a = s_shot_a.shot;
+    const Shot& b = s_shot_b.shot;
+    double turn = std::fmod(b.yaw - a.yaw + 540.0, 360.0) - 180.0;
+    place_camera({a.eye[0] + (b.eye[0] - a.eye[0]) * e, a.eye[1] + (b.eye[1] - a.eye[1]) * e,
+                  a.eye[2] + (b.eye[2] - a.eye[2]) * e},
+                 a.yaw + turn * e, a.pitch + (b.pitch - a.pitch) * e);
+    if (t >= 1.0) s_move_from = -1.0;
+}
+
+// --- the list of the mod's zones ---
+
+void zone_list() {
+    me::Document& d = *doc();
+    State& s = state();
+    std::vector<const me::Item*> rows;
+    for (const me::Item& it : d.items())
+        if (it.kind == me::Kind::Camera) rows.push_back(&it);
+    if (s_sort_priority)
+        std::stable_sort(rows.begin(), rows.end(), [](const me::Item* a, const me::Item* b) {
+            return priority_of(shape_of(*a).road_type) > priority_of(shape_of(*b).road_type);
+        });
+    ImGui::Text("the mod's cameras (%zu)", rows.size());
+    ImGui::SameLine();
+    ImGui::Checkbox("highest priority first", &s_sort_priority);
+    const float row = ImGui::GetFrameHeightWithSpacing();
+    if (ImGui::BeginChild("zones", ImVec2(0, row * std::clamp(static_cast<float>(rows.size()) + 0.5f, 3.0f, 9.0f)),
+                          ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeY)) {
+        std::string chosen, renamed_key, renamed_to;
+        list_begin();
+        for (const me::Item* it : rows) {
+            ImGui::PushID(it->key.c_str());
+            const Shape shape = shape_of(*it);
+            const bool selected = std::find(s.selection.begin(), s.selection.end(), it->key) != s.selection.end();
+            bool on = number_of(*it, "enabled", 1) != 0;
+            if (ImGui::Checkbox("##on", &on)) report(d.set_switch(it->key, "enabled", on));
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("on when the map loads (enabled)");
+            ImGui::SameLine();
+            if (it->detail == "zone" || it->detail == "fixed") {
+                int level = priority_of(shape.road_type);
+                ImGui::SetNextItemWidth(ImGui::CalcTextSize("event 2").x + ImGui::GetFrameHeight() * 1.6f);
+                if (ImGui::Combo("##priority", &level, "road 0\0effect 1\0event 2\0"))
+                    set_number(*it, "road_type", level);
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip(
+                        "road_type, the zone's priority where zones overlap: event wins as soon as\n"
+                        "the character is inside, then effect, then road. Among equals the zone whose\n"
+                        "ground is nearer wins, and the one in force keeps a small advantage.");
+                ImGui::SameLine();
+            }
+            if (s_inline_rename == it->key) {
+                ImGui::SetNextItemWidth(-1);
+                if (s_inline_focus) ImGui::SetKeyboardFocusHere(), s_inline_focus = false;
+                if (ImGui::InputText("##rename", s_rename, sizeof(s_rename), ImGuiInputTextFlags_EnterReturnsTrue)) {
+                    renamed_key = it->key, renamed_to = s_rename;
+                    s_inline_rename.clear();
+                } else if (ImGui::IsItemDeactivated()) {
+                    s_inline_rename.clear();
+                }
+            } else {
+                const std::string label =
+                    it->id.substr(it->id.find(':') + 1) + "   " +
+                    (it->detail == "walls" ? "rule: before walls everywhere" : behaviour_words(*it, shape));
+                if (selected) {
+                    const Color c = selected_color();
+                    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(c.r, c.g, c.b, 0.55f + 0.45f * c.a));
+                }
+                if (ImGui::Selectable(label.c_str(), selected, ImGuiSelectableFlags_AllowDoubleClick)) {
+                    chosen = it->key;
+                    if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                        s_inline_rename = it->key, s_inline_focus = true;
+                        put(s_rename, sizeof(s_rename), it->id);
+                    }
+                }
+                if (selected) ImGui::PopStyleColor();
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\ndouble click or F2: rename", it->id.c_str());
+                if (list_row(selected && it->key == s.selection.back())) chosen = it->key;
+            }
+            ImGui::PopID();
+        }
+        if (list_end()) focus_on(s.selection);
+        if (!chosen.empty()) select({chosen}), s.reveal.clear();
+        if (!renamed_key.empty())
+            if (const me::Item* it = d.find(renamed_key); it != nullptr && it->id != renamed_to)
+                rename_zone(*it, renamed_to);
+        if (rows.empty()) ImGui::TextDisabled("none yet: the buttons below make one");
+    }
+    ImGui::EndChild();
+    const me::Item* it = selected_camera();
+    if (it != nullptr && !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F2, false)) {
+        s_inline_rename = it->key, s_inline_focus = true;
+        put(s_rename, sizeof(s_rename), it->id);
+    }
+    ImGui::BeginDisabled(it == nullptr);
+    if (ImGui::Button("rename (F2)") && it != nullptr) {
+        s_inline_rename = it->key, s_inline_focus = true;
+        put(s_rename, sizeof(s_rename), it->id);
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("duplicate") && it != nullptr) {
+        const auto made = duplicate_keys({it->key}, {1.0, 0.0, 1.0});
+        if (made && !made.value().empty())
+            select(made.value());
+        else if (!made)
+            s.status = made.error();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("delete") && it != nullptr) report(remove_keys({it->key}));
+    ImGui::SameLine();
+    if (ImGui::Button("fly to it") && it != nullptr) focus_on({it->key});
+    ImGui::EndDisabled();
+}
+
+void game_zone_rows() {
+    State& s = state();
+    bool shown = overlay_enabled("map.cameras");
+    if (ImGui::Checkbox("draw them (a click on one selects it)", &shown)) set_overlay_enabled("map.cameras", shown);
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.45f);
+    ImGui::InputTextWithHint("##gamefilter", "filter: room 37, fixed...", s_game_filter, sizeof(s_game_filter));
+    ImGui::SameLine();
+    ImGui::Checkbox("within 40 m of the view", &s_game_near);
+    if (!s.selection.empty() && is_marker(s.selection.back()))
+        if (const std::optional<MapMarker> m = marker_of(s.selection.back()); m && m->kind == "camera")
+            s_copy_choice = m->index;
+    const std::vector<GameCameraRow> rows = game_camera_rows();
+    const me::Vec3 eye = a3(camera_position());
+    const float row = ImGui::GetTextLineHeightWithSpacing();
+    bool has_choice = false;
+    if (ImGui::BeginChild("gamezones", ImVec2(0, row * 7.5f), ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeY)) {
+        list_begin();
+        int listed = 0;
+        for (const GameCameraRow& r : rows) {
+            has_choice = has_choice || r.index == s_copy_choice;
+            if (!has_words(r.words, s_game_filter)) continue;
+            const double mx = (r.zone[0] + r.zone[1]) * 0.5, mz = (r.zone[2] + r.zone[3]) * 0.5;
+            if (s_game_near && r.index != s_copy_choice && std::hypot(mx - eye[0], mz - eye[2]) > 40.0) continue;
+            ++listed;
+            const bool selected = r.index == s_copy_choice;
+            const bool clicked = ImGui::Selectable((r.words + "##" + std::to_string(r.index)).c_str(), selected);
+            if (list_row(selected) || clicked) {
+                s_copy_choice = r.index;
+                select({"map:camera:" + std::to_string(r.index)});
+                s.reveal.clear();
+                set_overlay_enabled("map.cameras", true);
+            }
+        }
+        (void)list_end();
+        if (listed == 0) ImGui::TextDisabled("none here: untick \"within 40 m\" or fly to a place of the game");
+    }
+    ImGui::EndChild();
+    ImGui::BeginDisabled(!has_choice || !last_pick().hit);
+    if (ImGui::Button("copy it to the point"))
+        added(copy_game_camera(s_copy_choice, me::Point{last_pick().point.x, last_pick().point.z}, {}), "copied as");
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        ImGui::SetTooltip(
+            "A zone of the mod with every number of the chosen one, its middle at the last clicked\n"
+            "point of the map and its heights moved with the ground.");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!has_choice);
+    if (ImGui::Button("copy it in place")) added(copy_game_camera(s_copy_choice, std::nullopt, {}), "copied as");
+    ImGui::SameLine();
+    if (ImGui::Button("fly to it##game")) focus_on({"map:camera:" + std::to_string(s_copy_choice)});
+    ImGui::EndDisabled();
+}
+
+void arm_with(int preset) {
+    s_ask.preset = preset;
+    arm_camera_zone();
+}
+
+// What a camera at `eye` looking along `dir` has in its picture: the four edges of the view and its far frame, as
+// wide as the lens (the picture is 320 by 240 at the projection distance).
+void view_pyramid(Draw3D& d, const me::Vec3& eye, const me::Vec3& dir, double projection, const Color& color) {
+    const double flat = std::hypot(dir[0], dir[2]), far = std::hypot(flat, dir[1]);
+    if (far < 1e-6) return;
+    const me::Vec3 f{dir[0] / far, dir[1] / far, dir[2] / far};
+    const me::Vec3 right = flat < 1e-6 ? me::Vec3{1, 0, 0} : me::Vec3{f[2] / (flat / far), 0.0, -f[0] / (flat / far)};
+    const me::Vec3 up{f[1] * right[2] - f[2] * right[1], f[2] * right[0] - f[0] * right[2],
+                      f[0] * right[1] - f[1] * right[0]};
+    const double reach = 2.0, w = reach * 160.0 / projection, h = reach * 120.0 / projection;
+    Vec3 corner[4];
+    for (int i = 0; i < 4; ++i) {
+        const double sx = i == 0 || i == 3 ? -w : w, sy = i < 2 ? -h : h;
+        corner[i] = {eye[0] + f[0] * reach + right[0] * sx + up[0] * sy,
+                     eye[1] + f[1] * reach + right[1] * sx + up[1] * sy,
+                     eye[2] + f[2] * reach + right[2] * sx + up[2] * sy};
+        d.line(v3(eye), corner[i], color, 1.5f);
+    }
+    for (int i = 0; i < 4; ++i) d.line(corner[i], corner[(i + 1) % 4], color, 1.5f);
+}
+
 }  // namespace
 
 Result<std::string> add_camera_preset(const std::string& preset, const std::array<double, 4>& zone, double ground,
@@ -833,9 +1598,49 @@ bool camera_pick(const Pick& pick) {
     if (doc() == nullptr) return false;
     State& s = state();
     if (!s_armed) {
-        if (!s_preview.on || !pick.hit) return false;
-        // The character goes where the map is clicked: the shot follows.
-        report(camera_preview(a3(pick.point), s_preview.facing));
+        if (s_box_armed != 0 || s_walk.armed != 0) {
+            // Where nothing of the map is under the pointer the click is on the level of the first one.
+            const double level = s_box_armed == 2 ? s_box_first[1] : s_walk.armed == 2 ? s_walk.a[1] : 0.0;
+            me::Vec3 at = a3(pick.point);
+            if (!pick.hit) {
+                if (std::abs(pick.ray_dir.y) < 1e-6) return true;
+                const double far = (level - pick.ray_origin.y) / pick.ray_dir.y;
+                if (far <= 0.0) return true;
+                at = {pick.ray_origin.x + pick.ray_dir.x * far, level, pick.ray_origin.z + pick.ray_dir.z * far};
+            }
+            if (s_box_armed == 1) {
+                s_box_first = at, s_box_armed = 2;
+                s.status = "the camera's box: now the opposite corner";
+            } else if (s_box_armed == 2) {
+                s_box_armed = 0;
+                if (const me::Item* it = doc()->find(s_box_of))
+                    set_box(*it, "road_area",
+                            {std::min(s_box_first[0], at[0]), std::max(s_box_first[0], at[0]),
+                             std::min(s_box_first[2], at[2]), std::max(s_box_first[2], at[2])});
+                s.status = "the camera's box is drawn";
+            } else if (s_walk.armed == 1) {
+                s_walk.a = at, s_walk.armed = 2;
+                s.status = "the walk: now where the character stops";
+            } else {
+                s_walk.b = at, s_walk.armed = 0;
+                if (std::hypot(s_walk.b[0] - s_walk.a[0], s_walk.b[2] - s_walk.a[2]) < 0.3)
+                    s.status = "the walk: the two ends are one place";
+                else
+                    start_walk();
+            }
+            return true;
+        }
+        if (s_preview.on && s_walk.phase != 1 && s_walk.phase != 2) {
+            if (!pick.hit) return false;
+            // The character goes where the map is clicked: the shot follows.
+            report(camera_preview(a3(pick.point), s_preview.facing));
+            return true;
+        }
+        if (s_preview.on) return true;
+        const ImGuiIO& io = ImGui::GetIO();
+        if (!tab_in_use() || !s_pick_only || io.KeyShift || io.KeyCtrl) return false;
+        // The tab's own picking: the zone whose ground is under the pointer, and nothing of another kind.
+        if (const std::string key = cycle_zone(pick); !key.empty()) select({key});
         return true;
     }
     const std::optional<me::Vec3> at = tool_click_point(pick);
@@ -858,7 +1663,7 @@ bool camera_pick(const Pick& pick) {
     s_ask.zone = {std::min(p[0][0], p[1][0]), std::max(p[0][0], p[1][0]), std::min(p[0][2], p[1][2]),
                   std::max(p[0][2], p[1][2])};
     s_ask.ground = std::max(p[0][1], p[1][1]);
-    put(s_ask.name, sizeof(s_ask.name), free_name("camera"));
+    put(s_ask.name, sizeof(s_ask.name), name_for(s_ask.zone));
     return true;
 }
 
@@ -866,10 +1671,39 @@ bool camera_overlay(Draw3D& d) {
     draw_asking();
     State& s = state();
     if (doc() == nullptr) return false;
-    if (s_armed && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+    if ((s_armed || s_box_armed != 0 || s_walk.armed != 0) && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
         s_armed = false;
+        s_box_armed = s_walk.armed = 0;
         s.pending.clear();
         s.status = "cancelled";
+    }
+    draw_check(d);
+    if (s_box_armed == 2)
+        if (const std::optional<me::Vec3> at = pointer_on_level(s_box_first[1]))
+            rectangle(d, {s_box_first[0], (*at)[0], s_box_first[2], (*at)[2]}, s_box_first[1], kRoadColor, 2.0f);
+    if (s_walk.armed == 2 || s_walk.phase != 0) {
+        me::Vec3 to = s_walk.b;
+        if (s_walk.armed == 2)
+            if (const std::optional<me::Vec3> at = pointer_on_level(s_walk.a[1])) to = *at;
+        arrow(d, s_walk.a, to, kShotColor, 2.5f);
+        if (s_walk.phase == 3 && !s_walk.frames.empty())
+            d.circle_xz(v3(s_walk.frames[static_cast<std::size_t>(s_walk.shown)].at), 0.3, kShotColor, 16, 2.0f);
+    }
+    // The zone a click would take, said before the click.
+    s_hover.clear();
+    if (tab_in_use() && s_pick_only && !s_armed && s_box_armed == 0 && s_walk.armed == 0 && !s_preview.on &&
+        s_grab.what == 0) {
+        ZoneUnder z;
+        s_hover = hovered_zone(&z);
+        if (!s_hover.empty()) {
+            fill_polygon({{z.box[0], z.level, z.box[2]},
+                          {z.box[1], z.level, z.box[2]},
+                          {z.box[1], z.level, z.box[3]},
+                          {z.box[0], z.level, z.box[3]}},
+                         Color{kCameraColor.r, kCameraColor.g, kCameraColor.b, 0.22f});
+            rectangle(d, z.box, z.level, selected_color(), 2.5f);
+            ImGui::SetTooltip("%s", z.name.c_str());
+        }
     }
     if (s_armed) {
         for (const me::Vec3& p : s.pending) d.knob(v3(p), 8.0f, kCameraColor);
@@ -918,7 +1752,7 @@ void draw_camera_item(Draw3D& d, const me::Item& it, bool selected) {
                          tint);
         }
         rectangle(d, zone, y, color, width);
-        d.label({zone[0], y, zone[2]},
+        d.label({(zone[0] + zone[1]) * 0.5, y, zone[2] - 0.35},
                 it.id + ": " + behaviour_words(it, s) + ", " + kTypeShort[std::clamp(s.road_type, 0, 5)] + " (" +
                     std::to_string(priority_of(s.road_type)) + ")",
                 color);
@@ -940,6 +1774,14 @@ void draw_camera_item(Draw3D& d, const me::Item& it, bool selected) {
         if (!it.has_place) return;
         d.cross(v3(it.position), 0.35, color, width);
         if (it.look_at) arrow(d, it.position, *it.look_at, color, selected ? 2.0f : 1.0f);
+        if (selected && it.points.size() == 2) {
+            // Without a point to keep it looks at the character: shown for one in the middle of its ground.
+            const me::Vec3 aim = it.look_at ? *it.look_at
+                                            : me::Vec3{(it.points[0][0] + it.points[1][0]) * 0.5, y - 1.0,
+                                                       (it.points[0][1] + it.points[1][1]) * 0.5};
+            view_pyramid(d, it.position, {aim[0] - it.position[0], aim[1] - it.position[1], aim[2] - it.position[2]},
+                         number_of(it, "projection", 224), kShotColor);
+        }
         return;
     }
     if (it.detail != "zone" || (!selected && !it.road)) return;
@@ -960,6 +1802,7 @@ void draw_camera_item(Draw3D& d, const me::Item& it, bool selected) {
         const me::Vec3 dir = shot_direction(s);
         arrow(d, from, {from[0] + dir[0] * 2.5, from[1] + dir[1] * 2.5, from[2] + dir[2] * 2.5}, kShotColor,
               selected ? 2.5f : 1.2f);
+        if (selected) view_pyramid(d, from, dir, 224, kShotColor);
     } else if (s.camera_move == 1 && selected) {
         // The two ends of the turn the camera keeps to.
         for (const int units : {s.angle_x, s.angle_y}) {
@@ -1026,6 +1869,22 @@ void camera_rows(const me::Item& it) {
                 "line is a rail, one that is a point is a place the camera stands at.");
         } else {
             hint("Without one the camera may go wherever the character stands.");
+        }
+        if (ImGui::Button("fit the box to the walls")) fit_box(it);
+        hint(
+            "The box becomes the ground shrunk to the collision walls seen from the zone's middle (or from the last "
+            "clicked point inside it). The engine keeps the camera a metre inside its box, so the box is put 0.7 m "
+            "past each wall: the camera then stays 0.3 m before it. A side without a wall keeps the ground's edge.");
+        ImGui::SameLine();
+        if (ImGui::Button(s_box_armed != 0 && s_box_of == it.key ? "click two corners... (Esc)" : "draw the box")) {
+            s_box_armed = s_box_armed != 0 ? 0 : 1;
+            s_box_of = it.key;
+            if (s_box_armed != 0) state().status = "the camera's box: click one corner, then the opposite one";
+        }
+        if (it.road && s.camera_move != 0) {
+            const double wide = std::min(s.road[1] - s.road[0], s.road[3] - s.road[2]);
+            if (wide > 0.0 && wide < 2.0)
+                ImGui::TextDisabled("narrower than 2 m: the camera stays on the middle line of the box");
         }
         if (ImGui::Button("take the shot from the view")) {
             const Shot view = view_shot();
@@ -1178,6 +2037,13 @@ void camera_rows(const me::Item& it) {
     bool enabled = number_of(it, "enabled", 1) != 0;
     if (ImGui::Checkbox("on when the map loads (enabled)", &enabled)) report(d.set_switch(it.key, "enabled", enabled));
     hint("Off: the zone waits for a script's sh.camera.zone_enable.");
+    bool before = number_of(it, "before_walls", 0) != 0;
+    if (ImGui::Checkbox("never behind a collision wall (before_walls)", &before))
+        report(d.set_switch(it.key, "before_walls", before));
+    hint(
+        "A rule of mods, not of the original game: in this zone the picture is taken from before the nearest "
+        "collision wall between the character's head and the camera. For every zone and outside them: the switch "
+        "of the whole map at the top of the tab.");
     static char story[96];
     static std::string story_of;
     if (story_of != it.key + it.story) {
@@ -1197,52 +2063,120 @@ void camera_rows(const me::Item& it) {
 }
 
 void camera_panel_rows() {
+    ImGui::TextWrapped("Zones, fixed cameras, rails and their checks are in the Cameras tab.");
+    if (ImGui::Button("open Cameras (F4)")) show_panel("mapedit.cameras");
+}
+
+void camera_selection_rows(const me::Item& it) {
+    ImGui::TextWrapped("%s", it.id.c_str());
+    if (ImGui::Button("edit in Cameras")) show_panel("mapedit.cameras");
+}
+
+void draw_cameras_panel() {
+    s_tab_frame = ImGui::GetFrameCount();
     State& s = state();
-    if (ImGui::Button(s_armed ? "click two corners... (Esc)" : "draw a camera zone")) {
-        if (s_armed) {
-            s_armed = false;
-            s.pending.clear();
-        } else {
-            arm_camera_zone();
+    if (!s.on || doc() == nullptr) {
+        ImGui::TextDisabled("no mod chosen");
+        return;
+    }
+    me::Document& d = *doc();
+    ImGui::Checkbox("clicks take camera zones only", &s_pick_only);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip(
+            "While this tab is open a click in the picture selects the camera zone whose ground is\n"
+            "under the pointer (the smallest; the same spot again: the next one) and nothing else.");
+    ImGui::SameLine();
+    ImGui::Checkbox("explain", &s_hints);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Writes every row's explanation under it; off: it shows over the row.");
+
+    zone_list();
+
+    // Two in a row where the tab is wide enough for the longest of them.
+    const bool two = ImGui::GetContentRegionAvail().x > ImGui::CalcTextSize("fixed shot from this view").x * 2.2f;
+    const auto big = [two](const char* label, const char* tip) {
+        const bool pressed = ImGui::Button(label, ImVec2(two ? ImGui::GetContentRegionAvail().x * 0.5f - 4.0f : -1, 0));
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
+        return pressed;
+    };
+    if (s_armed) {
+        if (ImGui::Button("click two corners of the ground... (Esc)", ImVec2(-1, 0)))
+            s_armed = false, s.pending.clear();
+    } else {
+        if (big("new zone: follows", "Two clicks on the ground: a zone where the camera follows behind the character."))
+            arm_with(0);
+        if (two) ImGui::SameLine();
+        if (big("new zone: from a corner", "Two clicks: the camera stands in a corner of the room and turns to him."))
+            arm_with(1);
+        if (big("rail", "Two clicks: the camera travels a straight line along the longer side of the ground."))
+            arm_with(2);
+        if (two) ImGui::SameLine();
+        if (big("fixed shot from this view",
+                "Fly to the picture, then two clicks on the ground it is for: the camera\n"
+                "stands where the view is and looks the same way."))
+            arm_with(3);
+    }
+
+    bool rule = false;
+    const me::Item* rule_item = nullptr;
+    for (const me::Item& it : d.items())
+        if (it.kind == me::Kind::Camera && it.detail == "walls") rule_item = &it, rule = true;
+    if (ImGui::Checkbox("on this map the camera never goes behind a collision wall", &rule)) {
+        if (rule) {
+            Value record = Value::empty_object();
+            record.set("kind", Value::from_string("walls"));
+            const Result<std::string> made = d.add_camera_record(record, "camera_walls");
+            if (!made) s.status = made.error();
+        } else if (rule_item != nullptr) {
+            report(remove_keys({rule_item->key}));
         }
     }
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(
-            "Click two opposite corners of the ground the character stands on; a window then asks the zone's\n"
-            "name and its behaviour: follows behind, from a corner, along a rail, or a still shot.");
-    bool shown = overlay_enabled("map.cameras");
-    if (ImGui::Checkbox("the game's zones", &shown)) set_overlay_enabled("map.cameras", shown);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Draws the camera zones of the map itself; a click on one selects it, and it can be copied.");
+    hint(
+        "A rule of the mod (an entry of kind \"walls\" in mod_cameras.json), not of the original game: the picture is "
+        "taken from before the nearest collision wall between the character's head and the camera, in every zone "
+        "and outside all of them, where the game's follow camera 2.5 m behind him otherwise passes through walls. "
+        "The original camera tests no collision at all: its zones' boxes keep it in the rooms.");
 
-    // A zone of the map that is selected is the one to copy.
-    if (!s.selection.empty() && is_marker(s.selection.back()))
-        if (const std::optional<MapMarker> m = marker_of(s.selection.back()); m && m->kind == "camera")
-            s_copy_choice = m->index;
-    const std::vector<GameCameraRow> rows = game_camera_rows();
-    const GameCameraRow* chosen = nullptr;
-    for (const GameCameraRow& r : rows)
-        if (r.index == s_copy_choice) chosen = &r;
-    ImGui::SetNextItemWidth(-1);
-    if (ImGui::BeginCombo("##game_zone", chosen != nullptr ? chosen->words.c_str() : "copy a zone of the game...")) {
-        for (const GameCameraRow& r : rows)
-            if (ImGui::Selectable(r.words.c_str(), r.index == s_copy_choice)) {
-                s_copy_choice = r.index;
-                select({"map:camera:" + std::to_string(r.index)});
-            }
-        ImGui::EndCombo();
+    if (ImGui::CollapsingHeader("Where the camera gets behind a wall")) {
+        if (ImGui::Button("check the zones")) {
+            run_check();
+            s_check.shown = true;
+            s.status = "camera check: " + std::to_string(s_check.bad) + " of " + std::to_string(s_check.points) +
+                       " places put the camera behind a wall, " + std::to_string(s_check.held) +
+                       " are held by the rule, " + std::to_string(s_check.glides.size()) + " glide(s) cross a wall";
+        }
+        ImGui::SameLine();
+        ImGui::Checkbox("show", &s_check.shown);
+        if (s_check.points > 0) {
+            ImGui::TextWrapped(
+                "%d of %d places: red, the camera is behind a wall; green, the rule holds it before the "
+                "wall. %zu glide(s) between zones cross a wall.%s",
+                s_check.bad, s_check.points, s_check.glides.size(),
+                s_check.of != d.revision() ? " (the zones changed since: check again)" : "");
+            for (const Check::Glide& g : s_check.glides) ImGui::BulletText("%s", g.words.c_str());
+        }
+        hint(
+            "Every metre of each zone's ground is tried: where its camera would stand for a character there (a fixed "
+            "place, the nearest point of its box, or behind him each of eight ways for a camera that follows) and "
+            "whether a collision wall of the mod or of the map lies between his head and it. Outside every zone "
+            "the game's follow camera is always able to pass a wall.");
     }
-    ImGui::BeginDisabled(chosen == nullptr || !last_pick().hit);
-    if (ImGui::Button("copy it to the point"))
-        added(copy_game_camera(s_copy_choice, me::Point{last_pick().point.x, last_pick().point.z}, {}), "copied as");
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip(
-            "A zone of the mod with every number of the chosen one, its middle at the last clicked point and its\n"
-            "heights moved with the ground. Move, turn and mirror it with the houses it belongs to.");
-    ImGui::BeginDisabled(chosen == nullptr);
-    if (ImGui::Button("copy it in place")) added(copy_game_camera(s_copy_choice, std::nullopt, {}), "copied as");
-    ImGui::EndDisabled();
+
+    if (ImGui::CollapsingHeader("The game's own zones: copy one")) game_zone_rows();
+
+    if (const me::Item* it = selected_camera()) {
+        ImGui::SeparatorText(it->id.c_str());
+        if (it->detail == "walls") {
+            ImGui::TextWrapped("The rule of the whole map: the camera is drawn before collision walls.");
+        } else {
+            camera_rows(*it);
+        }
+    } else {
+        ImGui::SeparatorText("no camera of the mod is selected");
+        ImGui::TextDisabled("click one in the list or in the picture");
+    }
+    walk_rows();
+    if (ImGui::CollapsingHeader("Cutscene and script cameras (Lua)")) script_rows();
 }
 
 void push_cameras() {
@@ -1325,6 +2259,15 @@ CameraPreviewState camera_preview_state() {
 }
 
 void camera_update() {
+    script_move_update();
+    walk_update();
+    // A camera of the mod that becomes the selection brings its tab up.
+    static std::string was;
+    const std::string now = state().selection.empty() ? std::string() : state().selection.back();
+    if (now != was) {
+        was = now;
+        if (!tab_in_use() && now.rfind("camera:", 0) == 0) show_panel("mapedit.cameras");
+    }
     if (!s_preview.on) return;
     State& s = state();
     if (doc() == nullptr) {

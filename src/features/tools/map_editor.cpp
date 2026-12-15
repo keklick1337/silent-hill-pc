@@ -9,6 +9,7 @@
 // cells are built of can be picked and copied into the mod, from this map or from another one. Nothing of the
 // game's rules is here, and no file is written except through the document's save.
 
+#include "features/tools/combo_row.h"
 #include "features/tools/map_editor_internal.h"
 
 #include <imgui.h>
@@ -1724,6 +1725,7 @@ void edit_keys() {
     // Tab opens and closes a mesh here: ImGui's own walk through a panel's fields would take the keys away.
     ImGui::SetKeyOwner(ImGuiKey_Tab, ImGui::GetID("mapedit.tab"));
     if (ImGui::IsKeyPressed(ImGuiKey_F1)) s.help = !s.help;
+    if (ImGui::IsKeyPressed(ImGuiKey_F4, false)) show_panel("mapedit.cameras");
     if (doc() == nullptr) return;
     // An open menu takes the keys: Esc closes it and nothing else.
     if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) return;
@@ -2060,7 +2062,7 @@ void draw_main_panel() {
                                  : std::string()) +
                 (row.on ? "" : "   (off: chosen, it is switched on for this run)");
             const std::string id = row.id;
-            if (ImGui::Selectable(label.c_str(), id == s.mod_id)) defer([id] { (void)choose_mod(id); });
+            if (sh::tools::combo_row(label.c_str(), id == s.mod_id)) defer([id] { (void)choose_mod(id); });
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", row.root.string().c_str());
         }
         if (ImGui::Selectable("a new mod...")) {
@@ -2073,7 +2075,7 @@ void draw_main_panel() {
     if (ImGui::BeginCombo("map", s.map.c_str())) {
         for (int i = 0; i < MapManifest_Count(); ++i) {
             const char* name = MapManifest_Name(i);
-            if (name != nullptr && ImGui::Selectable(name, s.map == name)) warp_to_map(name);
+            if (name != nullptr && sh::tools::combo_row(name, s.map == name)) warp_to_map(name);
         }
         ImGui::EndCombo();
     }
@@ -2418,7 +2420,7 @@ void draw_properties() {
         } else if (it.kind == me::Kind::Room || it.kind == me::Kind::Weather) {
             area_rows(it);
         } else if (it.kind == me::Kind::Camera) {
-            camera_rows(it);
+            camera_selection_rows(it);
         } else if (it.kind == me::Kind::Hidden) {
             ImGui::TextWrapped(
                 "%s of the game's cells is not drawn (after a save). Delete this entry to show it again.",
@@ -2587,9 +2589,9 @@ void draw_near_rows() {
     list_begin();
     for (const NearList::Row& row : s_near.rows) {
         const bool selected = std::find(s.selection.begin(), s.selection.end(), row.key) != s.selection.end();
-        if (row.key == s_near.scroll_to || (row.key == s.reveal && !s.reveal.empty())) {
+        const bool stepped = row.key == s_near.scroll_to;
+        if (row.key == s.reveal && !s.reveal.empty() && !stepped) {
             ImGui::SetScrollHereY(0.5f);
-            s_near.scroll_to.clear();
             s.reveal.clear();
         }
         if (selected) {
@@ -2600,10 +2602,17 @@ void draw_near_rows() {
         std::snprintf(label, sizeof(label), "%6.1f m  %s##%s", row.metres, row.label.c_str(), row.key.c_str());
         if (ImGui::Selectable(label, selected)) clicked = row.key;
         if (selected) ImGui::PopStyleColor();
+        if (stepped) {
+            // A step by the keys or the buttons: the row is kept in view, not thrown to the middle.
+            list_row_in_view();
+            s_near.scroll_to.clear();
+            s.reveal.clear();
+        }
         if (list_row(selected && row.key == s.selection.back())) keyed = row.key;
     }
     if (list_end()) focus_on(s.selection);
-    if (!keyed.empty()) select({keyed});
+    // The row the keys chose is already in view (list_row): it is not brought to the middle as a revealed one is.
+    if (!keyed.empty()) select({keyed}), s.reveal.clear();
     if (s_near.rows.empty()) ImGui::TextDisabled("nothing within %.0f m: widen the radius", s_near.within);
     if (!clicked.empty()) {
         std::vector<std::string> shown;
@@ -2708,7 +2717,7 @@ void draw_scene_panel() {
         ImGui::SeparatorText("What the map and its scripts react to");
         draw_marker_tree(s_ui.tree_filter);
         if (list_end()) focus_on(s.selection);
-        if (!keyed.empty()) select({keyed});
+        if (!keyed.empty()) select({keyed}), s.reveal.clear();
         if (is_marker(s.reveal) || is_piece(s.reveal)) s.reveal.clear();
     }
     ImGui::EndChild();
@@ -2735,7 +2744,7 @@ void draw_models_panel() {
     if (ImGui::BeginCombo("map", s_ui.browser_map.c_str())) {
         for (int i = 0; i < MapManifest_Count(); ++i) {
             const char* name = MapManifest_Name(i);
-            if (name != nullptr && ImGui::Selectable(name, s_ui.browser_map == name)) s_ui.browser_map = name;
+            if (name != nullptr && sh::tools::combo_row(name, s_ui.browser_map == name)) s_ui.browser_map = name;
         }
         ImGui::EndCombo();
     }
@@ -2840,7 +2849,7 @@ void draw_models_panel() {
 void arrange_for_start() {
     // --mapeditor: the editor's own panels, no fog, no darkness, and none of the other tools' marks over the map.
     set_panel_open("all", false);
-    for (const char* id : {"mapedit.main", "mapedit.scene"}) set_panel_open(id, true);
+    for (const char* id : {"mapedit.cameras", "mapedit.main", "mapedit.scene"}) set_panel_open(id, true);
     set_panel_open("mapedit.models", !state().compact);
     for (const char* id : {"edit.handles", "tools.mod_objects", "map.spawns", "map.objects", "tools.player_marker"})
         set_overlay_enabled(id, false);
@@ -2948,6 +2957,7 @@ struct Install {
         register_panel({"mapedit.textures", "Textures", "Map editor", &draw_texture_panel, false, false});
         register_panel({"mapedit.help", "Map editor: help", "Map editor", &draw_help_panel, false, true});
         register_panel({"mapedit.rooms", "Rooms", "Map editor", &draw_rooms_panel, false, false});
+        register_panel({"mapedit.cameras", "Cameras", "Map editor", &draw_cameras_panel, false, false});
         dock_default(false);
         register_overlay({kOverlayId, "Map editor: the mod's things, handles, grid", &draw_overlay, true});
         register_selection_handler("mapedit.select", 20, &on_pick);

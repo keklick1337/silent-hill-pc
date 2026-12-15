@@ -947,7 +947,11 @@ Result<std::string> Document::add_camera_record(const json::Value& record, const
     if (!is_open()) return Result<std::string>::fail("no document is open");
     if (!record.is_object()) return Result<std::string>::fail("a camera zone is a record");
     const Value* area = record.find("switch_area");
-    if (record.find("replaces") == nullptr && (area == nullptr || !area->is_array() || area->array().size() != 4))
+    const Value* kind = record.find("kind");
+    // A "walls" entry is a rule of the whole map: it has no ground.
+    const bool rule = kind != nullptr && kind->is_string() && kind->string() == "walls";
+    const bool has_area = area != nullptr && area->is_array() && area->array().size() == 4;
+    if (!rule && record.find("replaces") == nullptr && !has_area)
         return Result<std::string>::fail("a camera zone needs \"switch_area\": [min x, max x, min z, max z]");
     if (!ids::valid_id(mod_id_ + ":" + (name.empty() ? "camera_zone" : name)))
         return Result<std::string>::fail("a name is small Latin letters, digits and _");

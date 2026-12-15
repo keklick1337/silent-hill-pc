@@ -112,7 +112,8 @@ enum class Icon : int {
     Delete,
     Help,
     Grid,
-    Layers
+    Layers,
+    Camera
 };
 
 // A button's picture inside the square at `o` of side `s`; the coordinates below are parts of the side.
@@ -315,6 +316,11 @@ void draw_icon(ImDrawList* dl, ImVec2 o, float s, Icon icon, ImU32 ink) {
                 dl->AddPolyline(pts, 4, i == 0 ? ink : soft, ImDrawFlags_Closed, w);
             }
             break;
+        case Icon::Camera: {
+            dl->AddRect(P(0.14f, 0.34f), P(0.62f, 0.70f), ink, 0.0f, 0, w);
+            dl->AddTriangle(P(0.62f, 0.52f), P(0.86f, 0.36f), P(0.86f, 0.68f), ink, w);
+            break;
+        }
         case Icon::Grid:
             for (int i = 0; i < 4; ++i) {
                 const float t = 0.2f + 0.2f * static_cast<float>(i);
@@ -508,6 +514,13 @@ void draw_toolbar() {
         if (icon_button("snap surfaces", Icon::Face, s.snap_face, "Snap to surfaces", "",
                         "onto the surface under the pointer"))
             s.snap_face = !s.snap_face;
+        next();
+
+        section("Camera");
+        if (icon_button("cameras", Icon::Camera, false, "Cameras", "F4",
+                        "camera zones, fixed cameras and rails of the mod: make, copy from the game, fit to the "
+                        "walls, look through them"))
+            show_panel("mapedit.cameras");
         next();
 
         section("View");

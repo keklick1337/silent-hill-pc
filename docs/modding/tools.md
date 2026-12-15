@@ -110,7 +110,7 @@ The engine notes the script line when the thing is made, so a mod needs nothing 
 
 **Teleporting.** *Player here*, *Player to the cursor* and the room buttons of the menu bar hold the player at the place until its floor has loaded. Every teleport of the tools and of the console (`tp`, `goto`) takes the play camera along in the same frame: it is put behind the player as after a map load, and the camera zone of the place takes over from there. `sh.player.set_pos` of a script does not move the camera: a scene sets its own.
 
-The console command `edit` does all of this for scripted runs (`help edit`), and `editormouse` clicks and drags at a place of the picture or at a world point where no pointer exists (`shift+click`, `ctrl+click`: with the key held, as a row of a list is clicked; `shift+drag`, `shift+dragw`: a drag with the key held); `editorkey` presses a key there (`editorkey tab`, `editorkey ctrl+c`, `editorkey shift+down`, `editorkey pagedown`, `home`, `end`), and `editorfly` holds the flight keys for some frames (`editorfly look+w 40`).
+The console command `edit` does all of this for scripted runs (`help edit`), and `editormouse` clicks and drags at a place of the picture or at a world point where no pointer exists (`wheel <fx> <fy> <notches>` turns the wheel there; `shift+click`, `ctrl+click`: with the key held, as a row of a list is clicked; `shift+drag`, `shift+dragw`: a drag with the key held); `editorkey` presses a key there (`editorkey tab`, `editorkey ctrl+c`, `editorkey shift+down`, `editorkey pagedown`, `home`, `end`), and `editorfly` holds the flight keys for some frames (`editorfly look+w 40`).
 
 ### Asset panels
 
