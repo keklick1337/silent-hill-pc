@@ -19,6 +19,7 @@
 #include "engine/log/log.h"
 #include "engine/vfs/vfs_data_json.h"
 #include "engine/world/added_collision.h"
+#include "features/tools/combo_row.h"
 #include "features/tools/map_editor_internal.h"
 
 extern "C" const char* ShGameData_Path(void);
@@ -666,7 +667,7 @@ void floor_rows(const me::Item& it) {
     ImGui::SetNextItemWidth(260 * ui_scale());
     if (ImGui::BeginCombo("material under the feet", materials()[static_cast<std::size_t>(ground)].c_str())) {
         for (int i = 0; i < 12; ++i)
-            if (ImGui::Selectable(materials()[static_cast<std::size_t>(i)].c_str(), i == ground))
+            if (sh::tools::combo_row(materials()[static_cast<std::size_t>(i)].c_str(), i == ground))
                 (void)d.set_number(it.key, "ground", i);
         ImGui::EndCombo();
     }

@@ -28,6 +28,7 @@
 #include "engine/log/sh_log.h"
 #include "engine/maps/map_runtime.h"
 #include "engine/world/world_objects.h"
+#include "features/tools/combo_row.h"
 #include "features/tools/edit_internal.h"
 #include "features/tools/tools.h"
 #include "features/tools/tools_internal.h"
@@ -878,7 +879,7 @@ void draw_selected() {
             for (const double st : kSteps) {
                 char item[32];
                 std::snprintf(item, sizeof(item), "%g m", st);
-                if (ImGui::Selectable(item, st == s.step)) s.step = st;
+                if (sh::tools::combo_row(item, st == s.step)) s.step = st;
             }
             ImGui::EndCombo();
         }

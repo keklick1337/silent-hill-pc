@@ -15,6 +15,7 @@
 // Layout: the panel's window never scrolls. Everything is in one child of the window's size; the file list, the
 // API list and the code take the height that is left and are the only regions the wheel scrolls.
 
+#include "features/tools/combo_row.h"
 #include "features/tools/tools.h"
 #include "features/tools/tools_internal.h"
 
@@ -1517,7 +1518,8 @@ void mod_combo(const char* id, int* index, char* typed, std::size_t typed_cap) {
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9);
     if (ImGui::BeginCombo(id, *index < n ? mods[static_cast<std::size_t>(*index)].c_str() : "new mod...")) {
         for (int i = 0; i <= n; ++i)
-            if (ImGui::Selectable(i < n ? mods[static_cast<std::size_t>(i)].c_str() : "new mod...", i == *index)) *index = i;
+            if (sh::tools::combo_row(i < n ? mods[static_cast<std::size_t>(i)].c_str() : "new mod...", i == *index))
+                *index = i;
         ImGui::EndCombo();
     }
     if (*index == n) {
@@ -1548,7 +1550,7 @@ void draw_new_script() {
     ImGui::SetNextItemWidth(wide);
     if (ImGui::BeginCombo("kind", std::string(kind.label).c_str())) {
         for (int i = 0; i < static_cast<int>(kinds.size()); ++i)
-            if (ImGui::Selectable(std::string(kinds[static_cast<std::size_t>(i)].label).c_str(), i == e.new_kind)) {
+            if (sh::tools::combo_row(std::string(kinds[static_cast<std::size_t>(i)].label).c_str(), i == e.new_kind)) {
                 e.new_kind = i;
                 e.new_subject[0] = '\0';
             }
@@ -1564,7 +1566,7 @@ void draw_new_script() {
         ImGui::SetNextItemWidth(wide);
         if (ImGui::BeginCombo(kind.subject == "map" ? "map" : "character", e.new_subject)) {
             for (const std::string& name : known)
-                if (ImGui::Selectable(name.c_str(), name == e.new_subject))
+                if (sh::tools::combo_row(name.c_str(), name == e.new_subject))
                     std::snprintf(e.new_subject, sizeof(e.new_subject), "%s", name.c_str());
             ImGui::EndCombo();
         }
@@ -1659,7 +1661,7 @@ void draw_tests() {
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10);
     if (ImGui::BeginCombo("##testmod", mods[static_cast<std::size_t>(e.test_mod)].id.c_str())) {
         for (int i = 0; i < static_cast<int>(mods.size()); ++i)
-            if (ImGui::Selectable(mods[static_cast<std::size_t>(i)].id.c_str(), i == e.test_mod)) e.test_mod = i;
+            if (sh::tools::combo_row(mods[static_cast<std::size_t>(i)].id.c_str(), i == e.test_mod)) e.test_mod = i;
         ImGui::EndCombo();
     }
     ImGui::SameLine();

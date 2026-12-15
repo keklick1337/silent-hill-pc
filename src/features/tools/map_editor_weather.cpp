@@ -18,6 +18,7 @@
 #include "engine/maps/map_runtime.h"
 #include "engine/vfs/vfs_data_json.h"
 #include "engine/world/weather_zones.h"
+#include "features/tools/combo_row.h"
 #include "features/tools/map_editor_internal.h"
 #include "features/tools/tools_internal.h"
 #include "formats/common/json.h"
@@ -120,7 +121,7 @@ bool room_combo(const char* label, int* room) {
     bool changed = false;
     if (ImGui::BeginCombo(label, room_words(*room).c_str())) {
         for (const RoomChoice& c : room_choices())
-            if (ImGui::Selectable(c.words.c_str(), c.room == *room)) {
+            if (sh::tools::combo_row(c.words.c_str(), c.room == *room)) {
                 *room = c.room;
                 changed = true;
             }

@@ -71,6 +71,7 @@ struct PanelEntry {
     Panel panel;
     bool open = true;
     int front_frames = 0;  // counts down to the frame its tab is brought to the front of its dock
+    int settle = -1;       // a panel new to the kept layout: frames it still has to stay docked (-1 not looked at)
 };
 
 struct OverlayEntry {
@@ -123,6 +124,7 @@ struct Host {
         Vec3 at;
         bool down = false;
         int mods = 0;  // 1 Ctrl, 2 Shift held with the step (a click in a list), -1: the keyboard's own
+        float wheel = 0.0f;  // notches the wheel turns with the step (+ scrolls up)
     };
     std::deque<MouseStep> mouse_steps;
     // Keys of scripted runs: each is held for one frame (with its modifiers) and let go the next.
@@ -1338,6 +1340,42 @@ void draw_dock_space() {
     }
 }
 
+// A panel the kept layout has never seen (one added to the program since) opens as a tab beside the panels of its
+// side instead of floating over the picture: the dock of the first of them that has one.
+ImGuiID dock_of_new_panel(const PanelEntry& entry) {
+    Host& h = host();
+    for (const std::vector<std::string>* ids : {&h.dock_left, &h.dock_right, &h.dock_bottom}) {
+        if (std::find(ids->begin(), ids->end(), entry.panel.id) == ids->end()) continue;
+        for (const std::string& id : *ids)
+            for (const PanelEntry& e : h.panels) {
+                if (e.panel.id != id || &e == &entry) continue;
+                const ImGuiWindow* w = ImGui::FindWindowByName(e.panel.title.c_str());
+                if (w != nullptr && w->DockId != 0) return w->DockId;
+                if (const ImGuiWindowSettings* kept = ImGui::FindWindowSettingsByID(ImHashStr(e.panel.title.c_str()));
+                    kept != nullptr && kept->DockId != 0)
+                    return kept->DockId;
+            }
+    }
+    return 0;
+}
+
+// Sends such a panel home until it has stayed docked for a few frames: the editor's first frame is followed by
+// frames without its windows, and a tab docked in that one frame alone comes back floating.
+void settle_new_panel(PanelEntry& e) {
+    const ImGuiWindow* window = ImGui::FindWindowByName(e.panel.title.c_str());
+    if (e.settle < 0) {
+        const bool kept = ImGui::FindWindowSettingsByID(ImHashStr(e.panel.title.c_str())) != nullptr;
+        e.settle = window == nullptr && !kept ? 3 : 0;
+    }
+    if (e.settle == 0) return;
+    if (window != nullptr && window->DockId != 0) {
+        --e.settle;
+        return;
+    }
+    e.settle = 3;
+    if (const ImGuiID home = dock_of_new_panel(e); home != 0) ImGui::SetNextWindowDockID(home, ImGuiCond_Always);
+}
+
 void draw_ui() {
     Host& h = host();
     capture_view();
@@ -1364,6 +1402,7 @@ void draw_ui() {
         ImGui::SetNextWindowPos(ImVec2(gap + col * (width + gap), top + row * 60 * s), ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowSize(ImVec2(width, 0), ImGuiCond_FirstUseEver);
         const ImGuiWindowFlags flags = e.panel.auto_size ? ImGuiWindowFlags_AlwaysAutoResize : 0;
+        settle_new_panel(e);
         if (ImGui::Begin(e.panel.title.c_str(), &e.open, flags)) e.panel.draw();
         if (e.front_frames > 0 && --e.front_frames == 0) {
             ImGuiWindow* window = ImGui::GetCurrentWindow();
@@ -1435,6 +1474,7 @@ void draw_hook() {
             h.mouse_down = step.down;
             io.AddMouseButtonEvent(ImGuiMouseButton_Left, step.down);
         }
+        if (step.wheel != 0.0f) io.AddMouseWheelEvent(0.0f, step.wheel);
     } else if (h.mouse_scripted) {
         io.AddMousePosEvent(h.mouse_at[0], h.mouse_at[1]);
     } else if (!mode.mouse_look) {
@@ -1697,17 +1737,18 @@ void register_commands() {
     sh::console::CommandSpec mouse;
     mouse.name = "editormouse";
     mouse.group = "debug";
-    mouse.help = "the editor's pointer for scripted runs: move|down|up|click|drag at picture fractions, clickw|dragw at "
-                 "world points (metres), off";
+    mouse.help = "the editor's pointer for scripted runs: move|down|up|click|drag|wheel at picture fractions, "
+                 "clickw|dragw at world points (metres), off";
     mouse.details = "move <fx> <fy> | click <fx> <fy> | drag <fx0> <fy0> <fx1> <fy1> [frames] | down | up | "
+                    "wheel <fx> <fy> <notches, + up> | "
                     "clickw <x> <y> <z> | dragw <x0> <y0> <z0> <x1> <y1> <z1> [frames] | off. A drag presses at the "
                     "first place, moves evenly and lets go at the second. docs/modding/tools.md.";
     mouse.args = {ArgSpec{"action",
                           ArgType::Enum,
                           false,
                           "what to do",
-                          {"move", "down", "up", "click", "drag", "clickw", "dragw", "off", "shift+click", "ctrl+click",
-                           "ctrl+shift+click", "shift+drag", "shift+dragw", "ctrl+drag", "ctrl+dragw"},
+                          {"move", "down", "up", "click", "drag", "wheel", "clickw", "dragw", "off", "shift+click",
+                           "ctrl+click", "ctrl+shift+click", "shift+drag", "shift+dragw", "ctrl+drag", "ctrl+dragw"},
                           {}},
                   ArgSpec{"a", ArgType::Float, true, "", {}, {}},
                   ArgSpec{"b", ArgType::Float, true, "", {}, {}},
@@ -1738,6 +1779,15 @@ void register_commands() {
             h.mouse_scripted = false;
         } else if (action == "move") {
             push(a, h.mouse_down, 1);
+        } else if (action == "wheel") {
+            // The pointer arrives first: the wheel turns what is under it, a notch a frame.
+            push(a, h.mouse_down, 2);
+            const double notches = n(3);
+            for (int i = 0; i < static_cast<int>(std::abs(notches)); ++i) {
+                Host::MouseStep step{false, a, h.mouse_down, -1};
+                step.wheel = notches > 0 ? 1.0f : -1.0f;
+                h.mouse_steps.push_back(step);
+            }
         } else if (action == "down" || action == "up") {
             // Where the pointer is: a step without a place of its own.
             if (h.mouse_scripted || !h.mouse_steps.empty()) {

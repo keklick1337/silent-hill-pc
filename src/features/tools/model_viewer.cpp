@@ -7,6 +7,7 @@
 // for a character its animation file's clips on a timeline (the ANM keyframes posed with the file's own arithmetic,
 // formats/convert/anim) with the skeleton drawn over the picture. Read only: nothing of the game is posed or moved.
 
+#include "features/tools/combo_row.h"
 #include "features/tools/asset_views.h"
 #include "features/tools/tools.h"
 
@@ -502,7 +503,7 @@ void draw_sources(Viewer& v) {
     const bool in_folder = v.group != "all" && v.group != "chara" && v.group != "model";
     if (ImGui::BeginCombo("##modelfolder", in_folder ? v.group.c_str() : "model folder...")) {
         for (const std::string& f : folders)
-            if (ImGui::Selectable(f.c_str(), v.group == f)) v.group = f;
+            if (sh::tools::combo_row(f.c_str(), v.group == f)) v.group = f;
         ImGui::EndCombo();
     }
     const bool show_chara = v.group == "all" || v.group == "chara";
@@ -547,7 +548,7 @@ void draw_timeline(Viewer& v, CharaEntry& e) {
                                     ? e.clips[static_cast<std::size_t>(v.clip)].name
                                     : std::string("(whole file)");
     if (ImGui::BeginCombo("clip", current.c_str())) {
-        if (ImGui::Selectable("(whole file)", v.clip < 0)) {
+        if (sh::tools::combo_row("(whole file)", v.clip < 0)) {
             v.clip = -1;
             v.keyframe = 0;
         }
@@ -555,7 +556,7 @@ void draw_timeline(Viewer& v, CharaEntry& e) {
             const anim::Clip& c = e.clips[i];
             char label[160];
             std::snprintf(label, sizeof(label), "%s  [%d..%d]%s##%zu", c.name.c_str(), c.start, c.end, c.loop ? " loop" : "", i);
-            if (ImGui::Selectable(label, v.clip == static_cast<int>(i))) {
+            if (sh::tools::combo_row(label, v.clip == static_cast<int>(i))) {
                 v.clip = static_cast<int>(i);
                 v.keyframe = 0;
             }

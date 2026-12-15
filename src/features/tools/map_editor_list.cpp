@@ -79,7 +79,10 @@ int step(int count, int current, bool* enter, const std::function<std::string(in
     if (count <= 0) return -1;
     const int page =
         std::max(1, static_cast<int>(ImGui::GetWindowHeight() / ImGui::GetTextLineHeightWithSpacing()) - 1);
-    int to = current;
+    // Only a key moves the selection: a list whose rows hold nothing selected (the selected thing is in a folded
+    // group, filtered out, or not of this list) stays as it is until one is pressed.
+    constexpr int kNoKey = -2;
+    int to = kNoKey;
     if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) to = current < 0 ? 0 : current + 1;
     if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) to = current < 0 ? count - 1 : current - 1;
     if (ImGui::IsKeyPressed(ImGuiKey_PageDown)) to = std::max(current, 0) + page;
@@ -98,6 +101,7 @@ int step(int count, int current, bool* enter, const std::function<std::string(in
             }
         if (found >= 0) to = found;
     }
+    if (to == kNoKey) return -1;
     to = std::clamp(to, 0, count - 1);
     return to == current ? -1 : to;
 }
@@ -131,6 +135,15 @@ void list_begin(bool letters) {
     s_open = &r;
 }
 
+void list_row_in_view() {
+    // The row stays in view, moved no farther than it has to.
+    const float top = ImGui::GetItemRectMin().y, bottom = ImGui::GetItemRectMax().y;
+    const float from = ImGui::GetWindowPos().y + ImGui::GetStyle().WindowPadding.y;
+    const float to = ImGui::GetWindowPos().y + ImGui::GetWindowHeight() - ImGui::GetStyle().WindowPadding.y;
+    if (top < from) ImGui::SetScrollY(ImGui::GetScrollY() - (from - top));
+    if (bottom > to) ImGui::SetScrollY(ImGui::GetScrollY() + (bottom - to));
+}
+
 bool list_row(bool selected, const std::string& name) {
     if (s_open == nullptr) return false;
     Recorded& r = *s_open;
@@ -139,12 +152,7 @@ bool list_row(bool selected, const std::string& name) {
     if (r.letters) r.names.push_back(name);
     if (at != r.target) return false;
     r.target = -1;
-    // The row the keys went to stays in view, moved no farther than it has to.
-    const float top = ImGui::GetItemRectMin().y, bottom = ImGui::GetItemRectMax().y;
-    const float from = ImGui::GetWindowPos().y + ImGui::GetStyle().WindowPadding.y;
-    const float to = ImGui::GetWindowPos().y + ImGui::GetWindowHeight() - ImGui::GetStyle().WindowPadding.y;
-    if (top < from) ImGui::SetScrollY(ImGui::GetScrollY() - (from - top));
-    if (bottom > to) ImGui::SetScrollY(ImGui::GetScrollY() + (bottom - to));
+    list_row_in_view();
     return true;
 }
 

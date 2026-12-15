@@ -28,6 +28,7 @@
 #include "engine/mods/registry.h"
 #include "engine/mods/stories.h"
 #include "engine/version/engine_version.h"
+#include "features/tools/combo_row.h"
 #include "features/tools/tools.h"
 #include "features/tools/tools_internal.h"
 #if defined(SH_LUA)
@@ -392,7 +393,7 @@ void draw_object(dt::ModObject& o) {
                                                                               : story_label(o.story);
         if (ImGui::BeginCombo("story", now.c_str())) {
             const auto choice = [&](const std::string& label, const std::string& id) {
-                if (ImGui::Selectable(label.c_str(), o.story == id)) {
+                if (sh::tools::combo_row(label.c_str(), o.story == id)) {
                     o.story = id;
                     changed = true;
                 }
@@ -424,7 +425,7 @@ void draw_object(dt::ModObject& o) {
             if (ImGui::BeginCombo("character", o.chara.c_str())) {
                 for (const std::string& c : s.charas) {
                     if (s.chara_filter[0] != '\0' && c.find(s.chara_filter) == std::string::npos) continue;
-                    if (ImGui::Selectable(c.c_str(), c == o.chara)) o.chara = c, changed = true;
+                    if (sh::tools::combo_row(c.c_str(), c == o.chara)) o.chara = c, changed = true;
                 }
                 ImGui::EndCombo();
             }
@@ -436,7 +437,7 @@ void draw_object(dt::ModObject& o) {
             load_lists();
             if (ImGui::BeginCombo("item", o.item.c_str())) {
                 for (const std::string& i : s.items)
-                    if (ImGui::Selectable(i.c_str(), i == o.item)) o.item = i, changed = true;
+                    if (sh::tools::combo_row(i.c_str(), i == o.item)) o.item = i, changed = true;
                 ImGui::EndCombo();
             }
             changed |= ImGui::InputInt("count (0: the game's)", &o.count);
