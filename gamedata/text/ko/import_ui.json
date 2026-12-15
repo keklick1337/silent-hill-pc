@@ -79,6 +79,9 @@
     "ui.import.update_title": "게임 데이터 업데이트",
     "ui.import.update_body": "이 버전은 디스크에서 가져온 게임 데이터를 수정합니다. {0}의 데이터를 업데이트하려면 디스크 이미지를 다시 선택하세요. 저장 파일, 모드, 설정은 그대로 유지됩니다. '건너뛰기'를 누르면 현재 데이터로 플레이하며, 다음 실행 때 업데이트를 다시 안내합니다.",
     "ui.import.action_update": "업데이트",
-    "ui.import.action_skip": "건너뛰기"
+    "ui.import.action_skip": "건너뛰기",
+    "ui.import.picker_zip_best": ".bin과 .cue가 들어 있는 .zip 전체를 고르는 것이 가장 좋습니다. .bin만 골라도 됩니다. .cue만 고르면 .bin 없이 전달되어 .bin을 따로 고르라고 묻습니다.",
+    "ui.import.picker_want_file": "{0}은(는) 함께 오지 않은 {1}을(를) 가리킵니다. 이제 {1}을(를) 고르세요.",
+    "ui.import.err_wanted_not_chosen": "{0}을(를) 고르지 않았습니다. 그 .bin(그것만으로 충분합니다)이나 디스크의 .zip 전체를 고르세요."
   }
 }

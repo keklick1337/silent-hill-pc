@@ -79,6 +79,9 @@
     "ui.import.update_title": "Aktualizacja danych gry",
     "ui.import.update_body": "Ta wersja poprawia dane gry zaimportowane z twojej płyty. Wybierz ponownie obraz płyty, aby zaktualizować je w {0}; zapisy, mody i ustawienia zostaną zachowane. „Pomiń” uruchamia grę z obecnymi danymi, a aktualizacja zostanie zaproponowana ponownie przy następnym uruchomieniu.",
     "ui.import.action_update": "Aktualizuj",
-    "ui.import.action_skip": "Pomiń"
+    "ui.import.action_skip": "Pomiń",
+    "ui.import.picker_zip_best": "Najlepiej wybierz cały plik .zip zawierający .bin i .cue. Sam .bin też wystarczy; sam .cue przychodzi bez swojego .bin, o który gra wtedy zapyta osobno.",
+    "ui.import.picker_want_file": "{0} wskazuje {1}, który nie przyszedł razem z nim. Teraz wybierz {1}.",
+    "ui.import.err_wanted_not_chosen": "Nie wybrano {0}. Wybierz ten .bin (wystarczy sam) albo cały .zip płyty."
   }
 }

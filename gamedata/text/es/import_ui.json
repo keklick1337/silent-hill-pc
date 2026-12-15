@@ -79,6 +79,9 @@
     "ui.import.update_title": "Actualización de los datos del juego",
     "ui.import.update_body": "Esta versión corrige los datos del juego importados de tu disco. Elige de nuevo tu imagen de disco para actualizarlos en {0}; las partidas guardadas, los mods y los ajustes se conservan. «Omitir» juega con los datos actuales, y la actualización se ofrecerá de nuevo en el próximo inicio.",
     "ui.import.action_update": "Actualizar",
-    "ui.import.action_skip": "Omitir"
+    "ui.import.action_skip": "Omitir",
+    "ui.import.picker_zip_best": "Lo mejor: elige el .zip entero que contiene el .bin y el .cue. Un .bin solo también sirve; un .cue solo llega sin su .bin, que entonces se pide aparte.",
+    "ui.import.picker_want_file": "{0} nombra {1}, que no llegó con él. Ahora elige {1}.",
+    "ui.import.err_wanted_not_chosen": "No se eligió {0}. Elige ese .bin (basta solo) o el .zip entero del disco."
   }
 }

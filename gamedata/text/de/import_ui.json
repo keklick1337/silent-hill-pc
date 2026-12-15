@@ -79,6 +79,9 @@
     "ui.import.update_title": "Spieldaten aktualisieren",
     "ui.import.update_body": "Diese Version korrigiert die von deiner Disc importierten Spieldaten. Wähle dein Disc-Image erneut, um sie in {0} zu aktualisieren; Spielstände, Mods und Einstellungen bleiben erhalten. „Überspringen“ startet mit den bisherigen Daten, und die Aktualisierung wird beim nächsten Start erneut angeboten.",
     "ui.import.action_update": "Aktualisieren",
-    "ui.import.action_skip": "Überspringen"
+    "ui.import.action_skip": "Überspringen",
+    "ui.import.picker_zip_best": "Am besten wählst du die ganze .zip, die .bin und .cue enthält. Eine .bin allein geht auch; eine .cue allein kommt ohne ihre .bin, die dann eigens erfragt wird.",
+    "ui.import.picker_want_file": "{0} nennt {1}, die nicht mitgekommen ist. Wähle jetzt {1}.",
+    "ui.import.err_wanted_not_chosen": "{0} wurde nicht gewählt. Wähle diese .bin (sie reicht allein) oder die ganze .zip der Disc."
   }
 }

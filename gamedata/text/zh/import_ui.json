@@ -79,6 +79,9 @@
     "ui.import.update_title": "更新游戏数据",
     "ui.import.update_body": "此版本修正了从你的光盘导入的游戏数据。请再次选择光盘镜像，以更新 {0} 中的数据；存档、模组和设置都会保留。选择“跳过”将使用当前数据进行游戏，下次启动时会再次提示更新。",
     "ui.import.action_update": "更新",
-    "ui.import.action_skip": "跳过"
+    "ui.import.action_skip": "跳过",
+    "ui.import.picker_zip_best": "最好选择包含 .bin 和 .cue 的整个 .zip。单独的 .bin 也可以；单独的 .cue 不会带上它的 .bin，之后会再请你选择 .bin。",
+    "ui.import.picker_want_file": "{0} 指向 {1}，但该文件没有一起传来。请现在选择 {1}。",
+    "ui.import.err_wanted_not_chosen": "没有选择 {0}。请选择这个 .bin（单独它就够了）或光盘的整个 .zip。"
   }
 }

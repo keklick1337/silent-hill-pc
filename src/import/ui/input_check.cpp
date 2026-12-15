@@ -72,6 +72,19 @@ std::optional<std::string> cue_file_name(std::istream& in) {
     return std::nullopt;
 }
 
+// The file a cue names, beside it: the name as written, else one that differs only in case (a cue written on Windows
+// read on a case-sensitive system). Empty when there is none.
+fs::path cue_target(const fs::path& cue, const std::string& name) {
+    const fs::path exact = cue.parent_path() / fs::path(name);
+    std::error_code ec;
+    if (fs::is_regular_file(exact, ec)) return exact;
+    const std::string want = lower(fs::path(name).filename().string());
+    for (fs::directory_iterator it(cue.parent_path(), ec), end; !ec && it != end; it.increment(ec)) {
+        if (lower(it->path().filename().string()) == want && fs::is_regular_file(it->path(), ec)) return it->path();
+    }
+    return {};
+}
+
 // From the size and the first bytes of the sectors.
 void classify(ImageCheck& check, const std::array<unsigned char, 12>& head, std::size_t got) {
     const bool sync = got == head.size() && head == kSync;
@@ -217,11 +230,15 @@ ImageCheck check_image(std::string_view text) {
             return check;
         }
         check.detail = *name;
-        check.bin = check.path.parent_path() / fs::path(*name);
-        if (!fs::is_regular_file(check.bin, ec)) {
+        check.bin = cue_target(check.path, *name);
+        if (check.bin.empty()) {
+            check.bin = check.path.parent_path() / fs::path(*name);
             check.problem = Problem::CueTargetMissing;
             return check;
         }
+        // The importer opens a cue by the name it writes; under another case it is given the .bin itself, which is
+        // all a single-track disc needs.
+        if (check.bin.filename() != fs::path(*name).filename()) check.path = check.bin;
     }
     check_sectors(check);
     return check;

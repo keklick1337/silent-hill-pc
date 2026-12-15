@@ -510,6 +510,11 @@ float ProgressWindow::Screen::picker_body(float y, bool paint) {
     y += 8.0f;
     const iu::Str hint = touch_screen() ? iu::Str::PickerHintTouch : iu::Str::PickerHint;
     paragraph(iu::format(lang_, hint), y, 14.0f, 20.0f, kBody, paint);
+    // A phone's picker hands each chosen document over alone, so the .zip with both files is the sure way.
+    if (touch_screen()) {
+        y += 4.0f;
+        paragraph(iu::format(lang_, iu::Str::PickerZipBest), y, 13.0f, 18.0f, kRed, paint);
+    }
     y += 6.0f;
     paragraph(iu::format(lang_, iu::Str::IntroFormats), y, 11.5f, 16.0f, kGrey, paint);
     y += 16.0f;
@@ -1083,6 +1088,7 @@ void ProgressWindow::Screen::pick(iu::ImagePicker& picker, iu::Lang lang, const 
             }
         }
 #endif
+        bool ask_again = false;
         {
             std::lock_guard<std::mutex> lock(dialog_->mutex);
             if (dialog_->answered) {
@@ -1092,8 +1098,18 @@ void ProgressWindow::Screen::pick(iu::ImagePicker& picker, iu::Lang lang, const 
                 } else if (!dialog_->path.empty()) {
                     picker.choose(picked_document(dialog_->path));
                     if (picker.error().empty()) set_focus(Target::Import);
+                } else {
+                    picker.cancelled();
+                    if (!picker.error().empty()) scroll_ = 1e9f;
                 }
             }
+            ask_again = picker.take_pick_request() && !dialog_->pending;
+        }
+        // A .cue came without its .bin: the dialog opens again for exactly that file.
+        if (ask_again) {
+            scroll_ = 1e9f;
+            set_focus(Target::Browse);
+            open_dialog();
         }
         // The picker changes the text on a drop or a dialog's answer, the field on typing.
         if (picker.text() != synced_) {

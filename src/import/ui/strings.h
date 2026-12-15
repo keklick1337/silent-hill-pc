@@ -14,7 +14,7 @@ enum class Lang { En, Local };
 // gamedata/text/<lang>/import_ui.json under the key "ui.import.<snake_case name>".
 enum class Str {
     Title,
-    IntroNeedImage,    // {0} = gamedata directory
+    IntroNeedImage,  // {0} = gamedata directory
     IntroFormats,
     PathLabel,
     SettingOverwrite,  // {0} = config key
@@ -29,7 +29,7 @@ enum class Str {
     ActionClose,
 
     ReadyTitle,
-    ReadyBody,         // {0} = gamedata directory
+    ReadyBody,  // {0} = gamedata directory
 
     ImportingTitle,
     CancellingTitle,
@@ -39,31 +39,31 @@ enum class Str {
     StageConvert,
     StageVerify,
     StageCommit,
-    StageUnknown,      // {0} = stage name from the importer
+    StageUnknown,  // {0} = stage name from the importer
     EtaUnknown,
-    EtaLeft,           // {0} = duration
+    EtaLeft,  // {0} = duration
 
     DoneTitle,
-    DoneBody,          // {0} = gamedata directory
+    DoneBody,  // {0} = gamedata directory
     FailedTitle,
-    FailedBody,        // {0} = reason from the importer
+    FailedBody,  // {0} = reason from the importer
     FailedNoReason,
     CancelledTitle,
     CancelledBody,
     AbortedTitle,
     AbortedBody,
 
-    DurationHours,     // {0} hours, {1} minutes
-    DurationMinutes,   // {0} minutes, {1} seconds
-    DurationSeconds,   // {0} seconds
+    DurationHours,    // {0} hours, {1} minutes
+    DurationMinutes,  // {0} minutes, {1} seconds
+    DurationSeconds,  // {0} seconds
 
     ErrEmpty,
-    ErrNotFound,       // {0} = path
-    ErrIsDirectory,    // {0} = path
-    ErrUnreadable,     // {0} = path
-    ErrCueNoFile,      // {0} = path
+    ErrNotFound,          // {0} = path
+    ErrIsDirectory,       // {0} = path
+    ErrUnreadable,        // {0} = path
+    ErrCueNoFile,         // {0} = path
     ErrCueTargetMissing,  // {0} = file named by the cue
-    ErrEmptyFile,      // {0} = path
+    ErrEmptyFile,         // {0} = path
     ErrCookedIso,
     ErrBadSectorSize,  // {0} = size in bytes
     ErrNotRaw,
@@ -71,7 +71,7 @@ enum class Str {
 
     SettingsDialogTitle,
     NoImageDialogTitle,
-    NoImageBody,       // {0} = exe directory, {1} = its data directory, {2} = config file, {3} = config key
+    NoImageBody,  // {0} = exe directory, {1} = its data directory, {2} = config file, {3} = config key
     ImportDialogTitle,
 
     PickerTitle,
@@ -102,9 +102,14 @@ enum class Str {
 
     // An import of an older importer whose disc image is gone: the picker asks for it again, and Skip plays on.
     UpdateTitle,
-    UpdateBody,             // {0} = gamedata directory
+    UpdateBody,  // {0} = gamedata directory
     ActionUpdate,
     ActionSkip,
+
+    // A .cue chosen without its .bin (a phone's picker hands each document over alone): the .bin is asked for next.
+    PickerZipBest,       // a phone: the whole .zip is the sure way
+    PickerWantFile,      // {0} = the .cue, {1} = the file it names; the picker opens again for it
+    ErrWantedNotChosen,  // {0} = the file the .cue names
 
     Count_
 };

@@ -79,6 +79,9 @@
     "ui.import.update_title": "更新遊戲資料",
     "ui.import.update_body": "此版本修正了從你的光碟匯入的遊戲資料。請再次選擇光碟映像檔，以更新 {0} 中的資料；存檔、模組和設定都會保留。選擇「跳過」將使用目前資料進行遊戲，下次啟動時會再次提示更新。",
     "ui.import.action_update": "更新",
-    "ui.import.action_skip": "跳過"
+    "ui.import.action_skip": "跳過",
+    "ui.import.picker_zip_best": "最好選擇包含 .bin 和 .cue 的整個 .zip。單獨的 .bin 也可以；單獨的 .cue 不會帶上它的 .bin，之後會再請你選擇 .bin。",
+    "ui.import.picker_want_file": "{0} 指向 {1}，但該檔案沒有一起傳來。請現在選擇 {1}。",
+    "ui.import.err_wanted_not_chosen": "沒有選擇 {0}。請選擇這個 .bin（單獨它就夠了）或光碟的整個 .zip。"
   }
 }

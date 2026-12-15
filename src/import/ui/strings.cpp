@@ -106,12 +106,11 @@ constexpr std::array<Entry, static_cast<std::size_t>(Str::Count_)> kTable = {{
     {"ui.import.prepare_textures", "Preparing the textures..."},
     {"ui.import.prepare_materials", "Listing the materials..."},
     {"ui.import.prepare_starting", "Starting the game..."},
-    {"ui.import.err_empty_touch",
-     "No file is chosen yet. Tap Browse and choose the .zip of your disc image."},
-    {"ui.import.picker_opening",
-     "Reading {0}... A large file can take a few minutes."},
+    {"ui.import.err_empty_touch", "No file is chosen yet. Tap Browse and choose the .zip of your disc image."},
+    {"ui.import.picker_opening", "Reading {0}... A large file can take a few minutes."},
     {"ui.import.err_document_unreadable",
-     "Cannot open the chosen file {0}. Choose it again with Browse; if it is kept in a cloud, download it to the device first."},
+     "Cannot open the chosen file {0}. Choose it again with Browse; if it is kept in a cloud, download it to the "
+     "device first."},
     {"ui.import.err_no_access_touch",
      "Cannot open {0}: on Android the game reads files only in its own folder. Choose the file with Browse."},
     {"ui.import.update_title", "Updating the game data"},
@@ -121,6 +120,12 @@ constexpr std::array<Entry, static_cast<std::size_t>(Str::Count_)> kTable = {{
      "next start."},
     {"ui.import.action_update", "Update"},
     {"ui.import.action_skip", "Skip"},
+    {"ui.import.picker_zip_best",
+     "Best: choose the whole .zip that holds the .bin and the .cue. A .bin alone works too; a .cue alone comes "
+     "without its .bin, which is then asked for."},
+    {"ui.import.picker_want_file", "{0} names {1}, which did not come with it. Now choose {1}."},
+    {"ui.import.err_wanted_not_chosen",
+     "{0} was not chosen. Choose that .bin (it is enough alone) or the whole .zip of the disc."},
 }};
 
 // The Local text, by Str; empty where the translation has no string.

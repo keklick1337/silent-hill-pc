@@ -43,6 +43,11 @@ public:
     void opening(const std::string& name);            // the chosen document is being opened: a note, no error
     void document_failed(const std::string& name);    // the chosen document cannot be opened
     void apply(const PickAnswer& answer);             // the activity's answer, by its kind
+    void cancelled();                                 // the file dialog was closed without a file
+    // A .cue came without the .bin it names: the name is wanted next (the window opens the dialog once more for it,
+    // take_pick_request). Empty while nothing is wanted.
+    const std::string& wanted() const { return wanted_; }
+    bool take_pick_request();
     void fail(std::string error);     // the import did not succeed: back to Picking with its reason
     void quit();
     // The second button, Esc and Back: Skip while updating, else Quit.
@@ -65,6 +70,8 @@ private:
     std::string error_;
     std::string note_;
     bool touch_ = false;
+    std::string wanted_;
+    bool pick_request_ = false;
     Purpose purpose_ = Purpose::Import;
     std::optional<ImageCheck> image_;
 };

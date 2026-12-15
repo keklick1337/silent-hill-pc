@@ -79,6 +79,9 @@
     "ui.import.update_title": "Aggiornamento dei dati di gioco",
     "ui.import.update_body": "Questa versione corregge i dati di gioco importati dal tuo disco. Scegli di nuovo la tua immagine disco per aggiornarli in {0}; salvataggi, mod e impostazioni vengono mantenuti. «Salta» avvia il gioco con i dati attuali, e l'aggiornamento verrà proposto di nuovo al prossimo avvio.",
     "ui.import.action_update": "Aggiorna",
-    "ui.import.action_skip": "Salta"
+    "ui.import.action_skip": "Salta",
+    "ui.import.picker_zip_best": "La cosa migliore: scegli l'intero .zip che contiene il .bin e il .cue. Anche un .bin da solo va bene; un .cue da solo arriva senza il suo .bin, che viene poi chiesto a parte.",
+    "ui.import.picker_want_file": "{0} nomina {1}, che non è arrivato con esso. Ora scegli {1}.",
+    "ui.import.err_wanted_not_chosen": "{0} non è stato scelto. Scegli quel .bin (basta da solo) o l'intero .zip del disco."
   }
 }

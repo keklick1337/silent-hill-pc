@@ -16,7 +16,7 @@ On macOS:
 2. Start it. The app is not notarized, so the first start is refused once: open *System Settings > Privacy & Security* and press *Open Anyway* (or, in the Terminal, `xattr -dr com.apple.quarantine "/Applications/Silent Hill PC.app"`).
 3. The import window asks for the disc image: press Browse or drop the `.cue` onto it. The game keeps its data, settings and saves in `~/Library/Application Support/Silent Hill PC/` (put mods into `mods/` there).
 
-On Android: install the APK from the Releases page (`universal` fits any device) and start it; the import screen's Browse opens the system file picker. Choose a `.zip` holding the `.cue` and `.bin` (a lone `.bin` works too; a `.cue` cannot name its `.bin` through the picker). The game keeps its data, settings and saves in the app's own folder, `Android/data/<app id>/files/` on the shared storage. The back key is Esc.
+On Android: install the APK from the Releases page (`universal` fits any device) and start it; the import screen's Browse opens the system file picker. Choose a `.zip` holding the `.cue` and `.bin` (a lone `.bin` works too: the disc has one data track; a `.cue` comes through the picker without its `.bin`, and the screen then opens the picker again for that `.bin`). The game keeps its data, settings and saves in the app's own folder, `Android/data/<app id>/files/` on the shared storage. The back key is Esc.
 
 The first start opens a quick setup before anything else: the language, the renderer (OpenGL, close to the original and light enough for any machine, or Vulkan with HDR, volumetric fog, ray tracing and upscaling), a graphics preset and the display, each preselected from the detected graphics card. *Apply* writes them into `config.cfg`; everything else is in the in-game *Options*, where *Run Quick Setup* brings the screen back (so does `--setup`).
 
@@ -129,6 +129,7 @@ Every change of rules, balance or story is an option marked `GAMEPLAY CHANGE` in
 
 ## Troubleshooting
 
+- **A `.cue` whose `.bin` is not beside it** (or is named in another case): the import screen finds the `.bin` in any case, else opens the picker for it; the `.bin` alone is enough.
 - **"No disc image found"**: put the `.cue` and `.bin` beside the executable or in `data/`, or start with `--image <path>`. Check that it is the NTSC USA v1.1 disc and a full-sector image (see the README's *What you need*).
 - **The import fails or the game data looks wrong**: start once with `--reimport`.
 - **Black window or a crash at start**: try another renderer: `--renderer gl`, `--renderer vulkan` or `--renderer sdlgpu`; update the GPU driver.

@@ -79,6 +79,9 @@
     "ui.import.update_title": "Oyun verilerinin güncellenmesi",
     "ui.import.update_body": "Bu sürüm, diskinizden içe aktarılan oyun verilerini düzeltir. Verileri {0} içinde güncellemek için disk kalıbınızı yeniden seçin; kayıtlar, modlar ve ayarlar korunur. \"Atla\" mevcut verilerle oynatır ve güncelleme bir sonraki açılışta yeniden önerilir.",
     "ui.import.action_update": "Güncelle",
-    "ui.import.action_skip": "Atla"
+    "ui.import.action_skip": "Atla",
+    "ui.import.picker_zip_best": "En iyisi: .bin ve .cue dosyalarını içeren .zip'in tamamını seçin. Tek başına .bin de olur; tek başına .cue ise .bin'i olmadan gelir ve .bin ayrıca istenir.",
+    "ui.import.picker_want_file": "{0}, kendisiyle gelmeyen {1} dosyasını gösteriyor. Şimdi {1} dosyasını seçin.",
+    "ui.import.err_wanted_not_chosen": "{0} seçilmedi. O .bin dosyasını (tek başına yeterli) ya da diskin .zip'inin tamamını seçin."
   }
 }

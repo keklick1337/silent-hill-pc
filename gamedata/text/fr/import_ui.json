@@ -79,6 +79,9 @@
     "ui.import.update_title": "Mise à jour des données du jeu",
     "ui.import.update_body": "Cette version corrige les données du jeu importées depuis votre disque. Choisissez à nouveau votre image disque pour les mettre à jour dans {0} ; les sauvegardes, les mods et les réglages sont conservés. « Passer » lance le jeu avec les données actuelles, et la mise à jour sera de nouveau proposée au prochain démarrage.",
     "ui.import.action_update": "Mettre à jour",
-    "ui.import.action_skip": "Passer"
+    "ui.import.action_skip": "Passer",
+    "ui.import.picker_zip_best": "Le mieux : choisissez le .zip entier qui contient le .bin et le .cue. Un .bin seul convient aussi ; un .cue seul arrive sans son .bin, qui est alors demandé.",
+    "ui.import.picker_want_file": "{0} nomme {1}, qui n'est pas venu avec lui. Choisissez maintenant {1}.",
+    "ui.import.err_wanted_not_chosen": "{0} n'a pas été choisi. Choisissez ce .bin (il suffit seul) ou le .zip entier du disque."
   }
 }

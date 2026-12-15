@@ -79,6 +79,9 @@
     "ui.import.update_title": "Atualização dos dados do jogo",
     "ui.import.update_body": "Esta versão corrige os dados do jogo importados do seu disco. Selecione de novo sua imagem de disco para atualizá-los em {0}; saves, mods e configurações são mantidos. \"Pular\" joga com os dados atuais, e a atualização será oferecida de novo na próxima execução.",
     "ui.import.action_update": "Atualizar",
-    "ui.import.action_skip": "Pular"
+    "ui.import.action_skip": "Pular",
+    "ui.import.picker_zip_best": "O melhor: escolha o .zip inteiro que contém o .bin e o .cue. Um .bin sozinho também serve; um .cue sozinho chega sem o seu .bin, que é pedido em seguida.",
+    "ui.import.picker_want_file": "{0} indica {1}, que não veio junto. Agora escolha {1}.",
+    "ui.import.err_wanted_not_chosen": "{0} não foi escolhido. Escolha esse .bin (ele basta sozinho) ou o .zip inteiro do disco."
   }
 }

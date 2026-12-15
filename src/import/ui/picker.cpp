@@ -1,5 +1,7 @@
 #include "import/ui/picker.h"
 
+#include "formats/disc/zip_archive.h"
+
 #include <utility>
 
 namespace sh::import::ui {
@@ -25,11 +27,38 @@ PickAnswer parse_pick_answer(std::string_view answer) {
     }
 }
 
-void ImagePicker::set_text(std::string text) { text_ = std::move(text); }
+void ImagePicker::set_text(std::string text) {
+    // A path typed in its place: the .bin is no longer waited for.
+    if (!wanted_.empty() && text != text_) {
+        wanted_.clear();
+        note_.clear();
+        pick_request_ = false;
+    }
+    text_ = std::move(text);
+}
+
+bool ImagePicker::take_pick_request() {
+    const bool asked = pick_request_;
+    pick_request_ = false;
+    return asked;
+}
 
 bool ImagePicker::check() {
     ImageCheck result = check_image(text_);
     note_.clear();
+    wanted_.clear();
+    pick_request_ = false;
+    // A loose .cue without its .bin: a phone hands every chosen document over alone, so the .bin is asked for next.
+    // The .bin alone is all the importer needs (the disc has one data track), so it need not lie beside the .cue.
+    if (result.problem == Problem::CueTargetMissing && result.member.empty() && !result.detail.empty() &&
+        !disc::is_zip_path(result.path)) {
+        wanted_ = std::filesystem::path(result.detail).filename().string();
+        pick_request_ = true;
+        error_.clear();
+        note_ = format(lang_, Str::PickerWantFile, {result.path.filename().string(), wanted_});
+        image_.reset();
+        return false;
+    }
     if (!result.ok()) {
         error_ = touch_ && result.problem == Problem::Empty ? format(lang_, Str::ErrEmptyTouch)
                                                            : describe(lang_, result);
@@ -91,7 +120,7 @@ void ImagePicker::apply(const PickAnswer& answer) {
             opening(answer.text);
             break;
         case PickAnswer::Kind::Cancelled:
-            note_.clear();
+            cancelled();
             break;
         case PickAnswer::Kind::NoDialog:
             dialog_failed(answer.text, true);
@@ -103,6 +132,16 @@ void ImagePicker::apply(const PickAnswer& answer) {
             choose(answer.text);
             break;
     }
+}
+
+void ImagePicker::cancelled() {
+    note_.clear();
+    if (wanted_.empty() || state_ != State::Picking) return;
+    // Nothing half-chosen stays: the field empties and the error says what was missing.
+    error_ = format(lang_, Str::ErrWantedNotChosen, {wanted_});
+    wanted_.clear();
+    text_.clear();
+    image_.reset();
 }
 
 void ImagePicker::fail(std::string error) {

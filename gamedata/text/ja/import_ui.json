@@ -79,6 +79,9 @@
     "ui.import.update_title": "ゲームデータの更新",
     "ui.import.update_body": "このバージョンでは、ディスクからインポートしたゲームデータが修正されます。{0} のデータを更新するには、ディスクイメージをもう一度選んでください。セーブデータ、MOD、設定はそのまま残ります。「スキップ」を選ぶと現在のデータでプレイでき、次回の起動時に更新があらためて案内されます。",
     "ui.import.action_update": "更新",
-    "ui.import.action_skip": "スキップ"
+    "ui.import.action_skip": "スキップ",
+    "ui.import.picker_zip_best": ".bin と .cue が入った .zip をまるごと選ぶのが確実です。.bin だけでも動きます。.cue だけを選ぶと .bin が届かないため、あとで .bin を選ぶよう求められます。",
+    "ui.import.picker_want_file": "{0} は {1} を指していますが、一緒に届きませんでした。{1} を選んでください。",
+    "ui.import.err_wanted_not_chosen": "{0} が選ばれませんでした。その .bin（それだけで足ります）か、ディスクの .zip をまるごと選んでください。"
   }
 }

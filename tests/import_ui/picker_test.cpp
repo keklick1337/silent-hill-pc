@@ -180,3 +180,51 @@ SH_TEST(import_ui_update_strings) {
     SH_CHECK(format(Lang::En, Str::ActionUpdate) == "Update");
     SH_CHECK(format(Lang::En, Str::UpdateBody, {"/data"}).find("/data") != std::string::npos);
 }
+
+SH_TEST(import_ui_picker_cue_without_bin_asks_for_it) {
+    const fs::path dir = work_dir("picker_wanted");
+    const fs::path cue = write_text(dir / "Silent Hill.cue", "FILE \"Silent Hill.bin\" BINARY\nTRACK 01 MODE2/2352\n");
+    ImagePicker picker(Lang::En);
+    picker.choose(cue.string());
+    SH_CHECK(picker.wanted() == "Silent Hill.bin");
+    SH_CHECK(picker.error().empty());
+    SH_CHECK(picker.note() == format(Lang::En, Str::PickerWantFile, {"Silent Hill.cue", "Silent Hill.bin"}));
+    SH_CHECK(picker.take_pick_request());
+    SH_CHECK(!picker.take_pick_request());  // asked once
+    SH_CHECK(!picker.submit());             // nothing to import yet
+
+    // The .bin comes from another place (a phone's copy of the second document): it is imported alone.
+    const fs::path other = work_dir("picker_wanted_bin");
+    const fs::path bin = write_file(other / "Silent Hill.bin", 20 * kRaw, true);
+    picker.apply(parse_pick_answer(bin.string()));
+    SH_CHECK(picker.wanted().empty());
+    SH_CHECK(picker.error().empty() && picker.note().empty());
+    SH_CHECK(picker.submit());
+    SH_CHECK(picker.image().has_value() && picker.image()->path == bin);
+}
+
+SH_TEST(import_ui_picker_second_pick_cancelled) {
+    const fs::path dir = work_dir("picker_wanted_cancel");
+    const fs::path cue = write_text(dir / "game.cue", "FILE \"game.bin\" BINARY\nTRACK 01 MODE2/2352\n");
+    ImagePicker picker(Lang::En);
+    picker.choose(cue.string());
+    SH_CHECK(picker.take_pick_request());
+    picker.apply(parse_pick_answer("-"));
+    SH_CHECK(picker.wanted().empty());
+    SH_CHECK(picker.text().empty());  // nothing half-chosen stays
+    SH_CHECK(picker.error() == format(Lang::En, Str::ErrWantedNotChosen, {"game.bin"}));
+    SH_CHECK(picker.state() == ImagePicker::State::Picking);
+    SH_CHECK(!picker.image().has_value());
+
+    // A path typed instead drops the wait.
+    picker.choose(cue.string());
+    picker.set_text((dir / "other.bin").string());
+    SH_CHECK(picker.wanted().empty() && picker.note().empty());
+
+    // A .zip is never followed by a second pick: its contents are all there is.
+    const fs::path zip = write_text(dir / "broken.zip", "not a zip");
+    picker.choose(zip.string());
+    SH_CHECK(picker.wanted().empty());
+    SH_CHECK(!picker.take_pick_request());
+    SH_CHECK(!picker.error().empty());
+}

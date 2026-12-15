@@ -80,6 +80,9 @@
     "ui.import.update_title": "Updating the game data",
     "ui.import.update_body": "This version fixes the game data imported from your disc. Choose your disc image again to update it in {0}; saves, mods and settings are kept. Skip plays with the current data, and the update is offered again on the next start.",
     "ui.import.action_update": "Update",
-    "ui.import.action_skip": "Skip"
+    "ui.import.action_skip": "Skip",
+    "ui.import.picker_zip_best": "Best: choose the whole .zip that holds the .bin and the .cue. A .bin alone works too; a .cue alone comes without its .bin, which is then asked for.",
+    "ui.import.picker_want_file": "{0} names {1}, which did not come with it. Now choose {1}.",
+    "ui.import.err_wanted_not_chosen": "{0} was not chosen. Choose that .bin (it is enough alone) or the whole .zip of the disc."
   }
 }

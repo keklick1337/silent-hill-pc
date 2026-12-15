@@ -175,3 +175,42 @@ SH_TEST(import_ui_strings_duration) {
     SH_CHECK(format_duration(Lang::En, 3 * 3600 + 5 * 60 + 9) == "3 h 5 min");
     SH_CHECK(format_duration(Lang::En, -4) == "0 s");
 }
+
+SH_TEST(import_ui_check_cue_target_in_another_case) {
+    // A cue written on Windows names the .bin in another case: found anyway, and the .bin itself is imported.
+    const fs::path dir = work_dir("check_cue_case");
+    const fs::path bin = write_file(dir / "silent hill.bin", 12 * kRaw, true);
+    const fs::path cue = write_text(dir / "game.cue", "FILE \"SILENT HILL.BIN\" BINARY\nTRACK 01 MODE2/2352\n");
+    const ImageCheck check = check_image(cue.string());
+    SH_CHECK(check.ok());
+    SH_CHECK(check.bin == bin);
+    SH_CHECK(check.path == bin);
+}
+
+SH_TEST(import_ui_check_lone_bin_and_lone_cue) {
+    // A .bin needs no .cue beside it; a .cue without its .bin names the missing file.
+    const fs::path dir = work_dir("check_lone");
+    const fs::path bin = write_file(dir / "alone.bin", 12 * kRaw, true);
+    SH_CHECK(check_image(bin.string()).ok());
+    const fs::path cue =
+        write_text(dir / "game.cue", "FILE \"Silent Hill (Track 1).bin\" BINARY\nTRACK 01 MODE2/2352\n");
+    const ImageCheck check = check_image(cue.string());
+    SH_CHECK(check.problem == Problem::CueTargetMissing);
+    SH_CHECK(check.detail == "Silent Hill (Track 1).bin");
+}
+
+SH_TEST(import_ui_check_cue_with_several_files) {
+    // Only the first FILE (the data track) is read: a missing audio track's file does not matter, a missing data
+    // track is the one named.
+    const fs::path dir = work_dir("check_cue_many");
+    const std::string sheet =
+        "FILE \"Track 1.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n"
+        "FILE \"Track 2.bin\" BINARY\n  TRACK 02 AUDIO\n    INDEX 01 00:00:00\n";
+    const fs::path cue = write_text(dir / "game.cue", sheet);
+    ImageCheck check = check_image(cue.string());
+    SH_CHECK(check.problem == Problem::CueTargetMissing && check.detail == "Track 1.bin");
+    write_file(dir / "Track 1.bin", 12 * kRaw, true);
+    check = check_image(cue.string());
+    SH_CHECK(check.ok());
+    SH_CHECK(check.path == cue);
+}
