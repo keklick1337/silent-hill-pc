@@ -807,6 +807,7 @@ void draw_help_panel() {
     if (table("view")) {
         row("right button held", "look around; W A S D fly, Q down, E up (only while it is held)");
         row("Alt + left drag", "orbit about the selection");
+        row("Alt + click", "a list of everything under the pointer, to choose from");
         row("wheel", "the flight speed");
         row("Shift", "with the right button held: the flight is fast");
         row("Ctrl, Alt", "never move the camera: they belong to the editing keys");

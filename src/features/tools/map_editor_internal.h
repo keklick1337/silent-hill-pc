@@ -714,6 +714,14 @@ void camera_panel_rows();
 // The Cameras tab (docs/modding/map-editor.md, "Cameras"), and what the Selection panel shows of a camera.
 void draw_cameras_panel();
 void camera_selection_rows(const me::Item& it);
+// The check of the Cameras tab ("Where the camera gets behind a wall"), run and shown.
+struct CameraCheckReport {
+    int places = 0, behind = 0, held = 0;
+    std::vector<std::string> zones, glides;
+};
+CameraCheckReport check_cameras();
+// The camera zones whose ground the click's ray meets, the smallest first: key and name.
+std::vector<std::pair<std::string, std::string>> camera_zones_under(const Pick& pick);
 // The document's zones to the game, when the document has changed.
 void push_cameras();
 // The look through the game's camera for a character standing at `at` and facing `facing` degrees: the player is put
@@ -733,6 +741,29 @@ struct CameraPreviewState {
     std::string zone, problem;
 };
 CameraPreviewState camera_preview_state();
+// A view: where the camera is and how it is turned (degrees; pitch + looks down).
+struct CameraShotView {
+    me::Vec3 eye{};
+    double yaw = 0.0, pitch = 0.0;
+};
+// The zone the game's camera is in now, by its name.
+std::string camera_zone_in_force();
+// Shot A (0) or B (1) of the Cameras tab's script section; false: not taken yet.
+bool camera_script_shot(int which, CameraShotView* out);
+// The recorded walk of the Cameras tab: its frames (0: none), and one of them.
+int camera_walk_size();
+bool camera_walk_frame(int index, me::Vec3* at, CameraShotView* shot, std::string* zone);
+std::string camera_shot_lua(const CameraShotView& shot, bool warp);
+// The ground of the mod's zone `id`, drawn thick.
+void camera_zone_outline(Draw3D& d, const std::string& id, const Color& color);
+// map_editor_camview.cpp: the "Camera view" window, the game's camera drawn a second time for a figure that is
+// dragged over the map, and a timeline of script shots (docs/modding/map-editor.md, "The camera view").
+void draw_camview_panel();
+void camview_update();
+// The figure's knobs, the game's camera and its trail in the main view; true: a knob took the click.
+bool camview_overlay(Draw3D& d);
+// A scripted run: the window's state as JSON text, and a command ("figure x z [facing]", "step n", "save path").
+std::string camview_command(const std::string& text);
 // The place a click of a drawing tool means: the mesh point or the clicked corner near the pointer, else the surface.
 std::optional<me::Vec3> tool_click_point(const Pick& pick);
 // Of the selection, the keys of the document's things (not the game's pieces or the marks).

@@ -163,6 +163,7 @@ struct Drag {
     std::optional<SnapHit> snapped;                 // Point: what the point went to this frame
     ImVec2 mouse{};                                 // where it began
     double yaw = 0.0, pitch = 0.0, distance = 0.0;  // Orbit
+    bool turned = false;                            // Orbit: the pointer has left the place of the press
     bool copied = false;  // begun with Shift: a copy is dragged, and the copy and the drag are one step
 };
 Drag s_drag;
@@ -1555,6 +1556,8 @@ void select_in_rectangle(ImVec2 a, ImVec2 b, bool add_to) {
     select(std::move(keys));
 }
 
+void list_under_waiting();
+
 // Orbit (Alt and the left button) and the selection rectangle (a drag that began on nothing).
 void pointer_drags() {
     State& s = state();
@@ -1571,12 +1574,16 @@ void pointer_drags() {
             s_drag.kind = Drag::Rect;
         }
     }
-    if (s_drag.kind == Drag::Orbit && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+    const bool wide = std::hypot(io.MousePos.x - s_drag.mouse.x, io.MousePos.y - s_drag.mouse.y) > 6.0f * ui_scale();
+    // A still Alt+click is the list of what is under the pointer, so the view turns only once the pointer has gone.
+    if (s_drag.kind == Drag::Orbit && wide) s_drag.turned = true;
+    if (s_drag.kind == Drag::Orbit && !s_drag.turned && ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+        list_under_waiting();
+    if (s_drag.kind == Drag::Orbit && s_drag.turned && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
         const double yaw = s_drag.yaw + (io.MousePos.x - s_drag.mouse.x) * 0.3;
         const double pitch = std::clamp(s_drag.pitch + (io.MousePos.y - s_drag.mouse.y) * 0.3, -85.0, 85.0);
         look_from(s_drag.pivot, yaw, pitch, s_drag.distance);
     }
-    const bool wide = std::hypot(io.MousePos.x - s_drag.mouse.x, io.MousePos.y - s_drag.mouse.y) > 6.0f * ui_scale();
     if (s_drag.kind == Drag::Rect && wide) {
         ImGui::GetBackgroundDrawList()->AddRect(s_drag.mouse, io.MousePos, IM_COL32(255, 230, 50, 255));
         if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) select_in_rectangle(s_drag.mouse, io.MousePos, io.KeyShift);
@@ -1794,6 +1801,8 @@ void edit_keys() {
     }
 }
 
+void draw_under_list();
+
 void draw_overlay(Draw3D& d) {
     State& s = state();
     s_handle_took_click = false;
@@ -1900,13 +1909,70 @@ void draw_overlay(Draw3D& d) {
     // The overlays of the other tools (the map's zones and triggers) are hidden behind the world as well.
     set_depth_mode(hidden);
     draw_name_window();
+    draw_under_list();
+}
+
+// Everything a click at the pointer could mean, nearest first: the list Alt+click opens.
+struct UnderList {
+    bool open = false;
+    std::vector<std::pair<std::string, std::string>> rows;  // key, words
+};
+UnderList s_under;
+
+void list_under(const Pick& pick) {
+    s_under.rows.clear();
+    const me::Vec3 o = a3(pick.ray_origin), dir = a3(pick.ray_dir);
+    std::vector<std::pair<double, std::string>> hit;
+    for (const me::Item& it : doc()->items()) {
+        if (!layer_shows(it)) continue;
+        const double far = ray_item(it, o, dir);
+        if (far > 0.0) hit.emplace_back(far, it.key);
+    }
+    std::sort(hit.begin(), hit.end());
+    for (const auto& [far, key] : hit) s_under.rows.emplace_back(key, key);
+    for (const auto& [key, name] : camera_zones_under(pick)) {
+        const auto same = [&key](const auto& row) { return row.first == key; };
+        if (std::find_if(s_under.rows.begin(), s_under.rows.end(), same) == s_under.rows.end())
+            s_under.rows.emplace_back(key, name + " (camera zone)");
+    }
+    if (s_under.rows.empty()) {
+        state().status = "nothing of the mod is under the pointer";
+        return;
+    }
+    s_under.open = true;
+}
+
+// The Alt+click that has not yet shown whether it is a click or the start of an orbit.
+std::optional<Pick> s_under_waits;
+
+void list_under_waiting() {
+    if (s_under_waits && doc() != nullptr) list_under(*s_under_waits);
+    s_under_waits.reset();
+}
+
+void draw_under_list() {
+    if (s_under.open) {
+        ImGui::OpenPopup("##mapedit_under");
+        s_under.open = false;
+    }
+    if (!ImGui::BeginPopup("##mapedit_under")) return;
+    ImGui::TextDisabled("under the pointer (%zu)", s_under.rows.size());
+    for (const auto& [key, words] : s_under.rows)
+        if (ImGui::Selectable(words.c_str(), !state().selection.empty() && state().selection.back() == key))
+            select({key});
+    ImGui::EndPopup();
 }
 
 bool on_pick(const Pick& pick) {
     State& s = state();
     if (!s.on || doc() == nullptr || pick.button != 0) return false;
     const ImGuiIO& io = ImGui::GetIO();
-    if (s_handle_took_click || io.KeyAlt) return true;
+    if (s_handle_took_click) return true;
+    if (io.KeyAlt) {
+        // Alt: nothing is chosen by the click itself; a list of everything under the pointer opens to choose from.
+        s_under_waits = s.element == Element::Object ? std::optional<Pick>(pick) : std::nullopt;
+        return true;
+    }
     if (match_edge_waiting()) return match_edge_pick();
     if (weather_pick(pick)) return true;
     if (camera_pick(pick)) return true;
@@ -2958,6 +3024,7 @@ struct Install {
         register_panel({"mapedit.help", "Map editor: help", "Map editor", &draw_help_panel, false, true});
         register_panel({"mapedit.rooms", "Rooms", "Map editor", &draw_rooms_panel, false, false});
         register_panel({"mapedit.cameras", "Cameras", "Map editor", &draw_cameras_panel, false, false});
+        register_panel({"mapedit.camview", "Camera view", "Map editor", &draw_camview_panel, false, false});
         dock_default(false);
         register_overlay({kOverlayId, "Map editor: the mod's things, handles, grid", &draw_overlay, true});
         register_selection_handler("mapedit.select", 20, &on_pick);

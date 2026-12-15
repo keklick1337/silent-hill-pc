@@ -1457,6 +1457,7 @@ void draw_hook() {
         if (step.mods >= 0) {
             io.AddKeyEvent(ImGuiMod_Ctrl, (step.mods & 1) != 0);
             io.AddKeyEvent(ImGuiMod_Shift, (step.mods & 2) != 0);
+            io.AddKeyEvent(ImGuiMod_Alt, (step.mods & 4) != 0);
         }
         if (step.world) {
             // On the view of the frame before: the camera stands still while a scripted pointer works.
@@ -1748,7 +1749,8 @@ void register_commands() {
                           false,
                           "what to do",
                           {"move", "down", "up", "click", "drag", "wheel", "clickw", "dragw", "off", "shift+click",
-                           "ctrl+click", "ctrl+shift+click", "shift+drag", "shift+dragw", "ctrl+drag", "ctrl+dragw"},
+                           "ctrl+click", "ctrl+shift+click", "shift+drag", "shift+dragw", "ctrl+drag", "ctrl+dragw",
+                           "alt+click", "alt+clickw", "dblclick"},
                           {}},
                   ArgSpec{"a", ArgType::Float, true, "", {}, {}},
                   ArgSpec{"b", ArgType::Float, true, "", {}, {}},
@@ -1766,6 +1768,7 @@ void register_commands() {
             again = false;
             if (action.starts_with("ctrl+")) mods = std::max(mods, 0) | 1, action.erase(0, 5), again = true;
             if (action.starts_with("shift+")) mods = std::max(mods, 0) | 2, action.erase(0, 6), again = true;
+            if (action.starts_with("alt+")) mods = std::max(mods, 0) | 4, action.erase(0, 4), again = true;
         }
         auto n = [&args](int i) { return args.number(static_cast<std::size_t>(i), 0.0); };
         const bool world = action == "clickw" || action == "dragw";
@@ -1798,6 +1801,10 @@ void register_commands() {
                 step.down = down;
                 h.mouse_steps.push_back(step);
             }
+        } else if (action == "dblclick") {
+            push(a, false, 2);
+            for (int i = 0; i < 2; ++i) push(a, true, 1), push(a, false, 1);
+            push(a, false, 2);
         } else if (action == "click" || action == "clickw") {
             // The UI sees the pointer arrive, then the press, then the release, a frame or two each.
             push(a, false, 2);
@@ -1867,6 +1874,9 @@ void register_commands() {
         if (name == "pagedown") step.key = ImGuiKey_PageDown;
         if (name == "home") step.key = ImGuiKey_Home;
         if (name == "end") step.key = ImGuiKey_End;
+        if (name == "f2") step.key = ImGuiKey_F2;
+        if (name == "f4") step.key = ImGuiKey_F4;
+        if (name == "backspace") step.key = ImGuiKey_Backspace;
         if (step.key == 0) {
             ctx.out.error("editorkey: unknown key " + args.str(0));
             return Result<void>::ok();
@@ -1877,6 +1887,17 @@ void register_commands() {
         return Result<void>::ok();
     };
     (void)r.add(std::move(key));
+
+    sh::console::CommandSpec type;
+    type.name = "editortype";
+    type.group = "debug";
+    type.help = "types text into the editor's focused field for scripted runs (editortype back_yard)";
+    type.args = {ArgSpec{"text", ArgType::String, false, "the characters", {}, {}}};
+    type.run = [](sh::console::Context&, const sh::console::Args& args) -> Result<void> {
+        ImGui::GetIO().AddInputCharactersUTF8(args.str(0).c_str());
+        return Result<void>::ok();
+    };
+    (void)r.add(std::move(type));
 
     sh::console::CommandSpec fly;
     fly.name = "editorfly";

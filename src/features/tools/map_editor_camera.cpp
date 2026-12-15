@@ -21,6 +21,7 @@
 
 #include <imgui.h>
 
+#include "engine/camera/camera_path.h"
 #include "engine/camera/game_camera.h"
 #include "engine/devtools/tool_mode.h"
 #include "engine/game_state/game_state.h"
@@ -172,9 +173,35 @@ Shape shape_of(const me::Item& it) {
 
 int priority_of(int road_type) { return road_type == 2 ? 2 : road_type == 1 ? 1 : 0; }
 
+// A mod's own "priority" number: of the zones the character stands on the largest wins, before the kind.
+int rank_of(const me::Item& it) { return static_cast<int>(number_of(it, "priority", 0)); }
+
+// Who has the ground two zones share: 1 the first, -1 the second, 0 neither (the nearer ground, the one in force).
+int winner(int rank_a, int type_a, int rank_b, int type_b) {
+    if (rank_a != rank_b) return rank_a > rank_b ? 1 : -1;
+    const int a = priority_of(type_a), b = priority_of(type_b);
+    return a == b ? 0 : a > b ? 1 : -1;
+}
+
+std::int32_t q12_of(double metres) { return static_cast<std::int32_t>(metres * 4096.0); }
+
+// A path as the game has it: the same whole numbers, so the line drawn is the line the camera goes by.
+cam::PathShot path_shot(const me::Item& it) {
+    std::vector<cam::Vec3> points;
+    for (const me::Vec3& p : it.outline) points.push_back({q12_of(p[0]), q12_of(p[1]), q12_of(p[2])});
+    cam::PathShot shot;
+    shot.line = cam::path_line(points, number_of(it, "smooth", 1) != 0);
+    shot.behind = q12_of(number_of(it, "behind", 0));
+    shot.look_along = number_of(it, "look_along", 0) != 0;
+    return shot;
+}
+
+me::Vec3 metres_of(const cam::Vec3& v) { return {v.x / 4096.0, v.y / 4096.0, v.z / 4096.0}; }
+
 std::string behaviour_words(const me::Item& it, const Shape& s) {
     if (it.detail == "fixed") return it.look_at ? "stands still, keeps a point in the picture" : "stands still";
     if (it.detail == "off") return "switches a zone of the map off";
+    if (it.detail == "path") return "on a path of " + std::to_string(it.outline.size()) + " points";
     const bool point = s.road[0] == s.road[1] && s.road[2] == s.road[3];
     const bool line = !point && (s.road[0] == s.road[1] || s.road[2] == s.road[3]);
     switch (s.camera_move) {
@@ -511,6 +538,7 @@ bool box_rows(const char* id, std::array<double, 4>* box) {
 struct Overlap {
     std::string name;
     int priority = 0;
+    int rank = 0;
 };
 
 bool boxes_meet(const std::array<double, 4>& a, const std::array<double, 4>& b) {
@@ -527,14 +555,15 @@ std::vector<Overlap> overlaps_of(const me::Item& it) {
     const std::array<double, 4> mine = switch_box(it);
     for (const me::Item& other : doc()->items()) {
         if (other.kind != me::Kind::Camera || other.key == it.key || other.points.size() != 2) continue;
-        if (boxes_meet(mine, switch_box(other))) out.push_back({other.id, priority_of(shape_of(other).road_type)});
+        if (boxes_meet(mine, switch_box(other)))
+            out.push_back({other.id, priority_of(shape_of(other).road_type), rank_of(other)});
     }
     const std::vector<cam::CameraRoad>& base = sh::maps::map_runtime().camera_zones();
     for (std::size_t i = 0; i < base.size(); ++i) {
         const cam::Area& a = base[i].switch_area;
         if ((base[i].flags & 1) != 0) break;
         if (boxes_meet(mine, {a.min_x / 16.0, a.max_x / 16.0, a.min_z / 16.0, a.max_z / 16.0}))
-            out.push_back({"the map's zone " + std::to_string(i), priority_of(static_cast<int>(base[i].road_type))});
+            out.push_back({"the map's zone " + std::to_string(i), priority_of(static_cast<int>(base[i].road_type)), 0});
     }
     return out;
 }
@@ -545,12 +574,12 @@ void overlap_rows(const me::Item& it, const Shape& s) {
         hint("No other zone covers its ground: inside it this camera is the one.");
         return;
     }
-    const int mine = priority_of(s.road_type);
     for (const Overlap& o : over) {
-        const char* who = o.priority > mine   ? "wins where both are"
-                          : o.priority < mine ? "gives way to this one"
-                                              : "same priority: the one entered first stays";
-        ImGui::BulletText("%s (%s, %d): %s", o.name.c_str(), kTypeShort[o.priority], o.priority, who);
+        const int won = winner(o.rank, o.priority, rank_of(it), s.road_type);
+        const char* who = won > 0   ? "wins where both are"
+                          : won < 0 ? "gives way to this one"
+                                    : "same priority: the nearer ground, the one entered first stays";
+        ImGui::BulletText("%s (%s, priority %d): %s", o.name.c_str(), kTypeShort[o.priority], o.rank, who);
     }
 }
 
@@ -675,6 +704,42 @@ me::Vec3 camera_middle(const Shape& s) {
     return {(s.road[0] + s.road[1]) * 0.5, (s.max_y + s.min_y) * 0.5, (s.road[2] + s.road[3]) * 0.5};
 }
 
+// The point of a path last touched: the one the rows delete.
+std::string s_path_of;
+int s_path_point = -1;
+
+// The far frame of a camera's picture, drawn kFrameReach from it: its middle, the way to its right side and up, and
+// its half sizes (the picture is 320 by 240 at the projection distance).
+constexpr double kFrameReach = 2.0;
+struct ViewFrame {
+    me::Vec3 centre{}, right{}, up{};
+    double half_width = 0.0, half_height = 0.0;
+};
+
+std::optional<ViewFrame> view_frame(const me::Vec3& eye, const me::Vec3& aim, double projection) {
+    const me::Vec3 dir{aim[0] - eye[0], aim[1] - eye[1], aim[2] - eye[2]};
+    const double flat = std::hypot(dir[0], dir[2]), far = std::hypot(flat, dir[1]);
+    if (far < 1e-6 || projection < 1.0) return std::nullopt;
+    const me::Vec3 f{dir[0] / far, dir[1] / far, dir[2] / far};
+    ViewFrame out;
+    out.right = flat < 1e-6 ? me::Vec3{1, 0, 0} : me::Vec3{dir[2] / flat, 0.0, -dir[0] / flat};
+    out.up = {f[1] * out.right[2] - f[2] * out.right[1], f[2] * out.right[0] - f[0] * out.right[2],
+              f[0] * out.right[1] - f[1] * out.right[0]};
+    out.centre = {eye[0] + f[0] * kFrameReach, eye[1] + f[1] * kFrameReach, eye[2] + f[2] * kFrameReach};
+    out.half_width = kFrameReach * 160.0 / projection;
+    out.half_height = kFrameReach * 120.0 / projection;
+    return out;
+}
+
+// Where a fixed camera looks in the editor's picture: its own point, else a character in the middle of its ground.
+me::Vec3 fixed_aim(const me::Item& it) {
+    if (it.look_at) return *it.look_at;
+    if (it.points.size() != 2) return {it.position[0], it.position[1], it.position[2] + 1.0};
+    return {(it.points[0][0] + it.points[1][0]) * 0.5, zone_level(it) - 1.0, (it.points[0][1] + it.points[1][1]) * 0.5};
+}
+
+double fixed_lens(const me::Item& it) { return number_of(it, "projection", 224); }
+
 bool handles(Draw3D& d, const me::Item& it) {
     const ImGuiIO& io = ImGui::GetIO();
     const bool click = ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.WantCaptureMouse && !io.KeyAlt;
@@ -690,6 +755,40 @@ bool handles(Draw3D& d, const me::Item& it) {
         if (it.look_at) {
             d.knob(v3(*it.look_at), 8.0f, kRoadColor);
             if (click && !taken && near_pointer(v3(*it.look_at), 11.0f)) grab(5, 0, *it.look_at);
+        }
+        // The lens: the knob on the side of the picture's frame; pulled out it widens the view.
+        if (const std::optional<ViewFrame> frame = view_frame(it.position, fixed_aim(it), fixed_lens(it))) {
+            const me::Vec3 side{frame->centre[0] + frame->right[0] * frame->half_width,
+                                frame->centre[1] + frame->right[1] * frame->half_width,
+                                frame->centre[2] + frame->right[2] * frame->half_width};
+            d.knob(v3(side), 7.0f, kShotColor);
+            if (click && !taken && near_pointer(v3(side), 10.0f)) grab(9, 0, side);
+        }
+        return taken;
+    }
+    if (it.detail == "path") {
+        const std::vector<me::Vec3>& points = it.outline;
+        for (std::size_t i = 0; i < points.size(); ++i) {
+            const bool chosen = s_path_of == it.key && s_path_point == static_cast<int>(i);
+            d.knob(v3(points[i]), chosen ? 11.0f : 9.0f, chosen ? selected_color() : kShotColor);
+            if (click && !taken && near_pointer(v3(points[i]), 11.0f)) {
+                grab(10, static_cast<int>(i), points[i]);
+                s_path_of = it.key, s_path_point = static_cast<int>(i);
+            }
+        }
+        // A small knob in the middle of each span: a click puts a point there and holds it.
+        for (std::size_t i = 0; i + 1 < points.size() && !taken; ++i) {
+            const me::Vec3 mid{(points[i][0] + points[i + 1][0]) * 0.5, (points[i][1] + points[i + 1][1]) * 0.5,
+                               (points[i][2] + points[i + 1][2]) * 0.5};
+            d.knob(v3(mid), 5.0f, kRoadColor);
+            if (!click || !near_pointer(v3(mid), 9.0f) || points.size() >= 64) continue;
+            std::vector<me::Vec3> more = points;
+            more.insert(more.begin() + static_cast<std::ptrdiff_t>(i) + 1, mid);
+            grab(10, static_cast<int>(i) + 1, mid);
+            doc()->begin("path point", s_grab.gesture);
+            report(doc()->set_path(it.key, more));
+            doc()->commit();
+            s_path_of = it.key, s_path_point = static_cast<int>(i) + 1;
         }
         return taken;
     }
@@ -720,6 +819,20 @@ bool handles(Draw3D& d, const me::Item& it) {
         const me::Vec3 tip{from[0] + dir[0] * 2.5, from[1] + dir[1] * 2.5, from[2] + dir[2] * 2.5};
         d.knob(v3(tip), 8.0f, kShotColor);
         if (click && !taken && near_pointer(v3(tip), 11.0f)) grab(6, 0, tip);
+    }
+    // The two heights the camera keeps between, where its rule names them: dragged up and down.
+    if ((s.move_y != 0 || s.camera_move == 2) && std::abs(s.max_y) < 60.0 && std::abs(s.min_y) < 60.0) {
+        const me::Vec3 low{x0, s.max_y, z0}, high{x1, s.min_y, z1};
+        // One height on one point (a still shot): the two knobs are one, and it carries both numbers.
+        const bool one = x0 == x1 && z0 == z1 && s.min_y == s.max_y;
+        d.knob(v3(high), 7.0f, kRoadColor);
+        d.label(v3(high), one ? "height" : "road_min_y", kRoadColor);
+        if (click && !taken && near_pointer(v3(high), 10.0f)) grab(7, one ? 1 : 0, high);
+        if (!one) {
+            d.knob(v3(low), 7.0f, kRoadColor);
+            d.label(v3(low), "road_max_y", kRoadColor);
+            if (click && !taken && near_pointer(v3(low), 10.0f)) grab(8, 0, low);
+        }
     }
     return taken;
 }
@@ -764,6 +877,44 @@ void drag_grab() {
         s_grab.was = to;
         d.begin(s_grab.what == 4 ? "camera place" : "camera look", s_grab.gesture);
         report(d.set_triple(s_grab.key, s_grab.what == 4 ? "position" : "look_at", to));
+        d.commit();
+        return;
+    }
+    if (s_grab.what == 7 || s_grab.what == 8) {
+        const std::optional<double> along = pointer_on_axis(s_grab.from, {0, -1, 0});
+        if (!along) return;
+        const double height = s_grab.from[1] - snap_length(*along);
+        d.begin("camera height", s_grab.gesture);
+        if (s_grab.what == 8 || s_grab.index == 1) report(d.set_number(s_grab.key, "road_max_y", height));
+        if (s_grab.what == 7) report(d.set_number(s_grab.key, "road_min_y", height));
+        d.commit();
+        return;
+    }
+    if (s_grab.what == 9) {
+        const std::optional<ViewFrame> frame = view_frame(it->position, fixed_aim(*it), fixed_lens(*it));
+        if (!frame) return;
+        const std::optional<double> along = pointer_on_axis(frame->centre, frame->right);
+        if (!along || std::abs(*along) < 0.02) return;
+        const double lens = std::clamp(std::round(kFrameReach * 160.0 / std::abs(*along)), 64.0, 4096.0);
+        d.begin("camera lens", s_grab.gesture);
+        report(d.set_number(s_grab.key, "projection", lens));
+        d.commit();
+        return;
+    }
+    if (s_grab.what == 10) {
+        std::vector<me::Vec3> points = it->outline;
+        if (s_grab.index < 0 || s_grab.index >= static_cast<int>(points.size())) return;
+        me::Vec3 to = s_grab.was;
+        if (io.KeyCtrl) {
+            if (const std::optional<double> along = pointer_on_axis(s_grab.from, {0, -1, 0}))
+                to[1] = s_grab.from[1] - snap_length(*along);
+        } else if (const std::optional<me::Vec3> at = level(s_grab.was[1])) {
+            to = {snap_length((*at)[0]), s_grab.was[1], snap_length((*at)[2])};
+        }
+        s_grab.was = to;
+        points[static_cast<std::size_t>(s_grab.index)] = to;
+        d.begin("path point", s_grab.gesture);
+        report(d.set_path(s_grab.key, points));
         d.commit();
         return;
     }
@@ -1027,6 +1178,7 @@ struct Check {
         std::string words;
     };
     std::vector<Glide> glides;
+    std::vector<std::string> zones;  // a line a zone that has such places: how many, and where
 };
 Check s_check;
 
@@ -1040,6 +1192,7 @@ bool walls_rule_on() {
 // to him, the engine's metre inside it; or, for a camera that follows, `behind` him.
 me::Vec3 eye_for(const me::Item& it, const Shape& s, const me::Vec3& at, const me::Vec3& behind) {
     if (it.detail == "fixed" && it.has_place) return it.position;
+    if (it.detail == "path") return metres_of(cam::path_place(path_shot(it), q12_of(at[0]), q12_of(at[2])).at);
     const double reach = s.area_size == 0 ? 1.8 : s.area_size == 1 ? 2.0 : 2.5;
     me::Vec3 eye{at[0] + behind[0] * reach, at[1] - kHeadUp - 0.5, at[2] + behind[2] * reach};
     const auto inside = [](double v, double lo, double hi) {
@@ -1053,9 +1206,12 @@ me::Vec3 eye_for(const me::Item& it, const Shape& s, const me::Vec3& at, const m
     return eye;
 }
 
+void run_glides(const std::vector<const me::Item*>& zones);
+
 void run_check() {
     s_check.dots.clear();
     s_check.glides.clear();
+    s_check.zones.clear();
     s_check.points = s_check.bad = s_check.held = 0;
     s_check.of = doc()->revision();
     const bool everywhere = walls_rule_on();
@@ -1067,6 +1223,8 @@ void run_check() {
         const std::array<double, 4> zone = switch_box(*it);
         const bool rule = everywhere || number_of(*it, "before_walls", 0) != 0;
         const double step = std::max(1.0, std::sqrt((zone[1] - zone[0]) * (zone[3] - zone[2]) / 400.0));
+        int tried = 0, behind = 0;
+        std::array<double, 4> where{1e9, -1e9, 1e9, -1e9};
         for (double x = zone[0] + step * 0.5; x < zone[1]; x += step)
             for (double z = zone[2] + step * 0.5; z < zone[3]; z += step) {
                 const std::optional<double> ground = ground_height(x, z);
@@ -1074,7 +1232,7 @@ void run_check() {
                 const me::Vec3 at{x, *ground, z}, head{x, *ground - kHeadUp, z};
                 bool blocked = false;
                 // A camera that follows stands behind the character whichever way he faces: eight ways are tried.
-                const int ways = it->detail == "fixed" || s.camera_move != 0 ? 1 : 8;
+                const int ways = it->detail == "fixed" || it->detail == "path" || s.camera_move != 0 ? 1 : 8;
                 for (int w = 0; w < ways && !blocked; ++w) {
                     const double turn = w * kPi / 4.0;
                     const me::Vec3 eye = eye_for(*it, s, at, {std::sin(turn), 0.0, std::cos(turn)});
@@ -1083,19 +1241,39 @@ void run_check() {
                     if (far < 0.05 || far > 19.0) continue;
                     blocked = wall_distance(head, way, 1.0).has_value();
                 }
+                ++tried;
+                if (blocked)
+                    ++behind, where = {std::min(where[0], x), std::max(where[1], x), std::min(where[2], z),
+                                       std::max(where[3], z)};
                 ++s_check.points;
                 s_check.bad += blocked && !rule ? 1 : 0;
                 s_check.held += blocked && rule ? 1 : 0;
                 s_check.dots.push_back({at, blocked ? (rule ? 2 : 1) : 0});
             }
+        if (behind > 0) {
+            char text[240];
+            std::snprintf(text, sizeof text, "%s: %d of %d places%s, x %.1f..%.1f, z %.1f..%.1f", it->id.c_str(),
+                          behind, tried, rule ? " (held by the rule)" : "", where[0], where[1], where[2], where[3]);
+            s_check.zones.emplace_back(text);
+            SH_LOG("[MAPEDIT] camera check: %s", text);
+        }
     }
+    run_glides(zones);
+    for (const Check::Glide& g : s_check.glides) SH_LOG("[MAPEDIT] camera check: %s", g.words.c_str());
+}
+
+void run_glides(const std::vector<const me::Item*>& zones) {
     // A glide between two zones that touch: the straight way between where their cameras stand.
     for (std::size_t i = 0; i < zones.size(); ++i)
         for (std::size_t j = i + 1; j < zones.size(); ++j) {
             const std::array<double, 4> a = switch_box(*zones[i]), b = switch_box(*zones[j]);
             if (a[0] > b[1] + 0.3 || b[0] > a[1] + 0.3 || a[2] > b[3] + 0.3 || b[2] > a[3] + 0.3) continue;
             const Shape sa = shape_of(*zones[i]), sb = shape_of(*zones[j]);
-            if ((sa.flags & 4) != 0 && (sb.flags & 2) != 0 && (sb.flags & 4) != 0 && (sa.flags & 2) != 0) continue;
+            // The camera cuts when the zone entered has "cut in" or the zone left has "cut out": a pair glides only
+            // in a direction where neither is so.
+            const bool there = (sb.flags & 2) == 0 && (sa.flags & 4) == 0;
+            const bool back = (sa.flags & 2) == 0 && (sb.flags & 4) == 0;
+            if (!there && !back) continue;
             // The character on the border between them.
             const me::Vec3 border{(std::max(a[0], b[0]) + std::min(a[1], b[1])) * 0.5, zone_level(*zones[i]),
                                   (std::max(a[2], b[2]) + std::min(a[3], b[3])) * 0.5};
@@ -1104,9 +1282,10 @@ void run_check() {
             const me::Vec3 way{eb[0] - ea[0], eb[1] - ea[1], eb[2] - ea[2]};
             const double far = std::hypot(way[0], way[2]);
             if (far < 0.3 || far > 19.0 || !wall_distance(ea, way, 1.0)) continue;
-            s_check.glides.push_back({ea, eb,
-                                      zones[i]->id + " <-> " + zones[j]->id +
-                                          ": the glide crosses a wall; tick \"cut in\" and \"cut out\""});
+            s_check.glides.push_back(
+                {ea, eb,
+                 zones[i]->id + " <-> " + zones[j]->id +
+                     ": the glide crosses a wall; tick \"cut in\" and \"cut out\" on one of them"});
         }
 }
 
@@ -1356,6 +1535,107 @@ void script_move_update() {
 
 // --- the list of the mod's zones ---
 
+// --- a path ---
+
+bool s_path_armed = false;
+std::vector<me::Vec3> s_path_new;
+// How high over the clicked ground a new path's points stand.
+constexpr double kPathUp = 2.2;
+
+void finish_path() {
+    s_path_armed = false;
+    const std::vector<me::Vec3> points = std::exchange(s_path_new, {});
+    if (points.size() < 2) {
+        state().status = "a path needs two points or more: nothing was made";
+        return;
+    }
+    // The ground it is for: three metres round the line, to be changed by its white handles.
+    std::array<double, 4> zone{points[0][0], points[0][0], points[0][2], points[0][2]};
+    Value list = Value::empty_array();
+    for (const me::Vec3& p : points) {
+        zone = {std::min(zone[0], p[0]), std::max(zone[1], p[0]), std::min(zone[2], p[2]), std::max(zone[3], p[2])};
+        Value triple = Value::empty_array();
+        for (const double v : p) triple.array_mut().push_back(real(v));
+        list.array_mut().push_back(std::move(triple));
+    }
+    zone = {zone[0] - 3.0, zone[1] + 3.0, zone[2] - 3.0, zone[3] + 3.0};
+    Value record = Value::empty_object();
+    record.set("kind", Value::from_string("path"));
+    record.set("switch_area", area_value(zone));
+    record.set("points", std::move(list));
+    std::string name = name_for(zone);
+    if (name.rfind("camera_", 0) == 0) name = free_name(("path_" + name.substr(7, name.rfind('_') - 7)).c_str());
+    added(doc()->add_camera_record(record, name), "added the path");
+}
+
+void path_rows(const me::Item& it) {
+    me::Document& d = *doc();
+    ImGui::SeparatorText("the path");
+    bool smooth = number_of(it, "smooth", 1) != 0;
+    if (ImGui::Checkbox("a curve through the points (smooth)", &smooth)) report(d.set_switch(it.key, "smooth", smooth));
+    hint(
+        "On: the camera goes by a curve that passes through every point. Off: by the straight spans between "
+        "them. The orange line in the picture is the line it really goes by.");
+    double behind = number_of(it, "behind", 0);
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.5f);
+    if (drag_row("behind", &behind, 0.05f, "%.2f m")) set_number(it, "behind", std::clamp(behind, 0.0, 20.0), true);
+    hint(
+        "0: the camera stands at the point of the line nearest to the character. More: that far back along the "
+        "line from there, toward its first point, so it follows behind him as he walks from the first point on.");
+    bool along = number_of(it, "look_along", 0) != 0;
+    if (ImGui::Checkbox("looks along the path (look_along)", &along)) report(d.set_switch(it.key, "look_along", along));
+    hint("Off: it looks at the character. On: at the line four metres ahead of where it stands, at his height.");
+    double speed = number_of(it, "speed", 0);
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.5f);
+    if (drag_row("speed", &speed, 0.05f, speed < 0.1 ? "as the follow camera" : "%.2f m/s")) {
+        if (speed < 0.1) {
+            report(d.erase_field(it.key, "speed"));
+        } else {
+            set_number(it, "speed", std::min(speed, 30.0), true);
+        }
+    }
+    hint(
+        "The largest speed of the camera's travel along its way; a small number makes it lag behind and glide. "
+        "Left of 0.1: the follow camera's own speed.");
+    bool cut = number_of(it, "cut", 0) != 0;
+    if (ImGui::Checkbox("cut", &cut)) report(d.set_switch(it.key, "cut", cut));
+    hint("The camera jumps onto the path and off it instead of gliding (a glide may pass through a wall).");
+
+    ImGui::SeparatorText("its points (x, y, z; up is minus)");
+    std::vector<me::Vec3> points = it.outline;
+    int remove = -1;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        ImGui::PushID(static_cast<int>(i));
+        const bool chosen = s_path_of == it.key && s_path_point == static_cast<int>(i);
+        if (chosen) ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.35f, 0.3f, 0.1f, 1.0f));
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() * 1.4f);
+        if (ImGui::DragScalarN("##p", ImGuiDataType_Double, points[i].data(), 3, 0.05f, nullptr, nullptr, "%.2f")) {
+            d.begin("path point", s_row_gesture);
+            report(d.set_path(it.key, points));
+            d.commit();
+        }
+        if (ImGui::IsItemActivated()) {
+            s_row_gesture = next_gesture();
+            s_path_of = it.key, s_path_point = static_cast<int>(i);
+        }
+        if (chosen) ImGui::PopStyleColor();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(points.size() <= 2);
+        if (ImGui::SmallButton("x")) remove = static_cast<int>(i);
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("delete this point");
+        ImGui::PopID();
+    }
+    if (remove >= 0) {
+        points.erase(points.begin() + remove);
+        report(d.set_path(it.key, points));
+        s_path_point = -1;
+    }
+    hint(
+        "In the picture: drag a pink knob to move a point (Ctrl: up and down), click a small orange knob in the "
+        "middle of a span to put a point there. The row of the point last touched is marked.");
+}
+
 void zone_list() {
     me::Document& d = *doc();
     State& s = state();
@@ -1364,7 +1644,7 @@ void zone_list() {
         if (it.kind == me::Kind::Camera) rows.push_back(&it);
     if (s_sort_priority)
         std::stable_sort(rows.begin(), rows.end(), [](const me::Item* a, const me::Item* b) {
-            return priority_of(shape_of(*a).road_type) > priority_of(shape_of(*b).road_type);
+            return winner(rank_of(*a), shape_of(*a).road_type, rank_of(*b), shape_of(*b).road_type) > 0;
         });
     ImGui::Text("the mod's cameras (%zu)", rows.size());
     ImGui::SameLine();
@@ -1382,7 +1662,20 @@ void zone_list() {
             if (ImGui::Checkbox("##on", &on)) report(d.set_switch(it->key, "enabled", on));
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("on when the map loads (enabled)");
             ImGui::SameLine();
-            if (it->detail == "zone" || it->detail == "fixed") {
+            if (it->detail != "off" && it->detail != "walls") {
+                int rank = rank_of(*it);
+                ImGui::SetNextItemWidth(ImGui::CalcTextSize("-00").x + ImGui::GetStyle().FramePadding.x * 2.0f);
+                if (ImGui::DragInt("##rank", &rank, 0.1f, -100, 100)) {
+                    if (ImGui::IsItemActivated()) s_row_gesture = next_gesture();
+                    set_number(*it, "priority", rank, true);
+                }
+                if (ImGui::IsItemActivated()) s_row_gesture = next_gesture();
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip(
+                        "priority, a number only mods have: of the zones the character stands on\n"
+                        "the largest wins, before the kind on its right and before the nearest\n"
+                        "ground. Drag it, or double click to type. 0: as the game chooses.");
+                ImGui::SameLine();
                 int level = priority_of(shape.road_type);
                 ImGui::SetNextItemWidth(ImGui::CalcTextSize("event 2").x + ImGui::GetFrameHeight() * 1.6f);
                 if (ImGui::Combo("##priority", &level, "road 0\0effect 1\0event 2\0"))
@@ -1515,22 +1808,18 @@ void arm_with(int preset) {
     arm_camera_zone();
 }
 
-// What a camera at `eye` looking along `dir` has in its picture: the four edges of the view and its far frame, as
-// wide as the lens (the picture is 320 by 240 at the projection distance).
-void view_pyramid(Draw3D& d, const me::Vec3& eye, const me::Vec3& dir, double projection, const Color& color) {
-    const double flat = std::hypot(dir[0], dir[2]), far = std::hypot(flat, dir[1]);
-    if (far < 1e-6) return;
-    const me::Vec3 f{dir[0] / far, dir[1] / far, dir[2] / far};
-    const me::Vec3 right = flat < 1e-6 ? me::Vec3{1, 0, 0} : me::Vec3{f[2] / (flat / far), 0.0, -f[0] / (flat / far)};
-    const me::Vec3 up{f[1] * right[2] - f[2] * right[1], f[2] * right[0] - f[0] * right[2],
-                      f[0] * right[1] - f[1] * right[0]};
-    const double reach = 2.0, w = reach * 160.0 / projection, h = reach * 120.0 / projection;
+// What a camera at `eye` looking at `aim` has in its picture: the four edges of the view and its far frame, as wide
+// as the lens.
+void view_pyramid(Draw3D& d, const me::Vec3& eye, const me::Vec3& aim, double projection, const Color& color) {
+    const std::optional<ViewFrame> frame = view_frame(eye, aim, projection);
+    if (!frame) return;
     Vec3 corner[4];
     for (int i = 0; i < 4; ++i) {
-        const double sx = i == 0 || i == 3 ? -w : w, sy = i < 2 ? -h : h;
-        corner[i] = {eye[0] + f[0] * reach + right[0] * sx + up[0] * sy,
-                     eye[1] + f[1] * reach + right[1] * sx + up[1] * sy,
-                     eye[2] + f[2] * reach + right[2] * sx + up[2] * sy};
+        const double sx = i == 0 || i == 3 ? -frame->half_width : frame->half_width,
+                     sy = i < 2 ? -frame->half_height : frame->half_height;
+        corner[i] = {frame->centre[0] + frame->right[0] * sx + frame->up[0] * sy,
+                     frame->centre[1] + frame->right[1] * sx + frame->up[1] * sy,
+                     frame->centre[2] + frame->right[2] * sx + frame->up[2] * sy};
         d.line(v3(eye), corner[i], color, 1.5f);
     }
     for (int i = 0; i < 4; ++i) d.line(corner[i], corner[(i + 1) % 4], color, 1.5f);
@@ -1597,6 +1886,21 @@ bool camera_pick(const Pick& pick) {
     if (s_ask.open) return true;
     if (doc() == nullptr) return false;
     State& s = state();
+    if (s_path_armed) {
+        me::Vec3 at = a3(pick.point);
+        if (!pick.hit) {
+            const double level = s_path_new.empty() ? 0.0 : s_path_new.back()[1] + kPathUp;
+            if (std::abs(pick.ray_dir.y) < 1e-6) return true;
+            const double far = (level - pick.ray_origin.y) / pick.ray_dir.y;
+            if (far <= 0.0) return true;
+            at = {pick.ray_origin.x + pick.ray_dir.x * far, level, pick.ray_origin.z + pick.ray_dir.z * far};
+        }
+        // Over the ground a character stands on there, not over the roof or the table the click happened to meet.
+        if (const std::optional<double> ground = ground_height(at[0], at[2])) at[1] = *ground;
+        if (s_path_new.size() < 64) s_path_new.push_back({at[0], at[1] - kPathUp, at[2]});
+        s.status = "camera path: " + std::to_string(s_path_new.size()) + " point(s); Enter ends, Esc cancels";
+        return true;
+    }
     if (!s_armed) {
         if (s_box_armed != 0 || s_walk.armed != 0) {
             // Where nothing of the map is under the pointer the click is on the level of the first one.
@@ -1678,6 +1982,23 @@ bool camera_overlay(Draw3D& d) {
         s.status = "cancelled";
     }
     draw_check(d);
+    if (s_path_armed) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+            s_path_armed = false;
+            s_path_new.clear();
+            s.status = "cancelled";
+        } else if (!ImGui::GetIO().WantTextInput &&
+                   (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false))) {
+            finish_path();
+        }
+        for (std::size_t i = 0; i < s_path_new.size(); ++i) {
+            d.knob(v3(s_path_new[i]), 8.0f, kShotColor);
+            if (i > 0) d.line(v3(s_path_new[i - 1]), v3(s_path_new[i]), kRoadColor, 2.5f);
+        }
+        if (!s_path_new.empty())
+            if (const std::optional<me::Vec3> at = pointer_on_level(s_path_new.back()[1] + kPathUp))
+                d.line(v3(s_path_new.back()), {(*at)[0], s_path_new.back()[1], (*at)[2]}, kRoadColor, 1.5f);
+    }
     if (s_box_armed == 2)
         if (const std::optional<me::Vec3> at = pointer_on_level(s_box_first[1]))
             rectangle(d, {s_box_first[0], (*at)[0], s_box_first[2], (*at)[2]}, s_box_first[1], kRoadColor, 2.0f);
@@ -1691,8 +2012,8 @@ bool camera_overlay(Draw3D& d) {
     }
     // The zone a click would take, said before the click.
     s_hover.clear();
-    if (tab_in_use() && s_pick_only && !s_armed && s_box_armed == 0 && s_walk.armed == 0 && !s_preview.on &&
-        s_grab.what == 0) {
+    if (tab_in_use() && s_pick_only && !s_armed && !s_path_armed && s_box_armed == 0 && s_walk.armed == 0 &&
+        !s_preview.on && s_grab.what == 0) {
         ZoneUnder z;
         s_hover = hovered_zone(&z);
         if (!s_hover.empty()) {
@@ -1720,6 +2041,7 @@ bool camera_overlay(Draw3D& d) {
         d.circle_xz(v3(at), 0.35, kShotColor, 20, 2.0f);
         arrow(d, at, {at[0] + std::sin(yaw) * 0.9, at[1], at[2] + std::cos(yaw) * 0.9}, kShotColor, 2.0f);
     }
+    if (s_grab.what == 0 && camview_overlay(d)) return true;
     bool taken = false;
     if (s_grab.what != 0) {
         if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
@@ -1728,7 +2050,7 @@ bool camera_overlay(Draw3D& d) {
         } else {
             s_grab = {};
         }
-    } else if (s.element == Element::Object && s.tool <= Tool::Scale && !s_armed) {
+    } else if (s.element == Element::Object && s.tool <= Tool::Scale && !s_armed && !s_path_armed) {
         const std::vector<std::string> keys = selected_things();
         if (keys.size() == 1)
             if (const me::Item* it = doc()->find(keys[0]); it != nullptr && it->kind == me::Kind::Camera)
@@ -1763,10 +2085,10 @@ void draw_camera_item(Draw3D& d, const me::Item& it, bool selected) {
             if (!boxes_meet(zone, b)) continue;
             const std::array<double, 4> both{std::max(zone[0], b[0]), std::min(zone[1], b[1]), std::max(zone[2], b[2]),
                                              std::min(zone[3], b[3])};
-            const int mine = priority_of(s.road_type), theirs = priority_of(shape_of(other).road_type);
+            const int won = winner(rank_of(it), s.road_type, rank_of(other), shape_of(other).road_type);
             rectangle(d, both, y - 0.02, kOverlapColor, 2.0f);
             d.label({(both[0] + both[1]) * 0.5, y - 0.02, (both[2] + both[3]) * 0.5},
-                    mine == theirs ? "both: the one entered first" : (mine > theirs ? it.id : other.id) + " wins here",
+                    won == 0 ? "both: the one entered first" : (won > 0 ? it.id : other.id) + " wins here",
                     kOverlapColor);
         }
     }
@@ -1774,13 +2096,23 @@ void draw_camera_item(Draw3D& d, const me::Item& it, bool selected) {
         if (!it.has_place) return;
         d.cross(v3(it.position), 0.35, color, width);
         if (it.look_at) arrow(d, it.position, *it.look_at, color, selected ? 2.0f : 1.0f);
-        if (selected && it.points.size() == 2) {
-            // Without a point to keep it looks at the character: shown for one in the middle of its ground.
-            const me::Vec3 aim = it.look_at ? *it.look_at
-                                            : me::Vec3{(it.points[0][0] + it.points[1][0]) * 0.5, y - 1.0,
-                                                       (it.points[0][1] + it.points[1][1]) * 0.5};
-            view_pyramid(d, it.position, {aim[0] - it.position[0], aim[1] - it.position[1], aim[2] - it.position[2]},
-                         number_of(it, "projection", 224), kShotColor);
+        // Without a point to keep it looks at the character: shown for one in the middle of its ground.
+        if (selected && it.points.size() == 2) view_pyramid(d, it.position, fixed_aim(it), fixed_lens(it), kShotColor);
+        return;
+    }
+    if (it.detail == "path") {
+        // The line as the camera goes by it, and (thin) the straight spans between the points it is made of.
+        const std::vector<cam::Vec3> line = path_shot(it).line;
+        Color road = kRoadColor;
+        if (!selected) road.a *= 0.7f * state().layers.opacity;
+        for (std::size_t i = 0; i + 1 < line.size(); ++i)
+            d.line(v3(metres_of(line[i])), v3(metres_of(line[i + 1])), road, selected ? 3.0f : 1.8f);
+        for (std::size_t i = 0; i < it.outline.size(); ++i) {
+            if (selected && i + 1 < it.outline.size())
+                d.line(v3(it.outline[i]), v3(it.outline[i + 1]), Color{road.r, road.g, road.b, 0.35f}, 1.0f);
+            // Each point stands over the ground: its height is seen by the post under it.
+            if (selected) d.line(v3(it.outline[i]), {it.outline[i][0], y, it.outline[i][2]}, road, 1.0f);
+            if (!selected) d.cross(v3(it.outline[i]), 0.12, road, 1.5f);
         }
         return;
     }
@@ -1802,7 +2134,7 @@ void draw_camera_item(Draw3D& d, const me::Item& it, bool selected) {
         const me::Vec3 dir = shot_direction(s);
         arrow(d, from, {from[0] + dir[0] * 2.5, from[1] + dir[1] * 2.5, from[2] + dir[2] * 2.5}, kShotColor,
               selected ? 2.5f : 1.2f);
-        if (selected) view_pyramid(d, from, dir, 224, kShotColor);
+        if (selected) view_pyramid(d, from, {from[0] + dir[0], from[1] + dir[1], from[2] + dir[2]}, 224, kShotColor);
     } else if (s.camera_move == 1 && selected) {
         // The two ends of the turn the camera keeps to.
         for (const int units : {s.angle_x, s.angle_y}) {
@@ -1815,7 +2147,7 @@ void draw_camera_item(Draw3D& d, const me::Item& it, bool selected) {
 void camera_rows(const me::Item& it) {
     me::Document& d = *doc();
     const Shape s = shape_of(it);
-    const bool zone = it.detail == "zone", fixed = it.detail == "fixed";
+    const bool zone = it.detail == "zone", fixed = it.detail == "fixed", path = it.detail == "path";
     name_row(it);
     ImGui::Text("%s", behaviour_words(it, s).c_str());
     if (it.detail == "off") {
@@ -1826,13 +2158,14 @@ void camera_rows(const me::Item& it) {
         ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "the game does not take this record: see the status line");
 
     int kind = fixed ? 1 : 0;
-    ImGui::SetNextItemWidth(-1);
-    if (ImGui::Combo("##kind", &kind, "zone: the camera moves by its rule\0fixed: stands at a point of its own\0")) {
+    if (!path) ImGui::SetNextItemWidth(-1);
+    if (!path &&
+        ImGui::Combo("##kind", &kind, "zone: the camera moves by its rule\0fixed: stands at a point of its own\0")) {
         const Shot view = view_shot();
         report(d.set_camera_kind(it.key, kind == 1 ? "fixed" : "zone", view.eye));
     }
-    ImGui::SetNextItemWidth(-1);
-    if (ImGui::BeginCombo("##preset", "make it... (a preset)")) {
+    if (!path) ImGui::SetNextItemWidth(-1);
+    if (!path && ImGui::BeginCombo("##preset", "make it... (a preset)")) {
         for (int i = 0; i < 4; ++i) {
             if (ImGui::Selectable(kPresetWords[i])) {
                 const Result<void> done = apply_preset(it, i);
@@ -1842,7 +2175,7 @@ void camera_rows(const me::Item& it) {
         }
         ImGui::EndCombo();
     }
-    hint("A preset replaces every number below; the name, the ground and the conditions stay.");
+    if (!path) hint("A preset replaces every number below; the name, the ground and the conditions stay.");
 
     if (it.points.size() == 2) {
         ImGui::SeparatorText("where the character stands (switch_area)");
@@ -1951,6 +2284,8 @@ void camera_rows(const me::Item& it) {
              : s.camera_move == 2 ? "The way the camera looks: the turn (0 looks to +z, 90 to +x; the pink handle) and "
                                     "the tilt (minus looks down; Ctrl with the handle). Steps of 1.4 degrees."
                                   : "Used by the behaviours 1 and 2 only.");
+    } else if (path) {
+        path_rows(it);
     } else {
         ImGui::SeparatorText("the camera");
         const auto triple_row = [&](const char* label, const char* field, me::Vec3 v) {
@@ -2014,6 +2349,18 @@ void camera_rows(const me::Item& it) {
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.5f);
     if (drag_row("watch_offset_y", &watch, 0.02f, "%.2f")) set_number(it, "watch_offset_y", watch, true);
     hint("The height of the point of the character the camera aims at, from his feet (minus is up).");
+    int rank = rank_of(it);
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.5f);
+    if (ImGui::InputInt("priority", &rank)) {
+        if (rank == 0)
+            report(d.erase_field(it.key, "priority"));
+        else
+            set_number(it, "priority", std::clamp(rank, -100, 100));
+    }
+    hint(
+        "A number only mods have: of the zones the character stands on, the one with the largest wins at once, "
+        "before the kind below and before the nearest ground. 0 (no key): as the game chooses. The zones of the "
+        "game itself all count as 0.");
     int type = std::clamp(s.road_type, 0, 5);
     ImGui::SetNextItemWidth(-1);
     if (ImGui::Combo("##road_type", &type, kTypes, 6)) set_number(it, "road_type", type);
@@ -2067,6 +2414,25 @@ void camera_panel_rows() {
     if (ImGui::Button("open Cameras (F4)")) show_panel("mapedit.cameras");
 }
 
+std::vector<std::pair<std::string, std::string>> camera_zones_under(const Pick& pick) {
+    std::vector<std::pair<std::string, std::string>> out;
+    for (const ZoneUnder& z : zones_under(a3(pick.ray_origin), a3(pick.ray_dir))) out.emplace_back(z.key, z.name);
+    return out;
+}
+
+CameraCheckReport check_cameras() {
+    CameraCheckReport out;
+    if (doc() == nullptr) return out;
+    run_check();
+    s_check.shown = true;
+    out.places = s_check.points;
+    out.behind = s_check.bad;
+    out.held = s_check.held;
+    out.zones = s_check.zones;
+    for (const Check::Glide& g : s_check.glides) out.glides.push_back(g.words);
+    return out;
+}
+
 void camera_selection_rows(const me::Item& it) {
     ImGui::TextWrapped("%s", it.id.c_str());
     if (ImGui::Button("edit in Cameras")) show_panel("mapedit.cameras");
@@ -2089,6 +2455,12 @@ void draw_cameras_panel() {
     ImGui::Checkbox("explain", &s_hints);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Writes every row's explanation under it; off: it shows over the row.");
+    ImGui::SameLine();
+    if (ImGui::SmallButton("camera view")) show_panel("mapedit.camview");
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip(
+            "A window with the picture of the game's camera for a figure that is dragged over the map,\n"
+            "beside the editor's own view; it also plays script shots frame by frame.");
 
     zone_list();
 
@@ -2099,7 +2471,12 @@ void draw_cameras_panel() {
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
         return pressed;
     };
-    if (s_armed) {
+    if (s_path_armed) {
+        ImGui::Text("path: %zu point(s); click more", s_path_new.size());
+        if (ImGui::Button("done (Enter)")) finish_path();
+        ImGui::SameLine();
+        if (ImGui::Button("cancel (Esc)")) s_path_armed = false, s_path_new.clear();
+    } else if (s_armed) {
         if (ImGui::Button("click two corners of the ground... (Esc)", ImVec2(-1, 0)))
             s_armed = false, s.pending.clear();
     } else {
@@ -2111,6 +2488,13 @@ void draw_cameras_panel() {
         if (big("rail", "Two clicks: the camera travels a straight line along the longer side of the ground."))
             arm_with(2);
         if (two) ImGui::SameLine();
+        if (big("new path",
+                "Click the points of a line on the ground, Enter ends: the camera stands on that line\n"
+                "beside the character, or behind him along it, and travels it smoothly.")) {
+            s_path_armed = true;
+            s_path_new.clear();
+            s.status = "camera path: click its points on the ground one after another; Enter ends, Esc cancels";
+        }
         if (big("fixed shot from this view",
                 "Fly to the picture, then two clicks on the ground it is for: the camera\n"
                 "stands where the view is and looks the same way."))
@@ -2153,6 +2537,7 @@ void draw_cameras_panel() {
                 "wall. %zu glide(s) between zones cross a wall.%s",
                 s_check.bad, s_check.points, s_check.glides.size(),
                 s_check.of != d.revision() ? " (the zones changed since: check again)" : "");
+            for (const std::string& z : s_check.zones) ImGui::BulletText("%s", z.c_str());
             for (const Check::Glide& g : s_check.glides) ImGui::BulletText("%s", g.words.c_str());
         }
         hint(
@@ -2258,6 +2643,40 @@ CameraPreviewState camera_preview_state() {
     return out;
 }
 
+std::string camera_zone_in_force() { return zone_in_force(); }
+
+bool camera_script_shot(int which, CameraShotView* out) {
+    const LuaShot& shot = which == 0 ? s_shot_a : s_shot_b;
+    if (shot.set) *out = {shot.shot.eye, shot.shot.yaw, shot.shot.pitch};
+    return shot.set;
+}
+
+int camera_walk_size() { return s_walk.phase == 3 ? static_cast<int>(s_walk.frames.size()) : 0; }
+
+bool camera_walk_frame(int index, me::Vec3* at, CameraShotView* shot, std::string* zone) {
+    if (index < 0 || index >= camera_walk_size()) return false;
+    const Walk::Frame& f = s_walk.frames[static_cast<std::size_t>(index)];
+    *at = f.at;
+    *shot = {f.eye, f.yaw, f.pitch};
+    *zone = f.zone;
+    return true;
+}
+
+std::string camera_shot_lua(const CameraShotView& shot, bool warp) {
+    return lua_shot(Shot{shot.eye, shot.yaw, shot.pitch}, warp);
+}
+
+void camera_zone_outline(Draw3D& d, const std::string& id, const Color& color) {
+    if (doc() == nullptr) return;
+    if (const me::Item* it = doc()->find("camera:" + id); it != nullptr && it->kind == me::Kind::Camera) {
+        if (it->points.size() < 2) return;
+        const me::Point& p = it->points[0];
+        const me::Point& q = it->points[1];
+        rectangle(d, {std::min(p[0], q[0]), std::max(p[0], q[0]), std::min(p[1], q[1]), std::max(p[1], q[1])},
+                  zone_level(*it), color, 4.0f);
+    }
+}
+
 void camera_update() {
     script_move_update();
     walk_update();
@@ -2268,6 +2687,7 @@ void camera_update() {
         was = now;
         if (!tab_in_use() && now.rfind("camera:", 0) == 0) show_panel("mapedit.cameras");
     }
+    camview_update();
     if (!s_preview.on) return;
     State& s = state();
     if (doc() == nullptr) {

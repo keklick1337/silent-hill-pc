@@ -762,6 +762,35 @@ std::optional<ToolResult> t_list_game_cameras(const json::Value& args) {
     return answer(std::move(out));
 }
 
+std::optional<ToolResult> t_check_cameras(const json::Value&) {
+    const CameraCheckReport report = check_cameras();
+    json::Value out = json::Value::empty_object();
+    out.set("places", json::Value::from_integer(report.places));
+    out.set("behind_a_wall", json::Value::from_integer(report.behind));
+    out.set("held_by_the_rule", json::Value::from_integer(report.held));
+    json::Value zones = json::Value::empty_array(), glides = json::Value::empty_array();
+    for (const std::string& z : report.zones) zones.array_mut().push_back(json::Value::from_string(z));
+    for (const std::string& g : report.glides) glides.array_mut().push_back(json::Value::from_string(g));
+    out.set("zones", std::move(zones));
+    out.set("glides", std::move(glides));
+    return answer(std::move(out));
+}
+
+std::optional<ToolResult> t_camera_view(const json::Value& args) {
+    if (const json::Value* show = args.find("show"); show != nullptr && show->is_bool()) {
+        if (show->boolean()) show_panel("mapedit.camview");
+        else (void)set_panel_open("mapedit.camview", false);
+    }
+    json::Value out = json::Value::empty_object();
+    // A console line gives "do=figure,101,-273,90" as a list: its words are joined again.
+    std::string command = text(args, "do");
+    if (const json::Value* list = args.find("do"); list != nullptr && list->is_array())
+        for (const json::Value& word : list->array())
+            command += (command.empty() ? "" : " ") + (word.is_string() ? word.string() : json::write(word));
+    out.set("state", json::Value::from_string(camview_command(command)));
+    return answer(std::move(out));
+}
+
 std::optional<ToolResult> t_copy_game_camera(const json::Value& args) {
     const std::optional<double> index = number(args, "index");
     if (!index) return fail("give \"index\": the number of a zone of the map (list_game_cameras)");
@@ -2032,6 +2061,17 @@ const std::vector<Entry>& entries() {
              "that point and its heights go with the ground.",
              R"("index":{"type":"integer"},"to":{"type":"array","items":{"type":"number"},"description":"[x, z]"},"name":{"type":"string"})",
              R"("index")", &t_copy_game_camera, true},
+            {"check_cameras",
+             "Tries every metre of each camera zone's ground: where its camera would stand for a character "
+             "there and whether a collision wall lies between his head and it; also the glides between zones "
+             "that cross a wall. An estimate from the zones' numbers; the red marks are left in the picture.",
+             "", "", &t_check_cameras, true},
+            {"camera_view",
+             "The Camera view window (the game's camera drawn beside the editor's view). show opens or closes it; "
+             "do is one command: \"figure x z facing\" puts the figure, \"source 0|1|2\" (figure, script shots, "
+             "recorded walk), \"add\" (the editor's view as a shot of the sequence), \"step n\" (frames), "
+             "\"moment n\", \"pause 0|1\", \"scale f\", \"save file.ppm\" (the next picture). Answers its state.",
+             R"("show":{"type":"boolean"},"do":{"type":"string"})", "", &t_camera_view, true},
             {"preview_camera",
              "Looks through the game's camera for a character standing at a point (or in the middle of a zone of "
              "the mod), facing a way: answers which zone is in force and where the camera stands and looks, and "
