@@ -9,14 +9,19 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "engine/console/instance.h"
+#include "engine/coop/coop_link.h"
 #include "engine/coop/coop_rules.h"
 #include "engine/debug/commands/command_kit.h"
+#include "engine/entities/character_record.h"
+#include "engine/effects/map_lighting.h"
 #include "engine/game_state/game_state.h"
+#include "engine/game_state/session.h"
 #include "engine/ids/game_numbers.h"
 #include "engine/ids/ids.h"
 #include "engine/log/sh_log.h"
@@ -329,6 +334,53 @@ struct DebugCommands {
         return done();
     }
 
+    // coop_figure <x> <z> <heading> [on|off] [character] | light <n> on|off | own on|off | clear: partner bodies
+    // with their flashlights in a game of one, at metres and degrees as tp takes them and on the player's floor (a
+    // test of the lights and their cost); `own` switches the player's own.
+    static Result<void> figure(Context& ctx, const Args& a) {
+        Session& s = session();
+        if (s.playing()) return Result<void>::fail("only outside a multiplayer game");
+        if (gs::game_state() != gs::GameState::InGame) return Result<void>::fail("not in the world");
+        const std::string first = a.str(0);
+        if (first == "clear") {
+            s.figures_.clear();
+            if (!s.world_attached_) sh::coop::link().draw_partners = nullptr;
+            tell(ctx, "figures gone");
+            return done();
+        }
+        if (first == "own") {
+            sh::effects::map_lighting().set_flashlight(a.str(1) != "off");
+            tell(ctx, std::string("own flashlight ") + (a.str(1) != "off" ? "on" : "off"));
+            return done();
+        }
+        if (first == "light") {
+            const std::string which = a.str(1);
+            if (!digits(which) || std::strtoul(which.c_str(), nullptr, 10) >= s.figures_.size())
+                return Result<void>::fail("no figure " + which + " (0.." + std::to_string(s.figures_.size()) + ")");
+            s.figures_[std::strtoul(which.c_str(), nullptr, 10)].light = a.str(2) != "off";
+            tell(ctx, "figure " + which + " light " +
+                          (s.figures_[std::strtoul(which.c_str(), nullptr, 10)].light ? "on" : "off"));
+            return done();
+        }
+        if (!a.has(2)) return Result<void>::fail("coop_figure <x> <z> <heading> [on|off] [character]");
+        constexpr std::size_t kMostFigures = 8;
+        if (s.figures_.size() >= kMostFigures) return Result<void>::fail("eight figures at most; clear first");
+        Session::Figure f;
+        f.map = s.local_map();
+        f.x = static_cast<std::int32_t>(std::lround(std::strtod(first.c_str(), nullptr) * kQ12));
+        f.z = static_cast<std::int32_t>(std::lround(std::strtod(a.str(1).c_str(), nullptr) * kQ12));
+        f.y = gs::chara_position(0).y;
+        f.yaw = static_cast<std::int16_t>(
+            static_cast<int>(std::lround(std::strtod(a.str(2).c_str(), nullptr) * 4096.0 / 360.0)) & 0xFFF);
+        f.light = a.str(3) != "off";
+        f.character = a.str(4);
+        s.figures_.push_back(f);
+        if (sh::coop::link().draw_partners == nullptr) sh::coop::link().draw_partners = &Session::draw_partners;
+        tell(ctx, "figure " + std::to_string(s.figures_.size() - 1) + " at " + DebugCommands::where(f.x, f.y, f.z) +
+                      ", light " + (f.light ? "on" : "off"));
+        return done();
+    }
+
     static Result<void> enemy_info(Context& ctx) {
         Session& s = session();
         if (Result<void> r = in_play(s); !r) return r;
@@ -339,10 +391,15 @@ struct DebugCommands {
             const double dx = static_cast<double>(at.x - me.x), dz = static_cast<double>(at.z - me.z);
             const double d = std::sqrt(dx * dx + dz * dz);
             if (d > static_cast<double>(kNearbyEnemies)) continue;
+            const auto& slots = sh::game::session().system.characters;
+            const bool down = slot >= 1 && slot <= sh::entities::kNpcSlotCount &&
+                              (slots.npcs[slot - 1].flags & sh::entities::kFlagDowned) != 0;
             char line[200];
-            std::snprintf(line, sizeof(line), "slot %d %s, %.1f m, health %.1f, owner and target %d %s%s%s", slot,
-                          e.chara.c_str(), d / kQ12, gs::chara_health(slot) / kQ12, e.owner, s.name_of(e.owner).c_str(),
-                          e.hurt_by >= 0 ? ", hurt by " : "", e.hurt_by >= 0 ? s.name_of(e.hurt_by).c_str() : "");
+            std::snprintf(line, sizeof(line),
+                          "slot %d %s, %.1f m, health %.1f%s, at %.2f %.2f, owner and target %d %s%s%s", slot,
+                          e.chara.c_str(), d / kQ12, gs::chara_health(slot) / kQ12, down ? ", down" : "", at.x / kQ12,
+                          at.z / kQ12, e.owner, s.name_of(e.owner).c_str(), e.hurt_by >= 0 ? ", hurt by " : "",
+                          e.hurt_by >= 0 ? s.name_of(e.hurt_by).c_str() : "");
             tell(ctx, line);
             ++shown;
         }
@@ -493,6 +550,14 @@ void DebugCommands::install(sh::console::Registry& registry) {
     add(registry, "coop_enemy_info", "coop_debug",
         "the monsters within 50 m: whose game runs each and whom it goes for", {},
         [run](Context& ctx, const Args&) { return run("coop_enemy_info", enemy_info(ctx), ctx); });
+    add(registry, "coop_figure", "coop_debug",
+        "a partner's body with its flashlight, standing still, in a game of one (a test of the lights)",
+        {arg("x", ArgType::String, false, "metres, or light / own / clear"),
+         arg("z", ArgType::String, true, "metres (light: the figure's number)"),
+         arg("heading", ArgType::String, true, "degrees (light: on or off)"),
+         arg("light", ArgType::String, true, "on (default) or off"),
+         arg("character", ArgType::String, true, "whose body (default the player's)")},
+        [run](Context& ctx, const Args& a) { return run("coop_figure", figure(ctx, a), ctx); });
     registry.add_topic("coop_debug", "the multiplayer debug commands and their gate", [](Context& ctx) {
         for (const char* line :
              {"Multiplayer debug commands (docs/coop/api.md section 5). In a session they run only when the",
@@ -508,6 +573,7 @@ void DebugCommands::install(sh::console::Registry& registry) {
               "  coop_flags_diff                  the flags against the host's",
               "  coop_event [handler]             start a map event as its trigger would; alone, list",
               "  coop_enemy_info                  monsters within 50 m: owner and target",
+              "  coop_figure <x> <z> <deg> [off]  a partner with his flashlight, outside a session; clear",
               "  spawn <character>                a monster in front of you (this game only)"}) {
             ctx.out.info(line);
         }

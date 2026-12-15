@@ -1070,7 +1070,77 @@ void Session::draw_partners() {
     Session& s = session();
     std::vector<const void*> lights;
     if (s.playing()) s.draw_partner_bodies(lights);
+    s.draw_figures(lights);
     sh::effects::set_partner_flashlights(std::move(lights));
+}
+
+// One body on the player's skeleton, in the puppet frames of player `index`; its flashlight, when on, goes into
+// `lights`.
+void Session::pose_body(int index, const sh::coop::BodyState& b, const std::string& glb, const std::string& item,
+                        float see_through, bool head_hidden, std::vector<const void*>& lights) {
+    auto& puppet_bones = puppets();
+    const ent::BoneCoord* own = slots().player_bones;
+    if (glb.empty() || index < 0 || index >= static_cast<int>(puppet_bones.size())) return;
+    std::array<ent::BoneCoord, ent::kPlayerBoneCount>& bones = puppet_bones[static_cast<std::size_t>(index)];
+    for (int k = 0; k < ent::kPlayerBoneCount; ++k) {
+        ent::BoneCoord& d = bones[static_cast<std::size_t>(k)];
+        const ent::BoneCoord& src = own[k];
+        d = src;
+        d.child = nullptr;
+        d.parent = src.parent != nullptr ? &bones[static_cast<std::size_t>(src.parent - own)] : nullptr;
+        d.world_current = 0;
+        if (k < b.bone_count) {
+            sh::coop::matrix_of(b.bones[static_cast<std::size_t>(k)].rotation, d.local.m);
+            if (k > 0) {
+                for (int c = 0; c < 3; ++c) d.local.t[c] = b.bones[static_cast<std::size_t>(k)].offset[c];
+            }
+        }
+    }
+    // The root's translation is in geometry units (Q8), as the game places its characters.
+    bones[0].local.t[0] = b.x >> 4;
+    bones[0].local.t[1] = b.y >> 4;
+    bones[0].local.t[2] = b.z >> 4;
+    sh::entities::anim_bank().posed_like(bones.data(), own);
+    // His weapon in his hand and his flashlight, as his game shows them.
+    const int held = item.empty() ? -1 : sh::ids::item_number(item.c_str());
+    const bool light = (b.flags & net::player_flag::kFlashlight) != 0 && (b.flags & net::player_flag::kDown) == 0;
+    if (light) lights.push_back(bones.data());
+    sh::frame::state().see_through = see_through;
+    WorldGfx_PartnerDraw(bones.data(), glb.c_str(), 1, held > 0 ? held : -1, light ? 1 : 0, head_hidden ? 1 : 0);
+    sh::frame::state().see_through = 0.0f;
+}
+
+// The coop_figure bodies of this map, each on the player's present pose turned to its own heading, at the far end of
+// the puppet frames (a session's players take them from the start).
+void Session::draw_figures(std::vector<const void*>& lights) {
+    if (figures_.empty() || gs::game_state() != gs::GameState::InGame) return;
+    const std::string map = local_map();
+    const ent::BoneCoord* own = slots().player_bones;
+    const int heading = gs::chara_rotation(0).y;
+    const int last = static_cast<int>(puppets().size()) - 1;
+    for (std::size_t i = 0; i < figures_.size(); ++i) {
+        const Figure& f = figures_[i];
+        if (f.map != map) continue;
+        sh::coop::BodyState b;
+        b.x = f.x;
+        b.y = f.y;
+        b.z = f.z;
+        b.flags = f.light ? net::player_flag::kFlashlight : 0;
+        const double turn = static_cast<double>(f.yaw - heading) * 6.283185307179586 / 4096.0;
+        const double c = std::cos(turn), sn = std::sin(turn);
+        const double r[3][3] = {{c, 0.0, sn}, {0.0, 1.0, 0.0}, {-sn, 0.0, c}};
+        std::int16_t m[3][3];
+        for (int row = 0; row < 3; ++row) {
+            for (int col = 0; col < 3; ++col) {
+                double v = 0.0;
+                for (int k = 0; k < 3; ++k) v += r[row][k] * own[0].local.m[k][col];
+                m[row][col] = static_cast<std::int16_t>(std::lround(v));
+            }
+        }
+        b.bone_count = 1;
+        b.bones[0].rotation = sh::coop::quaternion_of(m);
+        pose_body(last - static_cast<int>(i), b, glb_of(f.character), {}, 0.0f, false, lights);
+    }
 }
 
 void Session::draw_partner_bodies(std::vector<const void*>& lights) {
@@ -1085,39 +1155,9 @@ void Session::draw_partner_bodies(std::vector<const void*>& lights) {
     auto& puppet_bones = puppets();
     const std::string map = local_map();
     const std::uint64_t now = now_ms();
-    const ent::BoneCoord* own = slots().player_bones;
-    // One body on the player's skeleton, in the puppet frames of player `index`.
     const auto draw_body = [&](int index, const sh::coop::BodyState& b, const std::string& glb, const std::string& item,
-                               float see_through, bool head_hidden) {
-        if (glb.empty() || index < 0 || index >= static_cast<int>(puppet_bones.size())) return;
-        std::array<ent::BoneCoord, ent::kPlayerBoneCount>& bones = puppet_bones[static_cast<std::size_t>(index)];
-        for (int k = 0; k < ent::kPlayerBoneCount; ++k) {
-            ent::BoneCoord& d = bones[static_cast<std::size_t>(k)];
-            const ent::BoneCoord& src = own[k];
-            d = src;
-            d.child = nullptr;
-            d.parent = src.parent != nullptr ? &bones[static_cast<std::size_t>(src.parent - own)] : nullptr;
-            d.world_current = 0;
-            if (k < b.bone_count) {
-                sh::coop::matrix_of(b.bones[static_cast<std::size_t>(k)].rotation, d.local.m);
-                if (k > 0) {
-                    for (int c = 0; c < 3; ++c) d.local.t[c] = b.bones[static_cast<std::size_t>(k)].offset[c];
-                }
-            }
-        }
-        // The root's translation is in geometry units (Q8), as the game places its characters.
-        bones[0].local.t[0] = b.x >> 4;
-        bones[0].local.t[1] = b.y >> 4;
-        bones[0].local.t[2] = b.z >> 4;
-        sh::entities::anim_bank().posed_like(bones.data(), own);
-        // His weapon in his hand and his flashlight, as his game shows them.
-        const int held = item.empty() ? -1 : sh::ids::item_number(item.c_str());
-        const bool light = (b.flags & net::player_flag::kFlashlight) != 0 && (b.flags & net::player_flag::kDown) == 0;
-        if (light) lights.push_back(bones.data());
-        sh::frame::state().see_through = see_through;
-        WorldGfx_PartnerDraw(bones.data(), glb.c_str(), 1, held > 0 ? held : -1, light ? 1 : 0, head_hidden ? 1 : 0);
-        sh::frame::state().see_through = 0.0f;
-    };
+                               float see_through,
+                               bool head_hidden) { pose_body(index, b, glb, item, see_through, head_hidden, lights); };
     for (auto& [index, p] : partners_) {
         sh::coop::BodyState b;
         if (!p.body.known() || !p.body.sample(now, rules().interpolation_ms, b)) continue;

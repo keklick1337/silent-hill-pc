@@ -485,7 +485,10 @@ private:
     void take_revive(int peer, const sh::net::Revive& r);
     void revive_here();
     void give_kit();
+    void pose_body(int index, const sh::coop::BodyState& b, const std::string& glb, const std::string& item,
+                   float see_through, bool head_hidden, std::vector<const void*>& lights);
     void draw_partner_bodies(std::vector<const void*>& lights);
+    void draw_figures(std::vector<const void*>& lights);
     void overlay();
     std::string local_map() const;
     std::uint32_t flags_crc() const;
@@ -494,6 +497,17 @@ private:
     void notice(const char* key, const std::string& value = {}, const std::string& seconds = {});
     // The host's Start waits for every joiner to say he is ready: refused, with a notice naming who is not.
     Result<void> everyone_ready();
+
+    // coop_figure: a partner's body standing still where it was put, on this game alone, with its flashlight on or
+    // off; it lights and shades the picture as a partner does (a test of the lights without a session).
+    struct Figure {
+        std::string map;
+        std::int32_t x = 0, y = 0, z = 0;
+        std::int16_t yaw = 0;
+        std::string character;
+        bool light = true;
+    };
+    std::vector<Figure> figures_;
 
     Phase phase_ = Phase::Off;
     bool hosting_ = false;

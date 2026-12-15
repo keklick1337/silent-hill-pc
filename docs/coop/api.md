@@ -127,6 +127,7 @@ Cheats for testing a session from the console (`src/features/coop/coop_debug.cpp
 | `coop_flags_diff` | the flags' checksums; a joiner also asks the host's whole set, which repairs his, and the next `coop_flags_diff` names every flag that differed (as the host has it now) |
 | `coop_event [handler]` | start an event of this map by its handler's name or slot as its trigger would, through the session's rules (a gathered scene starts for everyone); without one, list the map's handlers |
 | `coop_enemy_info` | the monsters within 50 m: slot, type, distance, health, the player whose game runs it and whom it goes for (the same player), and who hurt it last (the host) |
+| `coop_figure <x> <z> <degrees> [on\|off] [character]`, `coop_figure light <n> on\|off`, `coop_figure own on\|off`, `coop_figure clear` | outside a session only: a partner's body standing still at that place on this player's floor, posed as this player stands now and turned to the heading, with its flashlight on or off; it lights and shades the picture as a partner's does (`Session::draw_figures`, the same `set_partner_flashlights` path), so the lights of several players can be tested and timed in one game. `own` switches this player's own flashlight; at most eight figures, gone with the map |
 
 `spawn <character>` puts a monster in front of Harry under the same gate, but in this game only: the other games have no monster of that slot. Not made, as too costly for what they give: moving a player to another map, and dummy local players (bots).
 
