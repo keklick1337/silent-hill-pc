@@ -21,6 +21,8 @@ typedef struct ShSceneLighting
     int    fog;
     double lightVec[3];   /* world axes, direction times intensity (Q12) */
     double lightPos[3];   /* world position */
+    float charaEnv[3];    /* the characters' light without the lamp, 0..255 */
+    float charaColor[3];  /* the lamp's colour on characters, Q12 */
 } ShSceneLighting;
 
 typedef struct ShScenePrelitVertex

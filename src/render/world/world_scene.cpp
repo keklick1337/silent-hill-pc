@@ -126,6 +126,11 @@ void describe_lighting(const source::Camera& cam) {
     l.lightPos[0] = static_cast<double>(a.light_position.x >> 4);
     l.lightPos[1] = static_cast<double>(a.light_position.y >> 4);
     l.lightPos[2] = static_cast<double>(a.light_position.z >> 4);
+    const std::uint8_t env[3] = {a.char_light.r, a.char_light.g, a.char_light.b};
+    for (int i = 0; i < 3; i++) {
+        l.charaEnv[i] = static_cast<float>(env[i]);
+        l.charaColor[i] = static_cast<float>(a.light_color.m[i][0]);
+    }
     ShScene_SetLighting(&l);
 }
 

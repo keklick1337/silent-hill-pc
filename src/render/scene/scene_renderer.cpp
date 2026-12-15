@@ -37,6 +37,9 @@ GpuVertex gpu_vertex(const CellVertex& s) {
     return {s.x, s.y, s.z, s.nx, s.ny, s.nz, s.u, s.v, 255, 255, 255, 255, {s.box_u0, s.box_v0, s.box_u1, s.box_v1}};
 }
 
+// The w of a character vertex's UV box that marks its xyz as the place of its bone (scene.vert SceneAnchored).
+constexpr float kAnchorMark = -65536.0f;
+
 constexpr VertexAttribute kAttributes[] = {
     {0, VertexFormat::Float3, 0},
     {1, VertexFormat::Float3, 12},
@@ -65,8 +68,12 @@ struct VsBlock {
     std::array<std::array<float, 4>, kSceneBeams> beam_pos{};
     std::array<std::array<float, 4>, kSceneBeams> beam_vec{};
     std::array<float, 4> beam_past{};
+    // The characters' rule of the other beams per vertex (scene.vert SceneCharaBeams): the lit place's light of the
+    // characters without the lamp (rgb 0..255, w: 1 = on) and the lamp's colour (rgb Q12, w: how many beams).
+    std::array<float, 4> beam_chara_env{};
+    std::array<float, 4> beam_chara_color{};
 };
-static_assert(sizeof(VsBlock) == 336 + 48 + 32 * kSceneBeams);
+static_assert(sizeof(VsBlock) == 336 + 48 + 32 + 32 * kSceneBeams);
 
 struct MatBlock {
     std::array<float, 4> mat{};
@@ -105,7 +112,7 @@ struct FrameBlock {
 };
 static_assert(sizeof(FrameBlock) == 64 + 16 * (9 + 3 * kSceneLights + kSceneFlakes + 3 + kFlakeGrid * kFlakeGrid / 2 +
                                                kFlakeList / 4 + kLightTiles / 4 + 3 * kSceneCeilings + 2 +
-                                               2 * kSceneBeams + 5 + 3 + kSceneBeams + 2 + 5 * kBeamShadows + 130));
+                                               2 * kSceneBeams + 5 + 3 + kSceneBeams + 2 + 5 * kBeamShadows + 4 + 130));
 
 PictureBlock picture_block() {
     PictureBlock b;
@@ -365,6 +372,7 @@ struct SceneRenderer::Impl {
     ShaderH fs_exact;  // scene.frag writing the fragment's own depth
     ShaderH fs_quad;   // fs_exact sharing shadows and map lights over 2x2 quads (SH_SCENE_QUAD), or none
     ShaderH fs_quad_raster;  // fs_quad without the fragment's own depth (late seams)
+    ShaderH fs_quad_one;     // fs_quad without the other beams (SH_SCENE_QUAD_ONE), or none
     // The light tiles last made (fill_light_tiles) and what they were made from.
     std::array<std::array<std::uint32_t, 4>, kLightTiles / 4> light_tiles{};
     std::array<float, 4> light_tiles_proj{};
@@ -375,8 +383,11 @@ struct SceneRenderer::Impl {
     // The same, drawn as edges (ViewerOverrides::wireframe).
     PipelineH wire_pipelines[kPipelineKinds][kBlendCount];
     PipelineH water_floor[kPipelineKinds];  // the water's max(dst, src) before its subtraction
-    PipelineH pick(int kind, int blend, bool wire) const {
-        return wire && wire_pipelines[kind][blend] ? wire_pipelines[kind][blend] : pipelines[kind][blend];
+    // pipelines with fs_quad_one, for a frame without other beams.
+    PipelineH one_beam[kPipelineKinds][kBlendCount];
+    PipelineH pick(int kind, int blend, bool wire, bool one = false) const {
+        if (wire && wire_pipelines[kind][blend]) return wire_pipelines[kind][blend];
+        return one && one_beam[kind][blend] ? one_beam[kind][blend] : pipelines[kind][blend];
     }
     // The descriptions of the pipelines above, for their upscaled twins (model_upscale.h).
     PipelineDesc descs[kPipelineKinds][kBlendCount];
@@ -605,6 +616,9 @@ struct SceneRenderer::Impl {
         for (auto& row : wire_pipelines)
             for (PipelineH p : row)
                 if (p) device.destroy(p);
+        for (auto& row : one_beam)
+            for (PipelineH p : row)
+                if (p) device.destroy(p);
         for (PipelineH p : water_floor)
             if (p) device.destroy(p);
         if (caster) device.destroy(caster);
@@ -621,6 +635,7 @@ struct SceneRenderer::Impl {
         if (fs_exact) device.destroy(fs_exact);
         if (fs_quad) device.destroy(fs_quad);
         if (fs_quad_raster) device.destroy(fs_quad_raster);
+        if (fs_quad_one) device.destroy(fs_quad_one);
     }
 
     // Every texture is its own device texture at its own size (any size, power of two or not). Above what the device
@@ -1049,6 +1064,12 @@ Result<std::unique_ptr<SceneRenderer>> SceneRenderer::create(Device& device, Tex
         if (auto fs_quad = device.createShader(fd)) {
             impl->fs_quad = fs_quad.value();
             colour_fs = impl->fs_quad;
+            const auto fsrc_one = shaders::sceneFragQuadOne();
+            ShaderDesc od = fd;
+            od.spirv = fsrc_one.spirv;
+            od.name = "scene.frag quad one beam";
+            if (!fsrc_one.spirv.empty())
+                if (auto fs_one = device.createShader(od)) impl->fs_quad_one = fs_one.value();
         }
     }
     log(0, colour_fs == impl->fs_quad ? "[SCENE] shadows and map lights shared over 2x2 quads"
@@ -1104,6 +1125,12 @@ Result<std::unique_ptr<SceneRenderer>> SceneRenderer::create(Device& device, Tex
             auto pipe = device.createPipeline(p);
             if (!pipe) return R::fail(pipe.error());
             impl->pipelines[kind][blend] = pipe.value();
+            if (impl->fs_quad_one) {
+                PipelineDesc one = p;
+                one.fragmentShader = impl->fs_quad_one;
+                one.name = "scene one beam";
+                if (auto pipe_one = device.createPipeline(one)) impl->one_beam[kind][blend] = pipe_one.value();
+            }
             // A backend without line fill keeps the filled pipeline (pick falls back to it).
             p.wireframe = true;
             p.name = "scene wireframe";
@@ -1345,6 +1372,8 @@ Result<void> SceneRenderer::prepare(CommandList& cmd, const Frame& frame) {
     im.scratch_vertices.clear();
     im.scratch_indices.clear();
     im.scratch_patch_normals.clear();
+    // A character's normals serve the characters' rule of the lamps only: per pixel, or for the other beams.
+    const bool chara_normals = sh::render::graphics().lamp_per_pixel != 0 || !frame.beams.empty();
     for (const PrelitMesh& m : frame.prelit) {
         PrelitDraw d;
         d.first = static_cast<std::uint32_t>(im.scratch_indices.size());
@@ -1363,8 +1392,15 @@ Result<void> SceneRenderer::prepare(CommandList& cmd, const Frame& frame) {
         for (const PrelitVertex& v : m.vertices) {
             d.bounds.add(v.x, v.y, v.z);
             const auto fade = static_cast<std::uint8_t>(std::clamp(m.fade, 0.0f, 1.0f) * 255.0f + 0.5f);
-            im.scratch_vertices.push_back(
-                {v.x, v.y, v.z, 0, 0, 0, v.u, v.v, v.r, v.g, v.b, fade, {v.box_u0, v.box_v0, v.box_u1, v.box_v1}});
+            // A character's vertex carries its bone's place where the UV box would be (scene.vert SceneAnchored).
+            const bool chara = chara_normals && (v.nx != 0.0f || v.ny != 0.0f || v.nz != 0.0f);
+            if (chara) {
+                im.scratch_vertices.push_back(
+                    {v.x, v.y, v.z, v.nx, v.ny, v.nz, v.u, v.v, v.r, v.g, v.b, fade, {v.ax, v.ay, v.az, kAnchorMark}});
+            } else {
+                im.scratch_vertices.push_back(
+                    {v.x, v.y, v.z, 0, 0, 0, v.u, v.v, v.r, v.g, v.b, fade, {v.box_u0, v.box_v0, v.box_u1, v.box_v1}});
+            }
         }
         for (std::uint32_t i : m.indices) im.scratch_indices.push_back(base + i);
         d.count = static_cast<std::uint32_t>(m.indices.size());
@@ -1463,12 +1499,21 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
         vsb.light_vec[static_cast<std::size_t>(r)] = static_cast<float>(lv);
         vsb.light_pos[static_cast<std::size_t>(r)] = static_cast<float>(lp);
     }
-    if (view.beams_by_vertex && !casters && frame.beam_lamp.on && !frame.beams.empty() && !full_bright) {
+    // The characters take the other beams by their own rule per vertex while it is not evaluated per pixel; the map
+    // takes them per vertex under the original look only.
+    const bool chara_by_vertex = sh::render::graphics().lamp_per_pixel == 0;
+    if ((view.beams_by_vertex || chara_by_vertex) && !casters && frame.beam_lamp.on && !frame.beams.empty() &&
+        !full_bright) {
         const BeamLamp& bl = frame.beam_lamp;
         const std::size_t n = std::min(frame.beams.size(), kSceneBeams);
-        vsb.beam_light = {static_cast<float>(n), bl.ambient, bl.max_intensity, bl.depth_cue};
+        vsb.beam_light = {view.beams_by_vertex ? static_cast<float>(n) : 0.0f, bl.ambient, bl.max_intensity,
+                          bl.depth_cue};
+        if (chara_by_vertex) {
+            vsb.beam_chara_env = {bl.chara_env[0], bl.chara_env[1], bl.chara_env[2], 1.0f};
+            vsb.beam_chara_color = {bl.chara_color[0], bl.chara_color[1], bl.chara_color[2], static_cast<float>(n)};
+        }
         vsb.beam_tint = {bl.tint[0], bl.tint[1], bl.tint[2], bl.fog ? 1.0f : 0.0f};
-        vsb.beam_past = {!bl.own_lit && !bl.fog ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
+        vsb.beam_past = {view.beams_by_vertex && !bl.own_lit && !bl.fog ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
         for (std::size_t i = 0; i < n; ++i) {
             for (std::size_t r = 0; r < 3; ++r) {
                 double p = cam.trans[r], d = 0;
@@ -1536,6 +1581,16 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
             frame_block.lights.lamp_far = vsb.far_color;
             frame_block.lights.lamp_vec = vsb.light_vec;
             frame_block.lights.lamp_pos = vsb.light_pos;
+            if (sh::render::graphics().lamp_per_pixel != 0) {
+                const Lighting& fl = frame.light;
+                frame_block.lights.chara_env = {fl.chara_env[0], fl.chara_env[1], fl.chara_env[2], 1.0f};
+                frame_block.lights.chara_color = {fl.chara_color[0], fl.chara_color[1], fl.chara_color[2], 0.0f};
+            }
+        }
+        if (sh::render::graphics().lamp_per_pixel != 0 && frame.beam_lamp.on) {
+            const BeamLamp& bl = frame.beam_lamp;
+            frame_block.lights.beam_chara_env = {bl.chara_env[0], bl.chara_env[1], bl.chara_env[2], 1.0f};
+            frame_block.lights.beam_chara_color = {bl.chara_color[0], bl.chara_color[1], bl.chara_color[2], 0.0f};
         }
         // The tiles change only with the lights and the projection; a frame draws many items with the same ones.
         if (frame_block.lights.info[0] > 0.5f) {
@@ -1558,6 +1613,8 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
                      sun_map && view.sun_sampler ? view.sun_sampler : im.nearest);
     pass.bindSampler(ShaderStage::Fragment, 3, water.tint[3] > 0.5f ? im.reflect_color : im.black, im.linear_clamp);
 
+    // A frame without other beams draws with the shader that leaves their code out, where there is one.
+    const bool one = view.lights.beam_info[0] < 0.5f;
     PipelineH bound;
     auto bind = [&](PipelineH p) {
         if (casters) p = layer == Layer::ShadowTint ? im.caster_tint : im.caster;
@@ -1585,7 +1642,7 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
                 return true;
             }
         }
-        bind(im.pick(kind, blend, wire));
+        bind(im.pick(kind, blend, wire, one));
         return false;
     };
     auto issue = [&](bool upscaled, std::uint32_t first, std::uint32_t count, BufferH patch_normals, BufferH vertices,
@@ -1603,14 +1660,15 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
     last_mat.mat = {-1, -1, -1, -1};
     // The frame's ray-traced results, at slots 4 to 6 (black where an effect is off).
     std::array<float, 4> rt{};
-    if (!casters) {
-        const TextureH rts[3] = {view.rt_shadow, view.rt_reflect, view.rt_gi};
-        for (std::uint32_t i = 0; i < 3; ++i) {
-            rt[i] = rts[i] ? 1.0f : 0.0f;
-            // 2: the reflection traced mirror rays, which may replace the water's mirrored picture.
-            if (i == 1 && rts[i] && view.rt_reflect_mirrors) rt[i] = 2.0f;
-            pass.bindSampler(ShaderStage::Fragment, 4 + i, rts[i] ? rts[i] : im.black, im.nearest);
-        }
+    // The shadow layers bind them too (black): SDL3 GPU draws with every sampler the shader declares, and one left
+    // unbound took the driver down in the flashlight's shadow pass.
+    const TextureH rts[3] = {casters ? TextureH{} : view.rt_shadow, casters ? TextureH{} : view.rt_reflect,
+                             casters ? TextureH{} : view.rt_gi};
+    for (std::uint32_t i = 0; i < 3; ++i) {
+        rt[i] = rts[i] ? 1.0f : 0.0f;
+        // 2: the reflection traced mirror rays, which may replace the water's mirrored picture.
+        if (i == 1 && rts[i] && view.rt_reflect_mirrors) rt[i] = 2.0f;
+        pass.bindSampler(ShaderStage::Fragment, 4 + i, rts[i] ? rts[i] : im.black, im.nearest);
     }
     // The other beams' shadow layers and their ray-traced light (LightBlock::beam_shadow says which are there).
     const bool beam_layers = !casters && frame_block.lights.beam_shadow[0] > 0.5f && view.beam_shadow_map;
@@ -1907,7 +1965,7 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
                 if (subtracted && frame_block.water.tint[3] > 0.5f) {
                     // The mirrored picture is added under the surface first, so the surface breaks it up like the
                     // rest of what lies under it.
-                    bind(im.pick(kind, static_cast<int>(Blend::Additive), wire));
+                    bind(im.pick(kind, static_cast<int>(Blend::Additive), wire, one));
                     mirror_layer = 1.0f;
                     material(static_cast<float>(Blend::Additive), static_cast<bool>(tex), tex, texels, false, true);
                     pass.drawIndexed(r.count, r.first, 0);
@@ -1918,7 +1976,7 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
                     material(static_cast<float>(b), static_cast<bool>(tex), tex, texels, false, is_water);
                     pass.drawIndexed(r.count, r.first, 0);
                 }
-                bind(im.pick(kind, b, wire));
+                bind(im.pick(kind, b, wire, one));
                 material(static_cast<float>(b), static_cast<bool>(tex), tex, texels, false, is_water);
                 ++stats_.cell_draws;
                 if (!curved) {

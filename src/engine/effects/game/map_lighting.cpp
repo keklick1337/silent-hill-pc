@@ -263,6 +263,8 @@ FlashlightLamp flashlight_lamp() {
     out.intensity = wrap_mul(flare.alpha, sys.light_intensity) >> 12;
     out.tint = {s.world_tint[0], s.world_tint[1], s.world_tint[2]};
     out.fog = p.fog_mode != 0;
+    out.chara_env = {s.char_light[0], s.char_light[1], s.char_light[2]};
+    out.chara_color = {s.light_color[0], s.light_color[1], s.light_color[2]};
     return out;
 }
 

@@ -335,7 +335,11 @@ void describe_carried_lights(sh::scene::Frame& f) {
         out.max_intensity = static_cast<float>(lamp.max_intensity);
         out.depth_cue = static_cast<float>(lamp.intensity >> 8);
         out.intensity = static_cast<float>(lamp.intensity);
-        for (std::size_t i = 0; i < 3; ++i) out.tint[i] = static_cast<float>(lamp.tint[i]);
+        for (std::size_t i = 0; i < 3; ++i) {
+            out.tint[i] = static_cast<float>(lamp.tint[i]);
+            out.chara_env[i] = static_cast<float>(lamp.chara_env[i]);
+            out.chara_color[i] = static_cast<float>(lamp.chara_color[i]);
+        }
         out.fog = lamp.fog;
         out.own_lit = sh::game::session().system.environment.flashlight_intensity != 0;
     }

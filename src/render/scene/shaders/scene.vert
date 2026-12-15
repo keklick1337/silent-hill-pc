@@ -54,6 +54,11 @@ SH_UBO(0) uniform SceneVs {
     vec4 u_vbPos[4];
     vec4 u_vbVec[4];
     vec4 u_vbPast;
+    // The characters' rule of those beams per vertex (SceneCharaBeams), also where the map takes them per pixel: the
+    // lit place's light of the characters without the lamp (rgb 0..255, w 1: on) and the lamp's colour (rgb Q12, w: how
+    // many beams).
+    vec4 u_vbCharaEnv;
+    vec4 u_vbCharaColor;
 };
 
 SH_UBO(1) uniform WorldFog {
@@ -81,6 +86,9 @@ SH_VARYING(10) flat out vec4 v_seam;
 // The point light's rule again per pixel (scene.frag LampColor): xyz the normal the rule takes (view space), w 1 where
 // the colour came by that rule, 0 elsewhere.
 SH_VARYING(11) out vec4 v_lamp;
+// A character's vertex: the place of its bone (view space), where the characters' rule takes the lamp's distance and
+// way from (CharaRule); elsewhere the vertex itself.
+SH_VARYING(12) out vec3 v_anchor;
 #endif
 
 #ifdef SH_SCENE_PN
@@ -150,6 +158,49 @@ vec3 SceneOtherBeams(vec3 v, vec3 n, int beams, vec3 col) {
     return mix(col, max(col, dark), reach) + sum;
 }
 
+// A character's vertex carries the place of its bone in its UV box (scene_renderer.cpp kAnchorMark), and has none.
+bool SceneAnchored(vec4 box) { return box.w < -60000.0; }
+
+// The vertex's bone place (SceneVertexColor's characters' rule): set before it is called.
+vec3 g_anchor = vec3(0.0);
+
+// The console's light of a character from a lamp at lampPos along lampVec (direction times intensity), at view
+// bone place `at` with the inward unit normal n (the light's convention): the rule its bones take
+// (engine/world/mesh_prep.cpp chara_light). The level by the point light rule with the way from the lamp as the normal and
+// without the place's ambient, halved; the colour the place's light of characters (env) and its tint by the level,
+// plus the lamp's colour (Q12) by how the normal faces the lamp. 0..255.
+vec3 CharaRule(vec3 at, vec3 n, vec3 lampPos, vec3 lampVec, float maxIntensity, float falloff, vec3 env, vec3 tint,
+               vec3 color) {
+    vec3 d = at - lampPos;
+    float len = max(length(d), 1e-4);
+    float sz = clamp(dot(d, d) / 4096.0, 0.0, 65535.0);
+    float q = sz <= 8.0 ? 131071.0 : min(16.0 * 65536.0 / sz, 131071.0);
+    float sx = clamp(dot(lampVec, d) / 4096.0 * q / 65536.0, 0.0, 2047.0);
+    float sy = clamp(len * q / 65536.0, 0.0, 2047.0);
+    float dp = clamp(falloff * q / 4096.0, 0.0, 4096.0);
+    float a1 = max((sx * sy + sy * dp / 16.0) / 32.0 - 16.0, 0.0);
+    float a2 = min(sx / 2.0 + dp / 4.0, 48.0);
+    float level = min((a1 + a2) * 0.5, maxIntensity);
+    float dim = level * 0.25 > 40.0 ? level - 40.0 : level * 0.75;
+    float mixed = min(level * 0.25, 40.0);
+    // The source's components saturate at Q12 1.4 as the bone's do.
+    vec3 source = clamp(d / len * (32.0 * dim), vec3(-5734.0), vec3(5734.0));
+    float ir = clamp(dot(source, n), 0.0, 32767.0);
+    return clamp(env + tint * mixed / 128.0 + color * ir / 65536.0, vec3(0.0), vec3(255.0));
+}
+
+// A character's colour col (0..255) with the other beams' lamps by the characters' rule at its bone place `at`: what
+// each brings above col is added.
+vec3 SceneCharaBeams(vec3 at, vec3 n, int beams, vec3 col) {
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < beams; ++i) {
+        vec3 c = CharaRule(at, n, u_vbPos[i].xyz, u_vbVec[i].xyz, u_vbLight.z, u_vbLight.w, u_vbCharaEnv.rgb,
+                           u_vbTint.rgb, u_vbCharaColor.rgb);
+        sum += max(c - col, vec3(0.0));
+    }
+    return min(col + sum, vec3(255.0));
+}
+
 // What the other beams add to the vertex SceneVertexColor coloured last, where it goes past the fog (u_vbPast):
 // carried to scene.frag in v_lamp (SceneLampNormal), which the per-vertex light does not use otherwise.
 vec3 g_beamsPast = vec3(0.0);
@@ -194,6 +245,15 @@ vec4 SceneVertexColor(vec3 v, vec3 normal, vec4 color) {
     }
     int beams = int(u_vbLight.x + 0.5);
     g_beamsPast = vec3(0.0);
+    // A character (a prelit mesh with normals) takes them by its own rule.
+    int charaBeams = int(u_vbCharaColor.w + 0.5);
+    if (mode == 3 && charaBeams > 0 && u_vbCharaEnv.w > 0.5 && dot(normal, normal) > 0.5) {
+        vec3 lit = SceneCharaBeams(g_anchor, mat3(u_modelView) * normal, charaBeams, col);
+        if (u_vbPast.x > 0.5)
+            g_beamsPast = (lit - col) / 128.0;
+        else
+            col = lit;
+    }
     // A prelit mesh takes no beam, as it takes nothing of the player's own lamp.
     if (beams > 0 && mode != 3) {
         vec3 n = mat3(u_modelView) * normal;
@@ -253,7 +313,10 @@ void main() {
     vec3 v = vp.xyz;
     v_viewpos = v;
     v_uv = a_uv;
-    v_box = a_box;
+    bool anchored = SceneAnchored(a_box);
+    v_box = anchored ? vec4(0.0, 0.0, -1.0, -1.0) : a_box;
+    g_anchor = anchored ? a_box.xyz : v;
+    v_anchor = g_anchor;
     v_color = SceneVertexColor(v, a_normal, a_color);
     v_lamp = SceneLampNormal(a_normal);
     v_fog = SceneVertexFog(v);

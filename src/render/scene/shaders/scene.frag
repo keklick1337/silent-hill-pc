@@ -7,6 +7,12 @@
 // SH_SCENE_QUAD (phones, native Vulkan with quad operations in the fragment stage): the exact-depth shader whose
 // shadow filters and map lights are shared by the four pixels of each 2x2 quad (RENDER.md 7.9, 7.14).
 // SH_SCENE_QUAD_RASTER is the same without the fragment's own depth (the late seams of scene_renderer.cpp).
+// SH_SCENE_QUAD_ONE is SH_SCENE_QUAD for frames without other beams: their code left out, a Mali-G78 shaded the one
+// beam's frame a twentieth slower while the shader held it, though it never ran.
+#ifdef SH_SCENE_QUAD_ONE
+#define SH_SCENE_QUAD 1
+#define SH_SCENE_ONE_BEAM 1
+#endif
 #ifdef SH_SCENE_QUAD_RASTER
 #define SH_SCENE_QUAD 1
 #else
@@ -35,6 +41,7 @@ SH_VARYING(3) in float v_fog;
 SH_VARYING(4) flat in vec4 v_box;
 SH_VARYING(10) flat in vec4 v_seam;  // a seam line: xyz its face's normal (view space), w 1 (scene.vert)
 SH_VARYING(11) in vec4 v_lamp;       // the point light rule's normal (view space), w 1 where v_color came by it
+SH_VARYING(12) in vec3 v_anchor;     // a character's bone place (view space, scene.vert); elsewhere the vertex
 #ifdef SH_SCENE_EXACT_DEPTH
 SH_VARYING(5) in float v_depth;
 SH_VARYING(6) flat in vec2 v_setback;
@@ -168,6 +175,12 @@ SH_UBO(3) uniform SceneFrame {
     vec4 u_bShadowP;      // as u_shadowP
     vec4 u_bShadowQ[3];   // as u_shadowQ, of the tile
     mat4 u_bShadowMatrix[3];
+    // The characters' rule of the lamps (CharaLamp): their light without the lamp (rgb 0..255) and the lamp's colour
+    // (rgb Q12), the frame's own (u_charaEnv w 1: evaluated per pixel) and the other beams' (u_bCharaEnv w 1: per pixel).
+    vec4 u_charaEnv;
+    vec4 u_charaColor;
+    vec4 u_bCharaEnv;
+    vec4 u_bCharaColor;
     // The water's picture (scene.h WaterPicture): 32 x 32 PS1 colour words, two a uint, that the water reads as its
     // 15-bit texels.
     uvec4 u_owWords[128];
@@ -203,7 +216,12 @@ float shLinDepth(float zw, vec4 Q) {
 
 // A shadow layer's place in its texture: the frame's own map fills it (vec4(0, 1, -1e30, 1e30)), a beam's layer is
 // tile `tile.x` of tile.y^-1 across an atlas, x kept inside the tile (tile.z .. tile.w of its own UV).
-vec2 ShadowAt(vec2 uv, vec4 tile) { return vec2((clamp(uv.x, tile.z, tile.w) + tile.x) * tile.y, uv.y); }
+// The whole map is the coordinate itself, by a test on a constant: the clamp and the sums stayed in every tap of the
+// flashlight's filter on a Mali-G78.
+vec2 ShadowAt(vec2 uv, vec4 tile) {
+    if (tile.z < -1e29) return uv;
+    return vec2((clamp(uv.x, tile.z, tile.w) + tile.x) * tile.y, uv.y);
+}
 
 // The 8x8 ordered-dither threshold of this pixel, (0.5 .. 63.5) / 64.
 float ScreenDoorThreshold() {
@@ -989,10 +1007,64 @@ vec3 BeamLampFull(int i, vec3 p, vec3 n) {
     return BeamLampShade(min(a1 + u_bLamp.y / 32.0 + a2, u_bLamp.z));
 }
 
+// The console's light of a character (scene.vert CharaRule, the rule its bones take) at the bone place `at` (its
+// bones' places blended across the pixel's triangle) with the pixel's inward unit normal n, from a lamp at lampPos
+// along lampVec: what the vertex colour of a character is, without the steps of its vertices. 0..255.
+vec3 CharaLamp(vec3 at, vec3 n, vec3 lampPos, vec3 lampVec, float maxIntensity, float falloff, vec3 env, vec3 tint,
+               vec3 color) {
+    vec3 d = at - lampPos;
+    float len = max(length(d), 1e-4);
+    float sz = clamp(dot(d, d) / 4096.0, 0.0, 65535.0);
+    float q = sz <= 8.0 ? 131071.0 : min(16.0 * 65536.0 / sz, 131071.0);
+    float sx = clamp(dot(lampVec, d) / 4096.0 * q / 65536.0, 0.0, 2047.0);
+    float sy = clamp(len * q / 65536.0, 0.0, 2047.0);
+    float dp = clamp(falloff * q / 4096.0, 0.0, 4096.0);
+    float a1 = max((sx * sy + sy * dp / 16.0) / 32.0 - 16.0, 0.0);
+    float a2 = min(sx / 2.0 + dp / 4.0, 48.0);
+    float level = min((a1 + a2) * 0.5, maxIntensity);
+    float dim = level * 0.25 > 40.0 ? level - 40.0 : level * 0.75;
+    float mixed = min(level * 0.25, 40.0);
+    vec3 source = clamp(d / len * (32.0 * dim), vec3(-5734.0), vec3(5734.0));
+    float ir = clamp(dot(source, n), 0.0, 32767.0);
+    return clamp(env + tint * mixed / 128.0 + color * ir / 65536.0, vec3(0.0), vec3(255.0));
+}
+
+// A character's pixel: a posed mesh that carries its normals (v_lamp w 0.25), which it does while the characters'
+// rule is evaluated here or other beams light it.
+bool CharaPixel(bool water) {
+    return !water && v_lamp.w > 0.1 && v_lamp.w < 0.5 && dot(v_lamp.xyz, v_lamp.xyz) > 0.25;
+}
+
 // The picture's values are display values: two lights on one surface add in linear light, or their overlap would
 // burn out where neither does alone.
 vec3 Linear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
 vec3 Gamma(vec3 c) { return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)); }
+
+#ifdef SH_SCENE_QUAD
+// The phones' variant: the shadow of the first layer (the nearest beam), one compare of its tile, taken once before
+// the loop of the beams. A filtered lookup (the far shadow's pooled compare, or the penumbra's search) anywhere in the
+// branch of the other beams made all of it slow on a Mali-G78: twice the scene's GPU time with one beam more on, also
+// where that beam lit nothing. Phones give one beam a layer (beam_shadow_layers); the others light without a shadow.
+vec3 g_beamShadow0 = vec3(1.0);
+void BeamShadowFirst(vec3 p, vec3 N, bool water, bool on) {
+    g_beamShadow0 = vec3(1.0);
+    if (!on || int(u_bDir[0].w + 0.5) != 1 || u_bShadow.x < 0.5 || u_bShadow.w < 0.5) return;
+    vec3 L = u_bPos[0].xyz - p;
+    float d = length(L);
+    L /= max(d, 0.0001);
+    vec4 Q = u_bShadowQ[0];
+    vec4 lp = u_bShadowMatrix[0] * vec4(p + L * (u_bShadowP.y * d), 1.0);
+    if (lp.w <= 0.0) return;
+    vec3 luv = lp.xyz / lp.w * 0.5 + 0.5;
+    if (luv.x <= 0.0 || luv.x >= 1.0 || luv.y <= 0.0 || luv.y >= 1.0 || luv.z >= 1.0) return;
+    // The far shadow's bias, four times over: one compare has no receiver plane to follow a sloped surface.
+    float recv = max(lp.w, Q.z);
+    float bias = 4.0 * Q.z / (recv * recv) * (1.0 + 0.005 * recv) * (u_bShadowP.x / 0.0018);
+    vec4 tile = vec4(0.0, 1.0 / max(u_bShadow.y, 1.0), 0.5 * Q.x, 1.0 - 0.5 * Q.x);
+    float depth = textureLod(s_bShadow, ShadowAt(luv.xy, tile), 0.0).r;
+    if (depth < luv.z - bias) g_beamShadow0 = vec3(1.0 - u_bShadowP.z);
+}
+#endif
 
 // Beam i of the others at p (u_bPos, u_bDir): what it adds, as the frame's own beam adds its light: the cone, the
 // falloff and its share of the lamp (at the dimming the own beam's share takes), all under its shadow layer (the
@@ -1007,9 +1079,22 @@ vec3 OtherBeam(int i, vec3 p, vec3 N, vec3 albedo, vec3 base, bool water, bool o
     float inCone = smoothstep(u_bInfo.z, u_bInfo.y, dot(-L, axis));
     inCone *= 2.0 - inCone;
     vec3 lamp = vec3(0.0);
+    // A character takes the beam's lamp by its own rule, all around the lamp as the player's own lights him; per
+    // vertex in scene.vert unless it is evaluated here. The phones' variant has it per vertex only: the rule here
+    // made a frame take half again as long on the GPU of a Mali-G78, also where no character was drawn.
+    bool chara = CharaPixel(water);
+    if (chara) {
+#ifndef SH_SCENE_QUAD
+        if (on && u_bLamp.x > 0.5 && u_bCharaEnv.w > 0.5) {
+            float dim = classic ? 0.72 : 0.15;
+            vec3 c = CharaLamp(v_anchor, normalize(v_lamp.xyz), u_bPos[i].xyz, u_bLampVec[i].xyz, u_bLamp.z, u_bLamp.w,
+                               u_bCharaEnv.rgb, u_bLampTint.rgb, u_bCharaColor.rgb) / 128.0;
+            lamp = max(min(albedo * c, vec3(1.0)) * dim - base, vec3(0.0));
+        }
+#endif
     // Up to what the player's own share brings the pixel to (the lamp at its dimming), from whatever it shows
     // without the beams: the same light with his own off as on, where his own already brought the place's ambient.
-    if (on && u_bLamp.x > 0.5 && v_lamp.w > 0.1 && !water && inCone > 0.0) {
+    } else if (on && u_bLamp.x > 0.5 && v_lamp.w > 0.1 && !water && inCone > 0.0) {
         float dim = classic ? 0.72 : 0.15;
         lamp = max(min(albedo * BeamLampFull(i, p, v_lamp.xyz), vec3(1.0)) * dim - base, vec3(0.0)) * inCone;
     }
@@ -1024,14 +1109,8 @@ vec3 OtherBeam(int i, vec3 p, vec3 N, vec3 albedo, vec3 base, bool water, bool o
         // A layer the rays cover may have no tile of the atlas (u_bShadow.w: the tiles drawn).
         bool maps = u_bShadow.x > 0.5 && float(layer) + 0.5 < u_bShadow.w;
 #ifdef SH_SCENE_QUAD
-        if (maps && QuadAny(on && !rtHere && reach > 0.001)) {
-            vec3 s = ShadowQuadOf(s_bShadow, s_bShadowTint, u_bShadowMatrix[layer], u_bShadowP, Q, u_bShadow.x, tile,
-                                  p, L, d);
-            if (!rtHere) shadow = s;
-        } else if (maps && QuadAny(on && !rtHere && lampLit)) {
-            vec3 s = ShadowFarQuadOf(s_bShadow, s_bShadowTint, u_bShadowMatrix[layer], u_bShadowP, Q, tile, p, L, d);
-            if (!rtHere) shadow = s;
-        }
+        // The phones' variant has the first layer's shadow from before the beams' loop (BeamShadowFirst).
+        if (layer == 0 && !rtHere) shadow = g_beamShadow0;
 #else
         if (!rtHere && maps && (reach > 0.001 || lampLit))
             shadow = ShadowOf(s_bShadow, s_bShadowTint, u_bShadowMatrix[layer], u_bShadowP, Q, u_bShadow.x, tile, p, L,
@@ -1040,6 +1119,10 @@ vec3 OtherBeam(int i, vec3 p, vec3 N, vec3 albedo, vec3 base, bool water, bool o
         if (rtHere) shadow = vec3(layer == 0 ? rt.r : (layer == 1 ? rt.g : rt.b));
     }
     if (!on) return vec3(0.0);
+    // The holder's own body lies within its map's near clip: its lamp's light on it takes no shadow, as the player's
+    // own lamp on his body takes none.
+    if (chara && abs(u_mat2.w - u_bPos[i].w) < 0.5)
+        return u_bColor.rgb * reach * albedo * (1.0 - clamp(v_color.a, 0.0, 1.0)) * shadow + lamp;
     return (u_bColor.rgb * reach * albedo * (1.0 - clamp(v_color.a, 0.0, 1.0)) + lamp) * shadow;
 }
 
@@ -1129,6 +1212,13 @@ void main() {
     // The water's polygons have one colour of their own, unlit, and subtract their picture with a little more taken
     // off; under it the mirrored picture (u_mat2.w) is added first.
     vec3 rgb = water ? albedo * u_owInfo.w + u_owLook.y : min(albedo * v_color.rgb, vec3(1.0));
+#ifndef SH_SCENE_QUAD
+    // The player's own lamp on a character per pixel (lamp_per_pixel): the rule of its vertices at every pixel.
+    if (u_charaEnv.w > 0.5 && CharaPixel(water))
+        rgb = min(albedo * CharaLamp(v_anchor, normalize(v_lamp.xyz), u_lampPos.xyz, u_lampVec.xyz, u_lamp.z,
+                                     u_lamp.w, u_charaEnv.rgb, u_lampTint.rgb, u_charaColor.rgb) / 128.0,
+                  vec3(1.0));
+#endif
     if (water && u_mat2.w > 0.5) {
         vec2 ndc = u_wProj.xy * (v_viewpos.xy / max(v_viewpos.z, 1.0)) + u_wProj.zw;
         rgb = Mirrored(ndc * 0.5 + 0.5) * u_wTint.rgb;
@@ -1236,6 +1326,7 @@ void main() {
         }
 
     } else {
+#ifndef SH_SCENE_ONE_BEAM
         int others = int(u_bInfo.x + 0.5);
 #ifdef SH_SCENE_QUAD
         if ((u_flMode.x > 0.5 || others > 0) && !isolated) {
@@ -1330,6 +1421,9 @@ void main() {
                     int lit = max(one.r, max(one.g, one.b)) > 0.0 ? 1 : 0;
                     bool own = lit == 1;
                     vec3 linBase = vec3(0.0), linSum = vec3(0.0);
+#ifdef SH_SCENE_QUAD
+                    BeamShadowFirst(p, N, water, beamLit);
+#endif
                     for (int i = 0; i < others; ++i) {
                         vec3 c = OtherBeam(i, p, N, albedo, base, water, beamLit, classic);
                         if (max(c.r, max(c.g, c.b)) <= 0.0) continue;
@@ -1364,6 +1458,7 @@ void main() {
             }
         }
 
+#endif
     }
 
     // The map's lights and the sun without ray tracing, times the albedo; only ever added, like the ray-traced light.

@@ -892,8 +892,8 @@ int SplitRenderer::beam_layers(std::size_t beams) const {
     const render::GraphicsSettings& g = render::graphics();
     const bool maps = fl.shadows != 0 && g.flashlight_shadows != 0;
     const bool traced = g.ray_tracing != 0 && g.rt_shadows != 0 && !rt_failed_;
-    int layers = maps ? (fl.shadow_filter <= 0 ? 1 : static_cast<int>(scene::kBeamShadows)) : 0;
-    if (traced) layers = static_cast<int>(scene::kBeamShadows);
+    const int most = std::clamp(g.beam_shadow_layers, 0, static_cast<int>(scene::kBeamShadows));
+    const int layers = maps || traced ? most : 0;
     return std::min(layers, static_cast<int>(beams));
 }
 

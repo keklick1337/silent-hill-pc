@@ -20,6 +20,9 @@ struct GraphicsSettings {
     int foliage_aa = 0;
     int load_screen_trail = 2;  // 0 off, 1 the PS1 5-bit fade, 2 a short smooth afterimage (load_screen_trail)
     int soft_highlights = 0;
+    int lamp_per_pixel = 0;          // the console's lamp on characters per pixel (lamp_per_pixel)
+    int beam_shadow_layers = 3;      // the other flashlights that cast shadows (beam_shadow_layers)
+    int beam_shadow_resolution = 0;  // their shadow tiles' side, 0 = the flashlight's map
     int water_reflections = 0;  // 1: the characters mirrored under the water's surface (water_reflections)
     int water_glints = 0;        // -1..2 steps of the water's dashes (water_glints)
     int water_pattern_size = 0;  // -5..5 steps of the water picture's size (water_pattern_size)

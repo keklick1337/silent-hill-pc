@@ -210,6 +210,9 @@ struct Settings {
     int waterPatternSize;  // -5..5 steps of the water picture's size from water.json's texel_scale
     int modelUpscaling;  // 0 off, 1 tessellation, 2 mesh shaders (renderer = vulkan only)
     int shadowFilter;
+    int lampPerPixel;          // 1: the console's lamp on characters evaluated per pixel (lamp_per_pixel)
+    int beamShadowLayers;      // 0..3: how many of the other flashlights get a shadow (beam_shadow_layers)
+    int beamShadowResolution;  // their shadow tiles' side, 0 = the flashlight's map (beam_shadow_resolution)
     int fpsDisplay;
     int fpsProfiler;
     int perfRecord;     // perf_record: a performance recording from the start

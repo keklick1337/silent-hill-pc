@@ -20,7 +20,7 @@ set(_scene_includes "${_scene_gen}/scene_lib.glsl" "${CMAKE_CURRENT_SOURCE_DIR}/
 # quad operations (SPIR-V 1.3, Vulkan 1.1).
 foreach(_pair IN ITEMS "scene.vert:sceneVert:-" "scene.frag:sceneFrag:-"
                        "scene.frag:sceneFragExactDepth:SH_SCENE_EXACT_DEPTH" "scene.frag:sceneFragQuad:SH_SCENE_QUAD"
-                       "scene.frag:sceneFragQuadRaster:SH_SCENE_QUAD_RASTER"
+                       "scene.frag:sceneFragQuadRaster:SH_SCENE_QUAD_RASTER" "scene.frag:sceneFragQuadOne:SH_SCENE_QUAD_ONE"
                        "scene.vert:sceneVertPn:SH_SCENE_PN"
                        "scene_pn.tesc:scenePnTesc:-" "scene_pn.tese:scenePnTese:-" "scene_pn.task:scenePnTask:-"
                        "scene_pn.mesh:scenePnMesh:-")

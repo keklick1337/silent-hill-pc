@@ -30,6 +30,7 @@ layout(location = 7) in vec3 v_pnPos[];
 layout(location = 8) in vec4 v_pnNormal[];
 layout(location = 9) in vec3 v_pnEdge[];
 layout(location = 11) in vec4 v_lamp[];
+layout(location = 12) in vec3 v_anchor[];
 
 layout(location = 0) out vec2 c_uv[];
 layout(location = 1) out vec4 c_color[];
@@ -40,6 +41,7 @@ layout(location = 5) out vec3 c_pos[];
 layout(location = 6) out vec4 c_normal[];
 layout(location = 7) out vec3 c_edge[];
 layout(location = 8) out vec4 c_lamp[];
+layout(location = 9) out vec3 c_anchor[];
 
 // The pieces edge a-b is cut into: the same for either order of its ends; one where it lies behind the eye.
 float EdgeLevel(vec3 a, vec3 b, float most) {
@@ -55,6 +57,7 @@ void main() {
     c_uv[gl_InvocationID] = v_uv[gl_InvocationID];
     c_color[gl_InvocationID] = v_color[gl_InvocationID];
     c_lamp[gl_InvocationID] = v_lamp[gl_InvocationID];
+    c_anchor[gl_InvocationID] = v_anchor[gl_InvocationID];
     c_fog[gl_InvocationID] = v_fog[gl_InvocationID];
     c_box[gl_InvocationID] = v_box[gl_InvocationID];
     c_setback[gl_InvocationID] = v_setback[gl_InvocationID];

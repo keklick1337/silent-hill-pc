@@ -8,6 +8,7 @@
 #include "render/gpu/device_host.h"
 #include "render/gpu/feedback_pass.h"
 #include "render/gpu/post_pass.h"
+#include "render/gpu/render_state.h"
 #include "render/gpu/shadow_pass.h"
 #include "render/gpu/sun_shadow_pass.h"
 #include "render/gpu/split_builder.h"
@@ -138,6 +139,7 @@ void Renderer::draw(SplitBatch& batch) {
         if (!beams.empty()) {
             ShadowSettings s = shadow_settings_from_state();
             s.flashlight_active = true;
+            if (render::graphics().beam_shadow_resolution > 0) s.map_size = render::graphics().beam_shadow_resolution;
             beam_shadow_->set_settings(s);
             beam_shadow_->build_tiles(cmd, batch, beams);
         } else {

@@ -14,6 +14,7 @@
 
 #include "render/skinning/gltf_chara.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -472,6 +473,24 @@ void submit(const Instance& in, const Model& m, bool hide_head, sh::frame::Order
                 o.g = s.rgb[v * 3 + 1];
                 o.b = s.rgb[v * 3 + 2];
                 o.a = 255;
+                // The characters' rule of the lamps (RENDER.md 7.16): the normal its bone lights and the bone's place.
+                if (in.light_mode == 1) {
+                    const sh::assets::BoneTransform& bone =
+                        in.bones[std::min<std::size_t>(m.dominant[v], in.bones.size() - 1)];
+                    const ShortVec4& n = m.normal[v];
+                    float w[3];
+                    for (std::size_t k = 0; k < 3; ++k)
+                        w[k] = bone.m[k * 3] * n.x + bone.m[k * 3 + 1] * n.y + bone.m[k * 3 + 2] * n.z;
+                    const float len = std::sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+                    if (len > 1e-6f) {
+                        o.nx = w[0] / len;
+                        o.ny = w[1] / len;
+                        o.nz = w[2] / len;
+                    }
+                    o.ax = bone.t[0];
+                    o.ay = bone.t[1];
+                    o.az = bone.t[2];
+                }
                 mesh.vertices.push_back(o);
                 if (upscale) mesh.patch_normals.push_back(pn[v]);
             }

@@ -77,6 +77,8 @@ struct FlashlightLamp {
     std::int32_t intensity = 0;  // Q12: the light vector's length; the falloff is intensity >> 8
     std::array<std::int32_t, 3> tint{};
     bool fog = false;
+    std::array<std::int32_t, 3> chara_env{};    // the characters' light without the lamp
+    std::array<std::int32_t, 3> chara_color{};  // the lamp's colour on characters (Q12)
 };
 FlashlightLamp flashlight_lamp();
 

@@ -58,6 +58,9 @@ struct Lighting {
     bool fog = false;
     std::array<double, 3> light_vec{0, 0, 0};      // world axes: direction times intensity (Q12)
     std::array<double, 3> light_pos{0, 0, 0};      // world position
+    // The characters' rule of the same lamp (RENDER.md 7.3): their light without it (0..255) and its colour (Q12).
+    std::array<float, 3> chara_env{0, 0, 0};
+    std::array<float, 3> chara_color{0, 0, 0};
 };
 
 // A light of the map's lights.json (RENDER.md section 10) as the frame shows it: resolved by the engine (its
@@ -109,6 +112,8 @@ struct BeamLamp {
     std::array<float, 3> tint{128, 128, 128};  // 0..255
     bool fog = false;
     bool own_lit = false;  // the player's own flashlight lights the place: the frame is the lit place's, fog and all
+    std::array<float, 3> chara_env{0, 0, 0};    // the characters' light without the lamp, 0..255
+    std::array<float, 3> chara_color{0, 0, 0};  // the lamp's colour on characters, Q12
 };
 
 // The map's sun and sky for the modern lighting, daytime maps only (lights.json "sun" and "sky").
@@ -132,6 +137,11 @@ struct PrelitVertex {
     float x = 0, y = 0, z = 0;  // view space
     float u = 0, v = 0;
     std::uint8_t r = 128, g = 128, b = 128, a = 255;  // 128 = unmodulated
+    // A character's inward normal (view space, unit), the light's convention, for the characters' rule of the lamps
+    // (RENDER.md 7.3); zero elsewhere.
+    float nx = 0, ny = 0, nz = 0;
+    // Where the rule takes the lamp's distance and way from (view space): the place of the vertex's bone.
+    float ax = 0, ay = 0, az = 0;
     // The triangle's UV box (normalised, as CellVertex::box_*): texels lo .. hi - 1 are shown; hi < lo = none.
     float box_u0 = 0, box_v0 = 0, box_u1 = -1, box_v1 = -1;
 };
@@ -299,6 +309,12 @@ struct LightBlock {
     std::array<float, 4> beam_shadow_p{};  // bias, normal offset, strength, fade
     std::array<std::array<float, 4>, kBeamShadows> beam_shadow_q{};        // texel (of the tile), zNear, zFar
     std::array<std::array<float, 16>, kBeamShadows> beam_shadow_matrix{};  // view space to the tile's light clip
+    // The characters' rule of the lamps (RENDER.md 7.3): their light without the lamp (rgb 0..255) and the lamp's
+    // colour (rgb Q12), the frame's own and the other beams'. chara_env w: 1 = evaluated per pixel (lamp_per_pixel).
+    std::array<float, 4> chara_env{};
+    std::array<float, 4> chara_color{};
+    std::array<float, 4> beam_chara_env{};
+    std::array<float, 4> beam_chara_color{};
 };
 
 // The PS1 frame state at the scene point: what the PS1 prims around the scene are drawn with.

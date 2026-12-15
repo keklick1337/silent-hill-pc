@@ -118,11 +118,12 @@ SH_TEST(settings_presets_preset_match)
     SH_CHECK(pr::style_for_preset(pr::kUltraRtx) == pr::kModern);
     SH_CHECK(!pr::preset_traces_rays(pr::kUltra) && pr::preset_traces_rays(pr::kUltraRtx));
     SH_CHECK(!pr::preset_traces_rays(pr::kCustom));
-    SH_CHECK(pr::preset_keys().size() == 38);
+    SH_CHECK(pr::preset_keys().size() == 41);
     // Every feature of RENDER.md section 14 is a preset key, so its own row turns the preset row Custom.
-    for (std::string_view key : {"render_scale", "shadow_resolution", "shadow_filter", "msaa", "texture_filter", "hdr_frame",
-                                 "bloom", "upscaler", "map_lights", "volumetric_fog", "ray_tracing", "rt_lights",
-                                 "bullet_decals", "water_reflections"}) {
+    for (std::string_view key :
+         {"render_scale", "shadow_resolution", "shadow_filter", "msaa", "texture_filter", "hdr_frame", "bloom",
+          "upscaler", "map_lights", "volumetric_fog", "ray_tracing", "rt_lights", "bullet_decals", "water_reflections",
+          "lamp_per_pixel", "beam_shadow_layers", "beam_shadow_resolution"}) {
         bool found = false;
         for (std::string_view k : pr::preset_keys()) found = found || k == key;
         SH_CHECK(found);

@@ -620,6 +620,8 @@ extern "C" void ShScene_SetLighting(const ShSceneLighting* light) {
     l.fog = light->fog != 0;
     std::copy(light->lightVec, light->lightVec + 3, l.light_vec.begin());
     std::copy(light->lightPos, light->lightPos + 3, l.light_pos.begin());
+    std::copy(light->charaEnv, light->charaEnv + 3, l.chara_env.begin());
+    std::copy(light->charaColor, light->charaColor + 3, l.chara_color.begin());
 }
 
 extern "C" void ShScene_AddCell(const char* stem, int cellX, int cellZ) {

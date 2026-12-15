@@ -55,6 +55,9 @@ struct PresetValues
     int   bulletDecals;  // render only: the holes never touch the game state
     int   waterReflections;  // the characters mirrored under the console's water surface
     int   rayTracing;  // the ultra_rtx presets alone: the master switch and every effect under it
+    int   lampPerPixel;          // the console's lamp on characters per pixel
+    int   beamShadowLayers;      // the other flashlights that cast shadows
+    int   beamShadowResolution;  // their shadow tiles' side, 0 = the flashlight's map
 };
 
 constexpr std::array<std::string_view, RENDER_PRESET_COUNT> kNames = {
@@ -103,7 +106,7 @@ constexpr PresetValues kOriginal = {
     .softHighlights = 0, .postProcess = 0, .postProcessIntensity = 1.0f,
     .tonemap = 0, .usePgxp = 0, .softFog = 0,
     .smoothModels = 0, .foliageEdge = 0, .loadScreenTrail = 1,
-    .renderScale = 1.0f, .shadowMapSize = 1024, .shadowFilter = 1};
+    .renderScale = 1.0f, .shadowMapSize = 1024, .shadowFilter = 1, .beamShadowLayers = 3};
 
 constexpr PresetValues Enhanced()
 {
@@ -139,6 +142,7 @@ constexpr PresetValues High()
     v.upscaler = 1;
     v.ambientOcclusion = 1;
     v.mapLights = 1;
+    v.lampPerPixel = 1;
     return v;
 }
 
@@ -182,6 +186,7 @@ constexpr PresetValues Mobile()
     v.shadowFilter = 0;
     v.renderScale = 0.75f;
     v.waterReflections = 0;
+    v.beamShadowLayers = 1;
     return v;
 }
 
@@ -233,6 +238,8 @@ void phone_variant(int preset, PresetValues& v)
     v.postProcessIntensity = 1.0f;
     v.textureFilter = std::min(v.textureFilter, kPhoneTextureFilterMax);
     v.particleShadows = 0;
+    // The characters' rule per pixel is not in the phones' scene shader (scene.frag SH_SCENE_QUAD).
+    v.lampPerPixel = 0;
     if (preset == RENDER_PRESET_MOBILE) return;
     v.shadows = 1;
     v.mapLights = 1;
@@ -240,6 +247,7 @@ void phone_variant(int preset, PresetValues& v)
     v.sunShadows = 1;
     v.shadowMapSize = 512;
     v.shadowFilter = 0;
+    v.beamShadowLayers = 1;
     v.upscaler = 0;
     v.godRays = 0;
     if (preset == RENDER_PRESET_ENHANCED) {
@@ -433,6 +441,9 @@ extern "C" void RenderPreset_Apply(int preset, sh::config::Settings* cfg) {
     cfg->rtReflections        = v.rayTracing;
     cfg->rtGi                 = v.rayTracing;
     cfg->rtLights             = v.rayTracing;
+    cfg->lampPerPixel = v.lampPerPixel;
+    cfg->beamShadowLayers = v.beamShadowLayers;
+    cfg->beamShadowResolution = v.beamShadowResolution;
     if (preset == RENDER_PRESET_MOBILE)
         cfg->renderScale = g_mobile_scale;  // a desktop's mobile preset too
     RenderPreset_PlatformLimits(cfg);
@@ -470,13 +481,15 @@ extern "C" int RenderPreset_Matches(int preset, const sh::config::Settings* cfg)
            c.postProcessIntensity == p.postProcessIntensity && c.tonemap == p.tonemap && c.usePgxp == p.usePgxp &&
            c.softFog == p.softFog && c.smoothModels == p.smoothModels && c.foliageEdge == p.foliageEdge &&
            c.loadScreenTrail == p.loadScreenTrail && c.renderScale == p.renderScale &&
-           c.shadowMapSize == p.shadowMapSize && c.shadowFilter == p.shadowFilter &&
-           c.hdrFrame == p.hdrFrame && c.hdrTonemap == p.hdrTonemap && c.bloom == p.bloom && c.upscaler == p.upscaler &&
+           c.shadowMapSize == p.shadowMapSize && c.shadowFilter == p.shadowFilter && c.hdrFrame == p.hdrFrame &&
+           c.hdrTonemap == p.hdrTonemap && c.bloom == p.bloom && c.upscaler == p.upscaler &&
            c.ambientOcclusion == p.ambientOcclusion && c.mapLights == p.mapLights && c.sunShadows == p.sunShadows &&
            c.volumetricFog == p.volumetricFog && c.godRays == p.godRays && c.particleShadows == p.particleShadows &&
            c.extraLights == p.extraLights && c.bulletDecals == p.bulletDecals &&
            c.waterReflections == p.waterReflections && c.rayTracing == p.rayTracing && c.rtShadows == p.rtShadows &&
-           c.rtReflections == p.rtReflections && c.rtGi == p.rtGi && c.rtLights == p.rtLights;
+           c.rtReflections == p.rtReflections && c.rtGi == p.rtGi && c.rtLights == p.rtLights &&
+           c.lampPerPixel == p.lampPerPixel && c.beamShadowLayers == p.beamShadowLayers &&
+           c.beamShadowResolution == p.beamShadowResolution;
 }
 
 extern "C" void RenderSettings_Push(void)
@@ -490,6 +503,9 @@ extern "C" void RenderSettings_Push(void)
     sh::render::flashlight().shadow_map_size = sh::config::settings().shadowMapSize;
     sh::render::flashlight().shadow_filter = sh::config::settings().shadowFilter;
     sh::render::graphics().water_reflections = sh::config::settings().waterReflections ? 1 : 0;
+    sh::render::graphics().lamp_per_pixel = sh::config::settings().lampPerPixel ? 1 : 0;
+    sh::render::graphics().beam_shadow_layers = sh::config::settings().beamShadowLayers;
+    sh::render::graphics().beam_shadow_resolution = sh::config::settings().beamShadowResolution;
     sh::render::graphics().water_glints = sh::config::settings().waterGlints;
     sh::render::graphics().water_pattern_size = sh::config::settings().waterPatternSize;
     sh::render::graphics().model_upscaling = sh::config::settings().modelUpscaling;
