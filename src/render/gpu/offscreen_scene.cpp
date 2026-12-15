@@ -12,6 +12,7 @@
 #include "render/gpu/renderer.h"
 #include "render/rhi/prim_batch.h"
 
+#include <chrono>
 #include <algorithm>
 #include <memory>
 #include <optional>
@@ -31,6 +32,7 @@ struct State {
     rhi::TextureH color, depth;
     int target_w = 0, target_h = 0;
     int failures = 0;
+    double last_ms = 0.0;
 };
 
 State& state() {
@@ -76,6 +78,7 @@ void run() {
     if (!s.job) return;
     OffscreenScene job = std::move(*s.job);
     s.job.reset();
+    const auto began = std::chrono::steady_clock::now();
     Renderer* r = renderer();
     if (r == nullptr || r->host().lost() || r->host().frame_open()) return;
     rhi::Device& device = r->device();
@@ -123,8 +126,9 @@ void run() {
     // The editor's world overrides are not this picture's: only its own wireframe applies while it is drawn.
     scene::ViewerOverrides kept = scene::viewer_overrides();
     scene::viewer_overrides() = scene::ViewerOverrides{};
-    scene::viewer_overrides().active = job.wireframe;
+    scene::viewer_overrides().active = job.wireframe || job.full_bright;
     scene::viewer_overrides().wireframe = job.wireframe;
+    scene::viewer_overrides().full_bright = job.full_bright;
     (void)s.scene->draw(*pass, job.frame, view, -1);
     for (std::size_t i = 0; i < job.frame.prelit.size(); ++i) (void)s.scene->draw(*pass, job.frame, view, static_cast<int>(i));
     for (std::size_t i = 0; i < job.frame.objects.size(); ++i)
@@ -140,6 +144,7 @@ void run() {
     s.picture_w = w;
     s.picture_h = h;
     s.fresh = true;
+    s.last_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
 }
 
 }  // namespace
@@ -152,6 +157,8 @@ void request_offscreen_scene(OffscreenScene job) {
         s.listening = true;
     }
 }
+
+double offscreen_scene_ms() { return state().last_ms; }
 
 bool take_offscreen_picture(std::vector<std::uint8_t>* rgba, int* width, int* height) {
     State& s = state();

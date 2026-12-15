@@ -144,6 +144,9 @@ void load_area(const std::string& area) {
 
 Frame& current_frame() { return store().frame; }
 
+static FrameTap g_frame_tap = nullptr;
+void set_frame_tap(FrameTap tap) { g_frame_tap = tap; }
+
 ViewerOverrides& viewer_overrides() {
     static ViewerOverrides overrides;
     return overrides;
@@ -659,6 +662,7 @@ extern "C" unsigned ShScene_AddObject(const char* file, const char* name, const 
 
 extern "C" void ShScene_FrameEnd(void) {
     Frame& f = current_frame();
+    if (g_frame_tap != nullptr) g_frame_tap(f);
     ++f.serial;
     if (Store& s = store(); s.hidden_source) {
         const std::vector<std::string> now = s.hidden_source();
