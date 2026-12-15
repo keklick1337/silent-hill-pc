@@ -1,43 +1,64 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The map editor's "Camera view" window: the picture of the game's camera beside the editor's own view. The player's
-// figure is dragged over the map (or walked with the arrow keys); the game's camera code runs for it every game
-// frame with the zones as the document has them, and the scene of the frame is drawn a second time from that camera
-// into a small target (render/gpu/offscreen_scene.h). The same window plays a sequence of script shots frame by
-// frame and shows the recorded walk of the Cameras tab. Nothing is drawn or run while the window is not shown.
+// The map editor's "Camera view" window: the picture of the game's camera beside the editor's own view, in the
+// editor's own process and of the editor's own scene. The camera is a second rig of the game's camera rules
+// (engine/camera/preview_camera.h) fed the player's marker instead of a player, stepped thirty times a second by a
+// clock of its own; the picture is the frame the editor has just drawn, drawn once more from that camera by the
+// off-screen scene renderer after the present, with the character posed as the model viewer poses one. Nothing of
+// the game is run, moved or drawn for it, and the editor's view, its pacing and its frames are not touched. What the
+// editor shows is what the picture shows: an edit, saved or not, is in the next picture. The same window plays a
+// sequence of script shots frame by frame and shows the recorded walk of the Cameras tab.
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstdlib>
 #include <cmath>
 #include <cstdio>
 #include <deque>
 #include <fstream>
 #include <numbers>
+#include <optional>
 #include <sstream>
 #include <string>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
-#include "engine/camera/game_camera.h"
+#include "engine/camera/preview_camera.h"
+#include "engine/chara/chara_library.h"
+#include "engine/chara/runtime/chara_data.h"
+#include "engine/chara/runtime/chara_models.h"
 #include "engine/devtools/free_camera_api.h"
-#include "engine/devtools/tool_mode.h"
 #include "engine/game_state/game_state.h"
+#include "engine/log/sh_log.h"
+#include "engine/maps/map_runtime.h"
 #include "features/tools/asset_views.h"
 #include "features/tools/map_editor_internal.h"
 #include "features/tools/tools_internal.h"
+#include "formats/common/json.h"
 #include "render/gpu/offscreen_scene.h"
+#include "render/scene/area_cells.h"
 #include "render/scene/scene.h"
 
 namespace sh::tools::mapedit {
 
 namespace {
 
-namespace cam = sh::camera;
 namespace gs = sh::game_state;
+namespace cam = sh::camera;
+namespace json = sh::json;
 
 constexpr double kPi = std::numbers::pi;
 constexpr double kGameFrame = 1.0 / 30.0;
+constexpr std::int32_t kGameFrameQ12 = 136;  // a thirtieth of a second, as the game counts it
+constexpr double kCellMetres = 40.0;
+// How far from the preview's camera a cell or an object is still drawn: past the fog of every map, and as far as
+// the game's own window of cells reaches around the player.
+constexpr double kSeenMetres = 45.0;
+constexpr int kMinSide = 64, kMaxWidth = 1920, kMaxHeight = 1080;
 constexpr double kWalkSpeed = 1.5, kRunSpeed = 3.6, kTurnSpeed = 150.0;  // metres and degrees a second
 constexpr Color kGameCamera{0.3f, 0.9f, 1.0f, 1.0f};
 constexpr Color kTrail{0.3f, 0.9f, 1.0f, 0.55f};
@@ -55,17 +76,34 @@ struct Step {
     int ease = 2;  // 0 cut, 1 even, 2 smooth, 3 slow start, 4 slow end
 };
 
+// The shapes of the picture offered, as a width over a height; 0: the window's own shape.
+struct Aspect {
+    const char* name;
+    double ratio;
+};
+constexpr Aspect kAspects[] = {{"Free (the window's shape)", 0.0},
+                               {"4:3 (the original)", 4.0 / 3.0},
+                               {"16:9", 16.0 / 9.0},
+                               {"16:10", 16.0 / 10.0},
+                               {"21:9", 21.0 / 9.0},
+                               {"3:2", 3.0 / 2.0},
+                               {"20:9 (phone)", 20.0 / 9.0},
+                               {"19.5:9 (phone)", 19.5 / 9.0},
+                               {"custom", -1.0}};
+constexpr int kAspectCount = static_cast<int>(sizeof(kAspects) / sizeof(kAspects[0]));
 struct View {
     int drawn_at = -10;  // the UI frame the window was drawn in last
+    double drawn_time = -100.0;
     bool focused = false;
-    bool paused = false;
     int source = 0;  // 0 the figure and the game's camera, 1 the sequence of shots, 2 the recorded walk
     int ask_source = -1;
 
-    bool has_figure = false, took_figure = false, figure_was = false;
-    me::Vec3 at{}, put{};  // where the figure is, and where the player was put last
+    bool has_figure = false;
+    // A put asked while the window was not yet up (the Cameras tab's "Test this zone"): where he starts.
+    std::optional<std::pair<me::Vec3, double>> early_put;
+    me::Vec3 at{}, put{};  // where the figure is, and where he was put last
     double facing = 0.0;
-    bool moved = false;
+    bool moved = false, jumped = false;
     int grab = 0;  // 1 the yellow knob (over the ground), 2 and 3 the x and z arrows, 4 the ring, 5 a click's drag
     me::Vec3 grab_at{}, grab_from{};
     double grab_start = 0.0, grab_facing = 0.0;
@@ -73,26 +111,57 @@ struct View {
     bool click_puts = false;   // a left click on the ground puts the player there
     bool face_travel = false;  // a click turns him the way he came from his last place
     std::string said;          // what the status line was told about his place
-    double clock = 0.0;
+
+    // The preview: its camera, its clock, and what the window asks of it.
+    cam::PreviewCamera* camera = nullptr;
+    bool placed = false;    // the camera stands for this player
+    double clock = 0.0;     // seconds not yet stepped
+    me::Vec3 stepped_at{};  // where he was at the last camera frame
+    double stepped_facing = 0.0;
+    double speed = 0.0;        // metres a second, of the last camera frame
+    double pose_time = 0.0;    // seconds of the clip he is posed in
+    std::uint32_t frames = 0;  // camera frames stepped
+    int lens = 0;              // the camera's projection distance
+    bool paused = false;
+    std::uint32_t steps = 0;  // single camera frames asked for
+    int aspect = 1;           // an index of kAspects
+    float custom_w = 16.0f, custom_h = 9.0f;
+    int size_mode = 0;   // 0 up to 640x480, 1 as large as it is shown, 2 half of that
+    bool clear = false;  // flat light: no darkness
+    bool safe = false;   // the 4:3 frame and the title-safe frame over the picture
+    bool stats = false;
+    int ask_w = 0, ask_h = 0;  // the picture's size as the window wants it
 
     CameraShotView shot;  // what the picture is taken from
     std::string zone;
     std::deque<me::Vec3> trail;
-
-    float scale = 0.5f;
-    bool wide = false, bright = false;
     sh::tools::assets::Picture picture;
-    int want_w = 0, want_h = 0;
+    int picture_w = 0, picture_h = 0;
     bool want = false, listening = false;
-    double cost_ms = 0.0;  // the second pass of the last frame: the copy, the draw and the read back
+    std::string pose_problem;  // why the character is not in the picture
     std::string save_path;
-    // A scripted run's proof of steadiness: how often the main view's camera and the window's picture changed.
-    scene::Camera seen_camera;
-    int view_changes = 0, pictures = 0, picture_changes = 0;
-    double view_jump = 0.0, view_turn = 0.0;  // the largest step of those changes: view units, matrix terms
+    // The picture is shown from the device. Its pixels are read (a wait for the device) only for a scripted run's
+    // hash and for a saved picture.
+    bool read_back = false;
+    std::uint64_t shown_serial = 0, await_serial = 0;
+    // What the last picture was asked for, to ask again only when something differs.
+    std::uint32_t asked_revision = ~0u;
+    const me::Document* asked_of = nullptr;
+    std::uint32_t asked_frames = ~0u;
+    int asked_w = 0, asked_h = 0;
+    bool asked_clear = false;
+    scene::Camera asked_camera;
+    // How long a change takes to show: when it was made, and the delay to the next picture that differs.
+    double changed_at = -1.0, latency_ms = 0.0;
+    double cost_ms = 0.0;  // the last picture's frame copied and cut down to what its camera sees
+    double show_ms = 0.0;  // the last picture taken and handed to the overlay
+    // A scripted run's proof: pictures shown, how many differed from the one before, pictures a second.
+    int pictures = 0, picture_changes = 0;
     std::uint64_t picture_hash = 0;
+    double rate_from = 0.0, picture_fps = 0.0;
+    int rate_pictures = 0;
 
-    std::vector<Step> steps;
+    std::vector<Step> steps_list;
     double time = 0.0;
     bool playing = false, loop = false;
     int moment = 0, moment_put = -1;
@@ -121,90 +190,6 @@ scene::Camera scene_camera(const CameraShotView& shot) {
     return c;
 }
 
-// The frame the game has just drawn, seen from `shot`: its cells, objects and lights as they are, its posed meshes
-// (they are kept in the view space of the editor's camera) carried over to the new one.
-void second_pass(const scene::Frame& drawn) {
-    View& s = view();
-    if (!s.want) return;
-    s.want = false;
-    if (!drawn.world || s.want_w < 16 || s.want_h < 16) return;
-    if (drawn.camera.rot != s.seen_camera.rot || drawn.camera.trans != s.seen_camera.trans) {
-        ++s.view_changes;
-        for (std::size_t i = 0; i < 3; ++i)
-            s.view_jump = std::max(s.view_jump, std::abs(drawn.camera.trans[i] - s.seen_camera.trans[i]));
-        for (std::size_t i = 0; i < 9; ++i)
-            s.view_turn = std::max(s.view_turn, std::abs(drawn.camera.rot[i] - s.seen_camera.rot[i]));
-    }
-    s.seen_camera = drawn.camera;
-    const auto began = std::chrono::steady_clock::now();
-    gpu::OffscreenScene job;
-    job.frame = drawn;
-    scene::Frame& f = job.frame;
-    const scene::Camera to = scene_camera(s.shot);
-    const scene::Camera& from = drawn.camera;
-    // m = to.rot * from.rot^T, t = to.trans - m * from.trans
-    std::array<double, 9> m{};
-    for (std::size_t i = 0; i < 3; ++i)
-        for (std::size_t j = 0; j < 3; ++j)
-            for (std::size_t k = 0; k < 3; ++k) m[i * 3 + j] += to.rot[i * 3 + k] * from.rot[j * 3 + k];
-    std::array<double, 3> t{};
-    for (std::size_t i = 0; i < 3; ++i)
-        t[i] = to.trans[i] - (m[i * 3] * from.trans[0] + m[i * 3 + 1] * from.trans[1] + m[i * 3 + 2] * from.trans[2]);
-    std::erase_if(f.prelit, [](const scene::PrelitMesh& mesh) { return mesh.isolated; });
-    for (scene::PrelitMesh& mesh : f.prelit) {
-        mesh.see_through = 0;  // the player is left out of the editor's view only
-        for (scene::PrelitVertex& v : mesh.vertices) {
-            const double x = v.x, y = v.y, z = v.z;
-            v.x = static_cast<float>(m[0] * x + m[1] * y + m[2] * z + t[0]);
-            v.y = static_cast<float>(m[3] * x + m[4] * y + m[5] * z + t[1]);
-            v.z = static_cast<float>(m[6] * x + m[7] * y + m[8] * z + t[2]);
-        }
-        for (std::array<float, 4>& n : mesh.patch_normals) {
-            const double x = n[0], y = n[1], z = n[2];
-            n[0] = static_cast<float>(m[0] * x + m[1] * y + m[2] * z);
-            n[1] = static_cast<float>(m[3] * x + m[4] * y + m[5] * z);
-            n[2] = static_cast<float>(m[6] * x + m[7] * y + m[8] * z);
-        }
-    }
-    f.camera = to;
-    // The game's lens on a picture 240 lines high, whatever window the editor's own view is drawn into.
-    f.h = static_cast<float>(sh::devtools::free_camera_game_distance()) * static_cast<float>(s.want_h) / 240.0f;
-    f.geom_ofs_x = static_cast<float>(s.want_w) * 0.5f;
-    f.geom_ofs_y = static_cast<float>(s.want_h) * 0.5f;
-    f.flakes.clear();
-    f.water_depth = 0;
-    job.width = s.want_w;
-    job.height = s.want_h;
-    job.clear = {0.0f, 0.0f, 0.0f, 1.0f};
-    job.full_bright = s.bright;
-    gpu::request_offscreen_scene(std::move(job));
-    s.cost_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
-}
-
-void put_figure() {
-    View& s = view();
-    const double x = s.at[0], z = s.at[2], facing = s.facing;
-    const std::optional<double> ground = ground_height(x, z);
-    defer([x, z, facing, ground] {
-        sh::entities::Vec3 p = gs::chara_position(0);
-        p.x = static_cast<std::int32_t>(std::lround(x * 4096.0));
-        p.z = static_cast<std::int32_t>(std::lround(z * 4096.0));
-        if (ground) p.y = static_cast<std::int32_t>(std::lround(*ground * 4096.0));
-        gs::set_chara_position(0, p);
-        gs::set_chara_rotation_y(0, static_cast<std::int16_t>(std::lround(facing / 360.0 * 4096.0) & 0xFFF));
-    });
-    sh::devtools::tool_mode().run_frames = std::max(sh::devtools::tool_mode().run_frames, 1);
-}
-
-void read_game_camera() {
-    View& s = view();
-    const cam::CameraState& st = cam::game_camera().state();
-    s.shot.eye = {st.cam_pos.x / 4096.0, st.cam_pos.y / 4096.0, st.cam_pos.z / 4096.0};
-    s.shot.yaw = st.cam_rotation.y * 360.0 / 4096.0;
-    s.shot.pitch = -st.cam_rotation.x * 360.0 / 4096.0;
-    s.zone = camera_zone_in_force();
-}
-
 double eased(int ease, double u) {
     switch (ease) {
         case 0:
@@ -222,13 +207,13 @@ double eased(int ease, double u) {
 
 double sequence_length() {
     double total = 0.0;
-    const std::vector<Step>& steps = view().steps;
+    const std::vector<Step>& steps = view().steps_list;
     for (std::size_t i = 1; i < steps.size(); ++i) total += steps[i].seconds;
     return total;
 }
 
 CameraShotView sequence_at(double time, int* step_out = nullptr) {
-    const std::vector<Step>& steps = view().steps;
+    const std::vector<Step>& steps = view().steps_list;
     if (steps.empty()) return view().shot;
     double from = 0.0;
     for (std::size_t i = 1; i < steps.size(); ++i) {
@@ -251,7 +236,7 @@ CameraShotView sequence_at(double time, int* step_out = nullptr) {
 }
 
 std::string sequence_lua() {
-    const std::vector<Step>& steps = view().steps;
+    const std::vector<Step>& steps = view().steps_list;
     std::string out = "-- a sequence of " + std::to_string(steps.size()) + " shots from the map editor\n";
     for (std::size_t i = 0; i < steps.size(); ++i) {
         const Step& step = steps[i];
@@ -307,32 +292,32 @@ void figure_rows() {
 
 void sequence_rows() {
     View& s = view();
-    if (ImGui::Button("add this view")) s.steps.push_back({editor_shot(), 2.0f, 2});
+    if (ImGui::Button("add this view")) s.steps_list.push_back({editor_shot(), 2.0f, 2});
     ImGui::SameLine();
     CameraShotView a, b;
     const bool both = camera_script_shot(0, &a) && camera_script_shot(1, &b);
     ImGui::BeginDisabled(!both);
     if (ImGui::Button("shots A and B of Cameras")) {
-        s.steps = {{a, 0.0f, 0}, {b, 3.0f, 2}};
+        s.steps_list = {{a, 0.0f, 0}, {b, 3.0f, 2}};
         s.time = 0.0;
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
-    ImGui::BeginDisabled(s.steps.empty());
+    ImGui::BeginDisabled(s.steps_list.empty());
     if (ImGui::Button("copy the sequence as Lua")) {
         copy_to_clipboard(sequence_lua());
-        state().status = "the sequence of " + std::to_string(s.steps.size()) + " shots is copied as Lua";
+        state().status = "the sequence of " + std::to_string(s.steps_list.size()) + " shots is copied as Lua";
     }
     ImGui::EndDisabled();
     int shown = 0;
     (void)sequence_at(s.time, &shown);
-    for (std::size_t i = 0; i < s.steps.size(); ++i) {
+    for (std::size_t i = 0; i < s.steps_list.size(); ++i) {
         ImGui::PushID(static_cast<int>(i));
-        Step& step = s.steps[i];
+        Step& step = s.steps_list[i];
         ImGui::TextColored(static_cast<int>(i) == shown ? ImVec4(1.0f, 0.9f, 0.3f, 1.0f) : ImVec4(1, 1, 1, 1), "%zu",
                            i + 1);
         ImGui::SameLine();
-        if (ImGui::SmallButton("go"))
+        if (ImGui::SmallButton("fly my view there"))
             place_camera({step.shot.eye[0], step.shot.eye[1], step.shot.eye[2]}, step.shot.yaw, step.shot.pitch);
         ImGui::SameLine();
         if (ImGui::SmallButton("= this view")) step.shot = editor_shot();
@@ -348,7 +333,7 @@ void sequence_rows() {
         const bool gone = ImGui::SmallButton("x");
         ImGui::PopID();
         if (gone) {
-            s.steps.erase(s.steps.begin() + static_cast<std::ptrdiff_t>(i));
+            s.steps_list.erase(s.steps_list.begin() + static_cast<std::ptrdiff_t>(i));
             break;
         }
     }
@@ -440,7 +425,8 @@ MarkerBox marker_box() {
     return box;
 }
 
-bool ray_meets_marker(const Pick& pick) {
+// How far along the ray it meets the pink box; below 0: it does not.
+double ray_meets_marker(const Pick& pick) {
     const View& s = view();
     const MarkerBox box = marker_box();
     const double lo[3] = {s.at[0] - box.half, box.y - box.tall, s.at[2] - box.half};
@@ -450,7 +436,7 @@ bool ray_meets_marker(const Pick& pick) {
     double near = 0.0, far = 1e9;
     for (int i = 0; i < 3; ++i) {
         if (std::abs(dir[i]) < 1e-9) {
-            if (o[i] < lo[i] || o[i] > hi[i]) return false;
+            if (o[i] < lo[i] || o[i] > hi[i]) return -1.0;
             continue;
         }
         double a = (lo[i] - o[i]) / dir[i], b = (hi[i] - o[i]) / dir[i];
@@ -458,7 +444,7 @@ bool ray_meets_marker(const Pick& pick) {
         near = std::max(near, a);
         far = std::min(far, b);
     }
-    return near <= far;
+    return near <= far ? near : -1.0;
 }
 
 // The pink box, and with it selected the handles of the tool in hand: Move's two level arrows and its yellow knob
@@ -560,9 +546,380 @@ bool marker_and_gizmo(Draw3D& d) {
     return s.grab != 0;
 }
 
+// --- the preview: the game's camera rules on the editor's data, and the editor's frame drawn once more ---
+
+std::int16_t angle_units(double degrees) {
+    return static_cast<std::int16_t>(std::lround(degrees / 360.0 * 4096.0) & 0xFFF);
+}
+
+cam::PreviewSubject subject_now() {
+    const View& s = view();
+    cam::PreviewSubject who;
+    const double y = ground_height(s.at[0], s.at[2]).value_or(s.at[1]);
+    who.position = {q12(s.at[0]), q12(y), q12(s.at[2])};
+    who.yaw = angle_units(s.facing);
+    return who;
+}
+
+std::string zone_name(int road) {
+    if (road < 0) return "no zone: the engine's follow camera";
+    if (const sh::maps::ModCameraInfo* mod = sh::maps::map_runtime().mod_camera_at(road)) return mod->id;
+    return "the map's zone " + std::to_string(road);
+}
+
+// One frame of the camera: the player as he is now, with the speed and the turn of his way since the last one.
+void step_camera() {
+    View& s = view();
+    cam::PreviewSubject who = subject_now();
+    const double dx = s.at[0] - s.stepped_at[0], dz = s.at[2] - s.stepped_at[2];
+    s.speed = std::hypot(dx, dz) / kGameFrame;
+    if (s.speed > 0.01) {
+        who.move_speed = q12(std::min(s.speed, 8.0));
+        who.heading = angle_units(std::atan2(dx, dz) * 180.0 / kPi);
+    }
+    const double turned = std::fmod(s.facing - s.stepped_facing + 540.0, 360.0) - 180.0;
+    who.turn_speed = static_cast<std::int16_t>(std::clamp(turned / kGameFrame / 360.0 * 4096.0, -32000.0, 32000.0));
+    s.stepped_at = s.at;
+    s.stepped_facing = s.facing;
+    s.camera->step(who, kGameFrameQ12);
+    ++s.frames;
+    s.pose_time += kGameFrame;
+}
+
+// Where a cell's geometry lies from its place on the grid, metres (a room's cell need not fill its square).
+struct CellSpan {
+    bool known = false;
+    const void* mesh = nullptr;
+    double x0 = 0, x1 = 0, z0 = 0, z1 = 0;
+};
+
+const CellSpan& cell_span(const std::string& stem) {
+    static std::unordered_map<std::string, CellSpan> spans;
+    CellSpan& span = spans[stem];
+    const std::shared_ptr<const scene::CellMesh> mesh = scene::find_cell(stem);
+    if (mesh.get() == span.mesh) return span;
+    span = {};
+    span.mesh = mesh.get();
+    if (!mesh || mesh->vertices.empty()) return span;
+    span.x0 = span.z0 = 1e30, span.x1 = span.z1 = -1e30;
+    for (const scene::CellVertex& v : mesh->vertices) {
+        span.x0 = std::min(span.x0, v.x / 256.0), span.x1 = std::max(span.x1, v.x / 256.0);
+        span.z0 = std::min(span.z0, v.z / 256.0), span.z1 = std::max(span.z1, v.z / 256.0);
+    }
+    span.known = true;
+    return span;
+}
+
+// The frame the editor has just drawn, seen from the preview's camera: its cells, objects and lights as they are,
+// its posed meshes (kept in the view space of the editor's camera) carried over to the new one, and the character.
+void second_pass(const scene::Frame& drawn) {
+    View& s = view();
+    if (!s.want) return;
+    s.want = false;
+    if (!drawn.world || s.ask_w < 16 || s.ask_h < 16) return;
+    const auto began = std::chrono::steady_clock::now();
+    gpu::OffscreenScene job;
+    job.frame = drawn;
+    scene::Frame& f = job.frame;
+    const scene::Camera to = scene_camera(s.shot);
+    const scene::Camera& from = drawn.camera;
+    // m = to.rot * from.rot^T, t = to.trans - m * from.trans
+    std::array<double, 9> m{};
+    for (std::size_t i = 0; i < 3; ++i)
+        for (std::size_t j = 0; j < 3; ++j)
+            for (std::size_t k = 0; k < 3; ++k) m[i * 3 + j] += to.rot[i * 3 + k] * from.rot[j * 3 + k];
+    std::array<double, 3> t{};
+    for (std::size_t i = 0; i < 3; ++i)
+        t[i] = to.trans[i] - (m[i * 3] * from.trans[0] + m[i * 3 + 1] * from.trans[1] + m[i * 3 + 2] * from.trans[2]);
+    std::erase_if(f.prelit, [](const scene::PrelitMesh& mesh) { return mesh.isolated; });
+    // The editor draws the whole map; the game's camera sees what is near it. What is far from this camera is left
+    // out before the draw: the cells whose geometry is farther than the game ever draws one, the objects past that
+    // distance.
+    const double ex = s.shot.eye[0], ez = s.shot.eye[2];
+    std::erase_if(f.cells, [&](const scene::CellRef& c) {
+        const CellSpan& span = cell_span(c.stem);
+        if (!span.known) return false;
+        const double x = c.cell_x * kCellMetres, z = c.cell_z * kCellMetres;
+        const double dx = std::max({x + span.x0 - ex, 0.0, ex - (x + span.x1)});
+        const double dz = std::max({z + span.z0 - ez, 0.0, ez - (z + span.z1)});
+        return std::hypot(dx, dz) > kSeenMetres;
+    });
+    std::erase_if(f.objects, [&](const scene::ObjectRef& o) {
+        return std::hypot(o.trans[0] / 256.0 - ex, o.trans[2] / 256.0 - ez) > kSeenMetres + 10.0;
+    });
+    for (scene::PrelitMesh& mesh : f.prelit) {
+        mesh.see_through = 0;
+        for (scene::PrelitVertex& v : mesh.vertices) {
+            const double x = v.x, y = v.y, z = v.z;
+            v.x = static_cast<float>(m[0] * x + m[1] * y + m[2] * z + t[0]);
+            v.y = static_cast<float>(m[3] * x + m[4] * y + m[5] * z + t[1]);
+            v.z = static_cast<float>(m[6] * x + m[7] * y + m[8] * z + t[2]);
+        }
+        for (std::array<float, 4>& n : mesh.patch_normals) {
+            const double x = n[0], y = n[1], z = n[2];
+            n[0] = static_cast<float>(m[0] * x + m[1] * y + m[2] * z);
+            n[1] = static_cast<float>(m[3] * x + m[4] * y + m[5] * z);
+            n[2] = static_cast<float>(m[6] * x + m[7] * y + m[8] * z);
+        }
+    }
+    if (s.source != 1) {
+        // The character where the marker stands, turned as it is: his model's own axes to the camera's view.
+        const double turn = s.facing * kPi / 180.0, c = std::cos(turn), sn = std::sin(turn);
+        const std::array<double, 9> stand{c, 0, sn, 0, 1, 0, -sn, 0, c};
+        std::array<double, 9> rot{};
+        for (std::size_t i = 0; i < 3; ++i)
+            for (std::size_t j = 0; j < 3; ++j)
+                for (std::size_t k = 0; k < 3; ++k) rot[i * 3 + j] += to.rot[i * 3 + k] * stand[k * 3 + j];
+        const double y = ground_height(s.at[0], s.at[2]).value_or(s.at[1]);
+        const std::array<double, 3> feet{s.at[0] * 256.0, y * 256.0, s.at[2] * 256.0};
+        std::array<double, 3> origin{};
+        for (std::size_t i = 0; i < 3; ++i)
+            origin[i] =
+                to.rot[i * 3] * feet[0] + to.rot[i * 3 + 1] * feet[1] + to.rot[i * 3 + 2] * feet[2] + to.trans[i];
+        const sh::chara::CharaLibrary* lib = Pc_CharaData_Library();
+        const sh::chara::CharacterDef* def = lib != nullptr ? lib->find(sh::chara::kPlayerChara) : nullptr;
+        s.pose_problem.clear();
+        if (def == nullptr) {
+            s.pose_problem = "the game data has no player character";
+        } else {
+            // The model the edited mod brings for the player (the game stopped under the editor may be in a scene
+            // that has taken it off him); else the one he wears now; else his own.
+            std::vector<std::string> worn;
+            for (const sh::chara::CharacterDef& other : lib->characters())
+                if (other.player_model.starts_with("models/" + state().mod_id + "/"))
+                    worn.push_back(other.player_model);
+            if (const std::string& now = sh::chara::CharaModels::model_override(sh::chara::kPlayerChara); !now.empty())
+                worn.push_back("models/" + now);
+            worn.emplace_back();
+            const char* clip = s.speed > 0.2 ? "walk_forward" : "idle";
+            for (const std::string& model : worn) {
+                const std::size_t before = f.prelit.size();
+                std::string why;
+                const bool posed = sh::tools::assets::character_meshes(
+                    def->id, model, clip, static_cast<float>(s.pose_time * 30.0), rot, origin, &f.prelit, &why);
+                if (posed && f.prelit.size() > before) {
+                    s.pose_problem.clear();
+                    static std::string said = "?";
+                    if (said != model)
+                        SH_LOG("[MAPEDIT] camera view: the player is drawn with %s",
+                               model.empty() ? "his own model" : model.c_str());
+                    said = model;
+                    break;
+                }
+                if (s.pose_problem.empty()) s.pose_problem = why.empty() ? model + " has nothing to draw" : why;
+                static std::string failed;
+                if (failed != model + why) SH_LOG("[MAPEDIT] camera view: not %s: %s", model.c_str(), why.c_str());
+                failed = model + why;
+                // Still being read: the next picture has it.
+                if (!posed && why.starts_with("reading")) break;
+            }
+        }
+    }
+    if (f.light.mode == 1 && s.source != 1) {
+        // The point light is the player's flashlight: held at the chest of the one who stands here, along his way.
+        const double turn = s.facing * kPi / 180.0;
+        const double y = ground_height(s.at[0], s.at[2]).value_or(s.at[1]);
+        const double power = std::hypot(f.light.light_vec[0], f.light.light_vec[1], f.light.light_vec[2]);
+        f.light.light_pos = {(s.at[0] + std::sin(turn) * 0.3) * 256.0, (y - 1.2) * 256.0,
+                             (s.at[2] + std::cos(turn) * 0.3) * 256.0};
+        f.light.light_vec = {std::sin(turn) * power, 0.0, std::cos(turn) * power};
+    }
+    f.camera = to;
+    // The camera's own lens on a picture 240 lines high, whatever window the editor's view is drawn into.
+    f.h = static_cast<float>(s.lens > 0 ? s.lens : sh::devtools::free_camera_game_distance()) *
+          static_cast<float>(s.ask_h) / 240.0f;
+    f.geom_ofs_x = static_cast<float>(s.ask_w) * 0.5f;
+    f.geom_ofs_y = static_cast<float>(s.ask_h) * 0.5f;
+    f.flakes.clear();
+    f.water_depth = 0;
+    job.width = s.ask_w;
+    job.height = s.ask_h;
+    job.clear = {0.0f, 0.0f, 0.0f, 1.0f};
+    job.full_bright = s.clear;
+    job.world_look = true;
+    job.read_back = s.read_back || !s.save_path.empty();
+    gpu::request_offscreen_scene(std::move(job));
+    s.cost_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
+}
+
+// The camera's frames due by its own clock, the picture asked for when something it shows has changed, and the
+// picture that came back.
+void serve_preview() {
+    View& s = view();
+    if (s.camera == nullptr) s.camera = new cam::PreviewCamera;
+    keep_world_fog();
+    if (!s.listening) {
+        scene::set_frame_tap(&second_pass);
+        s.listening = true;
+    }
+    const double now = ImGui::GetTime();
+    if (s.moved || s.jumped) s.changed_at = now;
+    if (s.source == 0) {
+        if (s.jumped || !s.placed) {
+            s.camera->place(subject_now());
+            s.stepped_at = s.at;
+            s.stepped_facing = s.facing;
+            s.placed = true;
+            s.clock = kGameFrame;  // the place shows at once
+        }
+        if (!s.paused) s.clock += std::min(static_cast<double>(ImGui::GetIO().DeltaTime), 0.1);
+        // At most two frames in one of the editor's: a slow editor frame does not make the camera run to catch up.
+        for (int i = 0; i < 2 && s.clock >= kGameFrame && !s.paused; ++i) {
+            s.clock -= kGameFrame;
+            step_camera();
+        }
+        s.clock = std::min(s.clock, kGameFrame);
+        for (; s.steps > 0; --s.steps) step_camera();
+        const cam::CameraState& st = s.camera->state();
+        s.shot.eye = {st.cam_pos.x / 4096.0, st.cam_pos.y / 4096.0, st.cam_pos.z / 4096.0};
+        s.shot.yaw = st.cam_rotation.y * 360.0 / 4096.0;
+        s.shot.pitch = -st.cam_rotation.x * 360.0 / 4096.0;
+        s.lens = st.geom_screen_dist;
+        s.zone = zone_name(s.camera->zone());
+        if (s.trail.empty() || std::hypot(s.trail.back()[0] - s.shot.eye[0], s.trail.back()[1] - s.shot.eye[1],
+                                          s.trail.back()[2] - s.shot.eye[2]) > 0.02)
+            s.trail.push_back(s.shot.eye);
+        while (s.trail.size() > 120) s.trail.pop_front();
+    } else {
+        s.steps = 0;
+        s.lens = 0;
+        if (!s.paused) s.pose_time += std::min(static_cast<double>(ImGui::GetIO().DeltaTime), 0.1);
+    }
+    s.moved = s.jumped = false;
+
+    // A new picture when what it shows may differ: a camera frame, an edit, another shot, shape or light.
+    const me::Document* d = doc();
+    const scene::Camera shot = scene_camera(s.shot);
+    const bool edited = d != s.asked_of || (d != nullptr && d->revision() != s.asked_revision);
+    if (edited && s.asked_of != nullptr) s.changed_at = now;
+    const bool sized = !ImGui::IsAnyMouseDown() || s.asked_w == 0;
+    const int w = sized ? s.ask_w : s.asked_w, h = sized ? s.ask_h : s.asked_h;
+    if (edited || s.frames != s.asked_frames || w != s.asked_w || h != s.asked_h || s.clear != s.asked_clear ||
+        shot.rot != s.asked_camera.rot || shot.trans != s.asked_camera.trans || !s.picture.valid() ||
+        !s.pose_problem.empty()) {
+        s.asked_of = d;
+        s.asked_revision = d != nullptr ? d->revision() : 0;
+        s.asked_frames = s.frames;
+        s.asked_w = w;
+        s.asked_h = h;
+        s.asked_clear = s.clear;
+        s.asked_camera = shot;
+        s.want = w >= kMinSide && h >= kMinSide;
+    }
+
+    static std::vector<std::uint8_t> rgba;
+    int pw = 0, ph = 0, tw = 0, th = 0;
+    std::uint64_t serial = 0;
+    const auto take_began = std::chrono::steady_clock::now();
+    const rhi::TextureH target = gpu::offscreen_picture_target(&tw, &th, &serial);
+    // The picture that shows a change is the first one drawn after it was made.
+    if (s.changed_at >= 0.0 && s.await_serial == 0) s.await_serial = serial + 1;
+    const bool read = gpu::take_offscreen_picture(&rgba, &pw, &ph);
+    if (serial == s.shown_serial && !read) return;
+    s.shown_serial = serial;
+    if (target) {
+        s.picture.show(tw, th, target);
+        pw = tw, ph = th;
+    } else if (read) {
+        s.picture.set(pw, ph, rgba.data());
+    } else {
+        return;
+    }
+    s.show_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - take_began).count();
+    s.picture_w = pw;
+    s.picture_h = ph;
+    ++s.pictures;
+    const bool awaited = s.await_serial != 0 && serial >= s.await_serial;
+    if (awaited && s.changed_at >= 0.0) s.latency_ms = (now - s.changed_at) * 1000.0, s.changed_at = -1.0;
+    if (awaited) s.await_serial = 0;
+    if (now - s.rate_from >= 1.0) {
+        s.picture_fps = (s.pictures - s.rate_pictures) / (now - s.rate_from);
+        s.rate_from = now;
+        s.rate_pictures = s.pictures;
+    }
+    if (!read) return;
+    std::uint64_t hash = 1469598103934665603ull;
+    for (std::size_t i = 0; i < rgba.size(); i += 16) hash = (hash ^ rgba[i]) * 1099511628211ull;
+    if (hash != s.picture_hash) ++s.picture_changes;
+    s.picture_hash = hash;
+    if (!s.save_path.empty() && pw > 0) {
+        // A plain PPM for a scripted run's comparison.
+        std::ofstream out(s.save_path, std::ios::binary);
+        out << "P6\n" << pw << " " << ph << "\n255\n";
+        for (std::size_t i = 0; i + 3 < rgba.size(); i += 4) out.write(reinterpret_cast<const char*>(&rgba[i]), 3);
+        s.save_path.clear();
+    }
+}
+
 }  // namespace
 
 bool camview_shown() { return active(); }
+
+void camview_open() { show_panel("mapedit.camview"); }
+
+bool camview_report(CameraShotView* shot, std::string* zone, std::uint32_t* frame) {
+    const View& s = view();
+    if (!active() || !s.placed || s.source != 0) return false;
+    if (shot != nullptr) *shot = s.shot;
+    if (zone != nullptr) *zone = s.zone;
+    if (frame != nullptr) *frame = s.frames;
+    // A put not yet taken by the camera is not yet a view of the new place.
+    return !s.jumped;
+}
+
+void camview_show_walk(int moment) {
+    View& s = view();
+    s.ask_source = 2;
+    s.moment = moment;
+    camview_open();
+}
+
+void camview_walk(double x, double z, double facing) {
+    View& s = view();
+    s.at[0] = x, s.at[2] = z, s.facing = facing;
+    s.source = s.ask_source = 0;
+    s.moved = true;
+}
+
+json::Value camview_settings() {
+    const View& s = view();
+    json::Value out = json::Value::empty_object();
+    out.set("aspect", json::Value::from_integer(s.aspect));
+    out.set("custom_w", json::Value::from_real(s.custom_w));
+    out.set("custom_h", json::Value::from_real(s.custom_h));
+    out.set("size", json::Value::from_integer(s.size_mode));
+    out.set("clear", json::Value::from_bool(s.clear));
+    out.set("safe_areas", json::Value::from_bool(s.safe));
+    out.set("stats", json::Value::from_bool(s.stats));
+    out.set("marker", json::Value::from_bool(s.marker));
+    out.set("face_travel", json::Value::from_bool(s.face_travel));
+    return out;
+}
+
+void camview_apply_settings(const json::Value* from) {
+    if (from == nullptr || !from->is_object()) return;
+    View& s = view();
+    const auto whole = [from](const char* name, int lo, int hi, int& out) {
+        if (const json::Value* v = from->find(name); v != nullptr && v->is_number())
+            out = std::clamp(static_cast<int>(v->number()), lo, hi);
+    };
+    const auto real = [from](const char* name, float& out) {
+        if (const json::Value* v = from->find(name); v != nullptr && v->is_number() && v->number() > 0.0)
+            out = static_cast<float>(v->number());
+    };
+    const auto flag = [from](const char* name, bool& out) {
+        if (const json::Value* v = from->find(name); v != nullptr && v->is_bool()) out = v->boolean();
+    };
+    whole("aspect", 0, kAspectCount - 1, s.aspect);
+    real("custom_w", s.custom_w);
+    real("custom_h", s.custom_h);
+    whole("size", 0, 2, s.size_mode);
+    flag("clear", s.clear);
+    flag("safe_areas", s.safe);
+    flag("stats", s.stats);
+    flag("marker", s.marker);
+    flag("face_travel", s.face_travel);
+}
 
 bool& camview_marker() { return view().marker; }
 bool& camview_click_puts() { return view().click_puts; }
@@ -574,7 +931,8 @@ void camview_put(const me::Vec3& at, std::optional<double> facing) {
     s.at = at;
     if (facing) s.facing = *facing;
     s.source = s.ask_source = 0;
-    s.moved = true;
+    s.jumped = true;
+    if (!s.has_figure || !active()) s.early_put = std::pair<me::Vec3, double>{at, s.facing};
 }
 
 bool camview_pick(const Pick& pick) {
@@ -591,13 +949,20 @@ bool camview_pick(const Pick& pick) {
         }
         return true;
     }
-    if (pick.button != 0 || !s.marker || io.KeyAlt) return false;
-    if (!ray_meets_marker(pick)) return false;
+    return false;
+}
+
+double camview_marker_hit(const Pick& pick) {
+    const View& s = view();
+    if (!active() || !s.has_figure || s.source != 0 || !s.marker || pick.button != 0) return -1.0;
+    return ray_meets_marker(pick);
+}
+
+void camview_select_marker() {
     select({kPlayerKey});
     state().status =
         "the player of the camera preview: Move drags him over the floor, Rotate turns him; the middle "
         "button puts him where it clicks";
-    return true;
 }
 
 bool camview_selection_rows() {
@@ -637,33 +1002,25 @@ bool camview_selection_rows() {
 void camview_update() {
     View& s = view();
     State& st = state();
-    sh::devtools::ToolMode& mode = sh::devtools::tool_mode();
     if (!active() || doc() == nullptr) {
-        if (s.took_figure) {
-            st.layers.figure = s.figure_was;
-            mode.player_unseen = false;
-            std::erase(st.selection, std::string(kPlayerKey));
-        }
-        s.took_figure = s.has_figure = false;
+        if (s.has_figure) std::erase(st.selection, std::string(kPlayerKey));
+        s.has_figure = false;
         s.playing = false;
         s.grab = 0;
+        s.placed = false;
+        s.want = false;
         return;
     }
-    if (!s.took_figure) {
-        s.figure_was = st.layers.figure;
-        s.took_figure = true;
-        // This window is the look through the camera now: the one that moves the editor's view ends.
-        camera_preview_end();
-    }
-    // The player is posed for the window's picture; in the editor's own view a marker stands for him.
-    st.layers.figure = true;
-    mode.player_unseen = true;
     if (!s.has_figure) {
+        // He starts where the editor's own game has its player: a place of the map with a floor.
         const sh::entities::Vec3 p = gs::chara_position(0);
         s.at = {p.x / 4096.0, p.y / 4096.0, p.z / 4096.0};
         s.facing = gs::chara_rotation(0).y * 360.0 / 4096.0;
+        if (s.early_put) s.at = s.early_put->first, s.facing = s.early_put->second;
+        s.early_put.reset();
         s.put = s.at;
         s.has_figure = true;
+        s.jumped = true;
         s.moment_put = -1;
     }
     if (!ImGui::GetIO().WantTextInput) {
@@ -677,17 +1034,11 @@ void camview_update() {
     }
     const double dt = std::min(static_cast<double>(ImGui::GetIO().DeltaTime), 0.1);
     if (s.source == 0) {
-        push_cameras();
         window_keys();
-        if (s.moved) {
-            // A jump takes the game's camera with it, as a door does; a step lets it follow. Neither touches the
-            // editor's own view.
-            if (std::hypot(s.at[0] - s.put[0], s.at[2] - s.put[2]) > 3.0) {
-                teleport_player(s.at[0], s.at[2], s.facing, false);
-                s.trail.clear();
-            } else {
-                put_figure();
-            }
+        if (s.moved || s.jumped) {
+            // A jump takes the game's camera with it, as a door does; a step lets it follow.
+            if (std::hypot(s.at[0] - s.put[0], s.at[2] - s.put[2]) > 3.0) s.jumped = true;
+            if (s.jumped) s.trail.clear();
             s.put = s.at;
             const std::string said =
                 ground_height(s.at[0], s.at[2])
@@ -696,19 +1047,6 @@ void camview_update() {
             if (said != s.said && !said.empty()) st.status = said;
             s.said = said;
         }
-        s.moved = false;
-        if (!s.paused) {
-            s.clock += dt;
-            if (s.clock >= kGameFrame) {
-                s.clock = std::min(s.clock - kGameFrame, kGameFrame);
-                sh::devtools::tool_mode().run_frames = std::max(sh::devtools::tool_mode().run_frames, 1);
-            }
-        }
-        read_game_camera();
-        if (s.trail.empty() || std::hypot(s.trail.back()[0] - s.shot.eye[0], s.trail.back()[1] - s.shot.eye[1],
-                                          s.trail.back()[2] - s.shot.eye[2]) > 0.02)
-            s.trail.push_back(s.shot.eye);
-        while (s.trail.size() > 120) s.trail.pop_front();
     } else if (s.source == 1) {
         const double total = sequence_length();
         if (s.playing) {
@@ -718,15 +1056,15 @@ void camview_update() {
                 s.playing = s.loop;
             }
         }
-        if (!s.steps.empty()) s.shot = sequence_at(s.time);
+        if (!s.steps_list.empty()) s.shot = sequence_at(s.time);
         s.zone = "a script's shot";
     } else if (camera_walk_size() > 0) {
         s.moment = std::clamp(s.moment, 0, camera_walk_size() - 1);
         (void)camera_walk_frame(s.moment, &s.at, &s.shot, &s.zone);
-        if (s.moment != s.moment_put) put_figure(), s.put = s.at;
+        if (s.moment != s.moment_put) s.jumped = true, s.put = s.at;
         s.moment_put = s.moment;
     }
-    s.want = s.want_w >= 16;
+    serve_preview();
 }
 
 bool camview_overlay(Draw3D& d) {
@@ -735,8 +1073,9 @@ bool camview_overlay(Draw3D& d) {
     // The game's camera: a small box, the picture's pyramid, the way it came.
     const scene::Camera c = scene_camera(s.shot);
     const double reach = 1.2,
-                 half_h = reach * 120.0 / std::max(16.0, double(sh::devtools::free_camera_game_distance()));
-    const double half_w = half_h * (s.wide ? 16.0 / 9.0 : 4.0 / 3.0);
+                 half_h = reach * 120.0 /
+                          std::max(16.0, double(s.lens > 0 ? s.lens : sh::devtools::free_camera_game_distance()));
+    const double half_w = half_h * (s.picture_h > 0 ? double(s.picture_w) / s.picture_h : 4.0 / 3.0);
     const me::Vec3& e = s.shot.eye;
     Vec3 corner[4];
     for (int i = 0; i < 4; ++i) {
@@ -760,21 +1099,147 @@ bool camview_overlay(Draw3D& d) {
     return marker_and_gizmo(d);
 }
 
+namespace {
+
+double aspect_now(const ImVec2& room) {
+    const View& s = view();
+    const Aspect& a = kAspects[std::clamp(s.aspect, 0, kAspectCount - 1)];
+    if (a.ratio > 0.0) return a.ratio;
+    if (a.ratio < 0.0) return std::clamp(static_cast<double>(s.custom_w) / std::max(1.0f, s.custom_h), 0.3, 4.0);
+    return std::clamp(static_cast<double>(room.x) / std::max(1.0f, room.y), 0.3, 4.0);
+}
+
+void tip(const char* text) {
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) ImGui::SetTooltip("%s", text);
+}
+
+// One row across the top: the preview's run, the picture's shape and size, how it is drawn, what is laid over it.
+void toolbar() {
+    View& s = view();
+    const float unit = ui_scale();
+    if (ImGui::Button(s.paused ? "Play" : "Pause")) s.paused = !s.paused;
+    tip("The preview's camera runs (thirty frames a second, as the game's) or is held between two frames.");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!s.paused);
+    if (ImGui::Button("step")) ++s.steps;
+    ImGui::EndDisabled();
+    tip("One camera frame (a thirtieth of a second) while paused.");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(150.0f * unit);
+    if (ImGui::BeginCombo("##aspect", kAspects[s.aspect].name)) {
+        for (int i = 0; i < kAspectCount; ++i)
+            if (ImGui::Selectable(kAspects[i].name, s.aspect == i)) s.aspect = i;
+        ImGui::EndCombo();
+    }
+    tip("The picture's shape. The game is drawn at this shape, never stretched: 4:3 is the original's, a wider one\n"
+        "shows what the game shows on a wide screen.");
+    if (kAspects[s.aspect].ratio < 0.0) {
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(90.0f * unit);
+        float wh[2] = {s.custom_w, s.custom_h};
+        if (ImGui::DragFloat2("##custom", wh, 0.1f, 1.0f, 4096.0f, "%.4g")) s.custom_w = wh[0], s.custom_h = wh[1];
+        tip("A ratio (21 : 9) or a size in pixels (1280 : 720): only the proportion counts.");
+    }
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(130.0f * unit);
+    ImGui::Combo("##size", &s.size_mode, "up to 640x480\0as shown (sharp)\0half of shown\0");
+    tip("How many pixels the preview draws: a small picture is cheap, \"as shown\" is drawn at the size it has here.");
+    ImGui::SameLine();
+    ImGui::Checkbox("clear", &s.clear);
+    tip("Flat light, to see the framing in a dark place; off: the map's own light.");
+    ImGui::SameLine();
+    ImGui::Checkbox("safe", &s.safe);
+    tip("Over the picture: the 4:3 frame inside a wider one, and the title-safe frame (90%).");
+    ImGui::SameLine();
+    ImGui::Checkbox("stats", &s.stats);
+    ImGui::SameLine();
+    ImGui::TextDisabled("game camera, no post effects");
+    tip("The game's own camera rules on the map as the editor has it, saved or not, drawn from the editor's scene\n"
+        "with the map's fog, darkness and lights. Not drawn here: shadows, ray tracing, anti-aliasing, bloom and the\n"
+        "other post effects, snow, and the flashlight's cone per pixel. Play from here shows the final picture.");
+}
+
+void picture_area(float below) {
+    View& s = view();
+    ImVec2 room = ImGui::GetContentRegionAvail();
+    room.x = std::max(64.0f, room.x);
+    room.y -= below;
+    // A window that has no height of its own yet (its first show) takes the picture's.
+    if (room.y < 120.0f * ui_scale()) room.y = room.x * 0.75f;
+    const double aspect = aspect_now(room);
+    float w = room.x, h = static_cast<float>(w / aspect);
+    if (h > room.y) h = room.y, w = static_cast<float>(h * aspect);
+    // The size asked for: what is shown, in pixels, within the size setting; even numbers.
+    const ImVec2 pixels = ImGui::GetIO().DisplayFramebufferScale;
+    double pw = w * pixels.x, ph = h * pixels.y;
+    if (s.size_mode == 2) pw *= 0.5, ph *= 0.5;
+    const double most_w = s.size_mode == 0 ? 640.0 : kMaxWidth;
+    const double most_h = s.size_mode == 0 ? 480.0 : kMaxHeight;
+    const double fit = std::min({1.0, most_w / pw, most_h / ph});
+    s.ask_w = std::max(kMinSide, static_cast<int>(pw * fit) / 2 * 2);
+    s.ask_h = std::max(kMinSide, static_cast<int>(ph * fit) / 2 * 2);
+
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    ImDrawList* list = ImGui::GetWindowDrawList();
+    list->AddRectFilled(origin, ImVec2(origin.x + room.x, origin.y + room.y), IM_COL32(12, 12, 14, 255));
+    ImVec2 p0(origin.x + (room.x - w) * 0.5f, origin.y + (room.y - h) * 0.5f), p1(p0.x + w, p0.y + h);
+    if (s.picture.valid()) {
+        // The last frame at its own shape inside the asked one: bars until a frame of the new shape comes.
+        const double own = static_cast<double>(s.picture.width()) / std::max(1, s.picture.height());
+        float iw = w, ih = static_cast<float>(w / own);
+        if (ih > h) ih = h, iw = static_cast<float>(h * own);
+        const ImVec2 i0(p0.x + (w - iw) * 0.5f, p0.y + (h - ih) * 0.5f);
+        list->AddImage(ImTextureRef(s.picture.id()), i0, ImVec2(i0.x + iw, i0.y + ih));
+    }
+    if (s.safe) {
+        const ImU32 line = IM_COL32(255, 255, 255, 150);
+        const float safe_w = w * 0.9f, safe_h = h * 0.9f;
+        list->AddRect(ImVec2(p0.x + (w - safe_w) * 0.5f, p0.y + (h - safe_h) * 0.5f),
+                      ImVec2(p0.x + (w + safe_w) * 0.5f, p0.y + (h + safe_h) * 0.5f), line);
+        if (aspect > 4.0 / 3.0 + 0.01) {
+            const float w43 = h * 4.0f / 3.0f;
+            list->AddRect(ImVec2(p0.x + (w - w43) * 0.5f, p0.y), ImVec2(p0.x + (w + w43) * 0.5f, p1.y),
+                          IM_COL32(120, 220, 255, 190));
+        }
+    }
+    if (!s.pose_problem.empty() && s.source != 1)
+        list->AddText(ImVec2(p0.x + 8, p1.y - ImGui::GetTextLineHeight() - 6), IM_COL32(255, 200, 120, 255),
+                      ("no character in the picture: " + s.pose_problem).c_str());
+    if (s.stats) {
+        char text[400];
+        std::snprintf(text, sizeof text,
+                      "%d x %d, %.0f pictures a second (%.1f ms each), camera frame %u\nzone: %s\neye %.2f %.2f %.2f, "
+                      "turned %.1f, tilted %.1f, lens %d\nthe last change showed after %.0f ms",
+                      s.picture_w, s.picture_h, s.picture_fps, s.cost_ms + gpu::offscreen_scene_ms() + s.show_ms,
+                      s.frames, s.zone.c_str(), s.shot.eye[0], s.shot.eye[1], s.shot.eye[2], s.shot.yaw, s.shot.pitch,
+                      s.lens, s.latency_ms);
+        const ImVec2 size = ImGui::CalcTextSize(text);
+        list->AddRectFilled(ImVec2(p0.x + 4, p0.y + 4), ImVec2(p0.x + 12 + size.x, p0.y + 12 + size.y),
+                            IM_COL32(0, 0, 0, 170));
+        list->AddText(ImVec2(p0.x + 8, p0.y + 8), IM_COL32(255, 255, 255, 255), text);
+    }
+    ImGui::Dummy(room);
+}
+
+}  // namespace
+
 void draw_camview_panel() {
     View& s = view();
     s.drawn_at = ImGui::GetFrameCount();
+    s.drawn_time = ImGui::GetTime();
     s.focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
-    if (!s.listening) {
-        scene::set_frame_tap(&second_pass);
-        s.listening = true;
-    }
     if (doc() == nullptr) {
         ImGui::TextDisabled("open a map of a mod in the map editor");
         return;
     }
-    ImGui::Text("zone in force: %s", s.zone.c_str());
+    // Its first show, before the user has given it a place: large enough for the picture and the rows under it.
+    static bool sized = false;
+    if (!sized && ImGui::FindWindowSettingsByWindow(ImGui::GetCurrentWindow()) == nullptr)
+        ImGui::SetWindowSize(ImVec2(560.0f * ui_scale(), 520.0f * ui_scale()));
+    sized = true;
+    toolbar();
     if (ImGui::BeginTabBar("##camviewsource")) {
-        const char* names[3] = {"the figure", "script shots", "the recorded walk"};
+        const char* names[3] = {"the player", "script shots", "the recorded walk"};
         for (int i = 0; i < 3; ++i) {
             // A command's choice of the tab is handed to the bar once; until it shows, the bar's own is not taken.
             const bool asked = s.ask_source == i;
@@ -788,46 +1253,9 @@ void draw_camview_panel() {
         }
         ImGui::EndTabBar();
     }
-    ImGui::Checkbox("pause", &s.paused);
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(90.0f * ui_scale());
-    ImGui::SliderFloat("size", &s.scale, 0.25f, 1.0f, "x%.2f");
-    ImGui::SameLine();
-    ImGui::Checkbox("16:9", &s.wide);
-    ImGui::SameLine();
-    ImGui::Checkbox("full bright", &s.bright);
-    ImGui::SameLine();
-    ImGui::TextDisabled("%d x %d, %.2f ms", s.want_w, s.want_h, s.cost_ms + gpu::offscreen_scene_ms());
-
-    const float aspect = s.wide ? 16.0f / 9.0f : 4.0f / 3.0f;
-    const ImVec2 room = ImGui::GetContentRegionAvail();
-    const float below = ImGui::GetTextLineHeightWithSpacing() * (s.source == 1 ? 6.0f + float(s.steps.size()) : 3.0f);
-    float w = std::max(64.0f, room.x), h = w / aspect;
-    if (h > room.y - below && room.y - below > 48.0f) h = room.y - below, w = h * aspect;
-    const ImVec2 pixels = ImGui::GetIO().DisplayFramebufferScale;
-    s.want_w = std::clamp(static_cast<int>(w * pixels.x * s.scale), 16, 2048);
-    s.want_h = std::clamp(static_cast<int>(h * pixels.y * s.scale), 16, 2048);
-    std::vector<std::uint8_t> rgba;
-    int pw = 0, ph = 0;
-    if (gpu::take_offscreen_picture(&rgba, &pw, &ph)) {
-        s.picture.set(pw, ph, rgba.data());
-        std::uint64_t hash = 1469598103934665603ull;
-        for (const std::uint8_t byte : rgba) hash = (hash ^ byte) * 1099511628211ull;
-        ++s.pictures;
-        if (hash != s.picture_hash) ++s.picture_changes;
-        s.picture_hash = hash;
-        if (!s.save_path.empty()) {
-            // A plain PPM for a scripted run's comparison.
-            std::ofstream out(s.save_path, std::ios::binary);
-            out << "P6\n" << pw << " " << ph << "\n255\n";
-            for (std::size_t i = 0; i + 3 < rgba.size(); i += 4) out.write(reinterpret_cast<const char*>(&rgba[i]), 3);
-            s.save_path.clear();
-        }
-    }
-    if (s.picture.valid())
-        ImGui::Image(ImTextureRef(s.picture.id()), ImVec2(w, h));
-    else
-        ImGui::Dummy(ImVec2(w, h));
+    const float below =
+        ImGui::GetTextLineHeightWithSpacing() * (s.source == 1 ? 6.0f + float(s.steps_list.size()) : 3.5f);
+    picture_area(below);
     if (s.source == 0)
         figure_rows();
     else if (s.source == 1)
@@ -844,54 +1272,70 @@ std::string camview_command(const std::string& text) {
     std::istringstream in(words);
     std::string word;
     in >> word;
+    const auto number = [&in](int fallback) {
+        int value = fallback;
+        in >> value;
+        return value;
+    };
     if (word == "figure") {
         double x = s.at[0], z = s.at[2], facing = s.facing;
         in >> x >> z >> facing;
         s.at[0] = x, s.at[2] = z, s.facing = facing;
         s.source = s.ask_source = 0;
-        s.moved = true;
+        s.jumped = true;
+    } else if (word == "walk") {
+        double x = s.at[0], z = s.at[2], facing = s.facing;
+        in >> x >> z >> facing;
+        camview_walk(x, z, facing);
     } else if (word == "source") {
-        in >> s.source;
-        s.source = std::clamp(s.source, 0, 2);
+        s.source = std::clamp(number(0), 0, 2);
         s.ask_source = s.source;
         s.moment_put = -1;
     } else if (word == "add") {
-        s.steps.push_back({editor_shot(), 2.0f, 2});
+        s.steps_list.push_back({editor_shot(), 2.0f, 2});
     } else if (word == "step") {
-        int frames = 1;
-        in >> frames;
-        step_frames(frames);
+        step_frames(number(1));
     } else if (word == "moment") {
         in >> s.moment;
     } else if (word == "save") {
         in >> s.save_path;
+        s.asked_frames = ~0u;  // a picture of its own, read back
+    } else if (word == "readback") {
+        s.read_back = number(1) != 0;
+        s.asked_frames = ~0u;
     } else if (word == "clickmode") {
-        int on = 1;
-        in >> on;
-        s.click_puts = on != 0;
+        s.click_puts = number(1) != 0;
     } else if (word == "marker") {
-        int on = 1;
-        in >> on;
-        s.marker = on != 0;
-    } else if (word == "scale") {
-        in >> s.scale;
+        s.marker = number(1) != 0;
     } else if (word == "pause") {
-        int on = 1;
-        in >> on;
-        s.paused = on != 0;
+        s.paused = number(1) != 0;
+    } else if (word == "gamestep") {
+        s.steps += static_cast<std::uint32_t>(std::max(1, number(1)));
+    } else if (word == "aspect") {
+        s.aspect = std::clamp(number(1), 0, kAspectCount - 1);
+    } else if (word == "size") {
+        s.size_mode = std::clamp(number(0), 0, 2);
+    } else if (word == "clear") {
+        s.clear = number(1) != 0;
     }
-    char out[960];
+    const gpu::OffscreenCost cost = gpu::offscreen_scene_cost();
+    char out[1500];
     std::snprintf(out, sizeof out,
-                  "{\"shown\":%s,\"source\":%d,\"figure\":[%.3f,%.3f],\"facing\":%.1f,\"eye\":[%.3f,%.3f,%.3f],"
-                  "\"yaw\":%.2f,\"pitch\":%.2f,\"zone\":\"%s\",\"picture\":[%d,%d],\"pass_ms\":%.3f,\"steps\":%zu,"
-                  "\"frame\":%d,\"draw_ms\":%.3f,\"fps\":%.1f,\"view_changes\":%d,\"pictures\":%d,"
-                  "\"picture_changes\":%d,\"selected\":%s,\"view_jump\":%.4f,\"view_turn\":%.6f}",
+                  "{\"shown\":%s,\"source\":%d,\"figure\":[%.3f,%.3f],\"facing\":%.1f,"
+                  "\"eye\":[%.4f,%.4f,%.4f],\"yaw\":%.4f,\"pitch\":%.4f,\"zone\":\"%s\",\"asked\":[%d,%d],"
+                  "\"picture\":[%d,%d],\"frame\":%u,\"picture_fps\":%.1f,\"picture_ms\":%.2f,"
+                  "\"latency_ms\":%.0f,\"lens\":%d,\"steps\":%zu,\"seq_frame\":%d,"
+                  "\"fps\":%.1f,\"pictures\":%d,\"picture_changes\":%d,\"hash\":\"%016llx\",\"selected\":%s,"
+                  "\"paused\":%s,\"character\":\"%s\",\"cost_ms\":{\"copy\":%.2f,\"prepare\":%.2f,\"draw\":%.2f,"
+                  "\"submit\":%.2f,\"readback\":%.2f,\"show\":%.2f},\"drawn\":[%d,%d,%d]}",
                   active() ? "true" : "false", s.source, s.at[0], s.at[2], s.facing, s.shot.eye[0], s.shot.eye[1],
-                  s.shot.eye[2], s.shot.yaw, s.shot.pitch, s.zone.c_str(), s.want_w, s.want_h, s.cost_ms,
-                  s.steps.size(), static_cast<int>(std::lround(s.time * 30.0)), gpu::offscreen_scene_ms(),
-                  static_cast<double>(ImGui::GetIO().Framerate), s.view_changes, s.pictures, s.picture_changes,
-                  player_selected() ? "true" : "false", s.view_jump, s.view_turn);
-    s.view_jump = s.view_turn = 0.0;
+                  s.shot.eye[2], s.shot.yaw, s.shot.pitch, s.zone.c_str(), s.ask_w, s.ask_h, s.picture_w, s.picture_h,
+                  s.frames, s.picture_fps, s.cost_ms + gpu::offscreen_scene_ms() + s.show_ms, s.latency_ms, s.lens,
+                  s.steps_list.size(), static_cast<int>(std::lround(s.time * 30.0)),
+                  static_cast<double>(ImGui::GetIO().Framerate), s.pictures, s.picture_changes,
+                  static_cast<unsigned long long>(s.picture_hash), player_selected() ? "true" : "false",
+                  s.paused ? "true" : "false", s.pose_problem.c_str(), s.cost_ms, cost.prepare, cost.draw, cost.submit,
+                  cost.readback, s.show_ms, cost.cells, cost.objects, cost.meshes);
     return out;
 }
 

@@ -42,13 +42,13 @@ double metres(std::int32_t q12);
 // of the frame the chosen ones are placed first, then the others nearest first, and one that would cover a label
 // already placed is left out, so the texts never pile up.
 struct LabelRule {
-    double size = 0.0;    // metres across of the thing it names; 0: a point, read up to LabelSettings::range
-    bool chosen = false;  // of the selected or hovered thing, or of the tool in hand: always shown
+    double size = 0.0;    // metres across of the thing it names; 0: a point. Not named when smaller than its name
+    bool chosen = false;  // of the selected or hovered thing, or of the tool in hand: shown before the others
     bool note = false;    // a remark beside a name: only for a chosen thing or from near
 };
 inline constexpr LabelRule kChosenLabel{0.0, true, false};
 // Layers > labels: which are shown (0 all that are near enough to read, 1 only the chosen, 2 none) and the distance
-// in metres beyond which the label of a point is not shown.
+// in metres beyond which no label is shown, the chosen ones included.
 struct LabelSettings {
     int mode = 0;
     float range = 40.0f;
@@ -119,6 +119,8 @@ void run_command(const std::string& line);
 void copy_to_clipboard(const std::string& text);
 // More items for the "Editor" menu of the menu bar, drawn after its own (inside the open menu).
 void set_editor_menu(std::function<void()> fn);
+// A bar docked under the menu bar, made every frame after it (the map editor's "Select:" bar).
+void set_under_menu(std::function<void()> fn);
 // Whether the cross at the last clicked point is drawn (on by default; a tool with a cursor of its own draws that).
 void set_pick_marker(bool shown);
 // The camera ray through the pointer of this frame (metres, `dir` unit) and the pointer in overlay pixels; false

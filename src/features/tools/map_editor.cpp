@@ -22,6 +22,7 @@
 #include <iterator>
 #include <numbers>
 
+#include "audio/game/game_sound_driver.h"
 #include "engine/app/map_info_tables.h"
 #include "engine/camera/view_system.h"
 #include "engine/devtools/free_camera_api.h"
@@ -182,6 +183,7 @@ struct Ui {
     std::optional<me::Vec3> play_at;
     std::optional<double> play_facing;  // degrees; nothing: the way the editor's camera looks
     bool play_after_reload = false;
+    bool play_camera_shot = false;  // that play was asked from the Cameras tab
     std::optional<std::array<double, 5>> camera_after_reload;  // x y z yaw pitch
     short projection_before = 0;
     std::vector<me::Backup> backups;
@@ -473,12 +475,13 @@ bool* layer_switch(me::Kind kind) {
 // A placed model is drawn: its layer is shown, or it is selected (from the Scene list).
 bool model_drawn(const me::Item& it) {
     const State& s = state();
+    if (item_hidden(it.key)) return false;
     return s.layers.models || std::find(s.selection.begin(), s.selection.end(), it.key) != s.selection.end();
 }
 
 bool layer_shows(const me::Item& it) {
     const bool* shown = layer_switch(it.kind);
-    return shown == nullptr || *shown;
+    return (shown == nullptr || *shown) && !item_hidden(it.key);
 }
 
 void set_tool(Tool tool) {
@@ -488,9 +491,19 @@ void set_tool(Tool tool) {
     s.placing.reset();
 }
 
+// A model put by a click stands with the bottom of its box on the clicked point, wherever its origin is in the mesh
+// (a chair's is at the seat). Y grows downwards: the bottom is the box's greatest y.
+me::Vec3 model_on_floor(const me::ModelSource& source, me::Vec3 at) {
+    const MeshInfo info = mesh_info_now(source);
+    if (info.model == nullptr) return at;
+    at[1] -= info.hi[1] * source.scale;
+    return at;
+}
+
 namespace {
 
 // --- where things are ---
+
 
 void grow(Box& b, const me::Vec3& p) {
     if (!b.known) {
@@ -573,7 +586,9 @@ std::vector<std::string> document_keys(const std::vector<std::string>& keys) {
 // --- picking ---
 
 // The nearest crossing of a ray with a mesh in its own space, as the ray's parameter; negative: none.
-double ray_mesh(const scene::CellMesh& mesh, const me::Vec3& o, const me::Vec3& d) {
+// `backs`: a face seen from behind counts too. Otherwise only the faces the view draws (Layers > back faces): a
+// room's ceiling seen from above does not take the click meant for what stands under it.
+double ray_mesh(const scene::CellMesh& mesh, const me::Vec3& o, const me::Vec3& d, bool backs) {
     double best = -1.0;
     for (const scene::CellRange& range : mesh.ranges) {
         for (std::uint32_t i = range.first; i + 2 < range.first + range.count && i + 2 < mesh.indices.size(); i += 3) {
@@ -584,7 +599,7 @@ double ray_mesh(const scene::CellMesh& mesh, const me::Vec3& o, const me::Vec3& 
             }
             const me::Vec3 e1 = sub(p[1], p[0]), e2 = sub(p[2], p[0]), h = cross(d, e2);
             const double det = dot(e1, h);
-            if (std::abs(det) < 1e-12) continue;
+            if (std::abs(det) < 1e-12 || (!backs && det < 0.0)) continue;
             const me::Vec3 t = sub(o, p[0]);
             const double u = dot(t, h) / det;
             const me::Vec3 q = cross(t, e1);
@@ -613,10 +628,12 @@ double ray_box(const me::Vec3& lo, const me::Vec3& hi, const me::Vec3& o, const 
 }
 
 // Metres along the ray to a placed model; negative: missed. A model not read yet answers by its default box.
-double ray_model(const Placement& place, const me::ModelSource& source, const me::Vec3& o, const me::Vec3& d) {
+double ray_model(const Placement& place, const me::ModelSource& source, const me::Vec3& o, const me::Vec3& d,
+                 bool backs) {
     const MeshInfo* info = mesh_info(source);
     me::Vec3 lo = mul(turn_back(place.rotation, sub(o, place.position)), 1.0 / place.scale);
     me::Vec3 ld = mul(turn_back(place.rotation, d), 1.0 / place.scale);
+    // The mirror is taken off the ray: the mesh's own winding then tells its front, mirrored or not.
     if (place.mirror) {
         lo[0] = -lo[0];
         ld[0] = -ld[0];
@@ -626,31 +643,46 @@ double ray_model(const Placement& place, const me::ModelSource& source, const me
     // A flat mesh has a box without thickness: the slab test takes a little more.
     const me::Vec3 pad{0.02, 0.02, 0.02};
     if (ray_box(sub(m.lo, pad), add(m.hi, pad), lo, ld) < 0.0) return -1.0;
-    return m.model ? ray_mesh(m.model->mesh, lo, ld) : ray_box(m.lo, m.hi, lo, ld);
+    return m.model ? ray_mesh(m.model->mesh, lo, ld, backs) : ray_box(m.lo, m.hi, lo, ld);
 }
 
-double ray_segment_wall(const me::Point& a, const me::Point& b, double top, const me::Vec3& o, const me::Vec3& d) {
-    // The upright rectangle under the wall's line.
-    const me::Vec3 p0{a[0], top, a[1]}, e1{b[0] - a[0], 0.0, b[1] - a[1]}, e2{0.0, kWallHeight, 0.0};
+// The upright rectangle under the wall's line from `top` down to `foot` (y grows downward). `lines`: only near its
+// four edges (an unselected wall is drawn as lines, so the inside of the band shows what stands behind it).
+double ray_segment_wall(const me::Point& a, const me::Point& b, double top, double foot, const me::Vec3& o,
+                        const me::Vec3& d, bool lines) {
+    const double tall = std::max(foot - top, 0.05);
+    const me::Vec3 p0{a[0], top, a[1]}, e1{b[0] - a[0], 0.0, b[1] - a[1]}, e2{0.0, tall, 0.0};
     const me::Vec3 n = cross(e1, e2);
     const double den = dot(n, d);
     if (std::abs(den) < 1e-9) return -1.0;
     const double t = dot(n, sub(p0, o)) / den;
     if (t <= 0.0) return -1.0;
     const me::Vec3 hit = sub(add(o, mul(d, t)), p0);
-    const double u = dot(hit, e1) / std::max(dot(e1, e1), 1e-12), v = hit[1] / kWallHeight;
-    return u >= 0.0 && u <= 1.0 && v >= 0.0 && v <= 1.0 ? t : -1.0;
+    const double u = dot(hit, e1) / std::max(dot(e1, e1), 1e-12), v = hit[1] / tall;
+    if (u < 0.0 || u > 1.0 || v < 0.0 || v > 1.0) return -1.0;
+    if (!lines) return t;
+    // A few pixels round a drawn line: the reach grows with the distance.
+    const double along = std::sqrt(dot(e1, e1)), reach = std::max(0.04, 0.012 * t);
+    const double off = std::min({v * tall, (1.0 - v) * tall, u * along, (1.0 - u) * along});
+    return off <= reach ? t : -1.0;
+}
+
+double wall_foot(const me::Item& wall);
+bool item_selected(const std::string& key) {
+    const std::vector<std::string>& chosen = state().selection;
+    return std::find(chosen.begin(), chosen.end(), key) != chosen.end();
 }
 
 double ray_item(const me::Item& it, const me::Vec3& o, const me::Vec3& d) {
-    if (!layer_shows(it)) return -1.0;
+    // What is not drawn takes no click: a hidden layer, a thing of a room that is not the one shown.
+    if (!layer_shows(it) || !room_shows(it.position[0], it.position[2])) return -1.0;
     const auto sphere = [&o, &d](const me::Vec3& c, double r) {
         const double along = dot(sub(c, o), d);
         return along > 0.0 && length(sub(add(o, mul(d, along)), c)) <= r ? along : -1.0;
     };
     switch (it.kind) {
         case me::Kind::Model:
-            return ray_model(placement_of(it.position, it.rotation, it.source), it.source, o, d);
+            return ray_model(placement_of(it.position, it.rotation, it.source), it.source, o, d, backs_shown(it.key));
         case me::Kind::Floor: {
             if (!it.outline.empty()) return ray_floor(it, o, d);
             // The plane y = it.y + sx (x - x0) + sz (z - z0) met by the ray.
@@ -665,9 +697,15 @@ double ray_item(const me::Item& it, const me::Vec3& o, const me::Vec3& d) {
                        : -1.0;
         }
         case me::Kind::Wall: {
+            // Only where it is drawn: an unselected wall is its line on the ground and a low band over it, both as
+            // lines, so what stands behind it (a vase on the cupboard it encloses) takes the click there; the
+            // selected wall is filled up to its top.
+            const double foot = wall_foot(it);
+            const bool chosen = item_selected(it.key);
+            const double top = chosen ? it.top : std::max(it.top, foot - kWallBand);
             double best = -1.0;
             for (std::size_t i = 0; i + 1 < it.points.size(); ++i) {
-                const double t = ray_segment_wall(it.points[i], it.points[i + 1], it.top, o, d);
+                const double t = ray_segment_wall(it.points[i], it.points[i + 1], top, foot, o, d, !chosen);
                 if (t > 0.0 && (best < 0.0 || t < best)) best = t;
             }
             return best;
@@ -694,12 +732,16 @@ double ray_item(const me::Item& it, const me::Vec3& o, const me::Vec3& d) {
     return -1.0;
 }
 
-std::string pick_key(const me::Vec3& o, const me::Vec3& d, bool with_game, bool models_only = false) {
+// `filtered`: only what the "Select:" bar lets a click take (the map's pieces then also when it asks for them).
+std::string pick_key(const me::Vec3& o, const me::Vec3& d, bool with_game, bool models_only = false,
+                     bool filtered = false, double* distance = nullptr) {
     std::string best;
     double best_t = 1e30;
+    if (filtered && state().pick_filter != 0 && state().pick_filter == pick_kind_of_key("game:")) with_game = true;
     if (doc() != nullptr)
         for (const me::Item& it : doc()->items()) {
             if (models_only && it.kind != me::Kind::Model) continue;
+            if (filtered && !pick_allows(it.key)) continue;
             const double t = ray_item(it, o, d);
             if (t > 0.0 && t < best_t) {
                 best_t = t;
@@ -708,17 +750,19 @@ std::string pick_key(const me::Vec3& o, const me::Vec3& d, bool with_game, bool 
         }
     if (with_game) {
         for (const Piece& piece : state().pieces) {
-            if (length(sub(piece.at.position, o)) > kPieceReach) continue;
+            if (length(sub(piece.at.position, o)) > kPieceReach || (filtered && !pick_allows(piece.key))) continue;
             const me::ModelSource source = piece_source(piece);
             // Read at once: a mesh still waiting in the cache's queue would let the first click go through it.
             (void)mesh_info_now(source);
-            const double t = ray_model(placement_of(piece.at.position, {0.0, piece.at.yaw, 0.0}, source), source, o, d);
+            const double t = ray_model(placement_of(piece.at.position, {0.0, piece.at.yaw, 0.0}, source), source, o, d,
+                                       backs_shown(piece.key));
             if (t > 0.0 && t < best_t) {
                 best_t = t;
                 best = piece.key;
             }
         }
     }
+    if (distance != nullptr) *distance = best_t;
     return best;
 }
 
@@ -1546,9 +1590,11 @@ void select_in_rectangle(ImVec2 a, ImVec2 b, bool add_to) {
     };
     if (doc() != nullptr)
         for (const me::Item& it : doc()->items())
-            if (inside(it.position) && layer_shows(it)) take(it.key);
-    // A rectangle that holds things of the mod means them; over the game's map alone it takes its pieces.
-    if (s.pick_game && keys.size() == (add_to ? s.selection.size() : 0)) {
+            if (inside(it.position) && layer_shows(it) && pick_allows(it.key)) take(it.key);
+    // A rectangle that holds things of the mod means them; over the game's map alone it takes its pieces (and
+    // always when the "Select:" bar asks for pieces).
+    const bool pieces_asked = s.pick_filter != 0 && pick_kind_of_key("game:") == s.pick_filter;
+    if (pieces_asked || (s.pick_filter == 0 && s.pick_game && keys.size() == (add_to ? s.selection.size() : 0))) {
         const me::Vec3 eye = a3(camera_position());
         for (const Piece& piece : s.pieces)
             if (length(sub(piece.at.position, eye)) <= kPieceReach && inside(piece.at.position)) take(piece.key);
@@ -1570,7 +1616,7 @@ void pointer_drags() {
             s_drag.pivot = view_target();
             camera_angles(&s_drag.yaw, &s_drag.pitch);
             s_drag.distance = std::max(0.5, length(sub(s_drag.pivot, a3(camera_position()))));
-        } else if (s.tool <= Tool::Scale) {
+        } else if (s.tool <= Tool::Scale && !camera_drawing()) {
             s_drag.kind = Drag::Rect;
         }
     }
@@ -1800,6 +1846,8 @@ void edit_keys() {
         if (knife_end()) {
         } else if (s.placing || !s.pending.empty() || s.tool >= Tool::Extrude) {
             set_tool(Tool::Move);
+        } else if (s.selection.empty() && s.pick_filter != 0) {
+            set_pick_filter(0);
         } else {
             select({});
         }
@@ -1929,13 +1977,14 @@ void list_under(const Pick& pick) {
     const me::Vec3 o = a3(pick.ray_origin), dir = a3(pick.ray_dir);
     std::vector<std::pair<double, std::string>> hit;
     for (const me::Item& it : doc()->items()) {
-        if (!layer_shows(it)) continue;
+        if (!layer_shows(it) || !pick_allows(it.key)) continue;
         const double far = ray_item(it, o, dir);
         if (far > 0.0) hit.emplace_back(far, it.key);
     }
     std::sort(hit.begin(), hit.end());
     for (const auto& [far, key] : hit) s_under.rows.emplace_back(key, key);
     for (const auto& [key, name] : camera_zones_under(pick)) {
+        if (!pick_allows(key)) continue;
         const auto same = [&key](const auto& row) { return row.first == key; };
         if (std::find_if(s_under.rows.begin(), s_under.rows.end(), same) == s_under.rows.end())
             s_under.rows.emplace_back(key, name + " (camera zone)");
@@ -1988,7 +2037,7 @@ bool on_pick(const Pick& pick) {
     if (s.placing) {
         if (!pick.hit) return true;
         const me::Vec3 at{snap_length(pick.point.x), pick.point.y, snap_length(pick.point.z)};
-        if (const auto added = doc()->add_model(*s.placing, at, {0, 0, 0})) {
+        if (const auto added = doc()->add_model(*s.placing, model_on_floor(*s.placing, at), {0, 0, 0})) {
             select({added.value()});
             s.status = "placed " + added.value();
         } else {
@@ -1999,7 +2048,14 @@ bool on_pick(const Pick& pick) {
     }
     // A mark of the map or of a script is a small target: a click near one means it, whatever stands behind.
     if (!io.KeyShift && marker_pick(pick)) return true;
-    const std::string key = pick_key(a3(pick.ray_origin), a3(pick.ray_dir), s.pick_game);
+    double key_far = 1e30;
+    const std::string key = pick_key(a3(pick.ray_origin), a3(pick.ray_dir), s.pick_game, false, true, &key_far);
+    // The player of the Camera view is one of the things under the pointer: taken when he is the nearest.
+    if (const double far = camview_marker_hit(pick);
+        far >= 0.0 && far < key_far && pick_allows("player:preview") && !io.KeyShift && !io.KeyCtrl) {
+        camview_select_marker();
+        return true;
+    }
     const bool adding = io.KeyShift || io.KeyCtrl;
     std::vector<std::string> keys = adding ? s.selection : std::vector<std::string>{};
     std::erase_if(keys, [](const std::string& k) { return is_marker(k); });
@@ -2028,18 +2084,22 @@ bool on_pick(const Pick& pick) {
                 if (leaves > 0)
                     s.status =
                         "the trunk and its leaves (" + std::to_string(leaves) +
-                        "): they move together; Map editor, \"leaves with their tree\" off takes the trunk alone";
+                        "): they move together; Grid & point, \"leaves with their tree\" off takes the trunk alone";
             }
         }
         if (const Piece* piece = is_piece(key) ? find_piece(key) : nullptr)
             s.status = "the game's " + piece->at.cell + "/" + piece->at.model +
                        ": Ctrl+C then Ctrl+V at a clicked point copies it, Editor > Copy into the mod puts a copy "
                        "where it stands";
-    } else if (const std::string under =
-                   s.pick_game ? std::string() : pick_key(a3(pick.ray_origin), a3(pick.ray_dir), true);
+    } else if (const std::string under = s.pick_game || s.pick_filter != 0
+                                             ? std::string()
+                                             : pick_key(a3(pick.ray_origin), a3(pick.ray_dir), true);
                !under.empty()) {
         s.status = "the click is on the game's " + under.substr(5, under.find('#') - 5) +
                    ": switch on 'pieces can be selected' in Layers to take it";
+    } else if (s.pick_filter != 0) {
+        s.status = std::string("no ") + pick_kind_name(s.pick_filter) +
+                   " under the click (Select: takes that kind only; Esc with nothing selected: All)";
     } else if (pick.hit) {
         s.status = "nothing that can be selected is under the click (the game's ground or a far piece: fly closer)";
     } else {
@@ -2048,7 +2108,8 @@ bool on_pick(const Pick& pick) {
     // A double click on a model goes into its faces; where nothing of the mod is under the pointer it takes the
     // piece of the game's cells there (which a single click leaves alone unless pieces are switched on).
     if (!adding && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && s.tool <= Tool::Scale) {
-        const std::string hit = !key.empty() ? key : pick_key(a3(pick.ray_origin), a3(pick.ray_dir), true);
+        const std::string hit =
+            !key.empty() ? key : pick_key(a3(pick.ray_origin), a3(pick.ray_dir), true, false, true);
         if (hit.empty()) return true;
         const std::string key = hit;
         select({key});
@@ -2067,7 +2128,7 @@ void arrange_window(int column, float from, float to) {
     if (remember_window()) return;
     if (s_ui.arrange <= 0) return;
     const ImVec2 screen = ImGui::GetIO().DisplaySize;
-    const float gap = 8.0f * ui_scale(), top = ImGui::GetFrameHeight() + gap;
+    const float gap = 8.0f * ui_scale(), top = ImGui::GetFrameHeight() + select_bar_height() + gap;
     const float bar = ImGui::GetFrameHeight() + 6.0f * ui_scale();  // the status line at the bottom
     const float y0 = top + (screen.y - top - gap - bar) * from, y1 = top + (screen.y - top - gap - bar) * to;
     if (column == 0) {
@@ -2078,6 +2139,8 @@ void arrange_window(int column, float from, float to) {
     }
 }
 
+}  // namespace
+
 bool matches(const std::string& text, const char* filter) {
     if (filter[0] == '\0') return true;
     std::string a = text, b = filter;
@@ -2086,6 +2149,8 @@ bool matches(const std::string& text, const char* filter) {
                        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return a.find(b) != std::string::npos;
 }
+
+namespace {
 
 void draw_backups() {
     State& s = state();
@@ -2104,7 +2169,7 @@ void draw_backups() {
     if (s_ui.backups.empty()) ImGui::TextDisabled("none yet: a save keeps what it replaces");
     for (const me::Backup& b : s_ui.backups) {
         ImGui::PushID(b.name.c_str());
-        if (ImGui::SmallButton("Restore")) {
+        if (ImGui::SmallButton("restore")) {
             const std::string name = b.name;
             defer([name] { (void)restore_backup(name); });
         }
@@ -2163,17 +2228,17 @@ void draw_main_panel() {
     bool any_dirty = false;
     for (const auto& [map, document] : s.docs) any_dirty = any_dirty || document.dirty();
     any_dirty = any_dirty || meshes_dirty();
-    if (ImGui::Button(any_dirty ? "Save *" : "Save")) defer([] { (void)save_all(true); });
+    if (ImGui::Button(any_dirty ? "save *" : "save")) defer([] { (void)save_all(true); });
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Writes the mod's files (a backup first) and reads them into the running map. Ctrl+S");
     ImGui::SameLine();
-    if (ImGui::Button("Unused files...")) open_unused_window();
+    if (ImGui::Button("unused files...")) open_unused_window();
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
             "Model files of the mod that nothing names any more: listed, shown, and moved to the\n"
             "backups (never deleted).");
     ImGui::SameLine();
-    if (ImGui::Button("Reload")) {
+    if (ImGui::Button("reload")) {
         defer([] {
             state().docs.clear();
             leave_mesh();
@@ -2186,14 +2251,14 @@ void draw_main_panel() {
     ImGui::SameLine();
     const bool in_mesh = s.element != Element::Object && edit_session() != nullptr;
     ImGui::BeginDisabled(in_mesh ? !edit_session()->history.can_undo() : !d.can_undo());
-    if (ImGui::Button("Undo")) s.status = "undo: " + editor_undo(false);
+    if (ImGui::Button("undo")) s.status = "undo: " + editor_undo(false);
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::BeginDisabled(in_mesh ? !edit_session()->history.can_redo() : !d.can_redo());
-    if (ImGui::Button("Redo")) s.status = "redo: " + editor_undo(true);
+    if (ImGui::Button("redo")) s.status = "redo: " + editor_undo(true);
     ImGui::EndDisabled();
     ImGui::SameLine();
-    if (ImGui::Button("Play from here")) play_from(last_pick().hit ? a3(last_pick().point) : a3(camera_position()));
+    if (ImGui::Button("play from here")) play_from(last_pick().hit ? a3(last_pick().point) : a3(camera_position()));
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
             "Saves, puts the player on the last picked point (or under the camera) and lets the game run.\n"
@@ -2214,10 +2279,18 @@ void draw_main_panel() {
         ImGui::SetTooltip(
             "Folds this panel's sections and narrows the lists, so the picture stays free on a small\n"
             "screen or a large interface scale. The windows stay where you drag them, between runs too.");
-    ImGui::SameLine();
-    if (ImGui::SmallButton("windows to their places")) {
-        forget_windows();
-        s_ui.arrange = 6;
+    if (!s.compact || ImGui::CollapsingHeader("Backups")) draw_backups();
+    if (const std::string server = automation_status(); !server.empty()) ImGui::TextDisabled("%s", server.c_str());
+    if (!s.status.empty()) ImGui::TextWrapped("%s", s.status.c_str());
+}
+
+// The grid, the views, the clicked point and what is added at it: the tools that act on the picture.
+void draw_workspace_panel() {
+    State& s = state();
+    arrange_window(1, 0.0f, 1.0f);
+    if (!s.on) {
+        ImGui::TextDisabled("no mod chosen");
+        return;
     }
     const Pick& pick = last_pick();
     // Compact: each section is a header, shut until asked for.
@@ -2302,9 +2375,8 @@ void draw_main_panel() {
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
             ImGui::SetTooltip(
-                "the glow of a tree or a bush under the flashlight; its kind is a number in the Scene panel");
+                "the glow of a tree or a bush under the flashlight; its kind is a number in the Inspector");
     }
-    if (section("Camera zones")) camera_panel_rows();
     if (section("Add at the point")) {
         ImGui::BeginDisabled(!pick.hit);
         const auto added_thing = [&s](const Result<std::string>& added) {
@@ -2312,14 +2384,6 @@ void draw_main_panel() {
             s.status = added ? "added " + added.value() : added.error();
         };
         const me::Point at{pick.point.x, pick.point.z};
-        if (ImGui::Button("fixed camera")) {
-            const me::Vec3 eye = a3(camera_position());
-            added_thing(doc()->add_camera({at[0] - 3, at[1] - 3}, {at[0] + 3, at[1] + 3}, true, eye, a3(pick.point)));
-        }
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip(
-                "a camera standing where the view is now, keeping the clicked point in the picture,\n"
-                "on while the character is within 3 m of the point (drag the zone's corners)");
         if (ImGui::Button("room")) ask_room_area(at);
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
             ImGui::SetTooltip(
@@ -2340,11 +2404,8 @@ void draw_main_panel() {
                 "an event of the mod's own: a box 2 m square answering the action button. A script answers\n"
                 "it on the hook map.event by its id; its other keys are edited in mod_events.json.");
         ImGui::EndDisabled();
+        ImGui::TextDisabled("camera zones: the Cameras panel");
     }
-
-    if (!s.compact || ImGui::CollapsingHeader("Backups")) draw_backups();
-    if (const std::string server = automation_status(); !server.empty()) ImGui::TextDisabled("%s", server.c_str());
-    if (!s.status.empty()) ImGui::TextWrapped("%s", s.status.c_str());
 }
 
 void draw_properties() {
@@ -2397,7 +2458,18 @@ void draw_properties() {
     const me::Item* found = d.find(key);
     if (found == nullptr) return;
     const me::Item it = *found;  // the edits below remake the list
+    draw_kind_icon(static_cast<int>(it.kind));
     ImGui::Text("%s", it.key.c_str());
+    {
+        bool hidden = item_hidden(it.key), locked = item_locked(it.key);
+        ImGui::SameLine();
+        if (ImGui::Checkbox("hidden", &hidden)) set_item_hidden({it.key}, hidden, locked);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("not drawn in the editor's view (the eye of its Scene row)");
+        ImGui::SameLine();
+        if (ImGui::Checkbox("locked", &locked)) set_item_hidden({it.key}, hidden, locked);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("a click in the picture passes through it (the lock of its Scene row)");
+    }
     if (s.selection.size() == 1 && it.kind == me::Kind::Model) draw_name_rows(it.key);
     if (s.selection.size() > 1)
         ImGui::TextDisabled("and %zu more: the handles move them together", s.selection.size() - 1);
@@ -2420,25 +2492,22 @@ void draw_properties() {
         ++holds;
     }
     const auto gesture = [] { return (holds & 0x3FFFFFFF) | 0x40000000; };
+    const bool transform = ImGui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen);
     double position[3] = {it.position[0], it.position[1], it.position[2]};
-    if (ImGui::DragScalarN("position", ImGuiDataType_Double, position, 3, static_cast<float>(s.step * 0.2), nullptr,
-                           nullptr, "%.4f")) {
+    if (transform && drag_axes("position", position, 3, static_cast<float>(s.step * 0.2), "%.4f")) {
         d.begin("move", gesture());
         (void)d.set_position(it.key, {position[0], position[1], position[2]});
         d.commit();
     }
-    ImGui::TextDisabled("Q12  %d  %d  %d", me::to_q12(it.position[0]), me::to_q12(it.position[1]),
-                        me::to_q12(it.position[2]));
-    ImGui::SameLine();
-    if (ImGui::SmallButton("copy##position")) copy_to_clipboard(me::point_lua(it.position));
-    if (it.kind == me::Kind::Model) {
-        if (ImGui::Button("collision from the model...")) defer([] { colgen_open(); });
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(
-                "Finds floors, stairs, walls and columns on the faces of the selected models and shows them:\n"
-                "you tick what becomes collision (the Collision panel).");
+    if (transform) {
+        ImGui::TextDisabled("Q12  %d  %d  %d", me::to_q12(it.position[0]), me::to_q12(it.position[1]),
+                            me::to_q12(it.position[2]));
+        ImGui::SameLine();
+        if (ImGui::SmallButton("copy##position")) copy_to_clipboard(me::point_lua(it.position));
+    }
+    if (it.kind == me::Kind::Model && transform) {
         double rotation[3] = {it.rotation[0], it.rotation[1], it.rotation[2]};
-        if (ImGui::DragScalarN("rotation", ImGuiDataType_Double, rotation, 3, 0.5f, nullptr, nullptr, "%.2f")) {
+        if (drag_axes("rotation", rotation, 3, 0.5f, "%.2f")) {
             d.begin("rotate", gesture());
             (void)d.set_rotation(it.key, {rotation[0], rotation[1], rotation[2]});
             d.commit();
@@ -2462,6 +2531,10 @@ void draw_properties() {
         if (!it.source.map.empty()) {
             bool mirror = it.source.mirror;
             if (ImGui::Checkbox("mirror", &mirror)) (void)d.mirror_x(it.key, it.position[0]);
+        }
+    }
+    if (it.kind == me::Kind::Model && ImGui::CollapsingHeader("Model", ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (!it.source.map.empty()) {
             ImGui::Text("model %s of %s%s%s", it.source.model.c_str(), it.source.map.c_str(),
                         it.source.cell.empty() ? "" : ", cell ", it.source.cell.c_str());
         } else if (!it.source.file.empty()) {
@@ -2470,7 +2543,12 @@ void draw_properties() {
         } else {
             ImGui::Text("model %s of this map", it.source.plain.c_str());
         }
-    } else {
+        if (ImGui::Button("collision from the model...")) defer([] { colgen_open(); });
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip(
+                "Finds floors, stairs, walls and columns on the faces of the selected models and shows them:\n"
+                "you tick what becomes collision (the Collision panel).");
+    } else if (it.kind != me::Kind::Model && ImGui::CollapsingHeader("Properties", ImGuiTreeNodeFlags_DefaultOpen)) {
         const auto number = [&](const char* label, const char* field, double value, float speed) {
             if (ImGui::DragScalar(label, ImGuiDataType_Double, &value, speed, nullptr, nullptr, "%.4f")) {
                 d.begin("set", gesture());
@@ -2507,9 +2585,8 @@ void draw_properties() {
         for (std::size_t i = 0; i < it.points.size() && it.outline.empty() && it.kind != me::Kind::Camera; ++i) {
             ImGui::PushID(static_cast<int>(i));
             double p[2] = {it.points[i][0], it.points[i][1]};
-            ImGui::SetNextItemWidth(170 * ui_scale());
-            if (ImGui::DragScalarN("##point", ImGuiDataType_Double, p, 2, static_cast<float>(s.step * 0.2), nullptr,
-                                   nullptr, "%.4f")) {
+            ImGui::SetNextItemWidth(190 * ui_scale());
+            if (drag_axes("##point", p, 2, static_cast<float>(s.step * 0.2), "%.4f", true)) {
                 d.begin("move point", gesture());
                 (void)d.set_point(it.key, static_cast<int>(i), {p[0], p[1]});
                 d.commit();
@@ -2527,6 +2604,7 @@ void draw_properties() {
         }
         if (it.kind == me::Kind::Wall) ImGui::TextDisabled("+ adds a point after the row, x deletes it");
     }
+    ImGui::SeparatorText("Actions");
     if (ImGui::Button("duplicate (Ctrl+D)")) (void)duplicate_keys(s.selection, {s.step, 0.0, 0.0});
     ImGui::SameLine();
     if (ImGui::Button("mirror (M)")) (void)mirror_keys(s.selection);
@@ -2534,6 +2612,8 @@ void draw_properties() {
     if (ImGui::Button("delete (Del)")) (void)remove_keys(s.selection);
     if (ImGui::CollapsingHeader("The record in the file")) ImGui::TextUnformatted(d.record_text(it.key).c_str());
 }
+
+}  // namespace
 
 // A click on a row of a list, as lists are clicked everywhere: alone it selects the row, with Ctrl it adds or takes
 // the row, with Shift it takes every row from the one clicked before to this one (Ctrl+Shift: adds them).
@@ -2567,6 +2647,8 @@ void list_click(const std::vector<std::string>& shown, const std::string& key) {
     select(std::move(keys));
     s.reveal.clear();
 }
+
+namespace {
 
 // The Scene panel's other list: everything in one, the nearest to the camera first.
 struct NearList {
@@ -2706,64 +2788,19 @@ void draw_scene_panel() {
     ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::InputTextWithHint("##treefilter", "filter", s_ui.tree_filter, sizeof(s_ui.tree_filter));
     int order = s_near.on ? 1 : 0;
-    ImGui::RadioButton("by kind", &order, 0);
+    ImGui::RadioButton("tree", &order, 0);
     ImGui::SameLine();
     ImGui::RadioButton("by distance", &order, 1);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("One list of everything, the nearest to the camera first, with the metres to each.");
     s_near.on = order == 1;
     if (s_near.on) draw_near_controls(d);
-    const float row = ImGui::GetTextLineHeightWithSpacing();
-    const ImVec2 list_size(0, std::max(row * 8, ImGui::GetContentRegionAvail().y * 0.55f));
+    const ImVec2 list_size(0, 0);
     if (s_near.on) {
-        if (ImGui::BeginChild("near", list_size, ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeY)) draw_near_rows();
-    } else if (ImGui::BeginChild("tree", list_size, ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeY)) {
-        static constexpr const char* kTitles[] = {"Placed models", "Floors", "Walls",         "Foliage",
-                                                  "Camera zones",  "Rooms",  "Hidden pieces", "Events of the mod",
-                                                  "Weather zones"};
-        // The row of what was just selected in the picture: its list opens and scrolls to it.
-        const std::string reveal = s.reveal;
-        std::string keyed;
+        if (ImGui::BeginChild("near", list_size, ImGuiChildFlags_Borders)) draw_near_rows();
+    } else if (ImGui::BeginChild("tree", list_size, ImGuiChildFlags_Borders)) {
         list_begin();
-        const me::Item* revealed = reveal.empty() ? nullptr : d.find(reveal);
-        for (int kind = 0; kind < 9; ++kind) {
-            int count = 0;
-            for (const me::Item& it : d.items()) count += static_cast<int>(it.kind) == kind ? 1 : 0;
-            if (count == 0 && kind >= 6) continue;
-            char title[64];
-            std::snprintf(title, sizeof(title), "%s (%d)###kind%d", kTitles[kind], count, kind);
-            if (revealed != nullptr && static_cast<int>(revealed->kind) == kind) ImGui::SetNextItemOpen(true);
-            if (!ImGui::TreeNodeEx(title, count > 0 && count <= 40 ? ImGuiTreeNodeFlags_DefaultOpen : 0)) continue;
-            const auto shows = [&](const me::Item& it) {
-                return static_cast<int>(it.kind) == kind && matches(it.id, s_ui.tree_filter) &&
-                       (room_shows(it.position[0], it.position[2]) || it.kind == me::Kind::Hidden);
-            };
-            std::vector<std::string> shown;
-            for (const me::Item& it : d.items())
-                if (shows(it)) shown.push_back(it.key);
-            std::string clicked_key;
-            for (const me::Item& it : d.items()) {
-                if (!shows(it)) continue;
-                const bool selected = std::find(s.selection.begin(), s.selection.end(), it.key) != s.selection.end();
-                if (it.key == reveal) {
-                    ImGui::SetScrollHereY(0.5f);
-                    s.reveal.clear();
-                }
-                // The selected row pulses with the thing in the picture.
-                if (selected) {
-                    const Color c = selected_color();
-                    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(c.r, c.g, c.b, 0.55f + 0.45f * c.a));
-                }
-                const std::string row_label = it.kind == me::Kind::Hidden ? it.detail + "##" + it.id : it.id;
-                const bool clicked = ImGui::Selectable(row_label.c_str(), selected);
-                if (selected) ImGui::PopStyleColor();
-                if (clicked) clicked_key = it.key;
-                if (list_row(selected && it.key == s.selection.back())) keyed = it.key;
-            }
-            // After the rows: the selection remakes nothing the loop still reads.
-            if (!clicked_key.empty()) list_click(shown, clicked_key);
-            ImGui::TreePop();
-        }
+        std::string keyed = draw_outliner(d, s_ui.tree_filter);
         if (camview_shown()) {
             const bool chosen =
                 std::find(s.selection.begin(), s.selection.end(), "player:preview") != s.selection.end();
@@ -2800,8 +2837,17 @@ void draw_scene_panel() {
         if (is_marker(s.reveal) || is_piece(s.reveal)) s.reveal.clear();
     }
     ImGui::EndChild();
-    ImGui::SeparatorText("Selection");
-    // What a hidden layer holds is selected from this list only: said, with the way back.
+}
+
+// The properties of what is selected, in a panel of their own.
+void draw_inspector_panel() {
+    State& s = state();
+    if (!s.on || doc() == nullptr) {
+        ImGui::TextDisabled("no mod chosen");
+        return;
+    }
+    me::Document& d = *doc();
+    // What a hidden layer holds is selected from the Scene list only: said, with the way back.
     if (const me::Item* it = !s.selection.empty() ? d.find(s.selection.back()) : nullptr;
         it != nullptr && !layer_shows(*it)) {
         ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.3f, 1.0f), "its layer is hidden: not clickable in the picture");
@@ -2888,7 +2934,8 @@ void draw_models_panel() {
         if (ImGui::Button("place at the point") || (place_keyed && last_pick().hit)) {
             const Pick& pick = last_pick();
             if (const auto added = doc()->add_model(
-                    source, {snap_length(pick.point.x), pick.point.y, snap_length(pick.point.z)}, {0, 0, 0}))
+                    source, model_on_floor(source, {snap_length(pick.point.x), pick.point.y, snap_length(pick.point.z)}),
+                    {0, 0, 0}))
                 select({added.value()});
         }
         ImGui::EndDisabled();
@@ -2928,7 +2975,8 @@ void draw_models_panel() {
 void arrange_for_start() {
     // --mapeditor: the editor's own panels, no fog, no darkness, and none of the other tools' marks over the map.
     set_panel_open("all", false);
-    for (const char* id : {"mapedit.cameras", "mapedit.main", "mapedit.scene"}) set_panel_open(id, true);
+    for (const char* id : {"mapedit.cameras", "mapedit.main", "mapedit.scene", "mapedit.inspector", "mapedit.workspace"})
+        set_panel_open(id, true);
     set_panel_open("mapedit.models", !state().compact);
     for (const char* id : {"edit.handles", "tools.mod_objects", "map.spawns", "map.objects", "tools.player_marker"})
         set_overlay_enabled(id, false);
@@ -2941,6 +2989,7 @@ void arrange_for_start() {
 
 void frame_update() {
     State& s = state();
+    start_update();
     automation_update();
     const bool is_active = active();
     const std::string map = sh::maps::map_runtime().name();
@@ -2983,7 +3032,7 @@ void frame_update() {
         }
         if (s_ui.play_after_reload && s_ui.play_at) {
             s_ui.play_after_reload = false;
-            play_from(*s_ui.play_at);
+            play_from(*s_ui.play_at, s_ui.play_camera_shot);
         }
     }
     if (!is_active && s_ui.was_active) {
@@ -3026,13 +3075,16 @@ void frame_update() {
 
 struct Install {
     Install() {
-        register_panel({"mapedit.main", "Map editor", "Map editor", &draw_main_panel, false, true});
+        register_panel({"mapedit.main", "Mod", "Map editor", &draw_main_panel, false, false});
         register_panel({"mapedit.scene", "Scene", "Map editor", &draw_scene_panel, false, false});
+        register_panel({"mapedit.inspector", "Inspector", "Map editor", &draw_inspector_panel, false, false});
+        register_panel({"mapedit.workspace", "Grid & point", "Map editor", &draw_workspace_panel, false, false});
         register_panel({"mapedit.models", "Models", "Map editor", &draw_models_panel, false, false});
         register_panel({"mapedit.layers", "Layers", "Map editor", &draw_layers_panel, false, true});
         register_panel({"mapedit.mesh", "Mesh", "Map editor", &draw_mesh_panel, false, true});
         register_panel({"mapedit.collision", "Collision", "Map editor", &draw_collision_panel, false, true});
         set_editor_menu(&draw_editor_menu);
+        set_under_menu(&draw_select_bar);
         register_panel({"mapedit.textures", "Textures", "Map editor", &draw_texture_panel, false, false});
         register_panel({"mapedit.help", "Map editor: help", "Map editor", &draw_help_panel, false, true});
         register_panel({"mapedit.rooms", "Rooms", "Map editor", &draw_rooms_panel, false, false});
@@ -3504,17 +3556,32 @@ void set_view(const std::string& name) {
     if (name == "side") look_from(target, 90.0, 0.0, distance);
 }
 
-void play_from(const me::Vec3& from) {
+void play_switches(bool camera_shot) {
+    State& s = state();
+    ImGui::PushID(camera_shot ? "play_camera" : "play_map");
+    ImGui::Checkbox("Play: unlimited health", camera_shot ? &s.camera_play_health : &s.play_health);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("The game started from here takes no damage (the cheat `god`), until the editor opens\n"
+                          "again. Nothing of it goes into the mod or into a save.");
+    ImGui::Checkbox("Play: monsters ignore the player", camera_shot ? &s.camera_play_unseen : &s.play_unseen);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("The enemies of the game started from here leave the player alone (the cheat\n"
+                          "`notarget`), until the editor opens again.");
+    ImGui::PopID();
+}
+
+void play_from(const me::Vec3& from, bool camera_shot) {
     State& s = state();
     // While the look through a camera is on, the play starts with its character: the game shows that picture.
     me::Vec3 point = from;
-    if (double facing = 0.0; camera_preview_place(&point, &facing)) s_ui.play_facing = facing;
+    if (double facing = 0.0; camera_shot && camera_preview_place(&point, &facing)) s_ui.play_facing = facing;
     bool any_dirty = false;
     for (const auto& [map, document] : s.docs) any_dirty = any_dirty || document.dirty();
     any_dirty = any_dirty || meshes_dirty();
     if (any_dirty) {
         // The game must run on what the files say: saved first, and played once the map has taken them.
         s_ui.play_at = point;
+        s_ui.play_camera_shot = camera_shot;
         s_ui.play_after_reload = true;
         defer([] {
             if (const auto saved = save_all(true); !saved || !s_ui.camera_after_reload) s_ui.play_after_reload = false;
@@ -3526,11 +3593,19 @@ void play_from(const me::Vec3& from) {
     camera_angles(&yaw, &pitch);
     teleport_player(point[0], point[2], s_ui.play_facing.value_or(yaw));
     s_ui.play_facing.reset();
+    // The editor's start asked for no music: the game that is now played asks for its map's.
+    sh::audio::ask_map_music();
     hold_events_in_play(s.play_holds_events);
     s_ui.play_in = 45;
     char at[96];
     std::snprintf(at, sizeof at, "playing from %.2f %.2f %.2f with ", point[0], point[1], point[2]);
-    s.status = at + collision_counts() + ", as on screen; F2 comes back to the editor";
+    const bool health = camera_shot ? s.camera_play_health : s.play_health;
+    const bool unseen = camera_shot ? s.camera_play_unseen : s.play_unseen;
+    play_cheats(health, unseen);
+    s.status = at + collision_counts() + ", as on screen";
+    if (health) s.status += ", health unlimited";
+    if (unseen) s.status += ", monsters ignore you";
+    s.status += "; F2 comes back to the editor";
     if (const std::string left = collision_left_out(); !left.empty()) s.status += ". " + left;
     SH_LOG("[MAPEDIT] %s", s.status.c_str());
 }

@@ -1528,16 +1528,6 @@ void action_button(const char* label, const char* action, const char* tip = null
     if (tip != nullptr && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
 }
 
-bool matches(const std::string& text, const char* filter) {
-    if (filter[0] == '\0') return true;
-    const auto lower = [](std::string t) {
-        std::transform(t.begin(), t.end(), t.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        return t;
-    };
-    return lower(text).find(lower(filter)) != std::string::npos;
-}
-
 void list_all_pictures() {
     s_num.all.clear();
     s_num.all_listed = true;
@@ -2258,9 +2248,9 @@ void draw_name_window() {
                                    ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
     ImGui::TextDisabled("the model's id and its files take this name: small letters, digits and _");
     if (!s_ask.error.empty()) ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", s_ask.error.c_str());
-    accept = ImGui::Button("OK (Enter)") || accept;
+    accept = ImGui::Button("ok (Enter)") || accept;
     ImGui::SameLine();
-    const bool cancel = ImGui::Button("Cancel (Esc)") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+    const bool cancel = ImGui::Button("cancel (Esc)") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
     bool quiet = !s.ask_names;
     if (ImGui::Checkbox("do not ask: use the suggested name", &quiet)) s.ask_names = !quiet;
     if (accept) {
@@ -2384,10 +2374,10 @@ void draw_join_window() {
     if (ImGui::IsItemActivated()) s_join.main = own;
     ImGui::TextDisabled("a new name: small letters, digits and _; the place and the record of the last clicked model");
     if (!s_join.error.empty()) ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", s_join.error.c_str());
-    accept = ImGui::Button("Combine (Enter)") || accept || ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
+    accept = ImGui::Button("combine (Enter)") || accept || ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
              ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
     ImGui::SameLine();
-    const bool cancel = ImGui::Button("Cancel (Esc)") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+    const bool cancel = ImGui::Button("cancel (Esc)") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
     if (accept) {
         const bool named = s_join.main >= own;
         const Result<void> fits = named ? name_fits(s_join.text) : Result<void>::ok();
@@ -2996,8 +2986,10 @@ std::set<std::string> draw_sessions() {
         Space space;
         if (m == nullptr || !space_of(it.key, &space)) continue;
         // A hidden model that is read into memory is still this function's to draw or not: the game's copy is off.
-        const bool hidden = !s.layers.models && it.key != s.edit_key &&
-                            std::find(s.selection.begin(), s.selection.end(), it.key) == s.selection.end();
+        const bool hidden = it.key != s.edit_key &&
+                            (item_hidden(it.key) || (!s.layers.models && std::find(s.selection.begin(),
+                                                                                    s.selection.end(),
+                                                                                    it.key) == s.selection.end()));
         if (hidden) {
             drawn.insert(it.key);
             continue;
@@ -4132,7 +4124,7 @@ void draw_mesh_panel() {
     State& s = state();
     place_panel(1, 0.0f, 0.0f);
     if (!s.on || doc() == nullptr) {
-        ImGui::TextDisabled("Choose a mod first (the Map editor panel).");
+        ImGui::TextDisabled("Choose a mod first (the Mod panel).");
         return;
     }
     const float wide = 70.0f * ui_scale();
@@ -4266,8 +4258,8 @@ void draw_mesh_panel() {
                 "Select the treads of a staircase (or all of it): ONE floor with a slope is laid under them,\n"
                 "from the floor at the foot to the landing at the top, the way the game's own stairs are\n"
                 "stored. A character walks up it smoothly (he does not step up onto a lip). It gives ground\n"
-                "only inside its rectangle; its corner heights are in the Selection panel.\n"
-                "Selection panel. Stairs across the axes get the rectangle round them.");
+                "only inside its rectangle; its corner heights are in the Inspector.\n"
+                "Stairs across the axes get the rectangle round them.");
         ImGui::SameLine();
         if (ImGui::Button("a floor per level face")) made(collision_from_faces(1));
         if (ImGui::IsItemHovered())

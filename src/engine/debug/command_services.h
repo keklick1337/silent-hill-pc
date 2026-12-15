@@ -30,7 +30,8 @@ void script_stick_apply(std::uint8_t* right_x, std::uint8_t* right_y);
 // `looktrace`: the camera of every presented frame (degrees, metres), `between` on a frame presented between two
 // updates.
 bool look_trace_on();
-void look_trace_frame(bool between, double yaw_deg, double pitch_deg, const double eye_metres[3]);
+void look_trace_frame(bool between, double yaw_deg, double pitch_deg, const double eye_metres[3], bool stepped,
+                      double blend);
 // `stall`: sleeps this update when the share says so.
 void stall_test_frame();
 // `shotseq`: called after every present with a note about the frame (its kind, its time).

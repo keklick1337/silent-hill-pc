@@ -59,6 +59,7 @@ private:
         std::int32_t w = 0, h = 0;
         Format format = Format::Rgba8;
         Filter filter = Filter::Nearest;
+        bool external = false;  // the store's own device texture: not ours to upload to or to destroy
     };
 
     rhi::Device& device_;
@@ -135,7 +136,7 @@ Result<std::unique_ptr<GpuRenderer>> GpuRenderer::create(rhi::Device& device) {
 
 GpuRenderer::~GpuRenderer() {
     for (auto& [id, m] : mirrors_)
-        if (m.texture) device_.destroy(m.texture);
+        if (m.texture && !m.external) device_.destroy(m.texture);
     if (vertices_) device_.destroy(vertices_);
     if (white_) device_.destroy(white_);
     if (linear_) device_.destroy(linear_);
@@ -155,7 +156,7 @@ Result<void> GpuRenderer::prepare(rhi::CommandList& cmd, const TextureStore& sto
     // Mirrors of destroyed textures go first, so a long session does not keep every baked label alive.
     for (auto it = mirrors_.begin(); it != mirrors_.end();) {
         if (!store.find(it->first)) {
-            if (it->second.texture) device_.destroy(it->second.texture);
+            if (it->second.texture && !it->second.external) device_.destroy(it->second.texture);
             it = mirrors_.erase(it);
         } else {
             ++it;
@@ -169,6 +170,16 @@ Result<void> GpuRenderer::prepare(rhi::CommandList& cmd, const TextureStore& sto
         if (!t) continue;
         Mirror& m = mirrors_[b.texture];
         if (m.texture && m.version == t->version) continue;
+        if (t->external) {
+            if (m.texture && !m.external) device_.destroy(m.texture);
+            m.texture = t->external;
+            m.external = true;
+            m.w = t->w;
+            m.h = t->h;
+            m.filter = t->filter;
+            m.version = t->version;
+            continue;
+        }
         if (!m.texture || m.w != t->w || m.h != t->h || m.format != t->format) {
             if (m.texture) device_.destroy(m.texture);
             m.texture = {};
@@ -235,16 +246,17 @@ void GpuRenderer::draw(rhi::RenderPass& pass, const DrawList& list, std::uint32_
                 scissor(user, clipped ? &clip : nullptr);
         }
         rhi::TextureH tex = white_;
-        bool linear = false, alpha = false;
+        bool linear = false, alpha = false, opaque = false;
         if (b.texture) {
             auto it = mirrors_.find(b.texture);
             if (it == mirrors_.end() || !it->second.texture) continue;  // destroyed before it was ever uploaded
             tex = it->second.texture;
             linear = it->second.filter == Filter::Linear;
             alpha = it->second.format == Format::Alpha8;
+            opaque = it->second.external;
         }
         pass.bindSampler(rhi::ShaderStage::Fragment, kSamplerSlot, tex, linear ? linear_ : nearest_);
-        const Vec4Block mode{{alpha ? 1.f : 0.f, 0.f, 0.f, 0.f}};
+        const Vec4Block mode{{alpha ? 1.f : 0.f, opaque ? 1.f : 0.f, 0.f, 0.f}};
         pass.pushUniforms(rhi::ShaderStage::Fragment, kUniformSlot, std::as_bytes(std::span(&mode, 1)));
         pass.draw(b.count, b.first);
     }

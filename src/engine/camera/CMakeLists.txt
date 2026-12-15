@@ -30,6 +30,7 @@ add_library(sh_camera STATIC
     precise_view.cpp
     view_entry.cpp
     camera_entry.cpp
+    preview_camera.cpp
     alt_camera.cpp)
 
 target_compile_features(sh_camera PRIVATE cxx_std_20)

@@ -59,6 +59,8 @@ struct LookSample {
     double yaw, pitch;
     double counts[2];
     double eye[3];
+    bool stepped;
+    double blend;
 };
 bool s_trace_on = false;
 std::vector<LookSample> s_trace;
@@ -98,12 +100,15 @@ void script_stick_apply(std::uint8_t* right_x, std::uint8_t* right_y) {
 
 bool look_trace_on() { return s_trace_on; }
 
-void look_trace_frame(bool between, double yaw_deg, double pitch_deg, const double eye_metres[3]) {
+void look_trace_frame(bool between, double yaw_deg, double pitch_deg, const double eye_metres[3], bool stepped,
+                      double blend) {
     if (!s_trace_on || s_trace.size() >= 100000) return;
     const double ms = static_cast<double>(SDL_GetPerformanceCounter() - s_trace_start) * 1000.0 /
                       static_cast<double>(SDL_GetPerformanceFrequency());
     s_trace.push_back({ms, between, yaw_deg, pitch_deg, {s_counts_sent[0], s_counts_sent[1]},
-                       {eye_metres[0], eye_metres[1], eye_metres[2]}});
+                       {eye_metres[0], eye_metres[1], eye_metres[2]},
+                       stepped,
+                       blend});
 }
 
 bool script_pad_held() { return s_held_buttons != 0; }
@@ -240,11 +245,12 @@ void register_script_commands(Registry& registry) {
             }
             s_trace_on = false;
             // frame, milliseconds when its view was settled, update or between, yaw and pitch (degrees), mouse counts
-            // sent, the eye (metres)
+            // sent, the eye (metres), whether the game stepped on the frame, how far between two updates it shows
             for (std::size_t i = 0; i < s_trace.size(); ++i) {
                 const LookSample& r = s_trace[i];
-                SH_LOG("[LOOKTRACE] %zu %.3f %c %.5f %.5f %.0f %.0f %.5f %.5f %.5f", i, r.ms, r.between ? 'b' : 'u',
-                       r.yaw, r.pitch, r.counts[0], r.counts[1], r.eye[0], r.eye[1], r.eye[2]);
+                SH_LOG("[LOOKTRACE] %zu %.3f %c %.5f %.5f %.0f %.0f %.5f %.5f %.5f %d %.3f", i, r.ms,
+                       r.between ? 'b' : 'u', r.yaw, r.pitch, r.counts[0], r.counts[1], r.eye[0], r.eye[1], r.eye[2],
+                       r.stepped ? 1 : 0, r.blend);
             }
             say(ctx, "looktrace: %zu frames", s_trace.size());
             s_trace.clear();

@@ -32,6 +32,7 @@
 #include "engine/assets/skin_model.h"
 #include "engine/chara/chara_library.h"
 #include "engine/chara/runtime/chara_data.h"
+#include "render/skinning/gltf_chara.h"
 #include "engine/console/instance.h"
 #include "engine/console/registry.h"
 #include "engine/vfs/vfs_c.h"
@@ -100,28 +101,42 @@ const sh::chara::CharacterDef* chara_def(const std::string& folder) {
     return lib != nullptr ? lib->find_by_id(folder) : nullptr;
 }
 
-void load_chara(const std::string& folder) {
-    CharaEntry& e = charas()[folder];
+// `key`: a character's folder, or the folder, a tab and the model worn in place of its own ("as_player").
+void load_chara(const std::string& key) {
+    CharaEntry& e = charas()[key];
     e.done = true;
     e.pending = false;
-    const sh::chara::CharacterDef* def = chara_def(folder);
+    const std::size_t tab = key.find('\t');
+    const sh::chara::CharacterDef* def = chara_def(key.substr(0, tab));
     if (def == nullptr || def->model.empty()) {
         e.error = "no model in its character.json";
         return;
     }
     char host[1024];
-    if (!ShVfs_FindConverted(def->model.c_str(), host, sizeof host)) {
-        e.error = def->model + " is not in gamedata/convert or a mod";
-        return;
+    if (tab != std::string::npos) {
+        // A worn model may be a manifest that derives it from another: read as the game reads it.
+        std::string worn = key.substr(tab + 1);
+        e.host = worn;
+        if (worn.starts_with("models/")) worn.erase(0, 7);
+        e.model = sh::gltf_chara::read_model(worn);
+        if (!e.model) {
+            e.error = e.host + " cannot be read";
+            return;
+        }
+    } else {
+        if (!ShVfs_FindConverted(def->model.c_str(), host, sizeof host)) {
+            e.error = def->model + " is not in gamedata/convert or a mod";
+            return;
+        }
+        e.host = host;
+        std::vector<std::string> warnings;
+        auto loaded = sh::assets::load_skin_model(host, resolve_converted, warnings);
+        if (!loaded) {
+            e.error = loaded.error();
+            return;
+        }
+        e.model = std::make_unique<sh::assets::SkinModel>(std::move(loaded.value()));
     }
-    e.host = host;
-    std::vector<std::string> warnings;
-    auto loaded = sh::assets::load_skin_model(host, resolve_converted, warnings);
-    if (!loaded) {
-        e.error = loaded.error();
-        return;
-    }
-    e.model = std::make_unique<sh::assets::SkinModel>(std::move(loaded.value()));
     for (std::size_t i = 0; i < e.model->textures.size(); ++i) {
         const sh::assets::SkinTexture& t = e.model->textures[i];
         auto pic = std::make_unique<Picture>();
@@ -218,6 +233,7 @@ struct Camera {
     std::array<double, 3> centre;
     double distance = 1;
     double focal = 1;  // pixels
+    std::array<double, 3> shift{0, 0, 0};  // added in the view: a model placed in a view of the caller's
 };
 
 Camera camera_for(const Viewer& v, const std::array<double, 3>& centre, double radius, int h) {
@@ -232,7 +248,7 @@ Camera camera_for(const Viewer& v, const std::array<double, 3>& centre, double r
 
 std::array<double, 3> to_view(const Camera& c, const std::array<double, 3>& p) {
     const std::array<double, 3> r = mul(c.rot, {p[0] - c.centre[0], p[1] - c.centre[1], p[2] - c.centre[2]});
-    return {r[0], r[1], r[2] + c.distance};
+    return {r[0] + c.shift[0], r[1] + c.shift[1], r[2] + c.distance + c.shift[2]};
 }
 
 // The clip's keyframe range: the whole file without a clip.
@@ -246,7 +262,9 @@ void clip_range(const CharaEntry& e, int clip, int* start, int* end) {
 }
 
 // The character posed at the viewer's keyframe into posed meshes of `frame`; false when it cannot be posed.
-bool build_character(Viewer& v, CharaEntry& e, int w, int h, scene::Frame& frame, std::string* why) {
+// `placed`: the view the model is put into instead of the viewer's own orbit.
+bool build_character(Viewer& v, CharaEntry& e, int w, int h, scene::Frame& frame, std::string* why,
+                     const Camera* placed = nullptr) {
     const sh::assets::SkinModel& model = *e.model;
     if (!e.anm) {
         *why = "no animation file" + (e.error_anim.empty() ? std::string(" named") : " (" + e.error_anim + ")") +
@@ -308,7 +326,7 @@ bool build_character(Viewer& v, CharaEntry& e, int w, int h, scene::Frame& frame
                                    (hi[2] - lo[2]) * (hi[2] - lo[2]));
         e.framed = true;
     }
-    const Camera cam = camera_for(v, e.centre, e.radius, h);
+    const Camera cam = placed != nullptr ? *placed : camera_for(v, e.centre, e.radius, h);
     frame.h = static_cast<float>(cam.focal);
     frame.geom_ofs_x = w * 0.5f;
     frame.geom_ofs_y = h * 0.5f;
@@ -782,6 +800,36 @@ const Picture* character_texture(const std::string& folder, int texture) {
 std::string character_model_file(const std::string& folder) {
     CharaEntry* e = chara_entry(folder);
     return e != nullptr ? e->host : std::string();
+}
+
+bool character_meshes(const std::string& folder, const std::string& worn, std::string_view clip, float moment,
+                      const std::array<double, 9>& rotation, const std::array<double, 3>& origin,
+                      std::vector<scene::PrelitMesh>* out, std::string* why) {
+    CharaEntry* e = chara_entry(worn.empty() ? folder : folder + "\t" + worn);
+    if (e == nullptr) {
+        *why = "reading the model...";
+        return false;
+    }
+    if (!e->model) {
+        *why = e->error;
+        return false;
+    }
+    Viewer pose;
+    pose.lit = false;
+    for (std::size_t i = 0; i < e->clips.size(); ++i)
+        if (e->clips[i].name == clip) pose.clip = static_cast<int>(i);
+    int start = 0, end = 0;
+    clip_range(*e, pose.clip, &start, &end);
+    pose.keyframe = pose.clip >= 0 ? std::fmod(std::max(moment, 0.0f), static_cast<float>(std::max(1, end - start))) : 0.0f;
+    Camera at;
+    at.rot = rotation;
+    at.centre = {0, 0, 0};
+    at.distance = 0;
+    at.shift = origin;
+    scene::Frame frame;
+    if (!build_character(pose, *e, 16, 16, frame, why, &at)) return false;
+    for (scene::PrelitMesh& mesh : frame.prelit) out->push_back(std::move(mesh));
+    return true;
 }
 
 void view_character(const std::string& folder) {

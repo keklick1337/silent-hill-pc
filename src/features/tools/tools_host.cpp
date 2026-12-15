@@ -6,6 +6,7 @@
 // the frame captures the overlay stays out of), the editor's enter and leave, the registries of tools.h and the
 // console commands `editor` and `editorshot`.
 
+#include "audio/game/game_sound_driver.h"
 #include "engine/devtools/free_camera_api.h"
 #include "engine/devtools/map_editor_start.h"
 #include "engine/runtime/world_object_runtime.h"
@@ -19,19 +20,25 @@
 
 #include <algorithm>
 #include <deque>
+#include <fstream>
+#include <iterator>
+#include <optional>
 #include <cmath>
 #include <numbers>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "engine/app/pc_paths.h"
+#include "formats/common/json.h"
 #include "engine/config/pc_config.h"
 #include "engine/mods/extra_config.h"
 #include "engine/console/instance.h"
 #include "engine/console/registry.h"
+#include "engine/debug/commands/game_switches.h"
 #include "engine/devtools/tool_mode.h"
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/session.h"
@@ -93,7 +100,7 @@ struct Host {
     // settings file beside the executable.
     std::string layout_path;
     bool layout_restored = false;
-    std::vector<std::string> dock_left, dock_right, dock_bottom;
+    std::vector<std::string> dock_left, dock_right, dock_bottom, dock_right_low;
     bool dock_build = false;
     int dock_focus_frames = 0;
     bool fit_view = false;      // the view keeps to the free middle of the dock area
@@ -111,6 +118,7 @@ struct Host {
     bool shot_window = false;  // the window form (shotwin)  // frames until the capture (the UI must be drawn, or left out, in a whole frame first)
     bool hide_ui_this_frame = false;
     std::function<void()> editor_menu;  // more items of the menu bar's "Editor"
+    std::function<void()> under_menu;   // a bar of the editor's under the menu bar (docked before the panels)
     bool pick_marker = true;
     bool scripted_pick = false;
     // A scripted turn (`editorturn`): angle units added to the camera's aim at each of the next updates.
@@ -322,6 +330,10 @@ struct Saved {
 };
 Saved s_saved;
 
+bool s_play_health = false;  // the played game got unlimited health from the editor: taken back on return
+bool s_play_unseen = false;  // the same for the enemies that leave the player alone
+bool s_hold_open = false;  // the editor's opening waits (hold_reopen)
+bool s_fog_wanted = false;  // keep_world_fog was asked since the viewer was last applied
 bool s_hold_play = false;   // the game runs from the editor with the map's own events held
 bool s_reenter = false;     // a warp left the editor: open it again when the new map is in play
 int s_reenter_frames = 0;   // frames waited for it
@@ -379,9 +391,13 @@ void apply_viewer() {
     o.flashlight_off = v.flashlight_off;
     // The world fog and its far drop: the free camera's own fog switch, the draw distance at its widest and every
     // exterior cell drawn.
-    set_fog_debug_disabled(v.fog_off ? 1 : 0);
-    if (!v.fog_off) set_world_fog_enabled(s_saved.fog_enabled);
-    set_draw_distance(v.fog_off ? 200 : s_saved.draw_distance_pct, v.fog_off ? 1 : s_saved.whole_map);
+    const bool fog_kept = std::exchange(s_fog_wanted, false);
+    set_fog_debug_disabled(v.fog_off && !fog_kept ? 1 : 0);
+    if (!v.fog_off || fog_kept) set_world_fog_enabled(s_saved.fog_enabled);
+    // The Camera view's picture is of the place its player stands, wherever the editor's view is: the whole map
+    // stays drawn for it too (the editor's own fog hides the far cells of the main view as before).
+    const bool whole = v.fog_off || fog_kept;
+    set_draw_distance(whole ? 200 : s_saved.draw_distance_pct, whole ? 1 : s_saved.whole_map);
     render::graphics().brightness = s_saved.brightness * v.brightness;
     render::graphics().contrast = s_saved.contrast * v.contrast;
     set_collision_view(v.collision_view);
@@ -389,7 +405,10 @@ void apply_viewer() {
 
 void enter_editor() {
     if (tool_mode_active()) return;
+    // The start's hold ends where the editor stands: from here the game makes sound only when it is played.
+    if (sh::audio::game_sound_driver().sounds_held()) sh::audio::game_sound_driver().hold_sounds(false);
     s_hold_play = false;
+    play_cheats(false, false);
     if (const auto blocked = sh::coop::link().cheats_blocked; blocked != nullptr && blocked()) {
         SH_ECHO("%s", sh::i18n::ui_text("ui.coop.cheats_off"));
         return;
@@ -534,11 +553,12 @@ std::vector<std::pair<std::string, bool>> panel_states() {
 }
 
 void dock_panels(std::vector<std::string> left, std::vector<std::string> right, std::vector<std::string> bottom,
-                 bool rebuild) {
+                 bool rebuild, std::vector<std::string> right_low) {
     Host& h = host();
     h.dock_left = std::move(left);
     h.dock_right = std::move(right);
     h.dock_bottom = std::move(bottom);
+    h.dock_right_low = std::move(right_low);
     if (rebuild) h.dock_build = true;
 }
 
@@ -568,6 +588,21 @@ bool set_panel_open(const std::string& id, bool open) {
 void cancel_reopen() { s_reenter = false; }
 
 void hold_events_in_play(bool hold) { s_hold_play = hold; }
+
+void hold_reopen(bool hold) { s_hold_open = hold; }
+void keep_world_fog() { s_fog_wanted = true; }
+
+bool game_holdable() { return can_hold_game(); }
+
+void play_cheats(bool health, bool unseen) {
+    // Only what the editor switched on is switched off: a cheat the user typed himself stays his.
+    if (health && g_cheatGodMode == 0) s_play_health = true;
+    if (unseen && g_cheatUnseen == 0) s_play_unseen = true;
+    if (health) g_cheatGodMode = 1;
+    if (unseen) g_cheatUnseen = 1;
+    if (!health && s_play_health) g_cheatGodMode = 0, s_play_health = false;
+    if (!unseen && s_play_unseen) g_cheatUnseen = 0, s_play_unseen = false;
+}
 
 const std::string& game_story() { return played_story(); }
 
@@ -674,6 +709,7 @@ void run_command(const std::string& line) {
 }
 
 void set_editor_menu(std::function<void()> fn) { host().editor_menu = std::move(fn); }
+void set_under_menu(std::function<void()> fn) { host().under_menu = std::move(fn); }
 void set_pick_marker(bool shown) { host().pick_marker = shown; }
 
 void copy_to_clipboard(const std::string& text) {
@@ -1096,10 +1132,14 @@ void Draw3D::label(const Vec3& p, const std::string& text, const Color& color, c
     if (x < s_view.picture.x || y < s_view.picture.y || x > s_view.picture.x + s_view.picture.w ||
         y > s_view.picture.y + s_view.picture.h)
         return;
+    // Beyond the distance of Layers nothing is named, the selected thing included (the panels name it), and
+    // neither is a thing that is smaller in the picture than its own name.
+    if (v[2] / kGeomPerMetre > set.range) return;
+    const float across = rule.size > 0.0 ? pixels(p, rule.size) : 0.0f;
+    if (rule.size > 0.0 && across < ImGui::CalcTextSize(text.c_str()).x) return;
     if (!rule.chosen) {
-        const float across = rule.size > 0.0 ? pixels(p, rule.size) : 0.0f;
         if (rule.note && across < kNotePixels) return;
-        if (rule.size > 0.0 ? across < kLabelPixels : v[2] / kGeomPerMetre > set.range) return;
+        if (rule.size > 0.0 && across < kLabelPixels) return;
     }
     if (s_depth.mode == 1 && point_hidden(p)) return;
     s_labels.push_back({x, y, v[2], text, color, rule.chosen});
@@ -1237,6 +1277,250 @@ void draw_story_menu() {
     ImGui::EndMenu();
 }
 
+// --- layout presets ---
+
+// Named layouts of the user's own (editor_layouts.json beside the executable, never in gamedata or a mod): each is
+// ImGui's settings text with which panels are open. "Default" is the layout the tools ask for, built afresh.
+constexpr const char* kDefaultLayout = "Default";
+
+struct LayoutPreset {
+    std::string name;
+    std::string ini;
+    std::vector<std::pair<std::string, bool>> panels;
+};
+
+struct Layouts {
+    bool read = false;
+    std::vector<LayoutPreset> presets;
+    std::string current = kDefaultLayout;
+    std::optional<LayoutPreset> pending;  // applied before a frame begins (ImGui reads settings outside one)
+    bool pending_default = false;
+    // The menu's dialogs: opened from the menu bar, drawn outside it.
+    enum class Ask { None, SaveAs, Rename, Delete } ask = Ask::None;
+    std::string target;
+    char name[64] = {};
+    bool focus = false;
+};
+Layouts s_layouts;
+
+std::string layouts_path() { return std::string(PcPaths_ExeDir()) + "/editor_layouts.json"; }
+
+void read_layouts() {
+    Layouts& l = s_layouts;
+    if (l.read) return;
+    l.read = true;
+    std::ifstream in(layouts_path(), std::ios::binary);
+    if (!in) return;
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    Result<json::Value> root = json::parse(text);
+    if (!root || !root.value().is_object()) {
+        SH_WARN("[EDITOR] %s: not read", layouts_path().c_str());
+        return;
+    }
+    if (const json::Value* c = root.value().find("current"); c != nullptr && c->is_string()) l.current = c->string();
+    if (const json::Value* list = root.value().find("presets"); list != nullptr && list->is_array()) {
+        for (const json::Value& v : list->array()) {
+            const json::Value* name = v.find("name");
+            const json::Value* ini = v.find("ini");
+            if (name == nullptr || !name->is_string() || ini == nullptr || !ini->is_string()) continue;
+            if (name->string().empty() || name->string() == kDefaultLayout) continue;
+            LayoutPreset p{name->string(), ini->string(), {}};
+            if (const json::Value* open = v.find("panels"); open != nullptr && open->is_object())
+                for (const auto& [id, on] : open->members())
+                    if (on.is_bool()) p.panels.emplace_back(id, on.boolean());
+            l.presets.push_back(std::move(p));
+        }
+    }
+}
+
+void write_layouts() {
+    const Layouts& l = s_layouts;
+    json::Value root = json::Value::empty_object();
+    root.set("description", json::Value::from_string("The map editor's named layouts of panels (Layout menu)."));
+    root.set("current", json::Value::from_string(l.current));
+    json::Value list = json::Value::empty_array();
+    for (const LayoutPreset& p : l.presets) {
+        json::Value v = json::Value::empty_object();
+        v.set("name", json::Value::from_string(p.name));
+        json::Value open = json::Value::empty_object();
+        for (const auto& [id, on] : p.panels) open.set(id, json::Value::from_bool(on));
+        v.set("panels", std::move(open));
+        v.set("ini", json::Value::from_string(p.ini));
+        list.array_mut().push_back(std::move(v));
+    }
+    root.set("presets", std::move(list));
+    std::ofstream out(layouts_path(), std::ios::binary | std::ios::trunc);
+    out << json::write(root, true) << '\n';
+    if (!out) SH_WARN("[EDITOR] %s: not written", layouts_path().c_str());
+}
+
+LayoutPreset* find_layout(const std::string& name) {
+    for (LayoutPreset& p : s_layouts.presets)
+        if (p.name == name) return &p;
+    return nullptr;
+}
+
+LayoutPreset current_layout(const std::string& name) {
+    LayoutPreset p{name, ImGui::SaveIniSettingsToMemory(), {}};
+    for (const PanelEntry& e : host().panels) p.panels.emplace_back(e.panel.id, e.open);
+    return p;
+}
+
+// Saves (or overwrites) a preset with the layout on the screen; false for a name that cannot be one.
+bool save_layout(const std::string& name) {
+    read_layouts();
+    if (name.empty() || name == kDefaultLayout) return false;
+    LayoutPreset p = current_layout(name);
+    if (LayoutPreset* old = find_layout(name)) {
+        *old = std::move(p);
+    } else {
+        s_layouts.presets.push_back(std::move(p));
+    }
+    s_layouts.current = name;
+    write_layouts();
+    return true;
+}
+
+bool use_layout(const std::string& name) {
+    read_layouts();
+    Layouts& l = s_layouts;
+    if (name == kDefaultLayout) {
+        l.pending_default = true;
+    } else if (const LayoutPreset* p = find_layout(name)) {
+        l.pending = *p;
+    } else {
+        return false;
+    }
+    l.current = name;
+    write_layouts();
+    return true;
+}
+
+bool rename_layout(const std::string& from, const std::string& to) {
+    read_layouts();
+    LayoutPreset* p = find_layout(from);
+    if (p == nullptr || to.empty() || to == kDefaultLayout || find_layout(to) != nullptr) return false;
+    p->name = to;
+    if (s_layouts.current == from) s_layouts.current = to;
+    write_layouts();
+    return true;
+}
+
+bool delete_layout(const std::string& name) {
+    read_layouts();
+    auto& list = s_layouts.presets;
+    const auto at = std::find_if(list.begin(), list.end(), [&](const LayoutPreset& p) { return p.name == name; });
+    if (at == list.end()) return false;
+    list.erase(at);
+    if (s_layouts.current == name) s_layouts.current = kDefaultLayout;
+    write_layouts();
+    return true;
+}
+
+// Between frames: the settings text and the panels of the chosen layout, or the tools' default built afresh.
+void apply_pending_layout() {
+    Host& h = host();
+    Layouts& l = s_layouts;
+    if (l.pending_default) {
+        l.pending_default = false;
+        for (PanelEntry& e : h.panels) {
+            bool wanted = false;
+            for (const std::vector<std::string>* ids : {&h.dock_left, &h.dock_right, &h.dock_bottom, &h.dock_right_low})
+                wanted = wanted || std::find(ids->begin(), ids->end(), e.panel.id) != ids->end();
+            e.open = wanted;
+        }
+        h.dock_build = true;
+    }
+    if (!l.pending) return;
+    const LayoutPreset p = std::move(*l.pending);
+    l.pending.reset();
+    ImGui::LoadIniSettingsFromMemory(p.ini.c_str(), p.ini.size());
+    for (PanelEntry& e : h.panels) {
+        e.settle = 0;
+        for (const auto& [id, on] : p.panels)
+            if (id == e.panel.id) e.open = on;
+    }
+}
+
+void draw_layout_menu() {
+    read_layouts();
+    Layouts& l = s_layouts;
+    if (!ImGui::BeginMenu("Layout")) return;
+    if (ImGui::MenuItem("Reset layout")) (void)use_layout(kDefaultLayout);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("the panels where the editor puts them first (the Default layout)");
+    ImGui::SeparatorText("Layouts");
+    if (ImGui::MenuItem(kDefaultLayout, nullptr, l.current == kDefaultLayout)) (void)use_layout(kDefaultLayout);
+    std::string chosen;
+    for (const LayoutPreset& p : l.presets)
+        if (ImGui::MenuItem(p.name.c_str(), nullptr, l.current == p.name)) chosen = p.name;
+    if (!chosen.empty()) (void)use_layout(chosen);
+    ImGui::Separator();
+    if (ImGui::MenuItem("Save current layout as...")) {
+        l.ask = Layouts::Ask::SaveAs;
+        l.name[0] = '\0';
+        l.focus = true;
+    }
+    const auto own = [&](const char* menu, Layouts::Ask ask) {
+        if (!ImGui::BeginMenu(menu, !l.presets.empty())) return;
+        for (const LayoutPreset& p : l.presets) {
+            if (!ImGui::MenuItem(p.name.c_str())) continue;
+            if (ask == Layouts::Ask::None) {
+                (void)save_layout(p.name);
+                continue;
+            }
+            l.ask = ask;
+            l.target = p.name;
+            std::snprintf(l.name, sizeof(l.name), "%s", p.name.c_str());
+            l.focus = true;
+        }
+        ImGui::EndMenu();
+    };
+    own("Overwrite with current", Layouts::Ask::None);
+    own("Rename", Layouts::Ask::Rename);
+    own("Delete", Layouts::Ask::Delete);
+    ImGui::EndMenu();
+}
+
+// The dialogs of the Layout menu: a name to save or rename by, a delete to confirm.
+void draw_layout_dialogs() {
+    Layouts& l = s_layouts;
+    if (l.ask == Layouts::Ask::None) return;
+    const char* title = l.ask == Layouts::Ask::SaveAs   ? "Save layout as###sh.layout.ask"
+                        : l.ask == Layouts::Ask::Rename ? "Rename layout###sh.layout.ask"
+                                                        : "Delete layout###sh.layout.ask";
+    if (!ImGui::IsPopupOpen("###sh.layout.ask")) ImGui::OpenPopup("###sh.layout.ask");
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    bool done = false;
+    if (l.ask == Layouts::Ask::Delete) {
+        ImGui::Text("Delete the layout \"%s\"?", l.target.c_str());
+        if (ImGui::Button("delete")) done = delete_layout(l.target) || true;
+    } else {
+        if (l.focus) ImGui::SetKeyboardFocusHere(), l.focus = false;
+        ImGui::SetNextItemWidth(240 * host().ui_scale);
+        const bool enter = ImGui::InputText("name", l.name, sizeof(l.name), ImGuiInputTextFlags_EnterReturnsTrue);
+        const std::string name = l.name;
+        const bool taken = find_layout(name) != nullptr && !(l.ask == Layouts::Ask::Rename && name == l.target);
+        const bool usable = !name.empty() && name != kDefaultLayout;
+        if (!usable) ImGui::TextDisabled("a name, not \"%s\"", kDefaultLayout);
+        if (usable && taken) ImGui::TextDisabled(l.ask == Layouts::Ask::SaveAs ? "a layout of this name is overwritten"
+                                                                                : "a layout of this name exists");
+        ImGui::BeginDisabled(!usable || (taken && l.ask == Layouts::Ask::Rename));
+        if (ImGui::Button(l.ask == Layouts::Ask::SaveAs ? "save" : "rename") || (enter && usable)) {
+            done = l.ask == Layouts::Ask::SaveAs ? save_layout(name)
+                                                 : (name == l.target || rename_layout(l.target, name));
+        }
+        ImGui::EndDisabled();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("cancel (Esc)") || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) done = true;
+    if (done) {
+        l.ask = Layouts::Ask::None;
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
 void draw_menu_bar() {
     Host& h = host();
     if (!ImGui::BeginMainMenuBar()) return;
@@ -1256,10 +1540,9 @@ void draw_menu_bar() {
             for (PanelEntry& e : h.panels)
                 if (e.panel.menu == m) ImGui::MenuItem(e.panel.title.c_str(), nullptr, &e.open);
         }
-        ImGui::Separator();
-        if (ImGui::MenuItem("Reset layout")) h.dock_build = true;
         ImGui::EndMenu();
     }
+    draw_layout_menu();
     if (ImGui::BeginMenu("Overlays")) {
         for (OverlayEntry& e : h.overlays) ImGui::MenuItem(e.overlay.label.c_str(), nullptr, &e.overlay.enabled);
         if (h.overlays.empty()) ImGui::TextDisabled("none registered");
@@ -1374,15 +1657,22 @@ void draw_dock_space() {
         ImGui::DockBuilderAddNode(dock, flags | ImGuiDockNodeFlags_DockSpace);
         ImGui::DockBuilderSetNodeSize(dock, view->WorkSize);
         ImGuiID centre = dock;
-        const auto side = [&](const std::vector<std::string>& ids, ImGuiDir dir, float share) {
-            if (ids.empty()) return;
-            const ImGuiID node = ImGui::DockBuilderSplitNode(centre, dir, share, nullptr, &centre);
+        const auto put = [&](const std::vector<std::string>& ids, ImGuiID node) {
             for (const std::string& id : ids)
                 for (const PanelEntry& e : h.panels)
                     if (e.panel.id == id) ImGui::DockBuilderDockWindow(e.panel.title.c_str(), node);
         };
+        const auto side = [&](const std::vector<std::string>& ids, ImGuiDir dir, float share) -> ImGuiID {
+            if (ids.empty()) return 0;
+            const ImGuiID node = ImGui::DockBuilderSplitNode(centre, dir, share, nullptr, &centre);
+            put(ids, node);
+            return node;
+        };
         side(h.dock_left, ImGuiDir_Left, 0.21f);
-        side(h.dock_right, ImGuiDir_Right, 0.30f);
+        if (const ImGuiID right = side(h.dock_right, ImGuiDir_Right, 0.30f); right != 0 && !h.dock_right_low.empty()) {
+            ImGuiID upper = right;
+            put(h.dock_right_low, ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.36f, nullptr, &upper));
+        }
         side(h.dock_bottom, ImGuiDir_Down, 0.25f);
         ImGui::DockBuilderFinish(dock);
         h.dock_focus_frames = 4;
@@ -1397,7 +1687,7 @@ void draw_dock_space() {
     apply_free_area();
     if (h.dock_focus_frames > 0 && --h.dock_focus_frames == 0) {
         // The first tab of each side is the one in front.
-        for (const std::vector<std::string>* ids : {&h.dock_left, &h.dock_right, &h.dock_bottom})
+        for (const std::vector<std::string>* ids : {&h.dock_left, &h.dock_right, &h.dock_bottom, &h.dock_right_low})
             for (PanelEntry& e : h.panels)
                 if (!ids->empty() && e.panel.id == ids->front() && e.open) e.front_frames = 1;
     }
@@ -1407,7 +1697,7 @@ void draw_dock_space() {
 // side instead of floating over the picture: the dock of the first of them that has one.
 ImGuiID dock_of_new_panel(const PanelEntry& entry) {
     Host& h = host();
-    for (const std::vector<std::string>* ids : {&h.dock_left, &h.dock_right, &h.dock_bottom}) {
+    for (const std::vector<std::string>* ids : {&h.dock_left, &h.dock_right, &h.dock_bottom, &h.dock_right_low}) {
         if (std::find(ids->begin(), ids->end(), entry.panel.id) == ids->end()) continue;
         for (const std::string& id : *ids)
             for (const PanelEntry& e : h.panels) {
@@ -1453,6 +1743,8 @@ void draw_ui() {
     place_labels();
 
     draw_menu_bar();
+    draw_layout_dialogs();
+    if (h.under_menu) h.under_menu();
     draw_dock_space();
     // First placement: side by side under the menu bar, a new row when the target is full.
     const float s = h.ui_scale;
@@ -1488,21 +1780,64 @@ void draw_ui() {
     }
 }
 
+void scale_ui_once(const overlay::Frame& frame) {
+    if (host().ui_scale > 0.0f) return;
+    // The saved scale, else sized for the target: 1 at 720 lines, never below 1.
+    const char* saved = config_value("editor_ui_scale");
+    const float fit = std::max(1.0f, static_cast<float>(frame.target_h) / 720.0f);
+    const float scale = saved != nullptr ? std::strtof(saved, nullptr) : 0.0f;
+    apply_ui_scale(scale > 0.0f ? scale : fit);
+}
+
+// The editor is on its way (the start with --mapeditor, a warp it asked for): the game it loads over is not shown.
+bool loading_shown() {
+    return !sh::devtools::tool_mode().active && (sh::devtools::map_editor_start().pending || s_reenter);
+}
+
+// One plain frame in the editor's colours with the map's name, in place of the game's loading and first frames.
+void draw_loading() {
+    const overlay::Frame& frame = overlay::overlay().frame();
+    if (g_window == nullptr || !frame.valid()) return;
+    init_imgui();
+    if (!host().imgui_ready) return;
+    ImGuiIO& io = ImGui::GetIO();
+    scale_ui_once(frame);
+    ImGui_ImplSDL3_NewFrame();
+    io.DisplaySize = ImVec2(static_cast<float>(frame.target_w), static_cast<float>(frame.target_h));
+    io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
+    io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+    ImGui::NewFrame();
+    const std::string& asked = sh::devtools::map_editor_start().map;
+    const int here = gs::current_map();
+    const char* loaded = here >= 0 ? gs::map_name(here) : nullptr;
+    const std::string text =
+        "Loading " + (loaded != nullptr ? std::string(loaded) : asked.empty() ? std::string("the map") : asked) + "...";
+    ImDrawList* list = ImGui::GetForegroundDrawList();
+    // Opaque: the style's window colour lets a little of the game through.
+    list->AddRectFilled(ImVec2(0.0f, 0.0f), io.DisplaySize, IM_COL32(15, 15, 15, 255));
+    const float large = ImGui::GetFontSize() * 1.5f;
+    const ImVec2 size = ImGui::CalcTextSize(text.c_str());
+    list->AddText(ImGui::GetFont(), large,
+                  ImVec2((io.DisplaySize.x - size.x * 1.5f) * 0.5f, (io.DisplaySize.y - size.y * 1.5f) * 0.5f),
+                  ImGui::GetColorU32(ImGuiCol_Text), text.c_str());
+    ImGui::Render();
+    submit_draw_data(ImGui::GetDrawData());
+}
+
 void draw_hook() {
     Host& h = host();
     sh::devtools::ToolMode& mode = sh::devtools::tool_mode();
+    if (loading_shown()) {
+        draw_loading();
+        return;
+    }
     if (!mode.active || !h.imgui_ready || g_window == nullptr) return;
     const overlay::Frame& frame = overlay::overlay().frame();
     if (!frame.valid()) return;
 
     ImGuiIO& io = ImGui::GetIO();
-    if (h.ui_scale <= 0.0f) {
-        // The saved scale, else sized for the target: 1 at 720 lines, never below 1.
-        const char* saved = config_value("editor_ui_scale");
-        const float fit = std::max(1.0f, static_cast<float>(frame.target_h) / 720.0f);
-        const float scale = saved != nullptr ? std::strtof(saved, nullptr) : 0.0f;
-        apply_ui_scale(scale > 0.0f ? scale : fit);
-    }
+    scale_ui_once(frame);
+    apply_pending_layout();
     ImGui_ImplSDL3_NewFrame();
     // The overlay target, not the window: at render_scale above 1 or on a dense display it is the bigger one.
     io.DisplaySize = ImVec2(static_cast<float>(frame.target_w), static_cast<float>(frame.target_h));
@@ -1600,7 +1935,9 @@ void update_hook() {
     if (!mode.active && s_reenter) {
         s_play_frames = can_hold_game() ? s_play_frames + 1 : 0;
         // A few frames of play first: the map's camera and cells settle after the load.
-        if (s_play_frames > 20) {
+        if (s_hold_open) {
+            s_reenter_frames = 0;
+        } else if (s_play_frames > 20) {
             s_reenter = false;
             enter_editor();
             // The warp puts the player on the map's first point, which on some maps only a scene uses and which has
@@ -1846,6 +2183,10 @@ void register_commands() {
             h.mouse_scripted = false;
         } else if (action == "move") {
             push(a, h.mouse_down, 1);
+            // For a script that has to press a button of a panel: the picture's place in overlay pixels.
+            SH_LOG("[TOOLS] picture at %.0f %.0f, %.0f x %.0f", static_cast<double>(s_view.picture.x),
+                   static_cast<double>(s_view.picture.y), static_cast<double>(s_view.picture.w),
+                   static_cast<double>(s_view.picture.h));
         } else if (action == "wheel") {
             // The pointer arrives first: the wheel turns what is under it, a notch a frame.
             push(a, h.mouse_down, 2);
@@ -1940,6 +2281,8 @@ void register_commands() {
         if (name == "end") step.key = ImGuiKey_End;
         if (name == "f2") step.key = ImGuiKey_F2;
         if (name == "f4") step.key = ImGuiKey_F4;
+        if (name == "f7") step.key = ImGuiKey_F7;
+        if (name == "f8") step.key = ImGuiKey_F8;
         if (name == "backspace") step.key = ImGuiKey_Backspace;
         if (step.key == 0) {
             ctx.out.error("editorkey: unknown key " + args.str(0));
@@ -2083,7 +2426,7 @@ void register_commands() {
     sh::console::CommandSpec panel;
     panel.name = "editorpanel";
     panel.group = "debug";
-    panel.help = "show or hide an editor panel by id (tools.viewer, tools.navigation, tools.coordinates, ...; all)";
+    panel.help = "show (in front of its tabs) or hide an editor panel by id (tools.viewer, tools.navigation, ...; all)";
     panel.args = {ArgSpec{"id", ArgType::String, false, "panel id or all", {}, {}},
                   ArgSpec{"state", ArgType::Bool, false, "on/off", {}, {}}};
     panel.run = [](sh::console::Context& ctx, const sh::console::Args& args) -> Result<void> {
@@ -2091,6 +2434,7 @@ void register_commands() {
         for (PanelEntry& e : host().panels) {
             if (args.str(0) == "all" || e.panel.id == args.str(0)) {
                 e.open = args.boolean(1);
+                if (e.open && args.str(0) != "all") e.front_frames = 2;
                 found = true;
             }
         }
@@ -2098,6 +2442,32 @@ void register_commands() {
         return Result<void>::ok();
     };
     (void)r.add(std::move(panel));
+
+    sh::console::CommandSpec layout;
+    layout.name = "editorlayout";
+    layout.group = "debug";
+    layout.help = "the Layout menu by name: list, use, save (overwrites), rename, delete; Default is the reset layout";
+    layout.args = {ArgSpec{"action", ArgType::Enum, false, "what to do", {"list", "use", "save", "rename", "delete"}, {}},
+                   ArgSpec{"name", ArgType::String, true, "the layout", {}, {}},
+                   ArgSpec{"to", ArgType::String, true, "the new name (rename)", {}, {}}};
+    layout.run = [](sh::console::Context& ctx, const sh::console::Args& args) -> Result<void> {
+        read_layouts();
+        const std::string action = args.str(0), name = args.has(1) ? args.str(1) : std::string();
+        bool done = true;
+        if (action == "use") done = use_layout(name);
+        if (action == "save") done = save_layout(name);
+        if (action == "rename") done = rename_layout(name, args.has(2) ? args.str(2) : std::string());
+        if (action == "delete") done = delete_layout(name);
+        if (!done) {
+            ctx.out.error("editorlayout: " + action + " " + name + ": no such layout or not a usable name");
+            return Result<void>::ok();
+        }
+        std::string list = std::string(kDefaultLayout);
+        for (const LayoutPreset& p : s_layouts.presets) list += ", " + p.name;
+        ctx.out.info("editorlayout: current " + s_layouts.current + "; layouts: " + list);
+        return Result<void>::ok();
+    };
+    (void)r.add(std::move(layout));
 }
 
 // `shot` and `shotwin` read the presented frame, which carries the overlay: while the editor is open they capture

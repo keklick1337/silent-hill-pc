@@ -125,10 +125,6 @@ extern "C" void WorldGfx_CharaModelDraw(std::int32_t chara, void* bones, std::in
     if (const auto ghost = sh::coop::link().player_see_through; chara == kPlayerChara && ghost != nullptr) {
         see_through = ghost();
     }
-    if (const sh::devtools::ToolMode& tool = sh::devtools::tool_mode();
-        chara == kPlayerChara && tool.active && tool.player_unseen) {
-        see_through = 2.0f;
-    }
     sh::frame::state().see_through = see_through;
     if (chara == kPlayerChara) {
         // The held item is its own model: it casts a flashlight shadow when the player's body does.

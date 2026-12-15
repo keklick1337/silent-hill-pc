@@ -107,10 +107,10 @@ void draw_unique_window() {
             }
             if (!s_unique.error.empty())
                 ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", s_unique.error.c_str());
-            accept = ImGui::Button("OK (Enter)") || accept || ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
+            accept = ImGui::Button("ok (Enter)") || accept || ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
                      ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
             ImGui::SameLine();
-            const bool cancel = ImGui::Button("Cancel (Esc)") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+            const bool cancel = ImGui::Button("cancel (Esc)") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
             if (accept) {
                 const Result<std::string> made = make_unique(s_unique.keys, s_unique.text, s_unique.each);
                 if (!made) {
@@ -148,8 +148,8 @@ void draw_unique_window() {
     ImGui::SameLine();
     const bool own = ImGui::Button("make this one its own mesh");
     ImGui::SameLine();
-    const bool cancel = ImGui::Button("Cancel (Esc)") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
-    ImGui::Checkbox("remember my choice (Map editor panel: \"a mesh other copies draw\")", &s_enter.remember);
+    const bool cancel = ImGui::Button("cancel (Esc)") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+    ImGui::Checkbox("remember my choice (Layers panel: \"a mesh other copies draw\")", &s_enter.remember);
     if (edit_all || own || cancel) {
         const EnterAsk ask = std::exchange(s_enter, EnterAsk{});
         ImGui::CloseCurrentPopup();

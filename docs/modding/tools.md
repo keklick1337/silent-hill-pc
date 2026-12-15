@@ -16,7 +16,7 @@ While the editor is open the game stands still: no AI, no events, no timers. Lea
 
 **The camera** flies free: hold the right mouse button to look and, while it is held, W A S D to fly, Q down and E up; the wheel changes the speed. Shift held with them makes the flight fast; Ctrl and Alt never move the camera in the tools (they belong to the editing keys), and Shift without the right button is the selection's key.
 
-**The menu bar** has the list of maps by area (a click warps to a map; PageUp and PageDown go to the previous and next map), the rooms of the current map (Shift+PageUp and Shift+PageDown), a scale slider for the interface, and the menus *Panels* and *Overlays*. The panels dock: drag one by its title to the left, the right or the bottom edge of the window, or onto another panel to make them tabs, or leave it floating; the layout is kept between runs in `editor_layout.ini` beside the game, and *Panels > Reset layout* drops it.
+**The menu bar** has the list of maps by area (a click warps to a map; PageUp and PageDown go to the previous and next map), the rooms of the current map (Shift+PageUp and Shift+PageDown), a scale slider for the interface, and the menus *Panels*, *Layout* and *Overlays*. The panels dock: drag one by its title to the left, the right or the bottom edge of the window, or onto another panel to make them tabs, or leave it floating; the layout is kept between runs in `editor_layout.ini` beside the game, *Layout > Reset layout* drops it, and *Layout* keeps whole layouts by name (`editor_layouts.json` beside the game; see [map-editor.md](map-editor.md#the-window)).
 
 ### Viewer
 

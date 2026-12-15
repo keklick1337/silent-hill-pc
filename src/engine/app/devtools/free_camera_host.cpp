@@ -79,6 +79,8 @@ FlyInput read_input() {
     const float wall = wall_clock_seconds();
     const ToolMode& tool = tool_mode();
     if (tool.active) in.seconds = wall;
+    // A scripted flight turns with the scripted mouse (lookinput) as the held look button does.
+    const bool scripted_look = tool.scripted_frames > 0 && (tool.scripted_keys & ToolMode::kScriptLook) != 0;
 
     const bool keyboard = !(tool.active && tool.keyboard_captured);
     if (keyboard) {
@@ -123,7 +125,7 @@ FlyInput read_input() {
 
     int dx = 0, dy = 0;
     Sh_RelativeMouseState(&dx, &dy);
-    if (!tool.active || tool.mouse_look) {
+    if (!tool.active || tool.mouse_look || scripted_look) {
         in.mouse_x = static_cast<float>(dx);
         in.mouse_y = static_cast<float>(dy);
     }

@@ -78,12 +78,19 @@ public:
         Filter filter = Filter::Nearest;
         std::vector<std::uint8_t> pixels;  // tightly packed, top row first
         std::uint64_t version = 0;
+        // A texture of the device shown as it is (an off-screen target): nothing is uploaded, the owner keeps it
+        // alive while a quad of this frame names it, and its alpha is not read.
+        rhi::TextureH external;
     };
 
     // `pixels` may be null (the texture starts transparent). Returns 0 for an empty or oversized texture.
     TextureId create(std::int32_t w, std::int32_t h, Format format, Filter filter, const std::uint8_t* pixels);
     // Replaces the contents; a different size reallocates. Unknown ids are ignored.
     void update(TextureId id, std::int32_t w, std::int32_t h, const std::uint8_t* pixels);
+    // A texture the caller owns on the device (colour, RGBA), drawn opaque. Returns 0 for an empty one.
+    TextureId create_external(std::int32_t w, std::int32_t h, Filter filter, rhi::TextureH texture);
+    // Another device texture (or the same one drawn anew) under the same id. Unknown and CPU ids are ignored.
+    void set_external(TextureId id, std::int32_t w, std::int32_t h, rhi::TextureH texture);
     // Removed at the next collect(), so a quad queued this frame still finds it.
     void destroy(TextureId id);
     void collect();

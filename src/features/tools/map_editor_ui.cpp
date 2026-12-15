@@ -11,6 +11,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <iterator>
+#include <string>
+#include <string_view>
 
 #include "engine/log/sh_log.h"
 #include "features/tools/map_editor_internal.h"
@@ -399,7 +402,7 @@ void place_panel(int column, float width, float height) {
     if (frames >= 3) return;
     ++frames;
     const ImVec2 screen = ImGui::GetIO().DisplaySize;
-    const float gap = 8.0f * ui_scale(), top = ImGui::GetFrameHeight() + gap;
+    const float gap = 8.0f * ui_scale(), top = ImGui::GetFrameHeight() + select_bar_height() + gap;
     if (column == 0) {
         // Beside the scene and the models lists, which stand at the left edge after the tool strip.
         ImGui::SetWindowPos(
@@ -544,6 +547,163 @@ void draw_toolbar() {
     ImGui::PopStyleVar();
 }
 
+namespace {
+
+struct PickKind {
+    const char* id;
+    const char* name;
+    const char* hint;
+};
+// Every kind of thing a click of the editor can select. kPickCameraZones is the index of "camera_zones".
+constexpr PickKind kPickKinds[] = {
+    {"all", "All", "whatever is shown under the pointer, the nearest"},
+    {"models", "Placed models", "the mod's placed models"},
+    {"pieces", "Map pieces", "the game's own models of the map's cells (even with \"pieces can be selected\" off)"},
+    {"floors", "Floors and ramps", "the mod's collision floors and ramps"},
+    {"walls", "Walls", "the mod's collision walls"},
+    {"foliage", "Foliage", "the mod's leaves"},
+    {"camera_zones", "Camera zones", "the cameras of the mod and of the map: a click on a zone's ground takes it"},
+    {"camera_paths", "Camera paths", "the mod's cameras of the kind path"},
+    {"rooms", "Rooms", "the mod's rooms and the map's rooms (by the selection rectangle)"},
+    {"weather", "Weather zones", "the mod's weather zones (by the selection rectangle)"},
+    {"events", "Events and doors", "the mod's events and the map's events and doors"},
+    {"points", "Map points and spawns", "the map's points, arrivals and spawn points"},
+    {"marks", "Script marks and pickups", "what the scripts put on the map: pickups, marks, characters"},
+    {"triggers", "Collision triggers", "the map's collision triggers"},
+    {"map_objects", "World objects of the map", "the map's own world objects"},
+    {"hidden", "Hidden pieces", "the pieces of the map the mod hides (by the selection rectangle)"},
+    {"player", "Player marker", "the Camera view's player"},
+};
+static_assert(std::string_view(kPickKinds[kPickCameraZones].id) == "camera_zones");
+constexpr int kPickKindCount = static_cast<int>(std::size(kPickKinds));
+
+}  // namespace
+
+int pick_kind_count() { return kPickKindCount; }
+const char* pick_kind_id(int kind) { return kPickKinds[std::clamp(kind, 0, kPickKindCount - 1)].id; }
+const char* pick_kind_name(int kind) { return kPickKinds[std::clamp(kind, 0, kPickKindCount - 1)].name; }
+
+int pick_kind_of_id(const std::string& id) {
+    for (int i = 0; i < kPickKindCount; ++i)
+        if (id == kPickKinds[i].id) return i;
+    return 0;
+}
+
+int pick_kind_of_key(const std::string& key) {
+    const auto kind = [](const char* id) { return pick_kind_of_id(id); };
+    if (key.starts_with("model:")) return kind("models");
+    if (key.starts_with("game:")) return kind("pieces");
+    if (key.starts_with("floor:")) return kind("floors");
+    if (key.starts_with("wall:")) return kind("walls");
+    if (key.starts_with("foliage:")) return kind("foliage");
+    if (key.starts_with("camera:")) {
+        const me::Item* it = doc() != nullptr ? doc()->find(key) : nullptr;
+        return kind(it != nullptr && it->detail == "path" ? "camera_paths" : "camera_zones");
+    }
+    if (key.starts_with("room:") || key.starts_with("map:room:")) return kind("rooms");
+    if (key.starts_with("weather:")) return kind("weather");
+    if (key.starts_with("event:") || key.starts_with("map:event:") || key.starts_with("map:door:"))
+        return kind("events");
+    if (key.starts_with("map:point:") || key.starts_with("map:spawn:")) return kind("points");
+    if (key.starts_with("map:live:")) return kind("marks");
+    if (key.starts_with("map:collision:")) return kind("triggers");
+    if (key.starts_with("map:object:")) return kind("map_objects");
+    if (key.starts_with("map:camera:")) return kind("camera_zones");
+    if (key.starts_with("hidden:")) return kind("hidden");
+    if (key.starts_with("player:")) return kind("player");
+    return -1;
+}
+
+bool drag_axes(const char* label, double* values, int count, float speed, const char* format, bool plan) {
+    // X red, Y green, Z blue, as the handles in the picture; a point of the plan is x and z.
+    static constexpr ImVec4 kAxis[3] = {{0.85f, 0.25f, 0.25f, 1.0f}, {0.3f, 0.75f, 0.3f, 1.0f}, {0.3f, 0.45f, 0.9f, 1.0f}};
+    static constexpr const char* kLetter[3] = {"X", "Y", "Z"};
+    bool changed = false;
+    ImGui::PushID(label);
+    ImGui::BeginGroup();
+    const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
+    const float width = std::max(30.0f, (ImGui::CalcItemWidth() - spacing * static_cast<float>(count - 1)) / count);
+    for (int i = 0; i < count; ++i) {
+        const int axis = plan && i == 1 ? 2 : std::min(i, 2);
+        const ImVec4 c = kAxis[axis];
+        if (i > 0) ImGui::SameLine(0.0f, spacing);
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(c.x * 0.45f, c.y * 0.45f, c.z * 0.45f, 0.75f));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(c.x * 0.6f, c.y * 0.6f, c.z * 0.6f, 0.85f));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(c.x * 0.75f, c.y * 0.75f, c.z * 0.75f, 0.95f));
+        char shown[24];
+        std::snprintf(shown, sizeof(shown), "%s %s", kLetter[axis], format);
+        ImGui::SetNextItemWidth(width);
+        ImGui::PushID(i);
+        changed |= ImGui::DragScalar("##v", ImGuiDataType_Double, &values[i], speed, nullptr, nullptr, shown);
+        ImGui::PopID();
+        ImGui::PopStyleColor(3);
+    }
+    ImGui::EndGroup();
+    if (label[0] != '\0' && !(label[0] == '#' && label[1] == '#')) {
+        ImGui::SameLine(0.0f, spacing);
+        ImGui::TextUnformatted(label, ImGui::FindRenderedTextEnd(label));
+    }
+    ImGui::PopID();
+    return changed;
+}
+
+bool pick_allows(const std::string& key) {
+    if (item_locked(key)) return false;
+    const int filter = state().pick_filter;
+    return filter == 0 || pick_kind_of_key(key) == filter;
+}
+
+void set_pick_filter(int kind) {
+    State& s = state();
+    s.pick_filter = std::clamp(kind, 0, kPickKindCount - 1);
+    s.status = s.pick_filter == 0 ? "clicks take everything shown again"
+                                  : std::string("clicks take ") + pick_kind_name(s.pick_filter) +
+                                        " only; Esc with nothing selected, or Select: All, takes everything again";
+}
+
+float select_bar_height() {
+    return state().on ? ImGui::GetFrameHeight() + 2.0f * 3.0f * ui_scale() : 0.0f;
+}
+
+void draw_select_bar() {
+    State& s = state();
+    if (!s.on) return;
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
+                                   ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings |
+                                   ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav |
+                                   ImGuiWindowFlags_NoDocking;
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f * ui_scale(), 3.0f * ui_scale()));
+    // Made after the tool strip: it runs along the top from the strip's right edge, and the dock area starts below.
+    if (ImGui::BeginViewportSideBar("##mapedit.selectbar", ImGui::GetMainViewport(), ImGuiDir_Up,
+                                    select_bar_height(), flags)) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Select:");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(210.0f * ui_scale());
+        const bool narrowed = s.pick_filter != 0;
+        if (narrowed) ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.55f, 0.25f, 0.1f, 1.0f));
+        if (ImGui::BeginCombo("##pick_filter", pick_kind_name(s.pick_filter), ImGuiComboFlags_HeightLargest)) {
+            for (int i = 0; i < kPickKindCount; ++i) {
+                if (ImGui::Selectable(kPickKinds[i].name, s.pick_filter == i)) set_pick_filter(i);
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kPickKinds[i].hint);
+            }
+            ImGui::EndCombo();
+        }
+        if (narrowed) ImGui::PopStyleColor();
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip(
+                "What a click, an Alt+click and the selection rectangle take. All: whatever is shown under the\n"
+                "pointer, the nearest. A kind: only things of that kind, the others are passed through (still\n"
+                "drawn). A hidden layer never takes a click. Esc with nothing selected: back to All.");
+        if (narrowed) {
+            ImGui::SameLine();
+            if (ImGui::SmallButton("all")) set_pick_filter(0);
+        }
+    }
+    ImGui::End();
+    ImGui::PopStyleVar();
+}
+
 void draw_status_bar() {
     State& s = state();
     if (!s.on) return;
@@ -585,6 +745,11 @@ void draw_status_bar() {
         } else {
             std::snprintf(right, sizeof(right), "%zu %s selected  |  snap %s %.2f m", count, parts,
                           s.snap ? "on" : "off", s.step);
+        }
+        if (s.pick_filter != 0) {
+            ImGui::SameLine();
+            ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.3f, 1.0f), "  clicks take %s only (Select bar; Esc: All)",
+                               pick_kind_name(s.pick_filter));
         }
         if (!s.layers.models) {
             ImGui::SameLine();
@@ -858,13 +1023,13 @@ void draw_help_panel() {
         row("Mesh panel", "separate (faces into their own mesh), crop to a box or by a plane; Scene panel: join");
         row("panels",
             "drag a title or a tab to the left, right or bottom edge to dock it, onto another panel for "
-            "tabs, out to float; the layout is kept (Panels > Reset layout)");
+            "tabs, out to float; the layout is kept (Layout > Reset layout, named layouts)");
         row("V held", "a drag: snapping to corners, edges and surfaces turned round (Ctrl: the grid's step)");
         row("a corner of the selection",
             "Move tool: drag it and it lands on the corner, edge or surface under the "
             "pointer, at exactly its coordinates");
         row("U", "move the picture: drag on a face slides it, Shift+drag turns, Ctrl+drag sizes, arrows a texel");
-        row("Snapping (Map editor, Mesh)", "drop to the floor, line up, lay an edge on an edge, seams and gaps");
+        row("Snapping (Grid & point, Mesh)", "drop to the floor, line up, lay an edge on an edge, seams and gaps");
         row("Layers", "the grid's height, overlays through walls, the selected showing through");
         row("Ctrl+S", "save: backups first, then the mod's files, then the map reads them");
         ImGui::EndTable();

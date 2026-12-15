@@ -29,6 +29,24 @@ void Picture::clear() {
     if (id_ != 0) overlay::overlay().textures().destroy(id_);
     id_ = 0;
     w_ = h_ = 0;
+    shown_ = {};
+}
+
+void Picture::show(int width, int height, sh::rhi::TextureH texture) {
+    if (width <= 0 || height <= 0 || !texture) {
+        clear();
+        return;
+    }
+    overlay::TextureStore& store = overlay::overlay().textures();
+    if (id_ != 0 && shown_) {
+        if (shown_ != texture || w_ != width || h_ != height) store.set_external(id_, width, height, texture);
+    } else {
+        clear();
+        id_ = store.create_external(width, height, overlay::Filter::Nearest, texture);
+    }
+    shown_ = id_ != 0 ? texture : sh::rhi::TextureH{};
+    w_ = id_ != 0 ? width : 0;
+    h_ = id_ != 0 ? height : 0;
 }
 
 void Picture::set(int width, int height, const std::uint8_t* rgba, bool scene_alpha) {
@@ -44,7 +62,7 @@ void Picture::set(int width, int height, const std::uint8_t* rgba, bool scene_al
         pixels = shown.data();
     }
     overlay::TextureStore& store = overlay::overlay().textures();
-    if (id_ != 0 && w_ == width && h_ == height) {
+    if (id_ != 0 && !shown_ && w_ == width && h_ == height) {
         store.update(id_, width, height, pixels);
         return;
     }

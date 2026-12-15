@@ -26,6 +26,7 @@
 #include "engine/gameflow/game/game_link.h"
 #include "engine/gameflow/map_event_state.h"
 #include "engine/gameflow/title_menu.h"
+#include "engine/devtools/map_editor_start.h"
 #include "engine/gameflow/warp_story.h"
 #include "engine/log/sh_log.h"
 #include "engine/menu/menu_model.h"
@@ -435,6 +436,11 @@ public:
             map_id = 0;
         }
         g_story_boot = {};
+        // The map editor's start: its game is the one a map warp of the editor starts, of the story it shows.
+        if (std::optional<std::string> story = std::exchange(sh::devtools::map_editor_start().game_story, {})) {
+            new_game_boot(map_id, link::difficulty_base(difficulty), true, *story);
+            return;
+        }
         new_game_boot(map_id, link::difficulty_base(difficulty));
     }
     int story_count() const override { return static_cast<int>(sh::mods::active_stories().size()); }

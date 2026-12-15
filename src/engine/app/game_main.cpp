@@ -24,6 +24,7 @@
 #endif
 
 #include "audio/bridge/sound_bridge.h"
+#include "audio/game/game_sound_driver.h"
 #include "audio/voice/voice_line_player.h"
 #include "engine/app/command_line.h"
 #include "engine/devtools/map_editor_start.h"
@@ -993,6 +994,8 @@ int main(int argc, char* argv[]) {
     sh::loader::queue_clear();
     // Needs the animation tables and the work buffers; the main loop needs a loaded map.
     sh::loader::load_start_map();
+    // The map editor's start boots a game only to stand on its map: nobody plays it, so it asks for no sound.
+    if (args.map_editor) sh::audio::game_sound_driver().hold_sounds(true);
 
     MainLoop();
 

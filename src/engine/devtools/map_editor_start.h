@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <optional>
 #include <string>
 
 namespace sh::devtools {
@@ -18,6 +19,9 @@ struct MapEditorStart {
     std::string story;       // --story <id>; empty: the edited mod's own story, when it declares one
     bool automation = false;  // --mapeditor-mcp: the automation server listens
     int automation_port = 8765;
+    // The story the start's game is of ("" the game's own), set by the tools before the title starts that game: the
+    // map is then loaded once, in the story the editor shows, and not warped to again. Taken by that start.
+    std::optional<std::string> game_story;
     // The editor has not opened yet in this run: the tools module opens it once the map is in play.
     bool pending = false;
 };

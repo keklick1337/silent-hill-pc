@@ -223,6 +223,11 @@ public:
 
     void call(std::uint32_t command);
     void branch(std::uint16_t command);
+    // Nobody is there to hear (the map editor's start, which boots a game only to stand on its map): requests for
+    // effects and spoken lines are not taken, and the music's owner does not ask for a track. Not a volume: nothing
+    // is loaded, queued or played. Letting go answers how many requests were turned away.
+    void hold_sounds(bool held);
+    bool sounds_held() const { return sounds_held_; }
 
     // 0 idle, 1 line playing, 2 loading, 3 line being positioned, 4 line queued, 5 other task.
     std::uint8_t streaming_state();
@@ -290,6 +295,8 @@ private:
     DriverTables t_;
     DriverHost* host_;
     DriverState s_;
+    bool sounds_held_ = false;
+    int sounds_turned_away_ = 0;
 };
 
 }  // namespace sh::audio

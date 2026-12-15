@@ -114,7 +114,7 @@ bool cut_floor(const std::string& key, const CutLine& line) {
     select({key, copy.value()});
     char text[200];
     std::snprintf(text, sizeof(text),
-                  "the floor is cut at %s %.2f into two (both selected): lift a side of one in the Scene panel, "
+                  "the floor is cut at %s %.2f into two (both selected): lift a side of one in the Inspector, "
                   "\"sides\", and the other follows",
                   a == 1 ? "z" : "x", line.at);
     s.status = text;

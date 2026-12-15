@@ -8,12 +8,14 @@
 // in the mod's .editor_work folder.
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <deque>
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <string_view>
 
 #include "engine/console/instance.h"
 #include "engine/console/registry.h"
@@ -389,9 +391,47 @@ std::optional<ToolResult> t_place_model(const json::Value& args) {
     source.mirror = flag(args, "mirror", false);
     const std::optional<me::Vec3> position = vec3(args, "position");
     if (!position) return fail("give \"position\": [x, y, z] in metres");
-    const auto added = doc()->add_model(source, *position, vec3(args, "rotation").value_or(me::Vec3{}));
-    if (!added) return fail(added.error());
-    return made({added.value()});
+    const me::Vec3 rotation = vec3(args, "rotation").value_or(me::Vec3{});
+    const bool on_floor = flag(args, "on_floor", false);
+    if (!source.file.empty()) {
+        const auto added = doc()->add_model(source, on_floor ? model_on_floor(source, *position) : *position, rotation);
+        if (!added) return fail(added.error());
+        return made({added.value()});
+    }
+    // A name the area file does not have would make a thing that draws nothing: it is checked against the list,
+    // and list_models' own form <root>/<model> is taken apart here.
+    auto place = [source, at = *position, rotation, on_floor]() mutable -> std::optional<ToolResult> {
+        std::string area;
+        const std::vector<std::string> names = models_of_map(source.map, &area);
+        if (area.empty()) return fail("no map " + source.map + " (list_maps)");
+        if (names.empty()) return std::nullopt;  // read at the next update
+        const auto is_cell = [&area](std::string_view root) {
+            return root.size() == area.size() + 4 && root.starts_with(area) &&
+                   std::all_of(root.begin() + static_cast<std::ptrdiff_t>(area.size()), root.end(),
+                               [](unsigned char c) { return std::isdigit(c) != 0; });
+        };
+        if (const std::size_t slash = source.model.find('/'); slash != std::string::npos) {
+            const std::string root = source.model.substr(0, slash);
+            source.model = source.model.substr(slash + 1);
+            if (source.cell.empty() && is_cell(root)) source.cell = root;
+        }
+        bool known = false;
+        for (const std::string& name : names) {
+            const std::size_t slash = name.find('/');
+            if (slash == std::string::npos || name.compare(slash + 1, std::string::npos, source.model) != 0) continue;
+            const std::string_view root = std::string_view(name).substr(0, slash);
+            known = known || (source.cell.empty() ? !is_cell(root) : root == source.cell);
+        }
+        if (!known)
+            return fail("no model " + (source.cell.empty() ? source.model : source.cell + "/" + source.model) +
+                        " in the area file of " + source.map + " (list_models)");
+        const auto added = doc()->add_model(source, on_floor ? model_on_floor(source, at) : at, rotation);
+        if (!added) return fail(added.error());
+        return made({added.value()});
+    };
+    if (std::optional<ToolResult> now = place()) return now;
+    wait_for(place);
+    return std::nullopt;
 }
 
 std::optional<ToolResult> t_set_transform(const json::Value& args) {
@@ -557,6 +597,29 @@ std::optional<ToolResult> t_select(const json::Value& args) {
     return made(keys);
 }
 
+// The outliner's groups, eyes and locks (the author's editor data of the mod).
+std::optional<ToolResult> t_outliner(const json::Value& args) {
+    const std::string action = text(args, "action"), name = text(args, "name");
+    const std::vector<std::string> keys = keys_of(args);
+    if (action == "group") {
+        if (name.empty()) return fail("give \"name\" for the group");
+        (void)outliner_group(name, keys);
+        return made(keys);
+    }
+    if (action == "ungroup") {
+        if (!outliner_ungroup(name)) return fail("no group " + name);
+        return made({});
+    }
+    if (action != "hide" && action != "show" && action != "lock" && action != "unlock")
+        return fail("action is group, ungroup, hide, show, lock or unlock");
+    for (const std::string& k : keys) {
+        const bool hidden = action == "hide" ? true : action == "show" ? false : item_hidden(k);
+        const bool locked = action == "lock" ? true : action == "unlock" ? false : item_locked(k);
+        set_item_hidden({k}, hidden, locked);
+    }
+    return made(keys);
+}
+
 // --- what the map and its scripts react to, rooms, the save target ---
 
 std::optional<ToolResult> t_list_markers(const json::Value& args) {
@@ -712,6 +775,11 @@ std::optional<ToolResult> t_set_camera_zone(const json::Value& args) {
     me::Document& d = *doc();
     const me::Item* it = d.find(key);
     if (it == nullptr || it->kind != me::Kind::Camera) return fail("give \"key\": a camera zone of the mod");
+    if (const std::string behaviour = text(args, "behaviour"); !behaviour.empty()) {
+        if (!set_camera_behaviour(key, behaviour))
+            return fail("behaviour is follows, corner, rail, shot, still, line, curve or along");
+        return made({key});
+    }
     Result<void> done = Result<void>::ok();
     d.begin_group("set camera zone");
     const auto step = [&done](const Result<void>& r) {
@@ -1054,10 +1122,15 @@ std::optional<ToolResult> t_set_view_option(const json::Value& args) {
     take("collision_floors", [&s](bool on) { s.layers.floors = on; });
     take("models", [&s](bool on) { s.layers.models = on; });
     take("weather_zones", [&s](bool on) { s.layers.weather_zones = on; });
+    take("mod_cameras", [&s](bool on) { s.layers.cameras = on; });
     take("mesh_lines", [&s](bool on) { s.layers.mesh_wire = on; });
     if (const auto opacity = number(args, "opacity"))
         s.layers.opacity = static_cast<float>(std::clamp(*opacity, 0.1, 1.0));
     take("snap", [&s](bool on) { s.snap = on; });
+    if (const std::string kind = text(args, "select"); !kind.empty()) {
+        if (std::string(pick_kind_id(pick_kind_of_id(kind))) != kind) return fail("no kind " + kind + " to select");
+        set_pick_filter(pick_kind_of_id(kind));
+    }
     if (const auto step = number(args, "step")) s.step = std::clamp(*step, 0.001, 40.0);
     if (const auto labels = number(args, "labels")) label_settings().mode = std::clamp(static_cast<int>(*labels), 0, 2);
     if (const auto range = number(args, "label_range"))
@@ -1072,6 +1145,7 @@ std::optional<ToolResult> t_set_view_option(const json::Value& args) {
     out.set("player_figure", json::Value::from_bool(s.layers.figure));
     out.set("snap", json::Value::from_bool(s.snap));
     out.set("step", json::Value::from_real(s.step));
+    out.set("select", json::Value::from_string(pick_kind_id(s.pick_filter)));
     return answer(std::move(out));
 }
 
@@ -1138,7 +1212,7 @@ std::optional<ToolResult> t_restore_backup(const json::Value& args) {
 std::optional<ToolResult> t_play(const json::Value& args) {
     if (!active()) return fail("the editor is not open");
     const Vec3 eye = camera_position();
-    play_from(vec3(args, "position").value_or(me::Vec3{eye.x, eye.y, eye.z}));
+    play_from(vec3(args, "position").value_or(me::Vec3{eye.x, eye.y, eye.z}), flag(args, "camera_shot", false));
     return say("the game runs from there with the mod as saved; F2 or the console command `editor on` comes back");
 }
 
@@ -1955,7 +2029,7 @@ const std::vector<Entry>& entries() {
              R"("map":{"type":"string"},"model":{"type":"string"},"cell":{"type":"string"},"file":{"type":"string"},)" SH_VEC(
                  "position",
                  "metres") "," SH_VEC("rotation",
-                                      "degrees about x, y, z") R"(,"scale":{"type":"number"},"mirror":{"type":"boolean"})",
+                                      "degrees about x, y, z") R"(,"scale":{"type":"number"},"mirror":{"type":"boolean"},"on_floor":{"type":"boolean","description":"position is a point of the floor: the model stands on it with the bottom of its box, as a click places it"})",
              R"("position")", &t_place_model, true},
             {"set_transform", "Sets the position, the rotation (degrees) or the scale of one thing.",
              R"("key":{"type":"string"},)" SH_VEC("position", "metres") "," SH_VEC(
@@ -2000,6 +2074,13 @@ const std::vector<Entry>& entries() {
              R"("key","field","value")", &t_set_number, true},
             {"select", "Selects things (shown in the editor's window).", SH_KEYS, R"("keys")", &t_select, true},
             {"get_bounds", "The boxes of things in the world.", SH_KEYS, "", &t_get_bounds, true},
+            {"outliner",
+             "The Scene panel's outliner: a group of yours made of things (action group, name), a group taken away "
+             "with its things kept (ungroup, name), things hidden in the view or drawn again (hide, show), or "
+             "passed through by clicks in the picture or taken again (lock, unlock).",
+             SH_KEYS R"(,"action":{"type":"string","enum":["group","ungroup","hide","show","lock","unlock"]},)"
+                     R"("name":{"type":"string"})",
+             R"("action")", &t_outliner, true},
             {"list_markers",
              "What the map and its scripts react to, as the running game holds it: doors and warps (door), "
              "event "
@@ -2050,8 +2131,8 @@ const std::vector<Entry>& entries() {
             {"set_camera_zone",
              "Sets keys of a camera zone's record (mod_cameras.json): the boxes, the numbers of its behaviour "
              "(fix_angle_x and fix_angle_y are 256 a turn), kind, cut, enabled, story; clear takes keys out. "
-             "Answers the record.",
-             R"("key":{"type":"string"},"kind":{"type":"string","enum":["zone","fixed"]},"switch_area":{"type":"array","items":{"type":"number"}},"road_area":{"type":"array","items":{"type":"number"}},"flags":{"type":"integer"},"area_size":{"type":"integer"},"road_type":{"type":"integer"},"move_y":{"type":"integer"},"camera_move":{"type":"integer"},"road_max_y":{"type":"number"},"road_min_y":{"type":"number"},"watch_offset_y":{"type":"number"},"lens_flare":{"type":"integer"},"fix_angle_x":{"type":"integer"},"fix_angle_y":{"type":"integer"},"follow":{"type":"number"},"projection":{"type":"integer"},"cut":{"type":"boolean"},"enabled":{"type":"boolean"},"story":{"type":"string"},"clear":{"type":"array","items":{"type":"string"}},)" SH_VEC(
+             "behaviour alone switches the zone's behaviour as the Cameras tab's list does. Answers the record.",
+             R"("key":{"type":"string"},"behaviour":{"type":"string","enum":["follows","corner","rail","shot","still","line","curve","along"]},"kind":{"type":"string","enum":["zone","fixed"]},"switch_area":{"type":"array","items":{"type":"number"}},"road_area":{"type":"array","items":{"type":"number"}},"flags":{"type":"integer"},"area_size":{"type":"integer"},"road_type":{"type":"integer"},"move_y":{"type":"integer"},"camera_move":{"type":"integer"},"road_max_y":{"type":"number"},"road_min_y":{"type":"number"},"watch_offset_y":{"type":"number"},"lens_flare":{"type":"integer"},"fix_angle_x":{"type":"integer"},"fix_angle_y":{"type":"integer"},"follow":{"type":"number"},"projection":{"type":"integer"},"cut":{"type":"boolean"},"enabled":{"type":"boolean"},"story":{"type":"string"},"clear":{"type":"array","items":{"type":"string"}},)" SH_VEC(
                  "position", "metres") "," SH_VEC("look_at", "metres"),
              R"("key")", &t_set_camera_zone, true},
             {"list_game_cameras",
@@ -2134,7 +2215,7 @@ const std::vector<Entry>& entries() {
              "snap, the layers of the mod's things (collision_walls, collision_floors, mesh_lines, opacity) "
              "and "
              "the player's figure for scale (player_figure, player_figure_at); step in metres.",
-             R"("weather":{"type":"boolean"},"player_figure":{"type":"boolean"},"player_figure_at":{"type":"array","items":{"type":"number"},"description":"[x, y, z]: the figure stands there"},"collision_walls":{"type":"boolean"},"collision_floors":{"type":"boolean"},"models":{"type":"boolean","description":"the placed models of the mod are drawn and can be clicked"},"weather_zones":{"type":"boolean"},"mesh_lines":{"type":"boolean"},"opacity":{"type":"number"},"labels":{"type":"integer","description":"0 all near enough to read, 1 the selected only, 2 off"},"label_range":{"type":"number","description":"metres"},"fog":{"type":"boolean"},"darkness":{"type":"boolean"},"flashlight":{"type":"boolean"},"game_collision":{"type":"boolean"},"camera_zones":{"type":"boolean"},"rooms":{"type":"boolean"},"grid":{"type":"boolean"},"saved_view":{"type":"boolean","description":"the map's own objects as the game draws the saved files, in place of the document"},"snap":{"type":"boolean"},"step":{"type":"number"})",
+             R"("weather":{"type":"boolean"},"player_figure":{"type":"boolean"},"player_figure_at":{"type":"array","items":{"type":"number"},"description":"[x, y, z]: the figure stands there"},"collision_walls":{"type":"boolean"},"collision_floors":{"type":"boolean"},"models":{"type":"boolean","description":"the placed models of the mod are drawn and can be clicked"},"weather_zones":{"type":"boolean"},"mesh_lines":{"type":"boolean"},"opacity":{"type":"number"},"labels":{"type":"integer","description":"0 all near enough to read, 1 the selected only, 2 off"},"label_range":{"type":"number","description":"metres"},"fog":{"type":"boolean"},"darkness":{"type":"boolean"},"flashlight":{"type":"boolean"},"game_collision":{"type":"boolean"},"camera_zones":{"type":"boolean"},"rooms":{"type":"boolean"},"grid":{"type":"boolean"},"saved_view":{"type":"boolean","description":"the map's own objects as the game draws the saved files, in place of the document"},"snap":{"type":"boolean"},"step":{"type":"number"},"select":{"type":"string","description":"what clicks take (the Select bar): all, models, pieces, floors, walls, foliage, camera_zones, camera_paths, rooms, weather, events, points, marks, triggers, map_objects, hidden, player"})",
              "", &t_set_view_option, false},
             {"screenshot", "A picture of the editor's view as it is now (ui: with the editor's panels).",
              R"("ui":{"type":"boolean"})", "", &t_screenshot, false},
@@ -2268,8 +2349,10 @@ const std::vector<Entry>& entries() {
             {"restore_backup", "Puts the files of a backup back; what they replace is backed up first.",
              R"("name":{"type":"string","description":"as list_backups gives it"})", R"("name")", &t_restore_backup,
              true},
-            {"play", "Saves and lets the game run on the map from a place (left out: under the camera).",
-             SH_VEC("position", "metres"), "", &t_play, true},
+            {"play",
+             "Saves and lets the game run on the map from a place (left out: under the camera). camera_shot: as "
+             "Play from here of the Cameras tab, with that tab's two switches (health, monsters).",
+             SH_VEC("position", "metres"), R"("camera_shot":{"type":"boolean"})", &t_play, true},
             {"unused_files",
              "The model files below the mod's convert/models that nothing in the mod names (no map's objects, no "
              "data, no script): each with its files, size, whether it is surely unused (a mesh the editor made) "

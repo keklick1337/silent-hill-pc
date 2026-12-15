@@ -186,7 +186,7 @@ void finish_asking() {
         return;
     }
     select({added.value()});
-    state().status = "added " + added.value() + ": drag its corners and edges; its rows are in the Selection panel";
+    state().status = "added " + added.value() + ": drag its corners and edges; its rows are in the Inspector";
     s_ask.open = false;
 }
 

@@ -17,6 +17,9 @@
 namespace sh::audio {
 
 SoundDriver& game_sound_driver();
+// The loaded map's own track asked for when it is not the one that plays: for a game that starts to be played on a
+// map entered while the driver held its sounds (SoundDriver::hold_sounds).
+void ask_map_music();
 
 // The model of the console's disc drive the driver reads through; the voice lines time their start by its head.
 class DiscDrive;

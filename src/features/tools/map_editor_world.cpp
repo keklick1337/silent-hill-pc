@@ -14,6 +14,7 @@
 #include <map>
 #include <numbers>
 #include <sstream>
+#include <utility>
 
 #include "engine/effects/named_effects_host.h"
 #include "engine/log/log.h"
@@ -243,7 +244,9 @@ bool marker_pick(const Pick& pick) {
     std::optional<MapMarker> best;
     double best_off = 1e9;
     for (const MapMarker& m : map_markers()) {
-        if (m.area || !overlay_enabled(map_marker_overlay(m.kind)) || !room_shows(m.pos.x, m.pos.z)) continue;
+        if (m.area || !overlay_enabled(map_marker_overlay(m.kind)) || !room_shows(m.pos.x, m.pos.z) ||
+            !pick_allows(marker_key(m)))
+            continue;
         const double vx = m.pos.x - pick.ray_origin.x, vy = m.pos.y - pick.ray_origin.y,
                      vz = m.pos.z - pick.ray_origin.z;
         const double t = vx * pick.ray_dir.x + vy * pick.ray_dir.y + vz * pick.ray_dir.z;
@@ -457,13 +460,12 @@ bool remember_window() {
 }
 
 void dock_default(bool rebuild) {
-    dock_panels(
-        {"mapedit.scene", "mapedit.models"},
-        {"mapedit.main", "mapedit.cameras", "mapedit.mesh", "mapedit.textures", "mapedit.layers", "mapedit.rooms"}, {},
-        rebuild);
+    dock_panels({"mapedit.scene", "mapedit.models"},
+                {"mapedit.inspector", "mapedit.cameras", "mapedit.workspace", "mapedit.main", "mapedit.layers",
+                 "mapedit.rooms", "mapedit.mesh", "mapedit.collision", "mapedit.textures"},
+                {}, rebuild, {"mapedit.camview"});
 }
 
-void forget_windows() { dock_default(true); }
 
 namespace {
 
@@ -515,7 +517,11 @@ std::vector<Setting> interface_settings() {
             {"step", nullptr, nullptr, &s.step},
             {"angle_step", nullptr, nullptr, &s.angle_step},
             {"select_pieces", &s.pick_game, nullptr, nullptr},
-            {"play_holds_events", &s.play_holds_events, nullptr, nullptr}};
+            {"play_holds_events", &s.play_holds_events, nullptr, nullptr},
+            {"play_health", &s.play_health, nullptr, nullptr},
+            {"play_unseen", &s.play_unseen, nullptr, nullptr},
+            {"camera_play_health", &s.camera_play_health, nullptr, nullptr},
+            {"camera_play_unseen", &s.camera_play_unseen, nullptr, nullptr}};
 }
 
 json::Value interface_now() {
@@ -529,6 +535,8 @@ json::Value interface_now() {
     out.set("handles_at", json::Value::from_integer(state().layers.handles_at));
     out.set("shared_mesh_choice", json::Value::from_integer(state().shared_mesh_choice));
     out.set("back_faces", json::Value::from_integer(state().layers.back_faces));
+    out.set("pick_filter", json::Value::from_string(pick_kind_id(state().pick_filter)));
+    out.set("camera_view", camview_settings());
     json::Value panels = json::Value::empty_object();
     for (const auto& [id, open] : panel_states()) panels.set(id, json::Value::from_bool(open));
     out.set("panels", std::move(panels));
@@ -566,21 +574,23 @@ int s_story_stage = 0;
 int s_story_frames = 0;
 bool s_story_left = false;
 
-std::string wanted_story() {
-    const State& s = state();
-    std::string wanted =
-        !sh::devtools::map_editor_start().story.empty() ? sh::devtools::map_editor_start().story : s.story;
+// `chosen`: the story kept for the mod in the editor's settings (empty: the mod's own).
+std::string story_for(const std::string& mod, const std::string& chosen) {
+    const std::string& asked = sh::devtools::map_editor_start().story;
+    std::string wanted = !asked.empty() ? asked : chosen;
     if (wanted == "main") return {};
     if (wanted.empty()) {
         // The mod's own story when it has exactly one; with several or none, the game's.
         std::string only;
         int count = 0;
         for (const sh::mods::Story& story : sh::mods::active_stories())
-            if (story.mod == s.mod_id) only = story.decl.id, ++count;
+            if (story.mod == mod) only = story.decl.id, ++count;
         return count == 1 ? only : std::string();
     }
     return sh::mods::find_story(wanted) != nullptr ? wanted : std::string();
 }
+
+std::string wanted_story() { return story_for(state().mod_id, state().story); }
 
 std::vector<std::string> split_commands(const std::string& text) {
     std::vector<std::string> out;
@@ -597,16 +607,90 @@ std::vector<std::string> split_commands(const std::string& text) {
 }
 
 // The editor's own commands for the mod, else the ones the story's declaration names (mod.json "editor_start").
-std::vector<std::string> wanted_commands(const std::string& story) {
-    const State& s = state();
-    if (!s.start_commands.empty()) return s.start_commands;
+std::vector<std::string> commands_for(const std::string& story, const std::vector<std::string>& own) {
+    if (!own.empty()) return own;
     const sh::mods::Story* found = story.empty() ? nullptr : sh::mods::find_story(story);
     return found != nullptr ? split_commands(found->decl.editor_start) : std::vector<std::string>{};
+}
+
+std::vector<std::string> wanted_commands(const std::string& story) {
+    return commands_for(story, state().start_commands);
+}
+
+// The start with --mapeditor: the story and its commands are known before the editor opens, from the command line
+// and the editor's settings, so the map is loaded in the story at once and the commands run before the first frame
+// of the editor; the editor does not open, close for a warp and open again.
+struct Start {
+    int stage = 0;  // 0 not begun, 1 the game is awaited, 2 the commands ran and their load is awaited, 3 over
+    int frames = 0;
+    bool left = false;
+    bool commands_ran = false;
+    std::string story;
+    std::vector<std::string> commands;
+};
+Start s_start;
+
+void plan_start() {
+    const std::string& mod = sh::devtools::map_editor_start().mod;
+    const json::Value root = read_settings();
+    const json::Value* mods = root.find("mods");
+    const json::Value* kept = mods != nullptr && mods->is_object() && !mod.empty() ? mods->find(mod) : nullptr;
+    std::string chosen;
+    std::vector<std::string> own;
+    if (kept != nullptr && kept->is_object()) {
+        if (const json::Value* story = kept->find("story"); story != nullptr && story->is_string())
+            chosen = story->string();
+        if (const json::Value* list = kept->find("start_commands"); list != nullptr && list->is_array())
+            for (const json::Value& line : list->array())
+                if (line.is_string() && !line.string().empty()) own.push_back(line.string());
+    }
+    s_start.story = story_for(mod, chosen);
+    s_start.commands = commands_for(s_start.story, own);
 }
 
 }  // namespace
 
 void apply_story() { s_story_stage = 1; }
+
+void start_update() {
+    sh::devtools::MapEditorStart& start = sh::devtools::map_editor_start();
+    if (!start.requested || s_start.stage == 3) return;
+    const auto over = [] {
+        hold_reopen(false);
+        s_start.stage = 3;
+    };
+    switch (s_start.stage) {
+        case 0:
+            plan_start();
+            // The game's own story starts as it always did, by the title's new game.
+            if (!s_start.story.empty()) start.game_story = s_start.story;
+            hold_reopen(true);
+            s_start.stage = 1;
+            break;
+        case 1:
+            s_start.frames = game_holdable() ? s_start.frames + 1 : 0;
+            if (s_start.frames < 3) break;
+            // A game of another story after all (the start was not the title's): the editor's own warp sets it.
+            if (s_start.commands.empty() || game_story() != s_start.story) {
+                over();
+                break;
+            }
+            for (const std::string& line : s_start.commands) run_command(line);
+            s_start.commands_ran = true;
+            s_start.stage = 2;
+            s_start.frames = 0;
+            break;
+        case 2:
+            // A command that loads a map (a mod's chapter command): the editor opens over what it loaded.
+            s_start.left = s_start.left || !game_holdable();
+            if ((s_start.left && game_holdable()) || ++s_start.frames > 90) over();
+            break;
+        default:
+            break;
+    }
+}
+
+bool story_settling() { return s_story_stage != 0; }
 
 void story_update(bool is_active) {
     State& s = state();
@@ -631,7 +715,9 @@ void story_update(bool is_active) {
             break;
         case 3:
             s_story_stage = 0;
-            if (const std::vector<std::string> commands = wanted_commands(wanted); !commands.empty()) {
+            if (std::exchange(s_start.commands_ran, false) && wanted == s_start.story) {
+                // The start ran them before the editor opened.
+            } else if (const std::vector<std::string> commands = wanted_commands(wanted); !commands.empty()) {
                 for (const std::string& line : commands) run_command(line);
                 // A command that loads a map (a mod's chapter command) takes the editor down: it comes back.
                 reopen_after_load();
@@ -704,6 +790,7 @@ void draw_story_rows() {
         ImGui::SetTooltip(
             "Play from here runs the game without the map's event table: no entry scene starts, and\n"
             "the map's own doors and pickups do not act. A mod's scripts run as ever.");
+    play_switches(false);
 }
 
 // --- the mod edited: switched on for the run, made when there is none, renamed ---
@@ -819,7 +906,7 @@ void new_mod_update() {
     }
     s.new_mod = NewMod::Made;
     s.status = "made the new mod " + s.mod_id + " (" + s.mod_root.string() +
-               "): everything is saved there; its id and name can be changed in the Map editor panel";
+               "): everything is saved there; its id and name can be changed in the Mod panel";
     SH_LOG("[MAPEDIT] %s", s.status.c_str());
 }
 
@@ -981,6 +1068,10 @@ void load_editor_settings() {
             s.layers.handles_at = std::clamp(static_cast<int>(at->number()), 0, 2);
         if (const json::Value* at = ui->find("back_faces"); at != nullptr && at->is_number())
             s.layers.back_faces = std::clamp(static_cast<int>(at->number()), 0, 2);
+        // Kept between runs: the Select bar and the status line show it whenever it is not All.
+        if (const json::Value* at = ui->find("pick_filter"); at != nullptr && at->is_string())
+            s.pick_filter = pick_kind_of_id(at->string());
+        camview_apply_settings(ui->find("camera_view"));
         s.layers.pulse_speed = std::clamp(s.layers.pulse_speed, 0.2f, 4.0f);
         s.layers.opacity = std::clamp(s.layers.opacity, 0.05f, 1.0f);
         s.step = std::clamp(s.step, 0.001, 100.0);
@@ -1003,6 +1094,7 @@ void load_editor_settings() {
 }
 
 void save_editor_settings() {
+    // The camera preview's copy of the game opens the editor only to load the map as it does: it keeps nothing.
     const State& s = state();
     json::Value root = read_settings();
     root.set("description",

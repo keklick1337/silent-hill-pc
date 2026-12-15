@@ -252,6 +252,10 @@ void Bgm_TrackSet(std::int32_t bgmIdx) {
     if (!music_is_real(bgmIdx)) {
         return;
     }
+    // Asked again once somebody listens: the track stays the one that plays, none.
+    if (driver().sounds_held()) {
+        return;
+    }
     const ld::BootAudio* t = boot_tables();
     const std::optional<std::uint16_t> cmd = t != nullptr ? t->bgm_load(bgmIdx) : std::nullopt;
     SH_LOG_INFO(AUDIO, "BGM track %d (was %d), sound command %d", static_cast<int>(bgmIdx), sa::music_track(),
@@ -324,3 +328,5 @@ void Game_MapRoomIdxUpdate(void) {
 }
 
 }  // extern "C"
+
+void sh::audio::ask_map_music() { Bgm_PlayNewTrack(sa::map_music_track()); }

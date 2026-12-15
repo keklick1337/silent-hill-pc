@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -111,6 +112,17 @@ void paint_overlay(FrameImage& image) {
     for (const sh::overlay::Batch& batch : list.batches()) {
         const sh::overlay::TextureStore::Texture* tex =
             batch.texture != 0 ? overlay.textures().find(batch.texture) : nullptr;
+        // A device texture has no pixels here: they are read for this capture only.
+        sh::overlay::TextureStore::Texture read;
+        if (tex != nullptr && tex->external && sh::gpu::renderer() != nullptr) {
+            read.w = tex->w;
+            read.h = tex->h;
+            read.pixels.resize(static_cast<std::size_t>(read.w) * read.h * 4);
+            const bool got = static_cast<bool>(sh::gpu::renderer()->device().readback(
+                tex->external, {0, 0, read.w, read.h}, std::as_writable_bytes(std::span(read.pixels))));
+            for (std::size_t i = 3; i < read.pixels.size(); i += 4) read.pixels[i] = 0xFF;
+            tex = got ? &read : nullptr;
+        }
         for (std::uint32_t t = batch.first; t + 2 < batch.first + batch.count; t += 3) {
             const sh::overlay::Vertex& a = v[t];
             const sh::overlay::Vertex& b = v[t + 1];

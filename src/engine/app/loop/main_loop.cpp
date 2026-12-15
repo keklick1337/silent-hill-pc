@@ -598,6 +598,7 @@ public:
     {
         // What the update asked of the frame store is asked again on the frames that present it again.
         feedback_asked_ = sh::render::feedback_control();
+        shown_ = 1.0;
         sh::scene::TickFrames& ticks = sh::scene::tick_frames();
         // A cutscene's change of shot is a cut even when the camera hardly moves. The view may take the new shot's
         // pose an update after the script sampled it, so the update after the change is not blended either.
@@ -900,6 +901,7 @@ private:
             shown = (now - update_due_) / period - (frame_share_ + kClockMargin);
             shown = std::clamp(shown, ticks.has_three() ? -1.0 : 0.0, 1.0);
         }
+        shown_ = shown;
         const bool back = shown < 0.0;
         const int to = back ? 1 : 2;
         bool changed = false;
@@ -961,7 +963,7 @@ private:
     }
 
     // `looktrace`: where the camera of the frame about to be presented looks.
-    static void trace_look(bool between)
+    void trace_look(bool between) const
     {
         if (!sh::debug::look_trace_on()) return;
         const std::array<double, 9>& rot = sh::scene::current_frame().camera.rot;
@@ -969,7 +971,8 @@ private:
         const std::array<double, 3> eye = sh::loop::camera_eye(sh::scene::current_frame().camera);
         const double metres[3] = {eye[0] / 256.0, eye[1] / 256.0, eye[2] / 256.0};
         sh::debug::look_trace_frame(between, std::atan2(rot[6], rot[8]) * kDegrees,
-                                    -std::asin(std::clamp(rot[7], -1.0, 1.0)) * kDegrees, metres);
+                                    -std::asin(std::clamp(rot[7], -1.0, 1.0)) * kDegrees, metres,
+                                    !between && sh::loop::frame_delta() > 0, shown_);
     }
     static sh::scene::Beam beam_of_flashlight()
     {
@@ -1000,6 +1003,7 @@ private:
     bool alt_view_[3] = {false, false, false};
     sh::scene::Camera updated_camera_[3];
     double last_present_ = 0.0;             // when the last frame's moment was taken, seconds
+    double shown_ = 1.0;                    // how far between two updates the last frame showed (looktrace)
     double frame_share_ = 0.5;              // the time between two frames as a share of an update, followed slowly
     static constexpr double kFrameShareFollow = 0.05;
     static constexpr double kClockMargin = 0.08;  // of an update: what the due moment itself may be off by

@@ -1,5 +1,7 @@
 #include "engine/audio/sound_driver.h"
 
+#include "engine/log/sh_log.h"
+
 #include <cstdlib>
 
 namespace sh::audio {
@@ -160,6 +162,13 @@ void SoundDriver::reset() {
     set_music_bus(s_.music_target, s_.music_target);
 }
 
+void SoundDriver::hold_sounds(bool held) {
+    if (sounds_held_ && !held)
+        SH_LOG_INFO(AUDIO, "[AUDIO] sounds were held: %d request(s) turned away, none issued", sounds_turned_away_);
+    sounds_held_ = held;
+    sounds_turned_away_ = 0;
+}
+
 void SoundDriver::call(std::uint32_t command) {
     switch ((command >> 8) & 0xFF) {
     case 0:
@@ -301,6 +310,10 @@ void SoundDriver::play_file_effect(std::uint16_t id, int balance, std::uint8_t v
 
 int SoundDriver::play_effect(std::uint16_t id, int balance, std::uint8_t volume) {
     constexpr int kNone = 0xFF;
+    if (sounds_held_) {
+        ++sounds_turned_away_;
+        return kNone;
+    }
     if (id == t_.effect_base) {
         return kNone;
     }
@@ -430,6 +443,10 @@ void SoundDriver::update_effect(std::uint16_t id, int balance, std::uint8_t volu
 }
 
 void SoundDriver::play_step(std::uint16_t id, int balance, std::uint8_t volume, int pitch) {
+    if (sounds_held_) {
+        ++sounds_turned_away_;
+        return;
+    }
     if (id == t_.effect_base) {
         return;
     }
@@ -608,6 +625,10 @@ int SoundDriver::line_volume_of(std::uint16_t index) const {
 }
 
 void SoundDriver::queue_line(std::uint16_t command) {
+    if (sounds_held_) {
+        ++sounds_turned_away_;
+        return;
+    }
     s_.line_requested = command & 0xFFF;
     const VoiceLine* l = line(s_.line_requested);
     if (l == nullptr || l->file == 0) {

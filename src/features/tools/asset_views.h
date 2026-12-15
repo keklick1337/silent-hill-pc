@@ -10,10 +10,15 @@
 
 #include <imgui.h>
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
+
+#include "render/rhi/rhi.h"
+#include "render/scene/scene.h"
 
 namespace sh::scene {
 struct SceneTexture;
@@ -34,6 +39,8 @@ public:
     // `scene_alpha`: the pixels are a scene texture (alpha 0 hole, 128 semi-transparent, 255 solid); the
     // semi-transparent texels are shown half covering (alpha 0.5 over the checkerboard).
     void set(int width, int height, const std::uint8_t* rgba, bool scene_alpha = false);
+    // A texture of the device shown as it is, opaque (an off-screen target the caller keeps alive).
+    void show(int width, int height, sh::rhi::TextureH texture);
     void clear();
     bool valid() const { return id_ != 0; }
     ImTextureID id() const { return static_cast<ImTextureID>(id_); }
@@ -43,6 +50,7 @@ public:
 private:
     std::uint32_t id_ = 0;
     int w_ = 0, h_ = 0;
+    sh::rhi::TextureH shown_;
 };
 
 // A loaded scene texture's picture, cached by the texture until the store forgets its assets.
@@ -63,6 +71,15 @@ const sh::assets::SkinModel* character_model(const std::string& folder, std::str
 const Picture* character_texture(const std::string& folder, int texture);
 // The host file the character's model is read from (a mod's copy first), empty when none has it.
 std::string character_model_file(const std::string& folder);
+
+// A character posed at a moment (keyframes) of one of its clips by name (none of that name: the first keyframe of
+// its file), as posed meshes in a view of the caller's: a point of the model (scene units, 256 a metre, its feet at
+// the origin, y down) goes to `rotation` (row-major) times it plus `origin`. Unlit: the caller's frame lights them.
+// `worn`: the model drawn in place of its own on the same skeleton (CharacterDef::player_model), empty for its own.
+// False while the model is being read or cannot be posed (`why`).
+bool character_meshes(const std::string& folder, const std::string& worn, std::string_view clip, float moment,
+                      const std::array<double, 9>& rotation, const std::array<double, 3>& origin,
+                      std::vector<scene::PrelitMesh>* out, std::string* why);
 
 // The other panels' doors.
 void browse_texture(const std::string& path, int palette);

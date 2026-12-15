@@ -1,0 +1,611 @@
+// The Scene panel's outliner: the mod's things under the mod's rooms and their kinds, the author's own groups, and
+// per thing whether it is drawn (eye) and whether a click in the picture takes it (lock). The groups, eyes and locks
+// are the author's editor data: <mod>/.editor/outliner.json, by map (a hidden folder, never read by the game).
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <set>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <imgui.h>
+
+#include "features/tools/map_editor_internal.h"
+#include "formats/common/json.h"
+
+namespace sh::tools::mapedit {
+
+namespace fs = std::filesystem;
+
+namespace {
+
+struct Group {
+    std::string name;
+    std::vector<std::string> keys;
+};
+
+struct Outliner {
+    fs::path root;  // the mod's folder and the map the data below is of
+    std::string map;
+    std::set<std::string> hidden, locked;
+    std::vector<Group> groups;
+    // A group's name being edited in its row.
+    int renaming = -1;
+    char name[64] = {};
+    bool focus = false;
+};
+Outliner s_out;
+
+constexpr const char* kPayload = "SH_OUTLINER_KEYS";
+
+fs::path data_path(const fs::path& root) { return root / ".editor" / "outliner.json"; }
+
+json::Value read_file(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return json::Value::empty_object();
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    Result<json::Value> parsed = json::parse(text);
+    return parsed && parsed.value().is_object() ? std::move(parsed.value()) : json::Value::empty_object();
+}
+
+std::vector<std::string> strings(const json::Value* list) {
+    std::vector<std::string> out;
+    if (list == nullptr || !list->is_array()) return out;
+    for (const json::Value& v : list->array())
+        if (v.is_string()) out.push_back(v.string());
+    return out;
+}
+
+json::Value string_list(const auto& keys) {
+    json::Value out = json::Value::empty_array();
+    for (const std::string& k : keys) out.array_mut().push_back(json::Value::from_string(k));
+    return out;
+}
+
+// The data of the chosen mod and map, read when either changes.
+Outliner& outliner() {
+    const State& s = state();
+    if (s_out.root == s.mod_root && s_out.map == s.map) return s_out;
+    s_out = {};
+    s_out.root = s.mod_root;
+    s_out.map = s.map;
+    if (s.mod_root.empty() || s.map.empty()) return s_out;
+    const json::Value root = read_file(data_path(s.mod_root));
+    const json::Value* maps = root.find("maps");
+    const json::Value* here = maps != nullptr && maps->is_object() ? maps->find(s.map) : nullptr;
+    if (here == nullptr || !here->is_object()) return s_out;
+    for (const std::string& k : strings(here->find("hidden"))) s_out.hidden.insert(k);
+    for (const std::string& k : strings(here->find("locked"))) s_out.locked.insert(k);
+    if (const json::Value* groups = here->find("groups"); groups != nullptr && groups->is_array())
+        for (const json::Value& g : groups->array()) {
+            const json::Value* name = g.find("name");
+            if (name == nullptr || !name->is_string()) continue;
+            s_out.groups.push_back({name->string(), strings(g.find("things"))});
+        }
+    return s_out;
+}
+
+void write_data() {
+    const Outliner& o = s_out;
+    if (o.root.empty() || o.map.empty()) return;
+    const fs::path path = data_path(o.root);
+    json::Value root = read_file(path);
+    root.set("description",
+             json::Value::from_string("The map editor's outliner of this mod, by map: the author's groups of things, "
+                                      "the things not drawn in the editor (hidden) and those a click in the picture "
+                                      "does not take (locked). Editor data only: the game never reads it."));
+    if (root.find("maps") == nullptr || !root.find("maps")->is_object()) root.set("maps", json::Value::empty_object());
+    json::Value here = json::Value::empty_object();
+    json::Value groups = json::Value::empty_array();
+    for (const Group& g : o.groups) {
+        json::Value v = json::Value::empty_object();
+        v.set("name", json::Value::from_string(g.name));
+        v.set("things", string_list(g.keys));
+        groups.array_mut().push_back(std::move(v));
+    }
+    here.set("groups", std::move(groups));
+    here.set("hidden", string_list(o.hidden));
+    here.set("locked", string_list(o.locked));
+    root.find_mut("maps")->set(o.map, std::move(here));
+    std::error_code ec;
+    fs::create_directories(path.parent_path(), ec);
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out << me::write_pretty(root);
+    if (!out) state().status = "cannot write " + path.string();
+}
+
+// A name without the mod's own prefix ("cybil_story:room_1" in cybil_story reads "room_1").
+std::string shown_name(const std::string& id) {
+    const std::string& mod = state().mod_id;
+    if (!mod.empty() && id.size() > mod.size() + 1 && id.starts_with(mod) && id[mod.size()] == ':')
+        return id.substr(mod.size() + 1);
+    return id;
+}
+
+int group_of(const std::string& key) {
+    const Outliner& o = outliner();
+    for (std::size_t i = 0; i < o.groups.size(); ++i)
+        if (std::find(o.groups[i].keys.begin(), o.groups[i].keys.end(), key) != o.groups[i].keys.end())
+            return static_cast<int>(i);
+    return -1;
+}
+
+void ungroup(const std::vector<std::string>& keys) {
+    for (Group& g : outliner().groups)
+        std::erase_if(g.keys,
+                      [&](const std::string& k) { return std::find(keys.begin(), keys.end(), k) != keys.end(); });
+}
+
+void move_to_group(const std::vector<std::string>& keys, int group) {
+    Outliner& o = outliner();
+    ungroup(keys);
+    if (group >= 0 && group < static_cast<int>(o.groups.size()))
+        for (const std::string& k : keys) o.groups[static_cast<std::size_t>(group)].keys.push_back(k);
+    write_data();
+}
+
+// --- icons ---
+
+// A small picture of a kind in its own colour, drawn in a square of the row's height.
+void kind_icon(ImDrawList* dl, ImVec2 at, float side, int kind) {
+    const float u = side / 16.0f;
+    const auto p = [&](float x, float y) { return ImVec2(at.x + x * u, at.y + y * u); };
+    const float w = std::max(1.0f, 1.3f * u);
+    switch (kind) {
+        case static_cast<int>(me::Kind::Model): {  // a box
+            const ImU32 c = IM_COL32(240, 160, 70, 255);
+            dl->AddQuad(p(3, 6), p(9, 3), p(14, 5), p(8, 8), c, w);
+            dl->AddLine(p(3, 6), p(3, 12), c, w);
+            dl->AddLine(p(8, 8), p(8, 14), c, w);
+            dl->AddLine(p(14, 5), p(14, 11), c, w);
+            dl->AddLine(p(3, 12), p(8, 14), c, w);
+            dl->AddLine(p(8, 14), p(14, 11), c, w);
+            break;
+        }
+        case static_cast<int>(me::Kind::Floor): {  // a slab
+            const ImU32 c = IM_COL32(110, 200, 110, 255);
+            dl->AddQuadFilled(p(1, 9), p(7, 6), p(15, 8), p(9, 11), c);
+            dl->AddQuadFilled(p(1, 9), p(9, 11), p(9, 13), p(1, 11), IM_COL32(70, 140, 70, 255));
+            dl->AddQuadFilled(p(9, 11), p(15, 8), p(15, 10), p(9, 13), IM_COL32(90, 170, 90, 255));
+            break;
+        }
+        case static_cast<int>(me::Kind::Wall): {  // a wall standing on a line
+            const ImU32 c = IM_COL32(150, 170, 230, 255);
+            dl->AddRectFilled(p(4, 2), p(12, 13), IM_COL32(150, 170, 230, 110));
+            dl->AddRect(p(4, 2), p(12, 13), c, 0.0f, 0, w);
+            dl->AddLine(p(1, 14), p(15, 14), c, w * 1.5f);
+            break;
+        }
+        case static_cast<int>(me::Kind::Foliage): {  // a leaf
+            const ImU32 c = IM_COL32(120, 220, 80, 255);
+            dl->AddBezierQuadratic(p(3, 13), p(3, 3), p(13, 3), c, w);
+            dl->AddBezierQuadratic(p(3, 13), p(13, 13), p(13, 3), c, w);
+            dl->AddLine(p(2, 14), p(10, 6), c, w);
+            break;
+        }
+        case static_cast<int>(me::Kind::Camera): {  // a camera
+            const ImU32 c = IM_COL32(90, 210, 230, 255);
+            dl->AddRectFilled(p(1, 5), p(10, 12), c, 1.5f * u);
+            dl->AddTriangleFilled(p(10, 8.5f), p(15, 5), p(15, 12), c);
+            dl->AddCircleFilled(p(4, 3.5f), 1.6f * u, c);
+            dl->AddCircleFilled(p(7.5f, 3.5f), 1.6f * u, c);
+            break;
+        }
+        case static_cast<int>(me::Kind::Room): {  // a room's outline with its door
+            const ImU32 c = IM_COL32(235, 210, 90, 255);
+            dl->AddLine(p(2, 2), p(14, 2), c, w);
+            dl->AddLine(p(14, 2), p(14, 14), c, w);
+            dl->AddLine(p(2, 2), p(2, 14), c, w);
+            dl->AddLine(p(2, 14), p(6, 14), c, w);
+            dl->AddLine(p(10, 14), p(14, 14), c, w);
+            dl->AddLine(p(6, 14), p(9, 11), c, w);
+            break;
+        }
+        case static_cast<int>(me::Kind::Hidden): {  // a crossed box: a piece of the game taken away
+            const ImU32 c = IM_COL32(230, 90, 80, 255);
+            dl->AddRect(p(3, 3), p(13, 13), c, 0.0f, 0, w);
+            dl->AddLine(p(3, 3), p(13, 13), c, w);
+            dl->AddLine(p(13, 3), p(3, 13), c, w);
+            break;
+        }
+        case static_cast<int>(me::Kind::Event): {  // a star: something the action button answers
+            const ImU32 c = IM_COL32(230, 110, 230, 255);
+            ImVec2 star[10];
+            for (int i = 0; i < 10; ++i) {
+                const float a = -1.5707963f + static_cast<float>(i) * 0.6283185f;
+                const float r = (i % 2 == 0 ? 7.0f : 3.0f) * u;
+                star[i] = ImVec2(at.x + 8 * u + std::cos(a) * r, at.y + 8.5f * u + std::sin(a) * r);
+            }
+            dl->AddConcavePolyFilled(star, 10, c);
+            break;
+        }
+        case static_cast<int>(me::Kind::Weather): {  // a cloud
+            const ImU32 c = IM_COL32(170, 200, 240, 255);
+            dl->AddCircleFilled(p(5, 9), 3.5f * u, c);
+            dl->AddCircleFilled(p(9, 6.5f), 4.0f * u, c);
+            dl->AddCircleFilled(p(12, 10), 3.0f * u, c);
+            dl->AddRectFilled(p(5, 9), p(12, 12.5f), c);
+            break;
+        }
+        default: {  // a group: a folder
+            const ImU32 c = IM_COL32(200, 185, 150, 255);
+            dl->AddRectFilled(p(1, 3), p(7, 6), c, 1.0f * u);
+            dl->AddRectFilled(p(1, 5), p(15, 13), c, 1.0f * u);
+            break;
+        }
+    }
+}
+
+constexpr int kGroupIcon = -1;
+
+void icon(int kind) {
+    const float side = ImGui::GetTextLineHeight();
+    kind_icon(ImGui::GetWindowDrawList(), ImGui::GetCursorScreenPos(), side, kind);
+    ImGui::Dummy(ImVec2(side, side));
+    ImGui::SameLine(0.0f, 4.0f * ui_scale());
+}
+
+// The eye and the lock at the right end of a row, for all of `keys` at once.
+void eye_and_lock(const std::vector<std::string>& keys, const char* id) {
+    Outliner& o = outliner();
+    if (keys.empty()) return;
+    const auto all = [&](const std::set<std::string>& set) {
+        return std::all_of(keys.begin(), keys.end(), [&](const std::string& k) { return set.count(k) != 0; });
+    };
+    const bool hidden = all(o.hidden), locked = all(o.locked);
+    const float side = ImGui::GetTextLineHeight();
+    ImGui::SameLine();
+    const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+    const float y = ImGui::GetCursorScreenPos().y;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    // Over the end of a long name: the icons stay readable.
+    dl->AddRectFilled(ImVec2(right - side * 2.0f - 8.0f * ui_scale(), y), ImVec2(right, y + side),
+                      ImGui::GetColorU32(ImGuiCol_WindowBg));
+    ImGui::PushID(id);
+    for (int which = 0; which < 2; ++which) {
+        if (which == 1) ImGui::SameLine();
+        const ImVec2 at(
+            right - side * static_cast<float>(2 - which) - 4.0f * ui_scale() * static_cast<float>(1 - which), y);
+        ImGui::SetCursorScreenPos(at);
+        ImGui::InvisibleButton(which == 0 ? "eye" : "lock", ImVec2(side, side));
+        const bool hover = ImGui::IsItemHovered();
+        const bool on = which == 0 ? !hidden : locked;
+        const ImU32 c = on ? IM_COL32(230, 230, 230, 255) : IM_COL32(120, 120, 120, hover ? 255 : 150);
+        const float u = side / 16.0f;
+        const auto p = [&](float x, float y) { return ImVec2(at.x + x * u, at.y + y * u); };
+        if (which == 0) {
+            dl->AddBezierQuadratic(p(1, 8), p(8, 1), p(15, 8), c, 1.3f * u);
+            dl->AddBezierQuadratic(p(1, 8), p(8, 15), p(15, 8), c, 1.3f * u);
+            if (on)
+                dl->AddCircleFilled(p(8, 8), 2.6f * u, c);
+            else
+                dl->AddLine(p(2, 14), p(14, 2), c, 1.5f * u);
+        } else {
+            dl->AddRectFilled(p(3, 7), p(13, 14), c, 1.0f * u);
+            dl->PathArcTo(p(8, 7), 3.5f * u, 3.14159f, on ? 6.28318f : 5.0f);
+            dl->PathStroke(c, 0, 1.5f * u);
+        }
+        if (hover)
+            ImGui::SetTooltip("%s", which == 0 ? (on ? "drawn in the editor's view (click: hidden)"
+                                                     : "hidden in the editor's view (click: drawn)")
+                                               : (on ? "locked: a click in the picture passes through (click: unlock)"
+                                                     : "a click in the picture takes it (click: lock)"));
+        if (ImGui::IsItemClicked()) {
+            std::set<std::string>& set = which == 0 ? o.hidden : o.locked;
+            const bool add = which == 0 ? !hidden : !locked;
+            for (const std::string& k : keys) {
+                if (add)
+                    set.insert(k);
+                else
+                    set.erase(k);
+            }
+            write_data();
+        }
+    }
+    ImGui::PopID();
+}
+
+// What a row drags: the selection when the row is in it, else the row alone.
+void drag_source(const std::string& key) {
+    if (!ImGui::BeginDragDropSource()) return;
+    const State& s = state();
+    const bool in = std::find(s.selection.begin(), s.selection.end(), key) != s.selection.end();
+    std::string keys;
+    for (const std::string& k : in ? s.selection : std::vector<std::string>{key})
+        if (doc() != nullptr && doc()->find(k) != nullptr) keys += k + '\n';
+    ImGui::SetDragDropPayload(kPayload, keys.data(), keys.size());
+    ImGui::Text("%s",
+                in && s.selection.size() > 1 ? (std::to_string(s.selection.size()) + " things").c_str() : key.c_str());
+    ImGui::EndDragDropSource();
+}
+
+// Dropped things go into the group (-1: out of every group).
+void drop_target(int group) {
+    if (!ImGui::BeginDragDropTarget()) return;
+    if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload(kPayload)) {
+        std::vector<std::string> keys;
+        const std::string text(static_cast<const char*>(p->Data), static_cast<std::size_t>(p->DataSize));
+        std::size_t from = 0;
+        for (std::size_t at = text.find('\n'); at != std::string::npos; from = at + 1, at = text.find('\n', from))
+            keys.push_back(text.substr(from, at - from));
+        move_to_group(keys, group);
+        state().status = std::to_string(keys.size()) +
+                         (group >= 0 ? " thing(s) put in the group" : " thing(s) taken out of their group");
+    }
+    ImGui::EndDragDropTarget();
+}
+
+constexpr const char* kKindTitles[] = {"Placed models", "Floors", "Walls",         "Foliage",
+                                       "Camera zones",  "Rooms",  "Hidden pieces", "Events of the mod",
+                                       "Weather zones"};
+
+struct Rows {
+    std::string keyed;    // the keys of the list chose this row
+    std::string clicked;  // a row clicked (after the rows: the selection remakes nothing they read)
+    std::vector<std::string> shown;
+};
+
+bool contains(const me::Item& room, const me::Vec3& at) {
+    if (room.points.size() != 2) return false;
+    const double x0 = std::min(room.points[0][0], room.points[1][0]),
+                 x1 = std::max(room.points[0][0], room.points[1][0]);
+    const double z0 = std::min(room.points[0][1], room.points[1][1]),
+                 z1 = std::max(room.points[0][1], room.points[1][1]);
+    return at[0] >= x0 && at[0] <= x1 && at[2] >= z0 && at[2] <= z1;
+}
+
+void thing_row(const me::Item& it, Rows& rows, int group) {
+    State& s = state();
+    const bool selected = std::find(s.selection.begin(), s.selection.end(), it.key) != s.selection.end();
+    if (it.key == s.reveal) {
+        ImGui::SetScrollHereY(0.5f);
+        s.reveal.clear();
+    }
+    ImGui::PushID(it.key.c_str());
+    icon(static_cast<int>(it.kind));
+    if (selected) {
+        const Color c = selected_color();
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(c.r, c.g, c.b, 0.55f + 0.45f * c.a));
+    }
+    const bool hidden = item_hidden(it.key);
+    if (hidden && !selected) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    const std::string label = it.kind == me::Kind::Hidden ? it.detail : shown_name(it.id);
+    const float keep = ImGui::GetTextLineHeight() * 2.0f + 12.0f * ui_scale();
+    if (ImGui::Selectable(label.c_str(), selected, ImGuiSelectableFlags_AllowOverlap,
+                          ImVec2(std::max(20.0f, ImGui::GetContentRegionAvail().x - keep), 0)))
+        rows.clicked = it.key;
+    if (hidden && !selected) ImGui::PopStyleColor();
+    if (selected) ImGui::PopStyleColor();
+    drag_source(it.key);
+    if (ImGui::BeginPopupContextItem("row")) {
+        if (ImGui::MenuItem("new group with the selection")) {
+            Outliner& o = outliner();
+            o.groups.push_back({"Group " + std::to_string(o.groups.size() + 1), {}});
+            std::vector<std::string> keys = selected ? s.selection : std::vector<std::string>{it.key};
+            move_to_group(keys, static_cast<int>(o.groups.size()) - 1);
+        }
+        if (ImGui::MenuItem("out of its group", nullptr, false, group >= 0)) move_to_group({it.key}, -1);
+        ImGui::EndPopup();
+    }
+    if (list_row(selected && it.key == s.selection.back())) rows.keyed = it.key;
+    rows.shown.push_back(it.key);
+    eye_and_lock({it.key}, "el");
+    ImGui::PopID();
+}
+
+// Things of several kinds: a node per kind that has any.
+void kind_nodes(const std::vector<const me::Item*>& things, Rows& rows, const std::string& scope) {
+    const State& s = state();
+    const me::Item* revealed = s.reveal.empty() ? nullptr : doc()->find(s.reveal);
+    for (int kind = 0; kind < 9; ++kind) {
+        std::vector<const me::Item*> mine;
+        std::vector<std::string> keys;
+        for (const me::Item* it : things)
+            if (static_cast<int>(it->kind) == kind) mine.push_back(it), keys.push_back(it->key);
+        if (mine.empty()) continue;
+        char title[96];
+        std::snprintf(title, sizeof(title), "%s (%zu)###%s.kind%d", kKindTitles[kind], mine.size(), scope.c_str(),
+                      kind);
+        icon(kind);
+        if (revealed != nullptr && std::find(mine.begin(), mine.end(), revealed) != mine.end())
+            ImGui::SetNextItemOpen(true);
+        const bool open =
+            ImGui::TreeNodeEx(title, (mine.size() <= 40 ? ImGuiTreeNodeFlags_DefaultOpen : 0) |
+                                         ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_SpanAvailWidth);
+        drop_target(-1);
+        eye_and_lock(keys, title);
+        if (!open) continue;
+        for (const me::Item* it : mine) thing_row(*it, rows, -1);
+        ImGui::TreePop();
+    }
+}
+
+void group_rows(me::Document& d, Rows& rows, const char* filter) {
+    Outliner& o = outliner();
+    const State& s = state();
+    int remove = -1;
+    for (std::size_t gi = 0; gi < o.groups.size(); ++gi) {
+        Group& g = o.groups[gi];
+        const int index = static_cast<int>(gi);
+        std::vector<const me::Item*> things;
+        for (const std::string& k : g.keys)
+            if (const me::Item* it = d.find(k); it != nullptr && matches(it->id, filter)) things.push_back(it);
+        ImGui::PushID(index);
+        icon(kGroupIcon);
+        if (o.renaming == index) {
+            if (o.focus) ImGui::SetKeyboardFocusHere(), o.focus = false;
+            ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+            if (ImGui::InputText("##name", o.name, sizeof(o.name),
+                                 ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll) ||
+                ImGui::IsItemDeactivated()) {
+                if (o.name[0] != '\0') g.name = o.name;
+                o.renaming = -1;
+                write_data();
+            }
+            ImGui::PopID();
+            continue;
+        }
+        for (const me::Item* it : things)
+            if (it->key == s.reveal) ImGui::SetNextItemOpen(true);
+        char title[96];
+        std::snprintf(title, sizeof(title), "%s (%zu)###group", g.name.c_str(), things.size());
+        const bool open = ImGui::TreeNodeEx(title, ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_SpanAvailWidth);
+        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+            std::vector<std::string> keys;
+            for (const me::Item* it : things) keys.push_back(it->key);
+            select(keys);
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip(
+                "a group of yours: drag things onto it; right click to rename or delete; double click selects all of "
+                "it");
+        drop_target(index);
+        if (ImGui::BeginPopupContextItem("group")) {
+            if (ImGui::MenuItem("rename")) {
+                o.renaming = index;
+                std::snprintf(o.name, sizeof(o.name), "%s", g.name.c_str());
+                o.focus = true;
+            }
+            if (ImGui::MenuItem("select its things")) {
+                std::vector<std::string> keys;
+                for (const me::Item* it : things) keys.push_back(it->key);
+                select(keys);
+            }
+            if (ImGui::MenuItem("delete the group (its things stay)")) remove = index;
+            ImGui::EndPopup();
+        }
+        std::vector<std::string> keys;
+        for (const me::Item* it : things) keys.push_back(it->key);
+        eye_and_lock(keys, "group");
+        if (open) {
+            for (const me::Item* it : things) thing_row(*it, rows, index);
+            ImGui::TreePop();
+        }
+        ImGui::PopID();
+    }
+    if (remove >= 0) {
+        o.groups.erase(o.groups.begin() + remove);
+        write_data();
+    }
+}
+
+}  // namespace
+
+bool item_hidden(const std::string& key) {
+    const Outliner& o = outliner();
+    return !o.hidden.empty() && o.hidden.count(key) != 0;
+}
+
+bool item_locked(const std::string& key) {
+    const Outliner& o = outliner();
+    return !o.locked.empty() && o.locked.count(key) != 0;
+}
+
+void draw_kind_icon(int kind) { icon(kind); }
+
+std::string outliner_group(const std::string& name, const std::vector<std::string>& keys) {
+    Outliner& o = outliner();
+    o.groups.push_back({name, {}});
+    move_to_group(keys, static_cast<int>(o.groups.size()) - 1);
+    return name;
+}
+
+bool outliner_ungroup(const std::string& name) {
+    Outliner& o = outliner();
+    const auto at = std::find_if(o.groups.begin(), o.groups.end(), [&](const Group& g) { return g.name == name; });
+    if (at == o.groups.end()) return false;
+    o.groups.erase(at);
+    write_data();
+    return true;
+}
+
+void set_item_hidden(const std::vector<std::string>& keys, bool hidden, bool locked) {
+    Outliner& o = outliner();
+    for (const std::string& k : keys) {
+        if (hidden)
+            o.hidden.insert(k);
+        else
+            o.hidden.erase(k);
+        if (locked)
+            o.locked.insert(k);
+        else
+            o.locked.erase(k);
+    }
+    write_data();
+}
+
+std::string draw_outliner(me::Document& d, const char* filter) {
+    State& s = state();
+    Outliner& o = outliner();
+    Rows rows;
+    if (ImGui::Button("new group")) {
+        o.groups.push_back({"Group " + std::to_string(o.groups.size() + 1), {}});
+        move_to_group(s.selection, static_cast<int>(o.groups.size()) - 1);
+        o.renaming = static_cast<int>(o.groups.size()) - 1;
+        std::snprintf(o.name, sizeof(o.name), "%s", o.groups.back().name.c_str());
+        o.focus = true;
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("a group of yours, with the selected things in it (kept in the mod's .editor folder)");
+    group_rows(d, rows, filter);
+
+    // The rest under the mod's rooms that hold them, then what is in none.
+    std::vector<const me::Item*> rooms, rest;
+    for (const me::Item& it : d.items())
+        if (it.kind == me::Kind::Room) rooms.push_back(&it);
+    std::vector<std::vector<const me::Item*>> in(rooms.size());
+    for (const me::Item& it : d.items()) {
+        if (it.kind == me::Kind::Room || group_of(it.key) >= 0 || !matches(it.id, filter)) continue;
+        if (!room_shows(it.position[0], it.position[2]) && it.kind != me::Kind::Hidden) continue;
+        std::size_t at = 0;
+        while (at < rooms.size() && !contains(*rooms[at], it.position)) ++at;
+        (at < rooms.size() ? in[at] : rest).push_back(&it);
+    }
+    const me::Item* revealed = s.reveal.empty() ? nullptr : d.find(s.reveal);
+    for (std::size_t r = 0; r < rooms.size(); ++r) {
+        const me::Item& room = *rooms[r];
+        ImGui::PushID(room.key.c_str());
+        const bool selected = std::find(s.selection.begin(), s.selection.end(), room.key) != s.selection.end();
+        icon(static_cast<int>(me::Kind::Room));
+        if (revealed != nullptr &&
+            (revealed == &room || std::find(in[r].begin(), in[r].end(), revealed) != in[r].end()))
+            ImGui::SetNextItemOpen(true);
+        char title[96];
+        std::snprintf(title, sizeof(title), "%s (%zu)###room", shown_name(room.id).c_str(), in[r].size());
+        const bool open =
+            ImGui::TreeNodeEx(title, ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_SpanAvailWidth |
+                                         ImGuiTreeNodeFlags_OpenOnArrow | (selected ? ImGuiTreeNodeFlags_Selected : 0));
+        if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) rows.clicked = room.key;
+        rows.shown.push_back(room.key);
+        drag_source(room.key);
+        drop_target(-1);
+        std::vector<std::string> keys{room.key};
+        for (const me::Item* it : in[r]) keys.push_back(it->key);
+        eye_and_lock(keys, "room");
+        if (open) {
+            kind_nodes(in[r], rows, room.key);
+            ImGui::TreePop();
+        }
+        ImGui::PopID();
+    }
+    if (!rooms.empty() && !rest.empty()) {
+        if (revealed != nullptr && std::find(rest.begin(), rest.end(), revealed) != rest.end())
+            ImGui::SetNextItemOpen(true);
+        if (ImGui::TreeNodeEx("Outside the rooms###outside", ImGuiTreeNodeFlags_DefaultOpen)) {
+            drop_target(-1);
+            kind_nodes(rest, rows, "outside");
+            ImGui::TreePop();
+        }
+    } else {
+        kind_nodes(rest, rows, "all");
+    }
+    if (!rows.clicked.empty()) list_click(rows.shown, rows.clicked);
+    return rows.keyed;
+}
+
+}  // namespace sh::tools::mapedit

@@ -19,6 +19,7 @@
 #include "engine/devtools/area_instances.h"
 #include "engine/devtools/collision_from_mesh.h"
 #include "engine/devtools/map_edit_doc.h"
+#include "formats/common/json.h"
 #include "engine/devtools/mcp_server.h"
 #include "engine/devtools/mesh_edit.h"
 #include "features/tools/tools.h"
@@ -169,6 +170,7 @@ struct State {
     std::string selection_made;    // the model the last separate made (the panels and keys select it)
     bool ask_names = true;         // a new mesh asks for its name in a window first (off: the suggestion is taken)
     bool pick_game = true;         // a click may select the game's own pieces
+    int pick_filter = 0;           // the "Select:" bar: what clicks take (0 all; pick_kind_name)
     int keep_backups = 20;
     std::vector<Piece> pieces;
     std::optional<me::Vec3> cursor;  // the 3D cursor: what "about the cursor" means; none until it is put
@@ -201,6 +203,11 @@ struct State {
     std::string story;
     std::vector<std::string> start_commands;
     bool play_holds_events = true;  // Play from here: the map's own events stay off
+    bool play_health = false;       // Play from here: unlimited health
+    bool play_unseen = false;       // Play from here: the enemies leave the player alone
+    // The same two for Play from here of the Cameras tab, where the shot is looked at and nothing is fought.
+    bool camera_play_health = true;
+    bool camera_play_unseen = true;
     // The script mark being dragged for a look: where it would stand. Nothing is written; "copy as Lua" gives the
     // numbers.
     std::optional<me::Vec3> mark_preview;
@@ -234,7 +241,10 @@ Result<std::vector<std::string>> paste_at(const std::optional<me::Vec3>& where);
 void focus_on(const std::vector<std::string>& keys);
 // The view from an axis: "top", "front", "side", or "free" for the lens of the game.
 void set_view(const std::string& name);
-void play_from(const me::Vec3& point);
+// `camera_shot`: started from the Cameras tab, with its own two switches.
+void play_from(const me::Vec3& point, bool camera_shot = false);
+// The two switches of a play, drawn in both tabs.
+void play_switches(bool camera_shot);
 void set_tool(Tool tool);
 // One line: what the current tool expects of the pointer.
 std::string tool_hint();
@@ -431,6 +441,25 @@ void draw_texture_panel();
 // --- the editor's own windows (map_editor_ui.cpp) ---
 
 void draw_toolbar();
+// The bar along the top of the picture, beside the tool strip: "Select:" (what a click may take) and later actions.
+void draw_select_bar();
+// Its height, 0 while the editor is off: the panels placed at the top stand below it.
+float select_bar_height();
+// The kinds of the "Select:" filter: 0 "all", then one kind of thing each. A click, an Alt+click and the selection
+// rectangle take only things of the chosen kind; hidden layers take nothing in any case.
+int pick_kind_count();
+const char* pick_kind_id(int kind);    // as saved: "all", "models", ...
+const char* pick_kind_name(int kind);  // as shown
+int pick_kind_of_id(const std::string& id);  // 0 for an unknown one
+// The kind of a selectable key ("model:..", "game:..", "map:door:3", "player:preview", ...); -1: none of them.
+int pick_kind_of_key(const std::string& key);
+// The filter lets a click take this key.
+bool pick_allows(const std::string& key);
+// Fields of a vector of `count` (2 or 3) numbers, each in its axis's colour with its letter (`plan`: x and z).
+bool drag_axes(const char* label, double* values, int count, float speed, const char* format, bool plan = false);
+// Sets the filter, with a word in the status line.
+void set_pick_filter(int kind);
+inline constexpr int kPickCameraZones = 6;  // the kind "camera zones" (the Cameras tab's button sets it)
 void draw_status_bar();
 void draw_layers_panel();
 void draw_help_panel();
@@ -451,6 +480,8 @@ const Piece* find_piece(const std::string& key);
 const MeshInfo* mesh_info(const me::ModelSource& source);
 // The same read at once (a file may be read).
 MeshInfo mesh_info_now(const me::ModelSource& source);
+// Where a model put at `at` stands with the bottom of its box on that point (its origin may be anywhere in the mesh).
+me::Vec3 model_on_floor(const me::ModelSource& source, me::Vec3 at);
 me::ModelSource piece_source(const Piece& piece);
 // Every model of a map's area file by "<ROOT>/<MODEL>"; empty until read (asked for at the next update).
 std::vector<std::string> models_of_map(const std::string& map, std::string* area);
@@ -469,6 +500,22 @@ bool is_marker(const std::string& key);
 std::optional<MapMarker> marker_of(const std::string& key);
 // The Scene panel's lists of the map's and the scripts' things, by kind.
 void draw_marker_tree(const char* filter);
+// The outliner of the mod's things (map_editor_outliner.cpp): the author's groups, then the things under the mod's
+// rooms and their kinds, each row with its eye and its lock. Returns the key the list's keys chose ("" none).
+std::string draw_outliner(me::Document& d, const char* filter);
+// The eye and the lock of the outliner: a hidden thing is not drawn, a locked one is not taken by a click in the
+// picture (both are still selected from the lists).
+bool item_hidden(const std::string& key);
+bool item_locked(const std::string& key);
+void set_item_hidden(const std::vector<std::string>& keys, bool hidden, bool locked);
+// A group of the author's made of `keys`; and one taken away (its things stay). For scripted runs.
+std::string outliner_group(const std::string& name, const std::vector<std::string>& keys);
+bool outliner_ungroup(const std::string& name);
+// The small picture of a kind (me::Kind as int, -1 a group) at the cursor, followed on the same line.
+void draw_kind_icon(int kind);
+// The filter of the lists (case ignored, a part of the text) and a click on a row as every list takes it.
+bool matches(const std::string& text, const char* filter);
+void list_click(const std::vector<std::string>& shown, const std::string& key);
 void draw_marker_properties(const std::string& key);
 // A click of the world on a mark of a layer that is on; true: taken.
 bool marker_pick(const Pick& pick);
@@ -526,10 +573,10 @@ void draw_mesh_users_rows(const std::string& key);
 // and keeps where he moves or sizes it now. True: the window has a place of the user's, the default placing is not
 // to touch it.
 bool remember_window();
-// Drops the kept places: the windows stand as a first run puts them.
-void forget_windows();
 // The story and the start commands of the chosen mod are applied: the map loads again in the story.
 void apply_story();
+// The story is still being set: its warp or its commands are under way.
+bool story_settling();
 void draw_story_rows();
 // Every mod found, for the picker and --list-mods.
 struct ModRow {
@@ -553,6 +600,8 @@ Result<void> rename_mod(const std::string& new_id, const std::string& new_name);
 void draw_mod_rename();
 void keep_camera_over_reload();
 void story_update(bool is_active);
+// The start with --mapeditor, every frame until the editor has opened: the story and its commands before the editor.
+void start_update();
 // The colour (ImU32) a selected surface is drawn over with at this moment, by the pulse option.
 unsigned pulse_fill();
 // A fill over triangles of the world that ends where a surface stands before them, by the cells of the depth
@@ -706,11 +755,15 @@ Result<std::string> copy_game_camera(int index, const std::optional<me::Point>& 
 // The next two clicks on the map are the corners of a new zone; a window then asks its name and its preset.
 void arm_camera_zone();
 bool camera_pick(const Pick& pick);
+// A zone, a path, a box or a walk of the Cameras tab is being drawn by clicks: a drag is not a selection rectangle.
+bool camera_drawing();
 // The window, the corners clicked so far and the handles of the selected zone; true: a handle took the click.
 bool camera_overlay(Draw3D& d);
 void draw_camera_item(Draw3D& d, const me::Item& it, bool selected);
 void camera_rows(const me::Item& it);
 void camera_panel_rows();
+// The behaviour list of a selected zone by script: follows, corner, rail, shot, still, line, curve, along.
+bool set_camera_behaviour(const std::string& key, const std::string& name);
 // The Cameras tab (docs/modding/map-editor.md, "Cameras"), and what the Selection panel shows of a camera.
 void draw_cameras_panel();
 void camera_selection_rows(const me::Item& it);
@@ -756,14 +809,28 @@ bool camera_walk_frame(int index, me::Vec3* at, CameraShotView* shot, std::strin
 std::string camera_shot_lua(const CameraShotView& shot, bool warp);
 // The ground of the mod's zone `id`, drawn thick.
 void camera_zone_outline(Draw3D& d, const std::string& id, const Color& color);
-// map_editor_camview.cpp: the "Camera view" window, the game's camera drawn a second time for a figure that is
-// dragged over the map, and a timeline of script shots (docs/modding/map-editor.md, "The camera view").
+// map_editor_camview.cpp: the "Camera view" window, the game's camera of the editor's own process for a player
+// dragged over the map, drawn as a second picture of the editor's frame, and a timeline of script shots
+// (docs/modding/map-editor.md, "The camera view").
 void draw_camview_panel();
 void camview_update();
-// The figure's knobs, the game's camera and its trail in the main view; true: a knob took the click.
+// The player's marker and its handles, the game's camera and its trail in the main view; true: a handle took the
+// click.
 bool camview_overlay(Draw3D& d);
 // The window is in use: the editor's own view is never moved for the preview then.
 bool camview_shown();
+// Brings the window up (and its preview with it).
+void camview_open();
+// The game's camera as the preview's last frame had it, its zone and the frame's number. False while the preview
+// does not run or has not yet shown the player where he was last put.
+bool camview_report(CameraShotView* shot, std::string* zone, std::uint32_t* frame);
+// The player walks to a place: the preview moves him there and its camera follows.
+void camview_walk(double x, double z, double facing);
+// The Camera view goes to its tab of the recorded walk, at a moment of it.
+void camview_show_walk(int moment);
+// The window's own settings, kept with the editor's.
+sh::json::Value camview_settings();
+void camview_apply_settings(const sh::json::Value* from);
 // The player's marker in the editor's view, and "a left click on the ground puts the player".
 bool& camview_marker();
 bool& camview_click_puts();
@@ -771,6 +838,10 @@ bool& camview_click_puts();
 void camview_put(const me::Vec3& at, std::optional<double> facing);
 // A click on the marker selects the player; the middle button (or a left click in the click mode) puts him.
 bool camview_pick(const Pick& pick);
+// How far along the click's ray the player's pink box is (below 0: not met, not shown), and its selection: the
+// click takes it like any other thing, when it is the nearest.
+double camview_marker_hit(const Pick& pick);
+void camview_select_marker();
 // The Selection panel's rows of the player; false: he is not selected.
 bool camview_selection_rows();
 // A scripted run: the window's state as JSON text, and a command ("figure x z [facing]", "step n", "save path").

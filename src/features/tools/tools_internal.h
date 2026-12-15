@@ -127,10 +127,11 @@ bool overlay_enabled(const std::string& id);
 bool set_panel_open(const std::string& id, bool open);
 // Every panel's id and whether it is open.
 std::vector<std::pair<std::string, bool>> panel_states();
-// The panels (ids) a tool docks at the left, the right and the bottom of the picture, tabs in this order: the
-// layout "Reset layout" of the Panels menu builds, and with `rebuild` the one built now.
+// The panels (ids) a tool docks at the left, the right and the bottom of the picture, tabs in this order, and
+// `right_low` under the right column: the layout "Reset layout" of the Layout menu builds, and with `rebuild` the one
+// built now.
 void dock_panels(std::vector<std::string> left, std::vector<std::string> right, std::vector<std::string> bottom,
-                 bool rebuild);
+                 bool rebuild, std::vector<std::string> right_low = {});
 // The view is drawn into the part of the picture the docked panels leave free (a tool asks for it every frame it
 // wants it; off: the whole picture).
 void fit_view_to_free_area(bool fit);
@@ -146,6 +147,13 @@ void reopen_after_load();
 void cancel_reopen();
 // The game let run from the editor keeps the map's own events held (until the editor opens again).
 void hold_events_in_play(bool hold);
+// The editor that is to open again (the start, a warp) waits while this is on: something still has to load.
+void hold_reopen(bool hold);
+// The game is where the editor can hold it: in play, not in a load, a menu or a movie.
+bool game_holdable();
+// The same game with unlimited health and with enemies that leave the player alone (the cheats `god` and
+// `notarget`), until the editor opens again.
+void play_cheats(bool health, bool unseen);
 // The story of the running game (empty: the game's own).
 const std::string& game_story();
 // `fn` draws world objects of a tool after the map's own, every frame (the world object runtime's tool hook, shared).
@@ -166,6 +174,9 @@ bool tools_enabled();  // config.cfg modding_tools (default 0; Options > Interfa
 const char* config_value(const char* key);
 bool world_fog_enabled();
 void set_world_fog_enabled(bool on);
+// The world keeps its fog this frame while the viewer hides it per draw (ViewerOverrides::fog_off): the Camera view's
+// picture needs the map's fog as the game has it. Asked every frame it is wanted.
+void keep_world_fog();
 int fog_debug_disabled();
 void set_fog_debug_disabled(int value);
 void draw_distance(int* pct, int* whole_map);

@@ -57,6 +57,27 @@ void TextureStore::update(TextureId id, std::int32_t w, std::int32_t h, const st
     t.version = ++version_;
 }
 
+TextureId TextureStore::create_external(std::int32_t w, std::int32_t h, Filter filter, rhi::TextureH texture) {
+    if (w <= 0 || h <= 0 || !texture) return 0;
+    const TextureId id = next_++;
+    Texture& t = textures_[id];
+    t.w = w;
+    t.h = h;
+    t.filter = filter;
+    t.external = texture;
+    t.version = ++version_;
+    return id;
+}
+
+void TextureStore::set_external(TextureId id, std::int32_t w, std::int32_t h, rhi::TextureH texture) {
+    auto it = textures_.find(id);
+    if (it == textures_.end() || !it->second.external || !texture || w <= 0 || h <= 0) return;
+    it->second.w = w;
+    it->second.h = h;
+    it->second.external = texture;
+    it->second.version = ++version_;
+}
+
 void TextureStore::destroy(TextureId id) {
     if (id && textures_.count(id)) doomed_.push_back(id);
 }
