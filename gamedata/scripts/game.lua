@@ -39,19 +39,37 @@
 -- Multiplayer (docs/coop/rules.md): players go through doors and change maps on their own
 -- and spread out; the moments the story needs every player together wait here until every
 -- living player stands near (sh.coop.gather shows the others are awaited): a boss's start, a
--- way into a room or a map the story does not let anyone leave or stay out of. The keys are a
+-- way into a room or a map the story does not let anyone leave or stay out of, a door or a scene
+-- whose end moves every player on the map (a room or a map load, a warp). The keys are a
 -- map and the name of its event's handler, or, for an event without a handler (a message, a
 -- room's door), the flag the event sets; the values the radius in metres. Alone, or in a game
 -- without a session, the hook never runs.
 local STORY_GATES = {
     map1_s02 = {MapEvent_LiftPlatform = 10},          -- the lift up to Split Head, one way
     map1_s05 = {Cutscene_CorridorLightFlash = 10},    -- Split Head's fight (the school's boss)
+    map1_s06 = {M1S06_LeftBasement = 10},             -- out of the basement: the church bell and the map
+    map2_s00 = {M2S00_DoorOfEclipsePassed = 10},      -- through the Door of Eclipse by the doghouse: darkness falls
+    map3_s00 = {M3S00_HospitalEntered = 10},          -- into the hospital: Kaufmann
+    map3_s04 = {M3S04_ExaminationRoomEntered = 10},   -- the examination room: Lisa, then the other hospital
+    map3_s05 = {M3S05_AlessaRoomEntered = 10},        -- the room where Alessa waits
+    map4_s01 = {MapEvent_PushCabinet = 10,            -- the cabinet in the antique shop: Cybil, then the hole
+                M4S01_HoleRoomEntered = 10,           -- the room of the hole: the way down
+                Cutscene_CybilFindsHarry = 10},       -- to the hospital dream
     map4_s03 = {Cutscene_TwinfeelerAttack = 10},      -- the Twinfeeler's fight
+    map4_s04 = {M4S04_LisaRoomEntered = 10},          -- Lisa in the dream, then back to the shop
     map4_s05 = {M4S05_StairwellEntered = 10},         -- into the stairwell: Cybil, then the Floatstinger
     map5_s00 = {Cutscene_DrainKeyAmbush = 10},        -- the key in the drain: three Hanged Scratchers attack
     map6_s00 = {M6S00_ManholeCoverRemovedSeen = 10},  -- the open manhole: down to the amusement park
+    map6_s01 = {M6S01_BoatCabinEntered = 10},         -- the boat's cabin: Cybil and Dahlia
+    map6_s02 = {Cutscene_UfoEnding = 10},             -- the UFO ending
     map6_s03 = {Cutscene_HatchClimbUp = 10},          -- up the ladder into the amusement park
     map6_s04 = {Cutscene_CybilBossIntro = 10},        -- Cybil possessed
+    map7_s00 = {Cutscene_ElevatorSummons = 10},       -- the lift that takes Harry to nowhere
+    map7_s01 = {M7S01_LisaWardEntered = 10},          -- Lisa's ward
+    map7_s02 = {M7S01_LisaWardEntered = 10,           -- Lisa's ward
+                M7S02_GhostAlessaCorridorTriggered = 10, -- Alessa's ghost in the corridor
+                M7S02_AratronDoorFirstPassed = 10,    -- through the Aratron door: Dahlia and Kaufmann
+                M7S02_LastDoorFirstPassed = 10},      -- through the last door: Alessa and Dahlia
     map7_s03 = {Cutscene_FinalBossIntro = 10},        -- the last fight
 }
 
