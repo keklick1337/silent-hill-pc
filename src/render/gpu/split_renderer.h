@@ -30,6 +30,10 @@ class RayTracer;
 struct RayScene;
 }  // namespace sh::rhi
 
+namespace sh::post {
+struct ShadowLightInput;
+}
+
 namespace sh::gpu {
 
 struct LightShadow;
@@ -186,6 +190,15 @@ public:
     // "shadow_map"), where it is shaded without the ray tracer's own shadows.
     std::optional<LightShadow> map_light_shadow();
 
+    // The frame's other beams (scene::Frame::beams, the partners' flashlights and those scripts gave characters),
+    // put in order nearest the eye first once a frame, and the lights of the shadow maps the first of them take
+    // (RENDER.md 7.9): as many as beam_layers allows with the map's shadows on.
+    std::vector<post::ShadowLightInput> beam_shadow_lights();
+    // How many of the frame's first `beams` other beams have a shadow layer: three while the flashlight's shadows
+    // (with a filter above the cheapest) or its ray-traced shadows are on, one with the cheapest filter, none without
+    // the per-pixel flashlight.
+    int beam_layers(std::size_t beams) const;
+
     struct Stats {
         std::uint64_t splits = 0, draws = 0, scenes = 0, failures = 0;
     };
@@ -203,6 +216,7 @@ private:
     // Ray tracing of the frame (ray_tracing, native Vulkan only): the acceleration structures, once per frame
     // serial, before the first scene draw into the frame's scene target.
     void trace_frame(rhi::CommandList& cmd, const scene::View& view);
+    void sort_beams(scene::Frame& frame);
 
     Renderer& owner_;
     ShadeInputs shade_;
@@ -219,7 +233,7 @@ private:
     // The frame's ray-traced results and the view they were traced for: a later scene draw of the frame takes
     // them only with the same target, viewport and projection.
     struct RtFrame {
-        rhi::TextureH shadow, reflect, gi;
+        rhi::TextureH shadow, reflect, gi, beams;
         bool reflect_mirrors = false;  // the reflection result holds mirror rays, not only the lights' highlights
         rhi::TextureH target;
         std::array<float, 4> viewport{};
@@ -231,6 +245,8 @@ private:
     std::size_t uploaded_count_ = 0;
     Stats stats_;
     int section_ = -1;  // the split kind timed in the open pass (time_section)
+    std::uint64_t beams_sorted_ = 0;  // the frame serial whose beams sort_beams put in order
+    bool beams_sorted_valid_ = false;
 };
 
 }  // namespace sh::gpu

@@ -1,8 +1,9 @@
 #version 460
 // The ray-traced signals' own denoiser (RENDER.md 2.2b): a temporal pass that reprojects the last frame's history
 // through the camera's motion and keeps it where the surface is the same, then edge-stopped a-trous passes over
-// the screen (depth and normal decide what is the same surface). Three signals at once: the flashlight's shadow,
-// the reflection and the bounce light; a signal whose effect is off is passed through.
+// the screen (depth and normal decide what is the same surface). Four signals at once: the flashlight's shadow,
+// the reflection, the bounce light and the shadows of the beams beside the player's; a signal whose effect is off
+// is passed through, the beams' not even that (their images exist only once a frame has such a beam).
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -19,7 +20,7 @@ layout(set = 0, binding = 0, std140) uniform RtFrame {
     vec4 u_ambient;
     vec4 u_effects;  // x: shadows, y: reflections, z: GI, w: frame number
     vec4 u_params;
-    vec4 u_up;
+    vec4 u_up;  // w: the beams beside the player's that were traced
     vec4 u_fogRampP;
     vec4 u_fogRamp[32];
 };
@@ -35,6 +36,9 @@ layout(set = 0, binding = 8, rgba16f) uniform readonly image2D i_h2;
 layout(set = 0, binding = 9, rgba16f) uniform writeonly image2D o_0;
 layout(set = 0, binding = 10, rgba16f) uniform writeonly image2D o_1;
 layout(set = 0, binding = 11, rgba16f) uniform writeonly image2D o_2;
+layout(set = 0, binding = 12, rgba16f) uniform readonly image2D i_a3;
+layout(set = 0, binding = 13, rgba16f) uniform readonly image2D i_h3;
+layout(set = 0, binding = 14, rgba16f) uniform writeonly image2D o_3;
 
 layout(push_constant) uniform Pass {
     int u_mode;   // 0 temporal, 1 a-trous
@@ -48,20 +52,26 @@ const float kMinAlpha = 0.2;
 const float kMaxHistory = 24.0;
 
 vec4 Load(int s, ivec2 p) {
-    return s == 0 ? imageLoad(i_a0, p) : (s == 1 ? imageLoad(i_a1, p) : imageLoad(i_a2, p));
+    return s == 0 ? imageLoad(i_a0, p) : (s == 1 ? imageLoad(i_a1, p) : (s == 2 ? imageLoad(i_a2, p) : imageLoad(i_a3, p)));
 }
 
 vec4 History(int s, ivec2 p) {
-    return s == 0 ? imageLoad(i_h0, p) : (s == 1 ? imageLoad(i_h1, p) : imageLoad(i_h2, p));
+    return s == 0 ? imageLoad(i_h0, p) : (s == 1 ? imageLoad(i_h1, p) : (s == 2 ? imageLoad(i_h2, p) : imageLoad(i_h3, p)));
 }
 
 void Store(int s, ivec2 p, vec4 v) {
     if (s == 0) imageStore(o_0, p, v);
     else if (s == 1) imageStore(o_1, p, v);
-    else imageStore(o_2, p, v);
+    else if (s == 2) imageStore(o_2, p, v);
+    else imageStore(o_3, p, v);
 }
 
-bool SignalOn(int s) { return s == 0 ? u_effects.x > 0.5 : (s == 1 ? u_effects.y > 0.5 : u_effects.z > 0.5); }
+bool SignalOn(int s) {
+    return (s == 0 || s == 3) ? u_effects.x > 0.5 : (s == 1 ? u_effects.y > 0.5 : u_effects.z > 0.5);
+}
+
+// The signals this frame has: the beams' only where some were traced.
+int Signals() { return u_effects.x > 0.5 && u_up.w > 0.5 ? 4 : 3; }
 
 void main() {
     ivec2 rel = ivec2(gl_GlobalInvocationID.xy);
@@ -89,7 +99,7 @@ void main() {
                 }
             }
         }
-        for (int s = 0; s < 3; ++s) {
+        for (int s = 0; s < Signals(); ++s) {
             vec4 raw = Load(s, px);
             if (!SignalOn(s) || z <= 0.0) {
                 Store(s, px, vec4(raw.rgb, 1.0));
@@ -105,7 +115,7 @@ void main() {
 
     // A-trous: a 5x5 B3 kernel with holes of u_step pixels, weighed by depth and normal similarity.
     const float k[3] = float[](0.375, 0.25, 0.0625);
-    for (int s = 0; s < 3; ++s) {
+    for (int s = 0; s < Signals(); ++s) {
         vec4 centre = Load(s, px);
         if (!SignalOn(s) || z <= 0.0) {
             Store(s, px, vec4(centre.rgb, u_last != 0 ? z : centre.a));

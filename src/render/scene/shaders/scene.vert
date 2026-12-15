@@ -46,6 +46,14 @@ SH_UBO(0) uniform SceneVs {
     vec4 u_seam;        // xy: NDC shift of this seam-line pass (0 for triangles), z: normal scale (0 = 1),
                         // w: late seams' depth offset (view units), -1 for the other seam lines, 0 for triangles
     vec4 u_flat;        // x > 0: the view depth every vertex is sorted at (the water surface, scene.h kWaterItem)
+    // The other beams by the point light rule while the flashlight is not per pixel (the original preset): x count,
+    // y ambient, z max intensity, w falloff of the lit place's lamp; rgb its tint, w fog; each beam's position and
+    // axis times intensity (view space); u_vbPast.x 1: their light goes past the fog (scene.frag, v_lamp).
+    vec4 u_vbLight;
+    vec4 u_vbTint;
+    vec4 u_vbPos[4];
+    vec4 u_vbVec[4];
+    vec4 u_vbPast;
 };
 
 SH_UBO(1) uniform WorldFog {
@@ -112,6 +120,40 @@ float LightTerm(float ir, float q) {
     return clamp(floor(-1024.0 + ir * q / 65536.0), -1024.0, 1023.0) + 1024.0;
 }
 
+// A colour of the lit place's lamp at intensity inten, as the point light rule turns it into one.
+vec3 BeamRuleColor(float inten) {
+    if (u_vbTint.w > 0.5) return min(floor(u_vbTint.rgb * inten / 128.0), vec3(255.0));
+    return (inten >= 8.0) ? floor(mix(u_farColor.rgb, u_vbTint.rgb, inten * 32.0 / 4096.0)) : vec3(0.0);
+}
+
+// Colour col with the other beams at v by the point light rule, each as the player's own lamp lights it from its
+// place: their light above the lit place's ambient is added, and where they reach a vertex darker than that ambient
+// (the player's own light is off) it is brought up to it, as his own lamp would.
+vec3 SceneOtherBeams(vec3 v, vec3 n, int beams, vec3 col) {
+    vec3 sum = vec3(0.0);
+    vec3 dark = BeamRuleColor(min(floor(u_vbLight.y / 32.0), u_vbLight.z));
+    for (int i = 0; i < beams; ++i) {
+        vec3 d = v - u_vbPos[i].xyz;
+        float ir1 = clamp(floor(dot(u_vbVec[i].xyz, d) / 4096.0), -32768.0, 32767.0);
+        float ir2 = clamp(floor(dot(n, d)), -32768.0, 32767.0);
+        float sz = clamp(floor(dot(d, d) / 4096.0), 0.0, 65535.0);
+        float q = LightQuotient(sz);
+        float sx = LightTerm(ir1, q);
+        float sy = LightTerm(ir2, q);
+        float dp = clamp(floor(u_vbLight.w * q / 4096.0), 0.0, 4096.0);
+        float a1 = max(floor((sx * sy + sy * floor(dp / 16.0)) / 32.0) - 16.0, 0.0);
+        float a2 = min(floor(sx / 2.0) + floor(dp / 4.0), 48.0);
+        float inten = min(a1 + floor(u_vbLight.y / 32.0) + a2, u_vbLight.z);
+        sum += max(BeamRuleColor(inten) - dark, vec3(0.0));
+    }
+    float reach = clamp(max(sum.r, max(sum.g, sum.b)) / max(max(dark.r, max(dark.g, dark.b)), 1.0), 0.0, 1.0);
+    return mix(col, max(col, dark), reach) + sum;
+}
+
+// What the other beams add to the vertex SceneVertexColor coloured last, where it goes past the fog (u_vbPast):
+// carried to scene.frag in v_lamp (SceneLampNormal), which the per-vertex light does not use otherwise.
+vec3 g_beamsPast = vec3(0.0);
+
 // The vertex's colour (rgb: modulation, 1 = 128; a: fade) by the frame's light rules, at view position v.
 vec4 SceneVertexColor(vec3 v, vec3 normal, vec4 color) {
     vec4 outColor;
@@ -150,16 +192,30 @@ vec4 SceneVertexColor(vec3 v, vec3 normal, vec4 color) {
                 col = (inten >= 8.0) ? floor(mix(u_farColor.rgb, u_tint.rgb, inten * 32.0 / 4096.0)) : vec3(0.0);
         }
     }
+    int beams = int(u_vbLight.x + 0.5);
+    g_beamsPast = vec3(0.0);
+    // A prelit mesh takes no beam, as it takes nothing of the player's own lamp.
+    if (beams > 0 && mode != 3) {
+        vec3 n = mat3(u_modelView) * normal;
+        if (u_seam.z > 0.0) n *= u_seam.z;
+        vec3 lit = min(SceneOtherBeams(v, n, beams, col), vec3(255.0));
+        if (u_vbPast.x > 0.5)
+            g_beamsPast = (lit - col) / 128.0;
+        else
+            col = lit;
+    }
     outColor.rgb = col / 128.0;
     return outColor;
 }
 
-// v_lamp of a vertex with this normal.
+// v_lamp of a vertex with this normal: w 1 where v_color came by the point light rule; 0.25 elsewhere, where only
+// the other beams' share of the lamp uses the normal (scene.frag OtherBeam); w -1 and the other beams' light past
+// the fog (g_beamsPast) for the per-vertex light, after SceneVertexColor of the same vertex.
 vec4 SceneLampNormal(vec3 normal) {
-    if (int(u_light.x + 0.5) != 1) return vec4(0.0);
+    if (u_vbPast.x > 0.5) return vec4(g_beamsPast, -1.0);
     vec3 n = mat3(u_modelView) * normal;
     if (u_seam.z > 0.0) n *= u_seam.z;
-    return vec4(n, 1.0);
+    return vec4(n, int(u_light.x + 0.5) == 1 ? 1.0 : 0.25);
 }
 
 float SceneVertexFog(vec3 v) {

@@ -64,7 +64,8 @@ enum Binding : std::uint32_t {
     kSunShadow = 7,
     kLayer = 8,
     kLayerZ = 9,
-    kBindingCount = 10
+    kBeamShadow = 10,
+    kBindingCount = 11
 };
 
 // std140 Atmosphere block of shaders/atmosphere/common.glsl.
@@ -91,8 +92,16 @@ struct Block {
     float sunDir[4];
     float sunColor[4];
     float sunMatrix[16];
+    float obInfo[4];
+    float obColor[4];
+    float obPos[kAtmosphereBeams][4];
+    float obDir[kAtmosphereBeams][4];
+    float obShadow[4];
+    float obNear[4];
+    float obMatrix[3][16];
 };
-static_assert(sizeof(Block) == 4 * (4 * 6 + 128 + 4 * 4 + 16 + 4 * 3 + 4 + 12 * kAtmosphereLights + 4 * 2 + 16));
+static_assert(sizeof(Block) == 4 * (4 * 6 + 128 + 4 * 4 + 16 + 4 * 3 + 4 + 12 * kAtmosphereLights + 4 * 2 + 16 + 8 +
+                                    8 * kAtmosphereBeams + 8 + 48));
 
 struct GpuImage {
     VkImage image = VK_NULL_HANDLE;
@@ -238,7 +247,8 @@ Result<void> VulkanAtmosphere::init() {
         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
         VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,          VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-        VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER};
+        VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER};
     for (std::uint32_t i = 0; i < kBindingCount; ++i) {
         b[i].binding = i;
         b[i].descriptorType = types[i];
@@ -300,7 +310,7 @@ Result<void> VulkanAtmosphere::init() {
             return Result<void>::fail(vkFail("uniform buffer", r));
         slot.mapped = info.pMappedData;
         const VkDescriptorPoolSize sizes[] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
-                                              {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 6},
+                                              {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 7},
                                               {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3}};
         VkDescriptorPoolCreateInfo pi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         pi.maxSets = 1;
@@ -527,6 +537,10 @@ Result<void> VulkanAtmosphere::apply(const AtmosphereInputs& in) {
         return Result<void>::fail("atmosphere: the scene depth is not sampled");
     const bool shadowed = in.shadow_map && vkn::image(device_, in.shadow_map, &shadow) &&
                           shadow.rest == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    vkn::Image beamMap;
+    const bool beamShadowed = in.volumetric && in.beams > 0 && in.beam_tiles > 0 && in.beam_shadow_map &&
+                              vkn::image(device_, in.beam_shadow_map, &beamMap) &&
+                              beamMap.rest == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     vkn::Image sunMap;
     const bool sunLit = in.volumetric && in.sun && in.sun_map && vkn::image(device_, in.sun_map, &sunMap) &&
                         sunMap.rest == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
@@ -590,6 +604,23 @@ Result<void> VulkanAtmosphere::apply(const AtmosphereInputs& in) {
         std::memcpy(blk.lightColor[i], in.lightColor[static_cast<std::size_t>(i)].data(), sizeof blk.lightColor[i]);
         std::memcpy(blk.lightDir[i], in.lightDir[static_cast<std::size_t>(i)].data(), sizeof blk.lightDir[i]);
     }
+    const int beams = std::clamp(in.beams, 0, kAtmosphereBeams);
+    blk.obInfo[0] = static_cast<float>(beams);
+    std::memcpy(blk.obColor, in.beamColor.data(), sizeof blk.obColor);
+    for (int i = 0; i < beams; ++i) {
+        std::memcpy(blk.obPos[i], in.beamPos[static_cast<std::size_t>(i)].data(), sizeof blk.obPos[i]);
+        std::memcpy(blk.obDir[i], in.beamDir[static_cast<std::size_t>(i)].data(), sizeof blk.obDir[i]);
+    }
+    if (beamShadowed) {
+        const int tiles = std::min(in.beam_tiles, 3);
+        blk.obShadow[0] = static_cast<float>(tiles);
+        blk.obShadow[1] = static_cast<float>(std::max(in.beam_tiles_across, 1));
+        for (int t = 0; t < tiles; ++t) {
+            const auto k = static_cast<std::size_t>(t);
+            std::memcpy(blk.obMatrix[t], in.beamMatrix[k].data(), sizeof blk.obMatrix[t]);
+            blk.obNear[t] = in.beamNear[k];
+        }
+    }
     if (sunLit) {
         std::memcpy(blk.sunDir, in.sunDir.data(), sizeof blk.sunDir);
         std::memcpy(blk.sunColor, in.sunColor.data(), sizeof blk.sunColor);
@@ -625,16 +656,19 @@ Result<void> VulkanAtmosphere::apply(const AtmosphereInputs& in) {
                                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     const VkDescriptorImageInfo layerZInfo{nearest_, layered ? layerZImage_.view : depth.sampledView,
                                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    const VkDescriptorImageInfo beamInfo{nearest_, beamShadowed ? beamMap.sampledView : depth.sampledView,
+                                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
     std::array<VkWriteDescriptorSet, kBindingCount> w{};
     const VkDescriptorImageInfo* images[kBindingCount] = {nullptr,     &depthInfo,  &shadowInfo,    &aoInfo,
                                                           &injectInfo, &volumeInfo, &volumeSampled, &sunInfo,
-                                                          &layerInfo,  &layerZInfo};
+                                                          &layerInfo,  &layerZInfo, &beamInfo};
     const VkDescriptorType types[kBindingCount] = {
         VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
         VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,          VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-        VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER};
+        VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER};
     for (std::uint32_t i = 0; i < kBindingCount; ++i) {
         w[i] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         w[i].dstSet = set;
@@ -652,6 +686,7 @@ Result<void> VulkanAtmosphere::apply(const AtmosphereInputs& in) {
     vkn::transition(device_, in.depth, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     if (shadowed) vkn::transition(device_, in.shadow_map, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     if (sunLit) vkn::transition(device_, in.sun_map, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    if (beamShadowed) vkn::transition(device_, in.beam_shadow_map, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout_, 0, 1, &set, 0, nullptr);
     if (in.ao) {
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, ao_);

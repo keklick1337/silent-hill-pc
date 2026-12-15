@@ -24,6 +24,23 @@ void main() {
         float phase = (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * c, 1e-4), 1.5);
         light = u_flColor.rgb * (beam * BeamShadow(p) * phase * u_scatter.x);
     }
+    // The other flashlights light the fog as the player's does, each behind its own shadow tile. Past the fog of the
+    // player's darkness (OthersPastFog) their share goes to alpha, scattered as in the lit look by integrate.comp.
+    float past = 0.0;
+    for (int i = 0; i < int(u_obInfo.x); ++i) {
+        float ob = OtherBeam(p, i);
+        if (ob <= 1e-4) continue;
+        float g = u_scatter.y;
+        vec3 dir = dot(u_obDir[i].xyz, u_obDir[i].xyz) > 1e-12 ? normalize(u_obDir[i].xyz) : vec3(0.0, 0.0, 1.0);
+        vec3 origin = u_flMode.y > 0.5 ? (u_obPos[i].xyz - dir * 39.0) : u_obPos[i].xyz;
+        float c = dot(normalize(p - origin), normalize(-p));
+        float phase = (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * c, 1e-4), 1.5);
+        float share = ob * OtherBeamShadow(p, i) * phase * u_scatter.x;
+        if (OthersPastFog())
+            past += share;
+        else
+            light += u_obColor.rgb * share;
+    }
     // The map's lamps glow in the fog around them: the modern beam's windowed falloff, the same phase, unshadowed. A
     // spot (a carried flashlight) lights only the fog inside its cone, as it lights surfaces (scene.frag MapLights).
     for (int i = 0; i < int(u_lightInfo.x); ++i) {
@@ -63,5 +80,5 @@ void main() {
         float phase = (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * cs, 1e-4), 1.5);
         light += u_sunColor.rgb * (seen * phase * u_scatter.x * kSunShare * Transmittance(length(p)));
     }
-    imageStore(i_inject, at, vec4(light, 0.0));
+    imageStore(i_inject, at, vec4(light, past));
 }

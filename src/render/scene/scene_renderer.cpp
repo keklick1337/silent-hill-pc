@@ -59,8 +59,14 @@ struct VsBlock {
     std::array<float, 16> shadow_matrix{};
     std::array<float, 4> seam{};
     std::array<float, 4> flat{};  // x > 0: the view depth every vertex is sorted at (the water surface)
+    // The other beams by the point light rule (View::beams_by_vertex)
+    std::array<float, 4> beam_light{};
+    std::array<float, 4> beam_tint{};
+    std::array<std::array<float, 4>, kSceneBeams> beam_pos{};
+    std::array<std::array<float, 4>, kSceneBeams> beam_vec{};
+    std::array<float, 4> beam_past{};
 };
-static_assert(sizeof(VsBlock) == 336);
+static_assert(sizeof(VsBlock) == 336 + 48 + 32 * kSceneBeams);
 
 struct MatBlock {
     std::array<float, 4> mat{};
@@ -98,8 +104,8 @@ struct FrameBlock {
     PictureBlock picture;
 };
 static_assert(sizeof(FrameBlock) == 64 + 16 * (9 + 3 * kSceneLights + kSceneFlakes + 3 + kFlakeGrid * kFlakeGrid / 2 +
-                                              kFlakeList / 4 + kLightTiles / 4 + 3 * kSceneCeilings + 2 +
-                                              2 * kSceneBeams + 5 + 130));
+                                               kFlakeList / 4 + kLightTiles / 4 + 3 * kSceneCeilings + 2 +
+                                               2 * kSceneBeams + 5 + 3 + kSceneBeams + 2 + 5 * kBeamShadows + 130));
 
 PictureBlock picture_block() {
     PictureBlock b;
@@ -166,8 +172,9 @@ void fill_light_tiles(LightBlock& b, const std::array<float, 4>& proj) {
 
 constexpr std::string_view kVsBlocks[] = {"SceneVs", "WorldFog"};
 constexpr std::string_view kFsBlocks[] = {"FsFrame", "WorldFog", "SceneMaterial", "SceneFrame"};
-constexpr std::string_view kFsSamplers[] = {"s_tex",       "s_shadow", "s_shadowTint", "s_reflect", "s_rtShadow",
-                                            "s_rtReflect", "s_rtGi",   "s_sunShadow",  "s_fogRamp"};
+constexpr std::string_view kFsSamplers[] = {"s_tex",      "s_shadow",    "s_shadowTint",  "s_reflect",
+                                            "s_rtShadow", "s_rtReflect", "s_rtGi",        "s_sunShadow",
+                                            "s_fogRamp",  "s_bShadow",   "s_bShadowTint", "s_rtBeams"};
 constexpr float kNearPlane = 8.0f;  // view units: geometry nearer than ~3 cm is clipped
 // kWorldDepthBias (scene.h) stands in for the PS1 path's world margin (sh::render::precise().world_far_bias), which is
 // 0 for the PS1 prims while the scene draws the map. The cells take it along their normal (scene.frag), so along a
@@ -1456,6 +1463,24 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
         vsb.light_vec[static_cast<std::size_t>(r)] = static_cast<float>(lv);
         vsb.light_pos[static_cast<std::size_t>(r)] = static_cast<float>(lp);
     }
+    if (view.beams_by_vertex && !casters && frame.beam_lamp.on && !frame.beams.empty() && !full_bright) {
+        const BeamLamp& bl = frame.beam_lamp;
+        const std::size_t n = std::min(frame.beams.size(), kSceneBeams);
+        vsb.beam_light = {static_cast<float>(n), bl.ambient, bl.max_intensity, bl.depth_cue};
+        vsb.beam_tint = {bl.tint[0], bl.tint[1], bl.tint[2], bl.fog ? 1.0f : 0.0f};
+        vsb.beam_past = {!bl.own_lit && !bl.fog ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f};
+        for (std::size_t i = 0; i < n; ++i) {
+            for (std::size_t r = 0; r < 3; ++r) {
+                double p = cam.trans[r], d = 0;
+                for (std::size_t k = 0; k < 3; ++k) {
+                    p += cam.rot[r * 3 + k] * static_cast<double>(frame.beams[i].position[k]);
+                    d += cam.rot[r * 3 + k] * static_cast<double>(frame.beams[i].direction[k]);
+                }
+                vsb.beam_pos[i][r] = static_cast<float>(p);
+                vsb.beam_vec[i][r] = static_cast<float>(d * bl.intensity);
+            }
+        }
+    }
     vsb.misc = {kNearPlane, kWorldDepthBias, casters ? 1.0f : 0.0f, 0};
     vsb.shadow_matrix = view.fs.shadowMatrix;
 
@@ -1474,7 +1499,17 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
     // The fog is the draw distance: in colour what lies wholly past it is left out, in a shadow layer what lies
     // wholly outside the light's frustum (RENDER.md 7.7). The fog as this draw shades it, the viewer's included.
     DrawCull cull;
-    if (!casters) cull.cut_z = fog_draw_cutoff(fog_ramp, fs.fog[3], fs.modes[1] > 0.5f);
+    // The other beams light what the dark place's fog hides while the player's own is off (scene.frag): nothing
+    // within their reach is left out then.
+    if (!casters) {
+        cull.cut_z = fog_draw_cutoff(fog_ramp, fs.fog[3], fs.modes[1] > 0.5f);
+        const LightBlock& lb = view.lights;
+        if (lb.beam_color[3] < 0.5f && fs.flMode[0] < 0.5f) {
+            const int beams = std::min(static_cast<int>(lb.beam_info[0] + 0.5f), static_cast<int>(kSceneBeams));
+            for (int i = 0; i < beams; ++i)
+                cull.cut_z = std::max(cull.cut_z, lb.beam_pos[static_cast<std::size_t>(i)][2] + lb.beam_info[3]);
+        }
+    }
     cull.near_z = kNearPlane;
     cull.sides = {view.ortho[0] * frame.h, view.ortho[0] * (frame.geom_ofs_x + view.draw_ofs_x) + view.ortho[12],
                   view.ortho[5] * frame.h, view.ortho[5] * (frame.geom_ofs_y + view.draw_ofs_y) + view.ortho[13]};
@@ -1577,6 +1612,13 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
             pass.bindSampler(ShaderStage::Fragment, 4 + i, rts[i] ? rts[i] : im.black, im.nearest);
         }
     }
+    // The other beams' shadow layers and their ray-traced light (LightBlock::beam_shadow says which are there).
+    const bool beam_layers = !casters && frame_block.lights.beam_shadow[0] > 0.5f && view.beam_shadow_map;
+    pass.bindSampler(ShaderStage::Fragment, 9, beam_layers ? view.beam_shadow_map : im.white,
+                     beam_layers && view.beam_shadow_sampler ? view.beam_shadow_sampler : im.nearest);
+    pass.bindSampler(ShaderStage::Fragment, 10, beam_layers && view.beam_shadow_tint ? view.beam_shadow_tint : im.white,
+                     im.linear);
+    pass.bindSampler(ShaderStage::Fragment, 11, !casters && view.rt_beams ? view.rt_beams : im.black, im.nearest);
     // w: texels drawn (0 all, 1 solid only, 2 STP only, 3 all as STP) plus 4 for an isolated model (item preview).
     float mirror_layer = 0.0f;  // 1 while the water's mirrored picture is added under it
     // The posed mesh drawn is a flashlight holder's own body: u_mat2.w 2 for the frame's own beam, 3 + i for

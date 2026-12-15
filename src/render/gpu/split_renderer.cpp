@@ -282,7 +282,8 @@ void bin_flakes(scene::LightBlock& b, float fog_far) {
 // The lamps of extra_lights need none of the native Vulkan passes: they shade on every backend, also where
 // map_lights is off or unavailable (atmosphere: whether the native passes run).
 void describe_scene_lights(const scene::Frame& frame, float fog_far, bool traced, bool atmosphere,
-                           const SunShadowPass& sun, std::int32_t shadowed, scene::View* view) {
+                           const SunShadowPass& sun, std::int32_t shadowed, const ShadowPass& beam_shadow, int layers,
+                           scene::View* view) {
     const LightFrustum frustum = light_frustum(frame, *view);
     const render::AtmosphereSettings& s = render::atmosphere();
     scene::LightBlock& b = view->lights;
@@ -335,20 +336,45 @@ void describe_scene_lights(const scene::Frame& frame, float fog_far, bool traced
             }
         }
     }
-    // The other flashlights of the frame, lit only beside its own beam: the cone and colour of split_plan.cpp's
-    // flashlight block, by the settings of the view from outside.
-    if (view->fs.flMode[0] > 0.5f && !frame.beams.empty()) {
-        const render::Flashlight& fl = render::flashlight();
+    // The other flashlights of the frame, the same light as the player's whether his own is on or off: the cone
+    // and colour of split_plan.cpp's flashlight block by the settings of the view from outside, the lamp of the
+    // place's lit environment from each one's own place, and the shadow layers of the nearest (sort_beams).
+    const render::Flashlight& fl = render::flashlight();
+    if (fl.per_pixel != 0 && !frame.beams.empty()) {
         const float base_outer = fl.style != 0 ? fl.outer_cos : kModernOuterCos;
         const std::size_t n = std::min(frame.beams.size(), scene::kSceneBeams);
         b.beam_info = {static_cast<float>(n), std::max(0.05f, 1.0f - fl.size * (1.0f - fl.inner_cos)),
                        std::max(0.05f, 1.0f - fl.size * (1.0f - base_outer)), fl.range};
-        b.beam_color = {fl.color[0] * fl.intensity, fl.color[1] * fl.intensity, fl.color[2] * fl.intensity, 0.0f};
+        const scene::BeamLamp& lamp = frame.beam_lamp;
+        b.beam_color = {frame.beam_color[0], frame.beam_color[1], frame.beam_color[2], lamp.fog ? 1.0f : 0.0f};
         for (std::size_t i = 0; i < n; ++i) {
             const std::array<float, 3> at = to_view(frame.camera, frame.beams[i].position, true);
             const std::array<float, 3> dir = to_view(frame.camera, frame.beams[i].direction, false);
+            const bool layer = static_cast<int>(i) < layers;
             b.beam_pos[i] = {at[0], at[1], at[2], 3.0f + static_cast<float>(i)};
-            b.beam_dir[i] = {dir[0], dir[1], dir[2], 0.0f};
+            b.beam_dir[i] = {dir[0], dir[1], dir[2], layer ? 1.0f + static_cast<float>(i) : 0.0f};
+            b.beam_lamp_vec[i] = {dir[0] * lamp.intensity, dir[1] * lamp.intensity, dir[2] * lamp.intensity, 0.0f};
+        }
+        if (lamp.on) {
+            b.beam_lamp = {1.0f, lamp.ambient, lamp.max_intensity, lamp.depth_cue};
+            b.beam_lamp_tint = {lamp.tint[0], lamp.tint[1], lamp.tint[2], lamp.fog ? 1.0f : 0.0f};
+            b.beam_lamp_far = {frame.light.far_color[0], frame.light.far_color[1], frame.light.far_color[2], 0.0f};
+        }
+        const ShadowSettings& ss = beam_shadow.settings();
+        const int tiles = shadow::sampling_on(ss, static_cast<bool>(beam_shadow.map()))
+                              ? std::min(beam_shadow.tiles_built(), layers)
+                              : 0;
+        const bool rt = static_cast<bool>(view->rt_beams);
+        if (layers > 0 && (tiles > 0 || rt)) {
+            b.beam_shadow = {tiles > 0 ? 1.0f + static_cast<float>(std::clamp(ss.filter, 0, 2)) : 0.0f,
+                             static_cast<float>(beam_shadow.tiles()), rt ? 1.0f : 0.0f, static_cast<float>(tiles)};
+            b.beam_shadow_p = {ss.bias, ss.normal_offset, ss.strength, ss.fade_distance};
+            const float texel = beam_shadow.side() > 0 ? 1.0f / static_cast<float>(beam_shadow.side()) : 0.0f;
+            for (int t = 0; t < tiles; ++t) {
+                const auto k = static_cast<std::size_t>(t);
+                b.beam_shadow_q[k] = {texel, texel, beam_shadow.tile_near(t), beam_shadow.tile_far(t)};
+                b.beam_shadow_matrix[k] = beam_shadow.tile_receiver(t);
+            }
         }
     }
     if (!atmosphere) return;
@@ -444,6 +470,23 @@ void SplitRenderer::trace_frame(rhi::CommandList& cmd, const scene::View& view) 
         rv.beam = {fs.flPos[3], fs.flMode[3] * (classic ? 0.5f : 1.0f), classic ? 1.0f : 0.0f,
                    fs.flMode[0] > 0.5f ? 1.0f : 0.0f};
         rv.beamColor = fs.flColor;
+        // The other beams with a shadow layer (sort_beams): the same rays from each one's own lens.
+        if (rv.shadows && render::flashlight().per_pixel != 0) {
+            const render::Flashlight& fl = render::flashlight();
+            const float base_outer = fl.style != 0 ? fl.outer_cos : kModernOuterCos;
+            const float outer = std::max(0.05f, 1.0f - fl.size * (1.0f - base_outer));
+            rv.otherBeams =
+                std::min<std::size_t>(static_cast<std::size_t>(beam_layers(frame.beams.size())), rhi::kMaxRayBeams);
+            rv.otherBeam = {std::max(0.05f, 1.0f - fl.size * (1.0f - fl.inner_cos)), fl.range * (classic ? 0.5f : 1.0f),
+                            classic ? 1.0f : 0.0f, 0.0f};
+            rv.otherColor = {frame.beam_color[0], frame.beam_color[1], frame.beam_color[2], 0.0f};
+            for (std::size_t i = 0; i < rv.otherBeams; ++i) {
+                const std::array<float, 3> at = to_view(frame.camera, frame.beams[i].position, true);
+                const std::array<float, 3> d = to_view(frame.camera, frame.beams[i].direction, false);
+                rv.otherLens[i] = {at[0] - d[0] * back, at[1] - d[1] * back, at[2] - d[2] * back, kRtLensRadius};
+                rv.otherDir[i] = {d[0], d[1], d[2], outer};
+            }
+        }
         rv.fog = fs.fog;
         // The renderer's fog colour is only refreshed while the world's fog is on, so in a place without fog it is
         // whatever the last foggy map left: a reflection ray that finds nothing would show that colour as a lit
@@ -473,6 +516,7 @@ void SplitRenderer::trace_frame(rhi::CommandList& cmd, const scene::View& view) 
             rt_frame_.shadow = r.value().shadow;
             rt_frame_.reflect = r.value().reflect;
             rt_frame_.gi = r.value().gi;
+            rt_frame_.beams = r.value().beams;
             rt_frame_.reflect_mirrors = rv.reflections;
             rt_frame_.target = t.color;
             rt_frame_.viewport = rv.viewport;
@@ -717,12 +761,18 @@ void SplitRenderer::draw_scene(rhi::CommandList& cmd, const Split& split) {
         view.rt_reflect = rt_frame_.reflect;
         view.rt_reflect_mirrors = rt_frame_.reflect_mirrors;
         view.rt_gi = rt_frame_.gi;
+        view.rt_beams = rt_frame_.beams;
     }
+    view.beams_by_vertex = render::flashlight().per_pixel == 0;
+    view.beam_shadow_map = owner_.beam_shadow().map();
+    view.beam_shadow_tint = owner_.beam_shadow().tint();
+    view.beam_shadow_sampler = owner_.beam_shadow().sampler();
     {
         const render::GraphicsSettings& g = render::graphics();
         const bool traced = g.ray_tracing != 0 && g.rt_lights != 0 && view.rt_gi;
         describe_scene_lights(frame, fog_opaque_distance(view), traced, owner_.atmosphere().available(),
-                              owner_.sun_shadow(), traced ? -1 : owner_.shadow().shadowed_light(), &view);
+                              owner_.sun_shadow(), traced ? -1 : owner_.shadow().shadowed_light(), owner_.beam_shadow(),
+                              beam_layers(frame.beams.size()), &view);
     }
     auto r = sr->draw(*pass_->pass, frame, view, split.scene_item);
     if (split.scene_item < 0 && !p.target.offscreen && p.target.color == owner_.targets().draw_color())
@@ -775,6 +825,24 @@ void SplitRenderer::note_world(const scene::Frame& frame, const scene::View& vie
             ++in.lights;
         }
     }
+    const scene::LightBlock& lb = view.lights;
+    in.beams = std::min(static_cast<int>(lb.beam_info[0] + 0.5f), rhi::kAtmosphereBeams);
+    in.beamColor = lb.beam_color;
+    for (int i = 0; i < in.beams; ++i) {
+        const auto k = static_cast<std::size_t>(i);
+        in.beamPos[k] = lb.beam_pos[k];
+        in.beamDir[k] = lb.beam_dir[k];
+    }
+    if (in.beams > 0 && lb.beam_shadow[0] > 0.5f && view.beam_shadow_map) {
+        in.beam_shadow_map = view.beam_shadow_map;
+        in.beam_tiles = static_cast<int>(lb.beam_shadow[3] + 0.5f);
+        in.beam_tiles_across = static_cast<int>(lb.beam_shadow[1] + 0.5f);
+        for (int t = 0; t < std::min(in.beam_tiles, 3); ++t) {
+            const auto k = static_cast<std::size_t>(t);
+            in.beamMatrix[k] = lb.beam_shadow_matrix[k];
+            in.beamNear[k] = lb.beam_shadow_q[k][2];
+        }
+    }
     // God rays: the sun scatters in the fog where its shadow map sees it.
     const SunShadowPass& sun = owner_.sun_shadow();
     if (a.god_rays != 0 && frame.sun.on && sun.ready(frame.serial)) {
@@ -804,6 +872,51 @@ bool SplitRenderer::prepare_scene(rhi::CommandList& cmd) {
         return false;
     }
     return true;
+}
+
+void SplitRenderer::sort_beams(scene::Frame& frame) {
+    if (beams_sorted_valid_ && beams_sorted_ == frame.serial) return;
+    beams_sorted_ = frame.serial;
+    beams_sorted_valid_ = true;
+    auto dist2 = [&](const scene::FrameBeam& b) {
+        const std::array<float, 3> p = to_view(frame.camera, b.position, true);
+        return p[0] * p[0] + p[1] * p[1] + p[2] * p[2];
+    };
+    std::stable_sort(frame.beams.begin(), frame.beams.end(),
+                     [&](const scene::FrameBeam& a, const scene::FrameBeam& b) { return dist2(a) < dist2(b); });
+}
+
+int SplitRenderer::beam_layers(std::size_t beams) const {
+    const render::Flashlight& fl = render::flashlight();
+    if (fl.per_pixel == 0) return 0;
+    const render::GraphicsSettings& g = render::graphics();
+    const bool maps = fl.shadows != 0 && g.flashlight_shadows != 0;
+    const bool traced = g.ray_tracing != 0 && g.rt_shadows != 0 && !rt_failed_;
+    int layers = maps ? (fl.shadow_filter <= 0 ? 1 : static_cast<int>(scene::kBeamShadows)) : 0;
+    if (traced) layers = static_cast<int>(scene::kBeamShadows);
+    return std::min(layers, static_cast<int>(beams));
+}
+
+std::vector<post::ShadowLightInput> SplitRenderer::beam_shadow_lights() {
+    scene::Frame& frame = scene::current_frame();
+    std::vector<post::ShadowLightInput> out;
+    if (!frame.world || frame.beams.empty()) return out;
+    sort_beams(frame);
+    const render::Flashlight& fl = render::flashlight();
+    const int layers = beam_layers(frame.beams.size());
+    for (int i = 0; i < layers; ++i) {
+        const scene::FrameBeam& b = frame.beams[static_cast<std::size_t>(i)];
+        // The cone of the light seen from outside (shadow_state.cpp for the player's).
+        post::ShadowLightInput in;
+        in.sizeScale = fl.size;
+        in.outerCos = fl.style != 0 ? fl.outer_cos : kModernOuterCos;
+        in.spillCos = fl.style != 0 ? 0.f : kModernSpillCos;
+        in.range = fl.range;
+        in.position = to_view(frame.camera, b.position, true);
+        in.direction = to_view(frame.camera, b.direction, false);
+        out.push_back(in);
+    }
+    return out;
 }
 
 std::optional<LightShadow> SplitRenderer::map_light_shadow() {

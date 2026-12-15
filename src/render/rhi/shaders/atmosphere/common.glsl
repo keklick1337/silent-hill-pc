@@ -30,11 +30,21 @@ layout(std140, set = 0, binding = 0) uniform Atmosphere {
     vec4 u_sunDir;     // xyz: the way the sunlight travels (view space), w: the sun map's depth range (view units)
     vec4 u_sunColor;   // rgb, w: 1 god rays (the sun map is bound)
     mat4 u_sunMatrix;  // view space to the sun map's clip space
+    // The other flashlights of the frame (a partner's), the same light as the player's, unshadowed in the fog: x how
+    // many; rgb colour; each one's lens and direction (view space).
+    vec4 u_obInfo;
+    vec4 u_obColor;
+    vec4 u_obPos[4];
+    vec4 u_obDir[4];
+    vec4 u_obShadow;  // x: tiles of s_beamShadow drawn (0: the fog sees no shadow of theirs), y: tiles across
+    vec4 u_obNear;    // each tile's zNear
+    mat4 u_obMatrix[3];
 };
 
 layout(set = 0, binding = 1) uniform sampler2D s_depth;
 layout(set = 0, binding = 2) uniform sampler2D s_shadow;
 layout(set = 0, binding = 7) uniform sampler2D s_sunShadow;
+layout(set = 0, binding = 10) uniform sampler2D s_beamShadow;
 
 // View position of a target pixel at view depth z (the scene's own projection, scene.vert).
 vec3 ViewPos(vec2 px, float z) {
@@ -120,6 +130,34 @@ float Beam(vec3 p) {
     return cone * window * window / (1.0 + (d * d) / (r0 * r0));
 }
 
+// Beam(p) for the other flashlight i, by the player's cone, falloff and style. A function of its own: Beam's compiled
+// arithmetic stays as it was.
+float OtherBeam(vec3 p, int i) {
+    vec3 dir = dot(u_obDir[i].xyz, u_obDir[i].xyz) > 1e-12 ? normalize(u_obDir[i].xyz) : vec3(0.0, 0.0, 1.0);
+    vec3 origin = u_flMode.y > 0.5 ? (u_obPos[i].xyz - dir * 39.0) : u_obPos[i].xyz;
+    vec3 L = origin - p;
+    float d = length(L);
+    L /= max(d, 0.0001);
+    float c = dot(-L, dir);
+    if (u_flMode.y > 0.5) {
+        float cone = smoothstep(u_flDir.w, u_flPos.w, c);
+        cone = cone * (2.0 - cone);
+        float ad = d * 2.0;
+        float inv = 1.0 / max(ad, 1.0);
+        float atten = max(0.0, 134217728.0 * inv * inv - 16.0) + min(48.0, 32768.0 * inv);
+        atten = clamp(atten / 255.0, 0.0, 1.0);
+        atten *= 1.0 - smoothstep(u_flMode.w * 0.9, u_flMode.w, ad);
+        return cone * atten;
+    }
+    float t = clamp((c - u_flDir.w) / max(u_flPos.w - u_flDir.w, 1e-4), 0.0, 1.0);
+    float cone = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+    cone += 0.06 * smoothstep(u_flDir.w - 0.2, u_flDir.w, c) * (1.0 - cone);
+    float r0 = 0.4 * u_flMode.w;
+    float x = d / max(u_flMode.w, 1.0);
+    float window = clamp(1.0 - x * x * x * x, 0.0, 1.0);
+    return cone * window * window / (1.0 + (d * d) / (r0 * r0));
+}
+
 // One compare against the flashlight's shadow map: 1 lit, 0 behind a caster. The bias is a fixed distance along
 // the light, as scene.frag's.
 float BeamShadow(vec3 p) {
@@ -131,6 +169,25 @@ float BeamShadow(vec3 p) {
     float recv = max(lp.w, u_shadowQ.z);
     float bias = u_shadowQ.z / (recv * recv) * (4.0 + 0.01 * recv);
     return luv.z - bias > texture(s_shadow, luv.xy).r ? 0.0 : 1.0;
+}
+
+// The player's light is off and the lit look of the place has no fog (u_obColor.w = 0): the dark's fog stands for
+// his darkness, not for air, so the others' light is seen past it as in the lit look (scene.frag pastFog).
+bool OthersPastFog() { return u_obInfo.x > 0.5 && u_obColor.w < 0.5 && u_flMode.x < 0.5; }
+
+// BeamShadow for the other flashlight i: its tile of their atlas (u_obDir[i].w = 1 + the tile), lit without one.
+float OtherBeamShadow(vec3 p, int i) {
+    int t = int(u_obDir[i].w + 0.5) - 1;
+    if (t < 0 || float(t) + 0.5 > u_obShadow.x) return 1.0;
+    vec4 lp = u_obMatrix[t] * vec4(p, 1.0);
+    if (lp.w <= 0.0) return 1.0;
+    vec3 luv = lp.xyz / lp.w * 0.5 + 0.5;
+    if (luv.x <= 0.0 || luv.x >= 1.0 || luv.y <= 0.0 || luv.y >= 1.0 || luv.z >= 1.0) return 1.0;
+    float zn = u_obNear[t];
+    float recv = max(lp.w, zn);
+    float bias = zn / (recv * recv) * (4.0 + 0.01 * recv);
+    vec2 uv = vec2((luv.x + float(t)) / max(u_obShadow.y, 1.0), luv.y);
+    return luv.z - bias > texture(s_beamShadow, uv).r ? 0.0 : 1.0;
 }
 
 // The phone's occlusion texel: the estimate in 8 bits under the log2 of its view depth in 16 (1/2048 steps, about

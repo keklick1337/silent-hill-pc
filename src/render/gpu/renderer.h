@@ -95,6 +95,8 @@ public:
     SplitRenderer& splits() { return *splits_; }
     FeedbackPass& feedback() { return *feedback_; }
     ShadowPass& shadow() { return *shadow_; }
+    // The other beams' shadow maps (RENDER.md 7.9): an atlas of scene::kBeamShadows tiles.
+    ShadowPass& beam_shadow() { return *beam_shadow_; }
     SunShadowPass& sun_shadow() { return *sun_shadow_; }
     PostPass& post() { return *post_; }
     AtmospherePass& atmosphere() { return *atmosphere_; }
@@ -111,6 +113,7 @@ private:
     std::unique_ptr<SplitRenderer> splits_;
     std::unique_ptr<FeedbackPass> feedback_;
     std::unique_ptr<ShadowPass> shadow_;
+    std::unique_ptr<ShadowPass> beam_shadow_;
     std::unique_ptr<SunShadowPass> sun_shadow_;
     std::unique_ptr<PostPass> post_;
     std::unique_ptr<AtmospherePass> atmosphere_;

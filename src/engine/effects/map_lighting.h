@@ -67,4 +67,17 @@ std::array<std::int16_t, 3> flashlight_room_color();
 // The place takes a flashlight's beam (the game's dark-room test, asked of the half the flashlight selects when on).
 bool flashlight_room_dark();
 
+// The console's point light of a flashlight that is on in this place, whether or not the player's is: the numbers
+// the frame light has with his own on (the lit half of the environment), for the lamps of the flashlights others
+// hold (scene::BeamLamp).
+struct FlashlightLamp {
+    bool on = false;  // the lit half lights by the point light (light mode 1)
+    std::int32_t ambient = 0;
+    std::int32_t max_intensity = 0;
+    std::int32_t intensity = 0;  // Q12: the light vector's length; the falloff is intensity >> 8
+    std::array<std::int32_t, 3> tint{};
+    bool fog = false;
+};
+FlashlightLamp flashlight_lamp();
+
 }  // namespace sh::effects

@@ -3,6 +3,8 @@
 // scene renderer's casters are drawn into the same pass through SceneCasters.
 #include "render/gpu/shadow_pass.h"
 
+#include <algorithm>
+
 #include "engine/log/sh_log.h"
 #include "render/gpu/renderer.h"
 #include "render/rhi/shaders/embedded.h"
@@ -22,7 +24,13 @@ constexpr std::uint32_t kStride = 3 * sizeof(float);
 
 }  // namespace
 
-ShadowPass::ShadowPass(Renderer& owner) : owner_(owner) {}
+ShadowPass::ShadowPass(Renderer& owner, int tiles, int max_side)
+    : owner_(owner),
+      tiles_(std::max(tiles, 1)),
+      max_side_(max_side),
+      tile_light_(static_cast<std::size_t>(std::max(tiles, 1)), light_),
+      tile_near_(static_cast<std::size_t>(std::max(tiles, 1)), 20.f),
+      tile_far_(static_cast<std::size_t>(std::max(tiles, 1)), 5200.f) {}
 
 ShadowPass::~ShadowPass() {
     rhi::Device& dev = owner_.device();
@@ -50,22 +58,24 @@ void ShadowPass::release_target() {
 bool ShadowPass::ensure_target() {
     // The RHI does not report the driver's texture limit: sizes past 4096 are only clamped to 8192, and a failed
     // allocation falls back to 4096 below.
-    const int wanted = post::clampShadowMapSize(settings_.map_size, 0);
+    const int wanted = std::min(post::clampShadowMapSize(settings_.map_size, 0), max_side_);
     if (requested_ == wanted) return depth_ && sampler_;
     release_target();
     requested_ = wanted;
     rhi::Device& dev = owner_.device();
     for (int size = wanted; size >= 256; size = size > 4096 ? 4096 : 0) {
         const auto side = static_cast<std::uint32_t>(size);
-        auto depth = dev.createTexture({rhi::TextureFormat::D24S8, side, side,
-                                        rhi::kUsageSampled | rhi::kUsageDepthStencilTarget, "flashlight shadow map"});
+        const auto across = side * static_cast<std::uint32_t>(tiles_);
+        auto depth = dev.createTexture({rhi::TextureFormat::D24S8, across, side,
+                                        rhi::kUsageSampled | rhi::kUsageDepthStencilTarget,
+                                        tiles_ > 1 ? "beam shadow maps" : "flashlight shadow map"});
         if (!depth) {
             SH_WARN("[SHADOW] %dx%d depth map: %s", size, size, depth.error().c_str());
             continue;
         }
-        auto color = dev.createTexture({rhi::TextureFormat::RGBA8, side, side,
-                                        rhi::kUsageSampled | rhi::kUsageColorTarget,
-                                        "flashlight shadow colour"});
+        auto color =
+            dev.createTexture({rhi::TextureFormat::RGBA8, across, side, rhi::kUsageSampled | rhi::kUsageColorTarget,
+                               tiles_ > 1 ? "beam shadow colours" : "flashlight shadow colour"});
         if (!color) {
             dev.destroy(depth.value());
             SH_WARN("[SHADOW] %dx%d colour target: %s", size, size, color.error().c_str());
@@ -74,7 +84,7 @@ bool ShadowPass::ensure_target() {
         depth_ = depth.value();
         color_ = color.value();
         size_ = size;
-        SH_LOG("[SHADOW] shadow target ready: %dx%d", size, size);
+        SH_LOG("[SHADOW] shadow target ready: %dx%d", size * tiles_, size);
         break;
     }
     if (!sampler_) {
@@ -156,22 +166,42 @@ bool ShadowPass::ensure_buffer(std::uint32_t bytes) {
     return true;
 }
 
+bool ShadowPass::prepare_casters(rhi::CommandList& cmd, const SplitBatch& batch, bool* draw_prims, bool* draw_scene) {
+    // A batch without casters (the UI, the water, 2D-only frames) keeps the map the world batch built.
+    if (!shadow::collect_casters(batch, settings_.near_z, &positions_, &scene_items_)) return false;
+    if (!ensure_target() || !ensure_pipeline()) return false;
+    const auto bytes = static_cast<std::uint32_t>(positions_.size() * sizeof(float));
+    *draw_prims = bytes > 0 && ensure_buffer(bytes);
+    if (*draw_prims) cmd.uploadBuffer(buffer_, 0, std::as_bytes(std::span(positions_)));
+    *draw_scene = !scene_items_.empty() && scene_.draw;
+    if (*draw_scene && scene_.prepare) scene_.prepare(cmd);
+    return true;
+}
+
+void ShadowPass::draw_casters(rhi::RenderPass& pass, const std::array<float, 16>& light, float z_far, bool draw_prims,
+                              bool draw_scene) {
+    if (draw_prims) {
+        pass.bindPipeline(pipeline_);
+        pass.bindVertexBuffer(buffer_, 0);
+        pass.pushUniforms(rhi::ShaderStage::Vertex, 0, std::as_bytes(std::span(light)));
+        pass.draw(static_cast<std::uint32_t>(positions_.size() / 3), 0);
+    }
+    if (draw_scene) {
+        // Every solid caster first: the transmittance layer is depth-tested against them.
+        for (std::int32_t item : scene_items_) scene_.draw(pass, item, light, z_far, false);
+        for (std::int32_t item : scene_items_) scene_.draw(pass, item, light, z_far, true);
+    }
+}
+
 void ShadowPass::build(rhi::CommandList& cmd, const SplitBatch& batch) {
     if (!active()) return;
-    // A batch without casters (the UI, the water, 2D-only frames) keeps the map the world batch built.
-    if (!shadow::collect_casters(batch, settings_.near_z, &positions_, &scene_items_)) return;
-    if (!ensure_target() || !ensure_pipeline()) return;
+    bool draw_prims = false, draw_scene = false;
+    if (!prepare_casters(cmd, batch, &draw_prims, &draw_scene)) return;
 
     const post::ShadowLight light = post::buildShadowLight(settings_.light);
     light_ = light.matrix;
     z_near_ = light.zNear;
     z_far_ = light.zFar;
-
-    const auto bytes = static_cast<std::uint32_t>(positions_.size() * sizeof(float));
-    const bool draw_prims = bytes > 0 && ensure_buffer(bytes);
-    if (draw_prims) cmd.uploadBuffer(buffer_, 0, std::as_bytes(std::span(positions_)));
-    const bool draw_scene = !scene_items_.empty() && scene_.draw;
-    if (draw_scene && scene_.prepare) scene_.prepare(cmd);
 
     rhi::RenderPassDesc desc;
     desc.color = {color_, rhi::LoadOp::Clear, rhi::StoreOp::Store, {1.f, 1.f, 1.f, 1.f}};
@@ -184,19 +214,48 @@ void ShadowPass::build(rhi::CommandList& cmd, const SplitBatch& batch) {
     }
     const float side = static_cast<float>(size_);
     pass->setViewport({0.f, 0.f, side, side, 0.f, 1.f});
-    if (draw_prims) {
-        pass->bindPipeline(pipeline_);
-        pass->bindVertexBuffer(buffer_, 0);
-        pass->pushUniforms(rhi::ShaderStage::Vertex, 0, std::as_bytes(std::span(light_)));
-        pass->draw(static_cast<std::uint32_t>(positions_.size() / 3), 0);
+    draw_casters(*pass, light_, z_far_, draw_prims, draw_scene);
+    cmd.endRenderPass();
+}
+
+void ShadowPass::build_tiles(rhi::CommandList& cmd, const SplitBatch& batch,
+                             std::span<const post::ShadowLightInput> lights) {
+    if (!active() || lights.empty()) {
+        tiles_built_ = 0;
+        return;
     }
-    if (draw_scene)
-    {
-        // Every solid caster first: the transmittance layer is depth-tested against them.
-        for (std::int32_t item : scene_items_) scene_.draw(*pass, item, light_, z_far_, false);
-        for (std::int32_t item : scene_items_) scene_.draw(*pass, item, light_, z_far_, true);
+    bool draw_prims = false, draw_scene = false;
+    if (!prepare_casters(cmd, batch, &draw_prims, &draw_scene)) return;
+    rhi::RenderPassDesc desc;
+    desc.color = {color_, rhi::LoadOp::Clear, rhi::StoreOp::Store, {1.f, 1.f, 1.f, 1.f}};
+    desc.depthStencil = {depth_, rhi::LoadOp::Clear, rhi::StoreOp::Store, 1.f, 0};
+    desc.name = "beam shadows";
+    rhi::RenderPass* pass = cmd.beginRenderPass(desc);
+    if (!pass) {
+        SH_WARN("[SHADOW] the beams' shadow pass could not begin");
+        tiles_built_ = 0;
+        return;
+    }
+    const int n = std::min(static_cast<int>(lights.size()), tiles_);
+    const float side = static_cast<float>(size_);
+    for (int i = 0; i < n; ++i) {
+        const post::ShadowLight light = post::buildShadowLight(lights[static_cast<std::size_t>(i)]);
+        const auto t = static_cast<std::size_t>(i);
+        tile_light_[t] = light.matrix;
+        tile_near_[t] = light.zNear;
+        tile_far_[t] = light.zFar;
+        // The scissor keeps what reaches past a tile's edge out of the next one.
+        pass->setViewport({side * static_cast<float>(i), 0.f, side, side, 0.f, 1.f});
+        pass->setScissor({size_ * i, 0, size_, size_});
+        draw_casters(*pass, light.matrix, light.zFar, draw_prims, draw_scene);
     }
     cmd.endRenderPass();
+    tiles_built_ = n;
+}
+
+std::array<float, 16> ShadowPass::tile_receiver(int tile) const {
+    return shadow::receiver_matrix(tile_light_[static_cast<std::size_t>(tile)],
+                                   owner_.device().caps().fragCoordTopLeft);
 }
 
 void ShadowPass::shader_inputs(rhi::PrimFsUniforms* fs) const {

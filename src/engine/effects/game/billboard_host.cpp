@@ -276,9 +276,6 @@ extern "C" void Gfx_BillboardDraw(std::int32_t kind, std::int32_t posX, std::int
 
 namespace {
 
-// The frame's beam is a flashlight a script gave a character (carried_beam_shown), not the player's.
-bool s_beam_carried = false;
-
 // The flashlight's per-pixel beam of this frame, put in view space for the fragment-shader cone: the light at
 // `position` (Q12 world) shining along `direction` (Q12), its shadow map cast from `shadow_position`, tinted by the
 // room's light colour matrix where the style takes its colour from the room.
@@ -323,31 +320,6 @@ void show_beam(const sg::Vec3i& position, const sg::Vec3i& shadow_position, cons
 
 }  // namespace
 
-namespace sh::effects {
-
-bool carried_beam_shown(const std::array<float, 3>& position, const std::array<float, 3>& axis) {
-    sh::render::Flashlight& light = sh::render::flashlight();
-    if (light.active != 0 && !s_beam_carried) return false;
-    s_beam_carried = true;
-    // World units (256 a metre) and a unit axis to the Q12 of the flashlight's place and direction.
-    const sg::Vec3i at{static_cast<std::int32_t>(position[0] * 16.0f), static_cast<std::int32_t>(position[1] * 16.0f),
-                       static_cast<std::int32_t>(position[2] * 16.0f)};
-    const std::array<std::int16_t, 3> tint = flashlight_room_color();
-    sg::Matrix3 colors{};
-    for (int row = 0; row < 3; ++row) {
-        for (int col = 0; col < 3; ++col) colors.m[row][col] = tint[static_cast<std::size_t>(row)];
-    }
-    show_beam(at, at,
-              {static_cast<std::int16_t>(axis[0] * 4096.0f), static_cast<std::int16_t>(axis[1] * 4096.0f),
-               static_cast<std::int16_t>(axis[2] * 4096.0f)},
-              colors, 1.0f);
-    // The cone and the brightness of a light seen from outside, whatever the player's view is.
-    light.fps_mode = 0;
-    return true;
-}
-
-}  // namespace sh::effects
-
 extern "C" void Gfx_2dEffectsDraw(void) {
     static sw::StableFlag roomLit(6);
     static int prevDim = -1;
@@ -374,7 +346,6 @@ extern "C" void Gfx_2dEffectsDraw(void) {
     }
     prevDim = dimOn;
 
-    s_beam_carried = false;
     if (dimOn) {
         // The physical flashlight, taken before the first-person eye override: the shadow lands where third person
         // shows it.
@@ -388,8 +359,10 @@ extern "C" void Gfx_2dEffectsDraw(void) {
 
     if (air.tint_light_overlap != 0) {
         // Classic per-pixel style still needs the original subtractive outer mask; the modern style replaces the
-        // whole glow compositor, so it is skipped there.
-        if (!(sh::render::flashlight().active && sh::render::flashlight().style == 0)) {
+        // whole glow compositor, so it is skipped there. The mask darkens all but the player's own light: beside
+        // other flashlights (a partner's) it would black theirs out, so the place goes without it then.
+        if (!(sh::render::flashlight().active && sh::render::flashlight().style == 0) &&
+            !sh::effects::other_beams_shown()) {
             Screen_BillboardQuadDraw(nullptr, air.light_intensity, &air.light_direction, &air.light_position);
         }
     }

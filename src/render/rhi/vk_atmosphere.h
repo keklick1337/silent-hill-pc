@@ -49,11 +49,24 @@ struct AtmosphereInputs {
     std::array<float, 4> sunDir{};
     std::array<float, 4> sunColor{};
     std::array<float, 16> sunMatrix{};
+    // The other flashlights of the frame (a partner's), in view space, the nearest kAtmosphereBeams: the player's
+    // beam from each one's lens. beamDir w: 1 + the beam's tile of beam_shadow_map, 0 none (unshadowed in the fog).
+    int beams = 0;
+    std::array<float, 4> beamColor{};
+    std::array<std::array<float, 4>, 4> beamPos{};
+    std::array<std::array<float, 4>, 4> beamDir{};
+    // Their shadow atlas: beam_tiles drawn of tiles_across, each tile's view-to-clip matrix and its zNear.
+    TextureH beam_shadow_map;
+    int beam_tiles = 0;
+    int beam_tiles_across = 1;
+    std::array<std::array<float, 16>, 3> beamMatrix{};
+    std::array<float, 3> beamNear{};
     // Phones: the composite is left to the frame's resolve (hdr_resolve.frag) or to applyLayer(): the terms are
     // written at each occlusion estimate's pixel into the layer instead (kLayerStep pixels apart each way).
     bool layer = false;
 };
 inline constexpr int kAtmosphereLights = 8;
+inline constexpr int kAtmosphereBeams = 4;
 inline constexpr int kLayerStep = 4;
 
 class Atmosphere {

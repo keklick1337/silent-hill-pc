@@ -101,7 +101,9 @@ struct SceneCasters {
 
 class ShadowPass {
 public:
-    explicit ShadowPass(Renderer& owner);
+    // `tiles` above 1: an atlas of that many maps side by side, one per light of build_tiles (the beams beside the
+    // player's, RENDER.md 7.9), each at most `max_side` texels.
+    explicit ShadowPass(Renderer& owner, int tiles = 1, int max_side = 8192);
     ~ShadowPass();
     ShadowPass(const ShadowPass&) = delete;
     ShadowPass& operator=(const ShadowPass&) = delete;
@@ -128,6 +130,16 @@ public:
     // Builds the map from `batch` when active (opened lazily on the first caster; the last map stays otherwise).
     // Outside a render pass.
     void build(rhi::CommandList& cmd, const SplitBatch& batch);
+    // The atlas: the casters of `batch` seen from each of `lights` (at most the tiles), tile i from lights[i], with
+    // the settings' shadows; the rest of the atlas stays clear. Outside a render pass.
+    void build_tiles(rhi::CommandList& cmd, const SplitBatch& batch, std::span<const post::ShadowLightInput> lights);
+    int tiles() const { return tiles_; }
+    // The tiles the last build_tiles drew, and each one's light matrix as the receivers use it and its depth range.
+    int tiles_built() const { return tiles_built_; }
+    std::array<float, 16> tile_receiver(int tile) const;
+    float tile_near(int tile) const { return tile_near_[static_cast<std::size_t>(tile)]; }
+    float tile_far(int tile) const { return tile_far_[static_cast<std::size_t>(tile)]; }
+    int side() const { return size_; }
     rhi::TextureH map() const;
     // The transmittance layer of the same map (linear filtering is fine: rgb and a distance).
     rhi::TextureH tint() const { return color_; }
@@ -140,6 +152,10 @@ private:
     bool ensure_pipeline();
     bool ensure_buffer(std::uint32_t bytes);
     void release_target();
+    // The casters of `batch` packed for the pass; false when there are none or no target.
+    bool prepare_casters(rhi::CommandList& cmd, const SplitBatch& batch, bool* draw_prims, bool* draw_scene);
+    void draw_casters(rhi::RenderPass& pass, const std::array<float, 16>& light, float z_far, bool draw_prims,
+                      bool draw_scene);
 
     Renderer& owner_;
     ShadowSettings base_;      // the flashlight's, from the render state
@@ -159,6 +175,11 @@ private:
     float z_near_ = 20.f, z_far_ = 5200.f;
     std::vector<float> positions_;
     std::vector<std::int32_t> scene_items_;
+    int tiles_ = 1;
+    int max_side_ = 8192;
+    int tiles_built_ = 0;
+    std::vector<std::array<float, 16>> tile_light_;
+    std::vector<float> tile_near_, tile_far_;
 };
 
 }  // namespace sh::gpu

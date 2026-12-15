@@ -85,14 +85,31 @@ struct FrameLight {
     bool carried = false;
 };
 
-// A flashlight a script gave a character (sh.light.carry "flashlight") beside the frame's own beam, in world units:
-// the same beam by the same settings, without the shadow map, which the frame's own beam keeps.
+// A flashlight beside the player's own beam, in world units: a partner's in multiplayer, or one a script gave a
+// character (sh.light.carry "flashlight"). The same light as the player's by the same settings: cone, falloff, its
+// share of the console's lamp and, while the frame has a shadow layer for it, its own shadows (RENDER.md 7.3).
 struct FrameBeam {
     std::array<float, 3> position{0, 0, 0};
     std::array<float, 3> direction{0, 0, 1};  // unit
     int holder = 0;                           // PrelitMesh::beam_holder of the character that holds it
 };
 inline constexpr std::size_t kSceneBeams = 4;
+// The beams beside the player's that get a shadow layer of their own (the nearest first): the shadow maps' atlas
+// tiles and the ray-traced visibility channels.
+inline constexpr std::size_t kBeamShadows = 3;
+
+// The console's point light as the flashlight's lit environment has it (scene.vert's rule, RENDER.md 6.3), for the
+// beams beside the player's: their share of the lamp is the same whether his own light is on or off.
+struct BeamLamp {
+    bool on = false;
+    float ambient = 0;  // Q12 scale, as Lighting::ambient
+    float max_intensity = 255;
+    float depth_cue = 0;                       // the falloff (the lamp's intensity >> 8)
+    float intensity = 0;                       // the lamp vector's length (Q12)
+    std::array<float, 3> tint{128, 128, 128};  // 0..255
+    bool fog = false;
+    bool own_lit = false;  // the player's own flashlight lights the place: the frame is the lit place's, fog and all
+};
 
 // The map's sun and sky for the modern lighting, daytime maps only (lights.json "sun" and "sky").
 struct FrameSun {
@@ -209,6 +226,9 @@ struct Frame {
     // Whose body the frame's flashlight beam is held by (PrelitMesh::beam_holder), and the other flashlights.
     int beam_holder = 1;
     std::vector<FrameBeam> beams;
+    // The colour of those beams (times the intensity, as the player's own would have it) and their lamp.
+    std::array<float, 3> beam_color{1, 1, 1};
+    BeamLamp beam_lamp;
     // The falling snow and ash flakes drawn this frame: view xyz and radius (view units). Only particle_shadows
     // reads them.
     std::vector<std::array<float, 4>> flakes;
@@ -255,9 +275,10 @@ struct LightBlock {
     // The flashlights beside the frame's own beam (Frame::beams), all with the cone, range and colour of a flashlight
     // seen from outside (the first-person view changes the player's own only).
     std::array<float, 4> beam_info{};   // x: how many, y: inner cone cosine, z: outer cone cosine, w: range
-    std::array<float, 4> beam_color{};  // rgb, times the intensity
+    std::array<float, 4> beam_color{};  // rgb, times the intensity; w: 1 = the lit place has fog
     std::array<std::array<float, 4>, kSceneBeams> beam_pos{};  // xyz, w: the u_mat2.w of its holder's meshes
-    std::array<std::array<float, 4>, kSceneBeams> beam_dir{};  // xyz
+    // xyz, w: 1 + its shadow layer (the atlas tile and the ray-traced channel), 0: none
+    std::array<std::array<float, 4>, kSceneBeams> beam_dir{};
     // The frame's point light as scene.vert's SceneVs has it, for the same rule per pixel under the per-pixel
     // flashlight (scene.frag LampColor); the scene renderer fills it.
     std::array<float, 4> lamp{};       // x: 1 = per pixel, y: ambient, z: max intensity, w: falloff
@@ -265,6 +286,19 @@ struct LightBlock {
     std::array<float, 4> lamp_far{};   // rgb 0..255
     std::array<float, 4> lamp_vec{};   // view axes, direction times intensity (Q12)
     std::array<float, 4> lamp_pos{};   // view space
+    // The lamp of the beams beside the frame's own (Frame::beam_lamp): each lights by the same rule from its own
+    // place, along its own axis.
+    std::array<float, 4> beam_lamp{};       // x: 1 = on, y: ambient, z: max intensity, w: falloff
+    std::array<float, 4> beam_lamp_tint{};  // rgb 0..255, w: fog on
+    std::array<float, 4> beam_lamp_far{};   // rgb 0..255
+    std::array<std::array<float, 4>, kSceneBeams> beam_lamp_vec{};  // view axes, direction times intensity (Q12)
+    // Their shadow layers (beam_dir w): a tile each of one atlas, nearest first; the inputs of the frame's own map
+    // (PrimFsUniforms shadowP, shadowQ; prog.w) for the tile's own light.
+    std::array<float, 4> beam_shadow{};    // x: 1 + shadow_filter (0: no layers), y: tiles across the atlas,
+                                           // z: 1 = ray-traced visibility bound
+    std::array<float, 4> beam_shadow_p{};  // bias, normal offset, strength, fade
+    std::array<std::array<float, 4>, kBeamShadows> beam_shadow_q{};        // texel (of the tile), zNear, zFar
+    std::array<std::array<float, 16>, kBeamShadows> beam_shadow_matrix{};  // view space to the tile's light clip
 };
 
 // The PS1 frame state at the scene point: what the PS1 prims around the scene are drawn with.
@@ -289,6 +323,13 @@ struct View {
     rhi::TextureH rt_reflect;  // reflected light, already weighed by the surface
     bool rt_reflect_mirrors = false;  // rt_reflect traced mirror rays (rt_reflections), not only light highlights
     rhi::TextureH rt_gi;       // the beam's bounce, times the surface's albedo
+    rhi::TextureH rt_beams;    // the beams beside the player's: rgb the light of shadow layers 1 to 3 after the rays
+    // The beams' shadow layers (LightBlock::beam_shadow): depth and transmittance, a tile per layer.
+    rhi::TextureH beam_shadow_map;
+    rhi::TextureH beam_shadow_tint;
+    rhi::SamplerH beam_shadow_sampler;
+    // The flashlight is not per pixel (the original preset): Frame::beams light the vertices by the point light rule.
+    bool beams_by_vertex = false;
     LightBlock lights;
     rhi::TextureH sun_shadow;  // the sun's shadow depth (lights.info.z on)
     rhi::SamplerH sun_sampler;
@@ -310,6 +351,11 @@ struct ViewerOverrides {
     std::string highlight_texture;
 };
 ViewerOverrides& viewer_overrides();
+
+// A tool's look at the frame the game has described, called once at its end before it is forgotten (the map editor's
+// second picture of the same frame). None by default: the game's frames do not see it.
+using FrameTap = void (*)(const Frame& frame);
+void set_frame_tap(FrameTap tap);
 
 // Reads a gamedata file by relative path ("maps/areas/ER.glb"), mods first. Empty when there is none.
 using FileReader = std::function<std::optional<std::vector<std::uint8_t>>(std::string_view relative)>;

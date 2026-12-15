@@ -241,6 +241,31 @@ std::array<std::int16_t, 3> flashlight_room_color() {
     return {s.light_color[0], s.light_color[1], s.light_color[2]};
 }
 
+FlashlightLamp flashlight_lamp() {
+    const sg::SystemBlock& sys = sg::session().system;
+    const sg::EnvironmentState& on = sys.environment.transition[1];
+    const sg::EnvironmentPreset& p = on.preset;
+    // As apply_to_atmosphere and update set the frame light from the lit half.
+    const std::int32_t brightness = sw::world_brightness(
+        on.brightness_intensity, sg::session().game.settings.brightness, sh::config::settings().brightnessLevelBias);
+    const sw::ColorScale light{g_flashlightTintOn != 0, g_flashlightTintR, g_flashlightTintG, g_flashlightTintB};
+    const sw::ColorScale world{g_worldLightTintOn != 0, g_worldLightTintR, g_worldLightTintG, g_worldLightTintB};
+    const sw::LightSetup s =
+        sw::light_setup(p.light_mode, p.world_light_intensity, p.light_level_max,
+                        {p.world_tint[0], p.world_tint[1], p.world_tint[2]}, brightness, light, world);
+    const sw::LensFlare flare =
+        sw::lens_flare_get(p.spot_light_intensity, p.light_mode, static_cast<std::uint32_t>(Vc_LensFlareTypeGet()),
+                           {sys.light_rotation.x, sys.light_rotation.y, sys.light_rotation.z});
+    FlashlightLamp out;
+    out.on = s.mode == 1;
+    out.ambient = s.ambient;
+    out.max_intensity = s.cap;
+    out.intensity = wrap_mul(flare.alpha, sys.light_intensity) >> 12;
+    out.tint = {s.world_tint[0], s.world_tint[1], s.world_tint[2]};
+    out.fog = p.fog_mode != 0;
+    return out;
+}
+
 bool flashlight_room_dark() {
     const sg::EnvironmentMix& env = sg::session().system.environment;
     return (env.transition[1].preset.flags & (1 << 1)) &&

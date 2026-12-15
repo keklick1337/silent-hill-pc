@@ -105,6 +105,11 @@ struct FrameBlock {
     float sky[4];
     float ceilingInfo[4];  // x: roofs
     float ceilings[3 * kMaxRayCeilings][4];
+    // The beams beside the player's (View::otherLens): x inner cone cosine, y range, z 1 Classic, w how many.
+    float otherInfo[4];
+    float otherColor[4];
+    float otherLens[kMaxRayBeams][4];
+    float otherDir[kMaxRayBeams][4];
 };
 
 // rt_trace.comp Light, scalar layout.
@@ -118,7 +123,7 @@ struct LightRecord {
     float pad;
 };
 static_assert(sizeof(LightRecord) == 64);
-static_assert(sizeof(FrameBlock) == 848 + 16 + 16 * 3 * kMaxRayCeilings);
+static_assert(sizeof(FrameBlock) == 848 + 16 + 16 * 3 * kMaxRayCeilings + 32 + 32 * kMaxRayBeams);
 
 struct Image {
     VkImage image = VK_NULL_HANDLE;
@@ -128,7 +133,10 @@ struct Image {
 
 // Texture slots of the shaders' sampler array; slot 0 is white.
 constexpr std::uint32_t kMaxTextures = 1024;
-enum Signal { kShadow = 0, kReflect = 1, kGi = 2, kSignals = 3 };
+// rt_trace.comp's o_beams (bindings 8 and 9 are buffers).
+constexpr std::uint32_t kTraceBeamsBinding = 10;
+// kBeams, the light of the beams beside the player's, gets its images only once a frame has such a beam.
+enum Signal { kShadow = 0, kReflect = 1, kGi = 2, kBeams = 3, kSignals = 4, kBaseSignals = 3 };
 
 }  // namespace
 
@@ -158,6 +166,7 @@ struct RayTracer::Impl {
     std::array<Image, kSignals> raw, tmp, tmp2, out;
     std::array<std::array<Image, kSignals>, 2> hist;
     std::array<TextureH, kSignals> outTex;
+    bool beamImages = false;  // the kBeams images are there
     std::uint32_t parity = 0;
     bool haveHistory = false;
     std::array<double, 12> prevCamera{};
@@ -180,6 +189,7 @@ struct RayTracer::Impl {
         for (auto* set : {&raw, &tmp, &tmp2, &out, &hist[0], &hist[1]})
             for (Image& i : *set) destroyImage(i);
         width = height = 0;
+        beamImages = false;
     }
 
     ~Impl() {
@@ -401,6 +411,7 @@ struct RayTracer::Impl {
     Result<void> createPipelines();
     Result<Image> makeImage(VkCommandBuffer cmd, std::uint32_t w, std::uint32_t h, VkImageLayout layout, float clear);
     Result<void> ensureTargets(VkCommandBuffer cmd, std::uint32_t w, std::uint32_t h);
+    Result<void> ensureBeamTargets(VkCommandBuffer cmd);
     Result<Results> trace(const View& view);
 };
 
@@ -732,15 +743,31 @@ Result<void> RayTracer::Impl::ensureTargets(VkCommandBuffer cmd, std::uint32_t w
     for (Image& i : gbuf)
         if (auto r = make(i, VK_IMAGE_LAYOUT_GENERAL); !r) return r;
     for (auto* set : {&raw, &tmp, &tmp2, &hist[0], &hist[1]})
-        for (Image& i : *set)
-            if (auto r = make(i, VK_IMAGE_LAYOUT_GENERAL); !r) return r;
-    for (std::size_t s = 0; s < kSignals; ++s) {
+        for (std::size_t s = 0; s < kBaseSignals; ++s)
+            if (auto r = make((*set)[s], VK_IMAGE_LAYOUT_GENERAL); !r) return r;
+    for (std::size_t s = 0; s < kBaseSignals; ++s) {
         if (auto r = make(out[s], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL); !r) return r;
         outTex[s] = vulkanAdoptImage(device, out[s].image, out[s].view, VK_FORMAT_R16G16B16A16_SFLOAT, w, h);
     }
     width = w;
     height = h;
     haveHistory = false;
+    return Result<void>::ok();
+}
+
+Result<void> RayTracer::Impl::ensureBeamTargets(VkCommandBuffer cmd) {
+    if (beamImages) return Result<void>::ok();
+    for (auto* set : {&raw, &tmp, &tmp2, &hist[0], &hist[1]}) {
+        auto r = makeImage(cmd, width, height, VK_IMAGE_LAYOUT_GENERAL, 0.0f);
+        if (!r) return Result<void>::fail(r.error());
+        (*set)[kBeams] = r.value();
+    }
+    auto r = makeImage(cmd, width, height, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 0.0f);
+    if (!r) return Result<void>::fail(r.error());
+    out[kBeams] = r.value();
+    outTex[kBeams] =
+        vulkanAdoptImage(device, out[kBeams].image, out[kBeams].view, VK_FORMAT_R16G16B16A16_SFLOAT, width, height);
+    beamImages = true;
     return Result<void>::ok();
 }
 
@@ -763,10 +790,11 @@ Result<void> RayTracer::Impl::createPipelines() {
         {9, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, cs, nullptr},
         {3, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kMaxTextures, cs, nullptr},
     };
-    for (std::uint32_t i = 4; i < 4 + 1 + kSignals; ++i)
+    for (std::uint32_t i = 4; i < 4 + 1 + kBaseSignals; ++i)
         tb.push_back({i, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, cs, nullptr});
+    tb.push_back({kTraceBeamsBinding, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, cs, nullptr});
     std::vector<VkDescriptorSetLayoutBinding> db = {{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, cs, nullptr}};
-    for (std::uint32_t i = 1; i <= 11; ++i) db.push_back({i, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, cs, nullptr});
+    for (std::uint32_t i = 1; i <= 14; ++i) db.push_back({i, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, cs, nullptr});
     if (setLayout(tb, &traceLayout) != VK_SUCCESS || setLayout(db, &denoiseLayout) != VK_SUCCESS)
         return Result<void>::fail("ray tracing: descriptor set layouts");
     const VkPushConstantRange push{cs, 0, 16};
@@ -811,7 +839,7 @@ Result<void> RayTracer::Impl::createPipelines() {
             {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 8},
             {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 6},
             {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kMaxTextures},
-            {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 64},
+            {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 96},
         };
         VkDescriptorPoolCreateInfo pi{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         pi.maxSets = 8;
@@ -831,6 +859,9 @@ Result<RayTracer::Results> RayTracer::Impl::trace(const View& view) {
     VulkanImageInfo target;
     if (!vulkanImageInfo(device, view.target, &target)) return Result<Results>::fail("ray tracing: no target");
     if (auto r = ensureTargets(cmd, target.width, target.height); !r) return Result<Results>::fail(r.error());
+    const std::size_t others = view.shadows ? std::min<std::size_t>(view.otherBeams, kMaxRayBeams) : 0;
+    if (others > 0)
+        if (auto r = ensureBeamTargets(cmd); !r) return Result<Results>::fail(r.error());
     const auto vw = static_cast<std::uint32_t>(std::clamp(view.viewport[2], 0.0f, static_cast<float>(width)));
     const auto vh = static_cast<std::uint32_t>(std::clamp(view.viewport[3], 0.0f, static_cast<float>(height)));
     if (!vw || !vh) return Result<Results>::fail("ray tracing: empty viewport");
@@ -907,6 +938,15 @@ Result<RayTracer::Results> RayTracer::Impl::trace(const View& view) {
     fb.params[2] = view.maxRoughness;
     fb.params[3] = view.nearClip;
     std::memcpy(fb.up, view.up.data(), sizeof fb.up);
+    // The denoiser reads the beams' count here (its block ends before otherInfo).
+    fb.up[3] = static_cast<float>(others);
+    std::memcpy(fb.otherInfo, view.otherBeam.data(), sizeof fb.otherInfo);
+    fb.otherInfo[3] = static_cast<float>(others);
+    std::memcpy(fb.otherColor, view.otherColor.data(), sizeof fb.otherColor);
+    for (std::size_t i = 0; i < others; ++i) {
+        std::memcpy(fb.otherLens[i], view.otherLens[i].data(), sizeof fb.otherLens[i]);
+        std::memcpy(fb.otherDir[i], view.otherDir[i].data(), sizeof fb.otherDir[i]);
+    }
     std::memcpy(fb.fogParams, view.fogParams.data(), sizeof fb.fogParams);
     std::memcpy(fb.fogRamp, view.fogRamp.data(), sizeof fb.fogRamp);
     if (auto r = ensure(s.frame, sizeof fb, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, true); !r)
@@ -967,7 +1007,10 @@ Result<RayTracer::Results> RayTracer::Impl::trace(const View& view) {
         write(set, binding, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)->pImageInfo = &images.back();
     };
     storage(sets[0], 4, gbuf[cur]);
-    for (std::uint32_t i = 0; i < kSignals; ++i) storage(sets[0], 5 + i, raw[i]);
+    for (std::uint32_t i = 0; i < kBaseSignals; ++i) storage(sets[0], 5 + i, raw[i]);
+    // Without the beams' images the shadow's stand in: nothing writes that binding then.
+    const std::uint32_t beams = beamImages ? kBeams : kShadow;
+    storage(sets[0], kTraceBeamsBinding, raw[beams]);
     // Denoise passes: temporal (raw + last history -> history), a-trous 1 (history -> tmp), 2 (tmp -> tmp2),
     // 3 (tmp2 -> the results).
     const std::array<const std::array<Image, kSignals>*, 4> ins{&raw, &hist[cur], &tmp, &tmp2};
@@ -977,11 +1020,14 @@ Result<RayTracer::Results> RayTracer::Impl::trace(const View& view) {
         write(set, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)->pBufferInfo = &frameInfo;
         storage(set, 1, gbuf[cur]);
         storage(set, 2, gbuf[prev]);
-        for (std::uint32_t i = 0; i < kSignals; ++i) {
+        for (std::uint32_t i = 0; i < kBaseSignals; ++i) {
             storage(set, 3 + i, (*ins[pass])[i]);
             storage(set, 6 + i, hist[prev][i]);
             storage(set, 9 + i, (*outs[pass])[i]);
         }
+        storage(set, 12, (*ins[pass])[beams]);
+        storage(set, 13, hist[prev][beams]);
+        storage(set, 14, (*outs[pass])[beams]);
     }
     vkUpdateDescriptorSets(vk.device, static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
 
@@ -992,8 +1038,9 @@ Result<RayTracer::Results> RayTracer::Impl::trace(const View& view) {
     vkCmdDispatch(cmd, gx, gy, 1);
     vulkanEndSpan(device);
     vulkanBeginSpan(device, "rt denoise");
-    for (const Image& o : out)
-        imageBarrier(cmd, o.image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL);
+    const std::size_t signals = beamImages ? kSignals : kBaseSignals;
+    for (std::size_t i = 0; i < signals; ++i)
+        imageBarrier(cmd, out[i].image, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, denoisePipe);
     for (int pass = 0; pass < 4; ++pass) {
         computeBarrier(cmd);
@@ -1004,8 +1051,8 @@ Result<RayTracer::Results> RayTracer::Impl::trace(const View& view) {
         vkCmdPushConstants(cmd, denoisePipeLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, pc);
         vkCmdDispatch(cmd, gx, gy, 1);
     }
-    for (const Image& o : out)
-        imageBarrier(cmd, o.image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    for (std::size_t i = 0; i < signals; ++i)
+        imageBarrier(cmd, out[i].image, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     vulkanEndSpan(device);
 
     parity ^= 1u;
@@ -1018,6 +1065,7 @@ Result<RayTracer::Results> RayTracer::Impl::trace(const View& view) {
     // The map lights' specular joins the reflections and their diffuse light the bounce.
     if (view.reflections || view.lights) res.reflect = outTex[kReflect];
     if (view.gi || view.lights) res.gi = outTex[kGi];
+    if (others > 0) res.beams = outTex[kBeams];
     return Result<Results>::ok(res);
 }
 

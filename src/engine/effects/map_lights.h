@@ -149,16 +149,14 @@ std::vector<FireSample> take_fire_groups(std::string_view fire, float cluster, i
 // (engine/effects/game/water_host.cpp).
 void carried_light_flare(std::uint64_t key, const std::array<float, 3>& position, const std::array<float, 3>& axis,
                          bool tinted);
-// A flashlight a character carries (sh.light.carry "flashlight") becomes the frame's per-pixel beam, the one with the
-// shadow map and the ray-traced shadows, while the player's own is not shown: true when it did
-// (engine/effects/game/billboard_host.cpp). `position` in world units, `axis` a unit vector.
-bool carried_beam_shown(const std::array<float, 3>& position, const std::array<float, 3>& axis);
 // The holder of a carried flashlight: 0 when the character posed on `bones` holds none, else the number the frame's
 // beams name their holders by (scene::FrameBeam::holder).
 int carried_flashlight_holder(const void* bones);
 // The multiplayer partners whose flashlight is on this frame, each by the bones he is drawn posed by (on the
 // player's skeleton, features/coop): their beams sit where the player's own sits on him. Replaced every frame.
 void set_partner_flashlights(std::vector<const void*> bones);
+// The last frame described (describe_map_lights) had flashlights beside the player's as beams of its own.
+bool other_beams_shown();
 
 // The current map's lights into the frame (scene::Frame lights and sun): run once per frame, before the draw.
 void describe_map_lights();

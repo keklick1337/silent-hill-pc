@@ -31,6 +31,7 @@ Renderer::~Renderer() {
     splits_.reset();
     post_.reset();
     shadow_.reset();
+    beam_shadow_.reset();
     sun_shadow_.reset();
     feedback_.reset();
     prims_.reset();
@@ -74,6 +75,7 @@ std::unique_ptr<Renderer> Renderer::create(const InitParams& params) {
     r->splits_ = std::make_unique<SplitRenderer>(*r);
     r->feedback_ = std::make_unique<FeedbackPass>(*r);
     r->shadow_ = std::make_unique<ShadowPass>(*r);
+    r->beam_shadow_ = std::make_unique<ShadowPass>(*r, static_cast<int>(scene::kBeamShadows), 2048);
     r->sun_shadow_ = std::make_unique<SunShadowPass>(*r);
     r->post_ = std::make_unique<PostPass>(*r);
     r->atmosphere_ = std::make_unique<AtmospherePass>(*r);
@@ -86,6 +88,7 @@ std::unique_ptr<Renderer> Renderer::create(const InitParams& params) {
                             bool tint) {
         splits->draw_scene_casters(pass, item, light, z_far, tint);
     };
+    r->beam_shadow_->set_scene_casters(casters);
     r->shadow_->set_scene_casters(std::move(casters));
 
     FeedbackPass* feedback = r->feedback_.get();
@@ -130,6 +133,16 @@ void Renderer::draw(SplitBatch& batch) {
         SH_PERF_SCOPE("render_shadow_pass", "world_list_draw");
         shadow_->set_map_light(splits_->map_light_shadow());
         shadow_->build(cmd, batch);
+        // The other beams' maps: the player's settings, built whether his own light is on or off.
+        const std::vector<post::ShadowLightInput> beams = splits_->beam_shadow_lights();
+        if (!beams.empty()) {
+            ShadowSettings s = shadow_settings_from_state();
+            s.flashlight_active = true;
+            beam_shadow_->set_settings(s);
+            beam_shadow_->build_tiles(cmd, batch, beams);
+        } else {
+            beam_shadow_->build_tiles(cmd, batch, {});
+        }
         sun_shadow_->build(cmd, batch);
     }
     SH_PERF_SCOPE("render_batch_and_scene_draw", "world_list_draw");

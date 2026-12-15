@@ -69,6 +69,7 @@ struct RayInstance {
 // What the frame's rays can hit, in the view space of the frame (PS1 axes, 256 units per metre).
 inline constexpr std::size_t kMaxRayLights = 32;
 inline constexpr std::size_t kMaxRayCeilings = 8;
+inline constexpr std::size_t kMaxRayBeams = 3;  // the beams beside the player's whose shadow rays are traced
 
 struct RayScene {
     std::vector<RayMesh> meshes;
@@ -123,6 +124,15 @@ public:
         std::array<float, 4> ambient{};        // rgb: the map light without the flashlight, w: fog's opaque distance
         std::array<float, 4> up{0, -1, 0, 0};  // xyz: the world's up in view space (wet faces turn to it)
         float nearClip = 24.0f;                // shadow rays stop this short of the lens (the hand that holds it)
+        // The beams beside the player's (the partners', a light a script gave a character), the nearest first, with
+        // `shadows` on: shadow rays to each one's lens like the player's beam (Results::beams, one channel each),
+        // and their light joins the bounce and the reflections. Lens: xyz, w radius (Classic: the origin behind the
+        // lens, as `lens`); dir: xyz, w outer cone cosine; otherBeam: x inner cone cosine, y range, z 1 Classic.
+        std::size_t otherBeams = 0;
+        std::array<std::array<float, 4>, kMaxRayBeams> otherLens{};
+        std::array<std::array<float, 4>, kMaxRayBeams> otherDir{};
+        std::array<float, 4> otherBeam{};
+        std::array<float, 4> otherColor{};
         int shadowRays = 2;
         bool shadows = false;
         bool reflections = false;
@@ -153,6 +163,7 @@ public:
     // handles for effects that are off.
     struct Results {
         TextureH shadow, reflect, gi;
+        TextureH beams;  // rgb: the light of View::otherLens 0 to 2 after their shadow rays
     };
     // Traces and denoises the frame's effects against the structures of the last build(), outside a render pass.
     Result<Results> trace(const View& view);

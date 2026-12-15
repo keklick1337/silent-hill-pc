@@ -47,6 +47,8 @@ constexpr float kUnitsPerMetre = 256.0f;
 // A light in Harry's hand: its shadow rays stop this short of it, or the fingers and the arm around it would hide it
 // from everything (the flashlight's shadow rays stop short of its lens the same way).
 constexpr float kHeldNearClip = 0.2f * kUnitsPerMetre;
+// The colour of the Modern beam, which the place does not tint (engine/world/effects_2d.cpp flashlight_cone).
+constexpr std::array<float, 3> kOutsideBeamColor = {1.00f, 0.95f, 0.85f};
 
 // The shadow map of a held light (lights.json "shadow_map") looks from the flame towards the body of the one who
 // holds it, tipped this far below the horizontal: his shadow falls behind him on the ground and up the walls, and
@@ -219,12 +221,14 @@ std::array<float, 3> on_frame(sh::camera::FrameRecord* frame, const std::array<f
                               std::array<float, 3>* axis) {
     const sh::camera::Matrix m = sh::camera::frame_world(frame);
     std::array<float, 3> out{};
+    // Every row reads the axis as the bone gave it: written in place, a later row would read an earlier row's result.
+    const std::array<float, 3> in = axis ? *axis : std::array<float, 3>{};
     for (int r = 0; r < 3; ++r) {
         float v = static_cast<float>(m.t[r]);
         float a = 0.0f;
         for (int c = 0; c < 3; ++c) {
             v += static_cast<float>(m.m[r][c]) / 4096.0f * offset[static_cast<std::size_t>(c)] * kUnitsPerMetre;
-            if (axis) a += static_cast<float>(m.m[r][c]) / 4096.0f * (*axis)[static_cast<std::size_t>(c)];
+            a += static_cast<float>(m.m[r][c]) / 4096.0f * in[static_cast<std::size_t>(c)];
         }
         out[static_cast<std::size_t>(r)] = v;
         if (axis) (*axis)[static_cast<std::size_t>(r)] = a;
@@ -303,18 +307,38 @@ bool place_carried(const sh::world::CarriedLight& l, CarriedAt* at) {
 
 // The partners' flashlights of this frame (set_partner_flashlights): a flashlight on the player's rig each.
 std::vector<const void*> g_partner_lights;
+bool g_other_beams = false;        // describe_carried_lights put a beam into the frame
 constexpr int kPartnerBones = 18;  // the player's skeleton, as a partner is posed
 
-// The lights the scripts gave characters to carry (sh.light.carry), each at its bone as the frame poses it. A
-// flashlight among them is the frame's own beam while the player's is not shown, a beam beside it otherwise; where
-// the flashlight is not drawn per pixel (the Classic per-vertex one, a place that is not dark) it is a light like
-// the others, with the flashlight's cone and brightness.
+// The lights the scripts gave characters to carry (sh.light.carry), each at its bone as the frame poses it, and the
+// partners' flashlights. A flashlight among them is a beam of the frame beside the player's own, the same light by
+// his style (per pixel, or the console's per-vertex light of the original look), whether his own is on or off; in
+// a place that is not dark it is a light like the others, with the flashlight's cone and brightness.
 void describe_carried_lights(sh::scene::Frame& f) {
     f.beams.clear();
+    g_other_beams = false;
     f.beam_holder = 1;
     const sh::render::Flashlight& player = sh::render::flashlight();
     const bool world = g_worldDrawnThisFrame != 0;
-    const bool beams = player.per_pixel != 0 && fx::flashlight_room_dark();
+    const bool beams = fx::flashlight_room_dark();
+    {
+        // The colour a flashlight seen from outside shines with here (billboard_host.cpp show_beam), and its lamp.
+        const std::array<std::int16_t, 3> room = fx::flashlight_room_color();
+        for (std::size_t i = 0; i < 3; ++i) {
+            const float c = player.style != 0 ? static_cast<float>(room[i]) / 4096.0f : kOutsideBeamColor[i];
+            f.beam_color[i] = c * player.intensity;
+        }
+        const fx::FlashlightLamp lamp = fx::flashlight_lamp();
+        sh::scene::BeamLamp& out = f.beam_lamp;
+        out.on = lamp.on;
+        out.ambient = static_cast<float>(lamp.ambient);
+        out.max_intensity = static_cast<float>(lamp.max_intensity);
+        out.depth_cue = static_cast<float>(lamp.intensity >> 8);
+        out.intensity = static_cast<float>(lamp.intensity);
+        for (std::size_t i = 0; i < 3; ++i) out.tint[i] = static_cast<float>(lamp.tint[i]);
+        out.fog = lamp.fog;
+        out.own_lit = sh::game::session().system.environment.flashlight_intensity != 0;
+    }
     int holder = 1;  // the flashlights number their holders from 2, in the order of the list, then the partners'
     std::vector<sh::world::CarriedLight> lights = sh::world::carried_lights();
     std::vector<sh::camera::FrameRecord*> posed(lights.size(), nullptr);
@@ -338,12 +362,8 @@ void describe_carried_lights(sh::scene::Frame& f) {
                                     l.flashlight);
         }
         if (l.flashlight && beams) {
-            if (!world) continue;
-            if (fx::carried_beam_shown(at.position, at.axis)) {
-                f.beam_holder = holder;
-            } else {
-                f.beams.push_back({at.position, at.axis, holder});
-            }
+            if (world) f.beams.push_back({at.position, at.axis, holder});
+            g_other_beams = g_other_beams || world;
             continue;
         }
         sh::scene::FrameLight out;
@@ -375,6 +395,8 @@ void describe_carried_lights(sh::scene::Frame& f) {
 }  // namespace
 
 namespace sh::effects {
+
+bool other_beams_shown() { return g_other_beams; }
 
 int carried_flashlight_holder(const void* bones) {
     int holder = 1;

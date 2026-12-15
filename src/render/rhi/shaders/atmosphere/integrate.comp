@@ -10,6 +10,9 @@ layout(set = 0, binding = 5, rgba16f) uniform image3D i_volume;
 
 // The weights depend on the slice alone: on a phone the workgroup works them out once for all its columns.
 const int kMaxSlices = 128;
+
+// What slice s scatters in a place without fog: the haze alone, nothing in front of it dimmed.
+float LitHaze(int s) { return 1.0 - exp(-u_scatter.z * (SliceDepth(float(s + 1)) - SliceDepth(float(s)))); }
 shared float s_weight[kMaxSlices];
 shared float s_left[kMaxSlices];
 
@@ -39,7 +42,9 @@ void main() {
     imageStore(i_volume, ivec3(at, 0), vec4(0.0, 0.0, 0.0, 1.0));
     if (kPhone) {
         for (int s = 0; s < slices; s++) {
-            sum += imageLoad(i_inject, ivec3(at, s)).rgb * s_weight[s];
+            vec4 inj = imageLoad(i_inject, ivec3(at, s));
+            sum += inj.rgb * s_weight[s];
+            if (OthersPastFog()) sum += u_obColor.rgb * (inj.a * LitHaze(s));
             imageStore(i_volume, ivec3(at, s + 1), vec4(sum, s_left[s]));
         }
         return;
@@ -48,7 +53,9 @@ void main() {
         float after = Transmittance(SliceDepth(float(s + 1)));
         // Where the ramp gives no fog (interiors, the Otherworld) a faint haze still scatters; it dims nothing.
         float haze = before * (1.0 - exp(-u_scatter.z * (SliceDepth(float(s + 1)) - SliceDepth(float(s)))));
-        sum += imageLoad(i_inject, ivec3(at, s)).rgb * max(before - after, haze);
+        vec4 inj = imageLoad(i_inject, ivec3(at, s));
+        sum += inj.rgb * max(before - after, haze);
+        if (OthersPastFog()) sum += u_obColor.rgb * (inj.a * LitHaze(s));
         before = min(before, after);
         imageStore(i_volume, ivec3(at, s + 1), vec4(sum, before));
     }
