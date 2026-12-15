@@ -826,11 +826,11 @@ bool handles(Draw3D& d, const me::Item& it) {
         // One height on one point (a still shot): the two knobs are one, and it carries both numbers.
         const bool one = x0 == x1 && z0 == z1 && s.min_y == s.max_y;
         d.knob(v3(high), 7.0f, kRoadColor);
-        d.label(v3(high), one ? "height" : "road_min_y", kRoadColor);
+        d.label(v3(high), one ? "height" : "road_min_y", kRoadColor, kChosenLabel);
         if (click && !taken && near_pointer(v3(high), 10.0f)) grab(7, one ? 1 : 0, high);
         if (!one) {
             d.knob(v3(low), 7.0f, kRoadColor);
-            d.label(v3(low), "road_max_y", kRoadColor);
+            d.label(v3(low), "road_max_y", kRoadColor, kChosenLabel);
             if (click && !taken && near_pointer(v3(low), 10.0f)) grab(8, 0, low);
         }
     }
@@ -1018,6 +1018,9 @@ std::vector<ZoneUnder> zones_under(const me::Vec3& o, const me::Vec3& d) {
         const double t = (z.level - o[1]) / d[1];
         if (t <= 0.0) continue;
         const double x = o[0] + d[0] * t, zz = o[2] + d[2] * t;
+        // A zone a few pixels large is not what a click from this far means.
+        const double far = t * std::hypot(d[0], d[1], d[2]);
+        if (std::max(z.box[1] - z.box[0], z.box[3] - z.box[2]) < far * 0.015) continue;
         if (x >= z.box[0] && x <= z.box[1] && zz >= z.box[2] && zz <= z.box[3]) out.push_back(std::move(z));
     }
     std::sort(out.begin(), out.end(), [](const ZoneUnder& a, const ZoneUnder& b) {
@@ -1298,7 +1301,8 @@ void draw_check(Draw3D& d) {
     }
     for (const Check::Glide& g : s_check.glides) {
         d.line(v3(g.a), v3(g.b), kOverlapColor, 3.0f);
-        d.label({(g.a[0] + g.b[0]) * 0.5, (g.a[1] + g.b[1]) * 0.5, (g.a[2] + g.b[2]) * 0.5}, g.words, kOverlapColor);
+        d.label({(g.a[0] + g.b[0]) * 0.5, (g.a[1] + g.b[1]) * 0.5, (g.a[2] + g.b[2]) * 0.5}, g.words, kOverlapColor,
+                {std::hypot(g.b[0] - g.a[0], g.b[2] - g.a[2]), false, false});
     }
 }
 
@@ -2073,11 +2077,20 @@ void draw_camera_item(Draw3D& d, const me::Item& it, bool selected) {
             fill_polygon({{zone[0], y, zone[2]}, {zone[1], y, zone[2]}, {zone[1], y, zone[3]}, {zone[0], y, zone[3]}},
                          tint);
         }
+        // From far a zone is its outline: no name under 80 pixels, and under 14 nothing else of it either.
+        const Vec3 middle{(zone[0] + zone[1]) * 0.5, y, (zone[2] + zone[3]) * 0.5};
+        const double across = std::max(zone[1] - zone[0], zone[3] - zone[2]);
+        const bool chosen = selected || it.key == s_hover;
+        if (!chosen && d.pixels(middle, across) < 14.0f) {
+            color.a *= 0.6f;
+            rectangle(d, zone, y, color, 1.0f);
+            return;
+        }
         rectangle(d, zone, y, color, width);
         d.label({(zone[0] + zone[1]) * 0.5, y, zone[2] - 0.35},
                 it.id + ": " + behaviour_words(it, s) + ", " + kTypeShort[std::clamp(s.road_type, 0, 5)] + " (" +
                     std::to_string(priority_of(s.road_type)) + ")",
-                color);
+                color, {across, chosen, false});
         // Where two zones of the mod cover one ground: the border of what they share, with who has it.
         for (const me::Item& other : doc()->items()) {
             if (other.kind != me::Kind::Camera || other.points.size() != 2 || other.key <= it.key) continue;
@@ -2086,10 +2099,15 @@ void draw_camera_item(Draw3D& d, const me::Item& it, bool selected) {
             const std::array<double, 4> both{std::max(zone[0], b[0]), std::min(zone[1], b[1]), std::max(zone[2], b[2]),
                                              std::min(zone[3], b[3])};
             const int won = winner(rank_of(it), s.road_type, rank_of(other), shape_of(other).road_type);
-            rectangle(d, both, y - 0.02, kOverlapColor, 2.0f);
+            // Who has the shared ground is a remark: for the selected zone of the two, or from near.
+            const std::vector<std::string>& chosen_keys = state().selection;
+            const bool mine =
+                selected || std::find(chosen_keys.begin(), chosen_keys.end(), other.key) != chosen_keys.end();
+            const double shared = std::max(both[1] - both[0], both[3] - both[2]);
+            rectangle(d, both, y - 0.02, kOverlapColor, mine ? 2.0f : 1.0f);
             d.label({(both[0] + both[1]) * 0.5, y - 0.02, (both[2] + both[3]) * 0.5},
                     won == 0 ? "both: the one entered first" : (won > 0 ? it.id : other.id) + " wins here",
-                    kOverlapColor);
+                    kOverlapColor, {shared, mine, true});
         }
     }
     if (it.detail == "fixed") {
@@ -2459,8 +2477,18 @@ void draw_cameras_panel() {
     if (ImGui::SmallButton("camera view")) show_panel("mapedit.camview");
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
-            "A window with the picture of the game's camera for a figure that is dragged over the map,\n"
-            "beside the editor's own view; it also plays script shots frame by frame.");
+            "A window with the picture of the game's camera for the player, who stands on the map as a pink\n"
+            "box and is moved like any thing; the editor's own view stays where it is. It also plays script\n"
+            "shots frame by frame.");
+    if (camview_shown()) {
+        ImGui::Checkbox("show the player marker", &camview_marker());
+        ImGui::SameLine();
+        ImGui::Checkbox("move the player by a click (F7)", &camview_click_puts());
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip(
+                "While it is on a left click on the ground puts the player there at once and a drag\n"
+                "turns him; nothing is selected by the click. The middle button does it at any time.");
+    }
 
     zone_list();
 
@@ -2596,6 +2624,12 @@ void push_cameras() {
 
 Result<void> camera_preview(const me::Vec3& at, double facing) {
     if (doc() == nullptr) return Result<void>::fail("no document is open");
+    if (camview_shown()) {
+        // The Camera view window is the look through the camera: the player goes there and the editor's view stays.
+        camview_put(at, facing);
+        state().status = "the player is put there: the Camera view window shows his camera";
+        return Result<void>::ok();
+    }
     State& s = state();
     if (!s_preview.on) {
         s_preview = {};
@@ -2612,7 +2646,7 @@ Result<void> camera_preview(const me::Vec3& at, double facing) {
     s.layers.figure = true;
     s.lens = 1.0f;
     push_cameras();
-    teleport_player(at[0], at[2], facing);
+    teleport_player(at[0], at[2], facing, false);
     s.status = "looking through the game's camera...";
     return Result<void>::ok();
 }

@@ -980,7 +980,7 @@ void draw_item(Draw3D& d, const me::Item& it, bool selected) {
             break;
         }
     }
-    if (selected) d.label(v3(it.position), it.id, kSelected);
+    if (selected) d.label(v3(it.position), it.id, kSelected, kChosenLabel);
 }
 
 void draw_model_box(Draw3D& d, const std::string& key, const Color& color, float width = 2.0f) {
@@ -1733,6 +1733,11 @@ void edit_keys() {
     ImGui::SetKeyOwner(ImGuiKey_Tab, ImGui::GetID("mapedit.tab"));
     if (ImGui::IsKeyPressed(ImGuiKey_F1)) s.help = !s.help;
     if (ImGui::IsKeyPressed(ImGuiKey_F4, false)) show_panel("mapedit.cameras");
+    if (ImGui::IsKeyPressed(ImGuiKey_F6, false)) {
+        static const char* const kWords[3] = {"all near enough to read", "the selected only", "off"};
+        label_settings().mode = (label_settings().mode + 1) % 3;
+        s.status = std::string("labels: ") + kWords[label_settings().mode];
+    }
     if (doc() == nullptr) return;
     // An open menu takes the keys: Esc closes it and nothing else.
     if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)) return;
@@ -1837,7 +1842,7 @@ void draw_overlay(Draw3D& d) {
             }
         }
         if (const Piece* p = piece ? find_piece(key) : nullptr)
-            d.label(v3(p->at.position), p->at.cell + "/" + p->at.model, kPieceColor);
+            d.label(v3(p->at.position), p->at.cell + "/" + p->at.model, kPieceColor, kChosenLabel);
     }
     if (s.placing) {
         const std::string what = s.placing->file.empty() ? s.placing->model : s.placing->file;
@@ -1965,7 +1970,9 @@ void draw_under_list() {
 
 bool on_pick(const Pick& pick) {
     State& s = state();
-    if (!s.on || doc() == nullptr || pick.button != 0) return false;
+    if (!s.on || doc() == nullptr) return false;
+    if (!s_handle_took_click && s.element == Element::Object && camview_pick(pick)) return true;
+    if (pick.button != 0) return false;
     const ImGuiIO& io = ImGui::GetIO();
     if (s_handle_took_click) return true;
     if (io.KeyAlt) {
@@ -2343,6 +2350,7 @@ void draw_main_panel() {
 void draw_properties() {
     State& s = state();
     me::Document& d = *doc();
+    if (camview_selection_rows()) return;
     if (s.selection.empty()) {
         ImGui::TextDisabled("nothing selected");
         return;
@@ -2755,6 +2763,11 @@ void draw_scene_panel() {
             // After the rows: the selection remakes nothing the loop still reads.
             if (!clicked_key.empty()) list_click(shown, clicked_key);
             ImGui::TreePop();
+        }
+        if (camview_shown()) {
+            const bool chosen =
+                std::find(s.selection.begin(), s.selection.end(), "player:preview") != s.selection.end();
+            if (ImGui::Selectable("player (camera preview)", chosen)) select({"player:preview"});
         }
         if (const std::vector<std::string> patches = d.patches(); !patches.empty()) {
             if (ImGui::TreeNode("patches", "Patches of the game's objects (%zu, kept as they are)", patches.size())) {

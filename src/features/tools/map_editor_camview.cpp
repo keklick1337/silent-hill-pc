@@ -43,6 +43,10 @@ constexpr Color kGameCamera{0.3f, 0.9f, 1.0f, 1.0f};
 constexpr Color kTrail{0.3f, 0.9f, 1.0f, 0.55f};
 constexpr Color kFigure{1.0f, 0.35f, 0.75f, 1.0f};
 constexpr Color kZoneInForce{0.4f, 1.0f, 0.5f, 1.0f};
+constexpr Color kAxisX{1.0f, 0.3f, 0.3f, 1.0f}, kAxisZ{0.35f, 0.5f, 1.0f, 1.0f}, kLevelKnob{1.0f, 0.9f, 0.2f, 1.0f};
+// The player's name among the selection: not a thing of the document, never saved and never a step of the undo list.
+constexpr const char* kPlayerKey = "player:preview";
+constexpr double kMarkerHalf = 0.2, kMarkerTall = 1.8;
 
 // A shot of the sequence and how the camera comes to it from the one before.
 struct Step {
@@ -62,12 +66,16 @@ struct View {
     me::Vec3 at{}, put{};  // where the figure is, and where the player was put last
     double facing = 0.0;
     bool moved = false;
-    int grab = 0;  // 1 the figure, 2 its facing
+    int grab = 0;  // 1 the yellow knob (over the ground), 2 and 3 the x and z arrows, 4 the ring, 5 a click's drag
+    me::Vec3 grab_at{}, grab_from{};
+    double grab_start = 0.0, grab_facing = 0.0;
+    bool marker = true;        // the pink box that stands for the player in the editor's view
+    bool click_puts = false;   // a left click on the ground puts the player there
+    bool face_travel = false;  // a click turns him the way he came from his last place
+    std::string said;          // what the status line was told about his place
     double clock = 0.0;
 
     CameraShotView shot;  // what the picture is taken from
-    CameraShotView keep;  // the editor's view held through a teleport
-    int keep_frames = 0;
     std::string zone;
     std::deque<me::Vec3> trail;
 
@@ -78,6 +86,11 @@ struct View {
     bool want = false, listening = false;
     double cost_ms = 0.0;  // the second pass of the last frame: the copy, the draw and the read back
     std::string save_path;
+    // A scripted run's proof of steadiness: how often the main view's camera and the window's picture changed.
+    scene::Camera seen_camera;
+    int view_changes = 0, pictures = 0, picture_changes = 0;
+    double view_jump = 0.0, view_turn = 0.0;  // the largest step of those changes: view units, matrix terms
+    std::uint64_t picture_hash = 0;
 
     std::vector<Step> steps;
     double time = 0.0;
@@ -115,6 +128,14 @@ void second_pass(const scene::Frame& drawn) {
     if (!s.want) return;
     s.want = false;
     if (!drawn.world || s.want_w < 16 || s.want_h < 16) return;
+    if (drawn.camera.rot != s.seen_camera.rot || drawn.camera.trans != s.seen_camera.trans) {
+        ++s.view_changes;
+        for (std::size_t i = 0; i < 3; ++i)
+            s.view_jump = std::max(s.view_jump, std::abs(drawn.camera.trans[i] - s.seen_camera.trans[i]));
+        for (std::size_t i = 0; i < 9; ++i)
+            s.view_turn = std::max(s.view_turn, std::abs(drawn.camera.rot[i] - s.seen_camera.rot[i]));
+    }
+    s.seen_camera = drawn.camera;
     const auto began = std::chrono::steady_clock::now();
     gpu::OffscreenScene job;
     job.frame = drawn;
@@ -131,6 +152,7 @@ void second_pass(const scene::Frame& drawn) {
         t[i] = to.trans[i] - (m[i * 3] * from.trans[0] + m[i * 3 + 1] * from.trans[1] + m[i * 3 + 2] * from.trans[2]);
     std::erase_if(f.prelit, [](const scene::PrelitMesh& mesh) { return mesh.isolated; });
     for (scene::PrelitMesh& mesh : f.prelit) {
+        mesh.see_through = 0;  // the player is left out of the editor's view only
         for (scene::PrelitVertex& v : mesh.vertices) {
             const double x = v.x, y = v.y, z = v.z;
             v.x = static_cast<float>(m[0] * x + m[1] * y + m[2] * z + t[0]);
@@ -275,7 +297,12 @@ void figure_rows() {
     View& s = view();
     ImGui::Text("figure at %.2f, %.2f, facing %.0f; camera %.2f %.2f %.2f", s.at[0], s.at[2], s.facing, s.shot.eye[0],
                 s.shot.eye[1], s.shot.eye[2]);
-    ImGui::TextDisabled("drag the pink figure on the map; with this window clicked: arrows walk and turn, Shift runs");
+    ImGui::Checkbox("show the player marker", &s.marker);
+    ImGui::SameLine();
+    ImGui::Checkbox("move the player by a click (F7)", &s.click_puts);
+    ImGui::SameLine();
+    ImGui::Checkbox("he faces the way he came", &s.face_travel);
+    ImGui::TextDisabled("click the pink box and drag it with Move; the middle button puts the player where it clicks");
 }
 
 void sequence_rows() {
@@ -391,22 +418,246 @@ void window_keys() {
     s.moved = true;
 }
 
+bool player_selected() {
+    const std::vector<std::string>& sel = state().selection;
+    return std::find(sel.begin(), sel.end(), std::string(kPlayerKey)) != sel.end();
+}
+
+// The marker's box about the player: wider and taller from far, so that it can always be found and clicked.
+struct MarkerBox {
+    double half = kMarkerHalf, tall = kMarkerTall, y = 0.0;
+};
+
+MarkerBox marker_box() {
+    const View& s = view();
+    MarkerBox box;
+    box.y = ground_height(s.at[0], s.at[2]).value_or(s.at[1]);
+    const Vec3 eye = camera_position();
+    const double far = std::hypot(eye.x - s.at[0], eye.y - box.y, eye.z - s.at[2]);
+    const double grow = std::max(1.0, far / 30.0);
+    box.half *= grow;
+    box.tall *= grow;
+    return box;
+}
+
+bool ray_meets_marker(const Pick& pick) {
+    const View& s = view();
+    const MarkerBox box = marker_box();
+    const double lo[3] = {s.at[0] - box.half, box.y - box.tall, s.at[2] - box.half};
+    const double hi[3] = {s.at[0] + box.half, box.y, s.at[2] + box.half};
+    const double o[3] = {pick.ray_origin.x, pick.ray_origin.y, pick.ray_origin.z};
+    const double dir[3] = {pick.ray_dir.x, pick.ray_dir.y, pick.ray_dir.z};
+    double near = 0.0, far = 1e9;
+    for (int i = 0; i < 3; ++i) {
+        if (std::abs(dir[i]) < 1e-9) {
+            if (o[i] < lo[i] || o[i] > hi[i]) return false;
+            continue;
+        }
+        double a = (lo[i] - o[i]) / dir[i], b = (hi[i] - o[i]) / dir[i];
+        if (a > b) std::swap(a, b);
+        near = std::max(near, a);
+        far = std::min(far, b);
+    }
+    return near <= far;
+}
+
+// The pink box, and with it selected the handles of the tool in hand: Move's two level arrows and its yellow knob
+// (the player stays on the floor, so there is no upright arrow), Rotate's level ring for the way he faces.
+bool marker_and_gizmo(Draw3D& d) {
+    View& s = view();
+    const State& st = state();
+    const MarkerBox box = marker_box();
+    const bool chosen = player_selected();
+    const double x = s.at[0], z = s.at[2], top = box.y - box.tall;
+    Color fill = kFigure;
+    fill.g = 0.35f + 0.5f * pulse();
+    fill.a = chosen ? 0.75f : 0.55f;
+    const double xs[4] = {x - box.half, x + box.half, x + box.half, x - box.half};
+    const double zs[4] = {z - box.half, z - box.half, z + box.half, z + box.half};
+    for (int i = 0; i < 4; ++i) {
+        const int n = (i + 1) % 4;
+        fill_polygon({{xs[i], box.y, zs[i]}, {xs[n], box.y, zs[n]}, {xs[n], top, zs[n]}, {xs[i], top, zs[i]}}, fill);
+        d.line({xs[i], box.y, zs[i]}, {xs[i], top, zs[i]}, chosen ? selected_color() : kFigure, chosen ? 2.5f : 1.5f);
+        d.line({xs[i], top, zs[i]}, {xs[n], top, zs[n]}, chosen ? selected_color() : kFigure, chosen ? 2.5f : 1.5f);
+    }
+    const double yaw = s.facing * kPi / 180.0, tick = box.half * 3.5;
+    d.line({x, box.y, z}, {x + std::sin(yaw) * tick, box.y, z + std::cos(yaw) * tick}, kFigure, 3.0f);
+    d.label({x, top, z}, "player (camera preview)", kFigure, {0.0, chosen, false});
+
+    const ImGuiIO& io = ImGui::GetIO();
+    if (s.grab != 0) {
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            s.grab = 0;
+            return true;
+        }
+        if (s.grab == 1 || s.grab == 5) {
+            if (const std::optional<me::Vec3> p = pointer_on_level(s.grab_at[1])) {
+                if (s.grab == 1) {
+                    s.at[0] = s.grab_from[0] + snap_length((*p)[0] - s.grab_at[0]);
+                    s.at[2] = s.grab_from[2] + snap_length((*p)[2] - s.grab_at[2]);
+                    s.moved = true;
+                } else if (std::hypot((*p)[0] - s.at[0], (*p)[2] - s.at[2]) > 0.3) {
+                    // A click that became a drag: he faces where the pointer went.
+                    s.facing = std::fmod(std::atan2((*p)[0] - s.at[0], (*p)[2] - s.at[2]) * 180.0 / kPi + 360.0, 360.0);
+                    s.moved = true;
+                }
+            }
+        } else if (s.grab == 2 || s.grab == 3) {
+            const me::Vec3 axis = s.grab == 2 ? me::Vec3{1, 0, 0} : me::Vec3{0, 0, 1};
+            if (const std::optional<double> t = pointer_on_axis(s.grab_from, axis)) {
+                const double by = snap_length(*t - s.grab_start);
+                s.at[0] = s.grab_from[0] + axis[0] * by;
+                s.at[2] = s.grab_from[2] + axis[2] * by;
+                s.moved = true;
+            }
+        } else if (s.grab == 4) {
+            if (const std::optional<me::Vec3> p = pointer_on_level(s.grab_at[1])) {
+                const double now = std::atan2((*p)[0] - s.at[0], (*p)[2] - s.at[2]) * 180.0 / kPi;
+                s.facing =
+                    std::fmod(s.grab_facing + snap_angle(std::remainder(now - s.grab_start, 360.0)) + 720.0, 360.0);
+                s.moved = true;
+            }
+        }
+        return true;
+    }
+    if (!chosen || st.element != Element::Object) return false;
+    const bool click = ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.WantCaptureMouse && !io.KeyAlt;
+    const me::Vec3 pivot{x, box.y, z};
+    const Vec3 eye = camera_position();
+    const double reach = std::max(0.4, std::hypot(eye.x - x, eye.y - box.y, eye.z - z) * 0.16);
+    const auto take = [&](int grab) {
+        s.grab = grab;
+        s.grab_from = pivot;
+        s.grab_at = pointer_on_level(box.y).value_or(pivot);
+        s.grab_facing = s.facing;
+    };
+    if (st.tool == Tool::Rotate) {
+        d.ring({x, box.y, z}, {1, 0, 0}, {0, 0, 1}, reach, kLevelKnob, 48, 2.5f);
+        const std::optional<me::Vec3> p = pointer_on_level(box.y);
+        if (click && p && std::abs(std::hypot((*p)[0] - x, (*p)[2] - z) - reach) < reach * 0.15) {
+            take(4);
+            s.grab_start = std::atan2((*p)[0] - x, (*p)[2] - z) * 180.0 / kPi;
+            return true;
+        }
+        return false;
+    }
+    const Vec3 end_x{x + reach, box.y, z}, end_z{x, box.y, z + reach}, mid{x, box.y, z};
+    d.line(mid, end_x, kAxisX, 3.0f);
+    d.knob(end_x, 7.0f, kAxisX);
+    d.line(mid, end_z, kAxisZ, 3.0f);
+    d.knob(end_z, 7.0f, kAxisZ);
+    d.knob(mid, 8.0f, kLevelKnob);
+    if (!click) return false;
+    if (near_pointer(mid, 11.0f)) {
+        take(1);
+    } else if (near_pointer(end_x, 11.0f) || near_pointer_line({x + reach * 0.25, box.y, z}, end_x, 6.0f)) {
+        take(2);
+        s.grab_start = pointer_on_axis(pivot, {1, 0, 0}).value_or(reach);
+    } else if (near_pointer(end_z, 11.0f) || near_pointer_line({x, box.y, z + reach * 0.25}, end_z, 6.0f)) {
+        take(3);
+        s.grab_start = pointer_on_axis(pivot, {0, 0, 1}).value_or(reach);
+    }
+    return s.grab != 0;
+}
+
 }  // namespace
+
+bool camview_shown() { return active(); }
+
+bool& camview_marker() { return view().marker; }
+bool& camview_click_puts() { return view().click_puts; }
+
+void camview_put(const me::Vec3& at, std::optional<double> facing) {
+    View& s = view();
+    if (s.face_travel && !facing && std::hypot(at[0] - s.at[0], at[2] - s.at[2]) > 0.05)
+        facing = std::fmod(std::atan2(at[0] - s.at[0], at[2] - s.at[2]) * 180.0 / kPi + 360.0, 360.0);
+    s.at = at;
+    if (facing) s.facing = *facing;
+    s.source = s.ask_source = 0;
+    s.moved = true;
+}
+
+bool camview_pick(const Pick& pick) {
+    View& s = view();
+    if (!active() || !s.has_figure || s.source != 0) return false;
+    const ImGuiIO& io = ImGui::GetIO();
+    // The middle button anywhere, or the left one while "move the player by a click" is on: he goes there.
+    if (pick.button == 2 || (pick.button == 0 && s.click_puts && !io.KeyShift && !io.KeyCtrl && !io.KeyAlt)) {
+        if (!pick.hit) return pick.button == 0;
+        camview_put({pick.point.x, pick.point.y, pick.point.z}, std::nullopt);
+        if (pick.button == 0) {
+            s.grab = 5;
+            s.grab_at = {pick.point.x, ground_height(pick.point.x, pick.point.z).value_or(pick.point.y), pick.point.z};
+        }
+        return true;
+    }
+    if (pick.button != 0 || !s.marker || io.KeyAlt) return false;
+    if (!ray_meets_marker(pick)) return false;
+    select({kPlayerKey});
+    state().status =
+        "the player of the camera preview: Move drags him over the floor, Rotate turns him; the middle "
+        "button puts him where it clicks";
+    return true;
+}
+
+bool camview_selection_rows() {
+    View& s = view();
+    if (!player_selected()) return false;
+    ImGui::TextUnformatted("player (camera preview)");
+    ImGui::TextDisabled("not a thing of the map: never saved, no step of the undo list");
+    if (!active()) {
+        ImGui::TextDisabled("the Camera view window is closed");
+        return true;
+    }
+    float place[3] = {static_cast<float>(s.at[0]),
+                      static_cast<float>(ground_height(s.at[0], s.at[2]).value_or(s.at[1])),
+                      static_cast<float>(s.at[2])};
+    ImGui::SetNextItemWidth(240.0f * ui_scale());
+    if (ImGui::DragFloat3("x, y, z", place, 0.05f, 0.0f, 0.0f, "%.2f")) {
+        s.at[0] = place[0], s.at[2] = place[2];
+        s.moved = true;
+    }
+    float facing = static_cast<float>(s.facing);
+    ImGui::SetNextItemWidth(120.0f * ui_scale());
+    if (ImGui::DragFloat("facing, degrees", &facing, 1.0f, -720.0f, 720.0f, "%.0f")) {
+        s.facing = std::fmod(facing + 720.0, 360.0);
+        s.moved = true;
+    }
+    ImGui::BeginDisabled(!last_pick().hit);
+    if (ImGui::Button("put the player at the last clicked point (F8)"))
+        camview_put({last_pick().point.x, last_pick().point.y, last_pick().point.z}, std::nullopt);
+    ImGui::EndDisabled();
+    ImGui::Checkbox("move the player by a click (F7)", &s.click_puts);
+    ImGui::SameLine();
+    ImGui::Checkbox("he faces the way he came", &s.face_travel);
+    ImGui::TextDisabled("the height is the floor's under him; the middle button puts him at any time");
+    return true;
+}
 
 void camview_update() {
     View& s = view();
     State& st = state();
+    sh::devtools::ToolMode& mode = sh::devtools::tool_mode();
     if (!active() || doc() == nullptr) {
-        if (s.took_figure) st.layers.figure = s.figure_was;
+        if (s.took_figure) {
+            st.layers.figure = s.figure_was;
+            mode.player_unseen = false;
+            std::erase(st.selection, std::string(kPlayerKey));
+        }
         s.took_figure = s.has_figure = false;
         s.playing = false;
+        s.grab = 0;
         return;
     }
     if (!s.took_figure) {
         s.figure_was = st.layers.figure;
         s.took_figure = true;
+        // This window is the look through the camera now: the one that moves the editor's view ends.
+        camera_preview_end();
     }
+    // The player is posed for the window's picture; in the editor's own view a marker stands for him.
     st.layers.figure = true;
+    mode.player_unseen = true;
     if (!s.has_figure) {
         const sh::entities::Vec3 p = gs::chara_position(0);
         s.at = {p.x / 4096.0, p.y / 4096.0, p.z / 4096.0};
@@ -415,31 +666,37 @@ void camview_update() {
         s.has_figure = true;
         s.moment_put = -1;
     }
+    if (!ImGui::GetIO().WantTextInput) {
+        if (ImGui::IsKeyPressed(ImGuiKey_F7, false)) {
+            s.click_puts = !s.click_puts;
+            st.status = s.click_puts ? "a click on the ground puts the player there (F7 ends it; a drag turns him)"
+                                     : "clicks select again; the middle button still puts the player";
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_F8, false) && last_pick().hit)
+            camview_put({last_pick().point.x, last_pick().point.y, last_pick().point.z}, std::nullopt);
+    }
     const double dt = std::min(static_cast<double>(ImGui::GetIO().DeltaTime), 0.1);
     if (s.source == 0) {
         push_cameras();
         window_keys();
         if (s.moved) {
-            // A jump takes the game's camera with it, as a door does; a step lets it follow.
+            // A jump takes the game's camera with it, as a door does; a step lets it follow. Neither touches the
+            // editor's own view.
             if (std::hypot(s.at[0] - s.put[0], s.at[2] - s.put[2]) > 3.0) {
-                teleport_player(s.at[0], s.at[2], s.facing);
-                s.keep = editor_shot();
-                s.keep_frames = 3;
+                teleport_player(s.at[0], s.at[2], s.facing, false);
                 s.trail.clear();
             } else {
                 put_figure();
             }
             s.put = s.at;
+            const std::string said =
+                ground_height(s.at[0], s.at[2])
+                    ? std::string()
+                    : "the player stands where there is no floor: the game would not have him here";
+            if (said != s.said && !said.empty()) st.status = said;
+            s.said = said;
         }
         s.moved = false;
-        // The teleport flies the editor's view to the player when he has landed: this window keeps it where it was.
-        if (s.keep_frames > 0) {
-            if (player_settling())
-                s.keep_frames = 3;
-            else
-                --s.keep_frames;
-            place_camera({s.keep.eye[0], s.keep.eye[1], s.keep.eye[2]}, s.keep.yaw, s.keep.pitch);
-        }
         if (!s.paused) {
             s.clock += dt;
             if (s.clock >= kGameFrame) {
@@ -494,42 +751,13 @@ bool camview_overlay(Draw3D& d) {
         d.line(corner[i], corner[(i + 1) % 4], kGameCamera, 2.0f);
     }
     d.box({e[0] - 0.12, e[1] - 0.12, e[2] - 0.12}, {e[0] + 0.12, e[1] + 0.12, e[2] + 0.12}, kGameCamera, 2.0f);
-    d.label(eye, "the game's camera: " + s.zone, kGameCamera);
+    d.label(eye, "the game's camera: " + s.zone, kGameCamera, kChosenLabel);
     for (std::size_t i = 1; i < s.trail.size(); ++i)
         d.line({s.trail[i - 1][0], s.trail[i - 1][1], s.trail[i - 1][2]}, {s.trail[i][0], s.trail[i][1], s.trail[i][2]},
                kTrail, 1.5f);
     camera_zone_outline(d, s.zone, kZoneInForce);
-    if (s.source != 0) return false;
-
-    const double y = ground_height(s.at[0], s.at[2]).value_or(s.at[1]);
-    const double yaw = s.facing * kPi / 180.0;
-    const Vec3 body{s.at[0], y, s.at[2]}, tip{s.at[0] + std::sin(yaw) * 0.9, y, s.at[2] + std::cos(yaw) * 0.9};
-    d.circle_xz(body, 0.35, kFigure, 20, 2.0f);
-    d.line(body, tip, kFigure, 2.0f);
-    d.knob(body, 9.0f, kFigure);
-    d.knob(tip, 7.0f, kFigure);
-    const ImGuiIO& io = ImGui::GetIO();
-    if (s.grab == 0 && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.WantCaptureMouse && !io.KeyAlt) {
-        if (near_pointer(tip, 10.0f))
-            s.grab = 2;
-        else if (near_pointer(body, 12.0f))
-            s.grab = 1;
-        return s.grab != 0;
-    }
-    if (s.grab == 0) return false;
-    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-        s.grab = 0;
-        return true;
-    }
-    if (const std::optional<me::Vec3> p = pointer_on_level(y)) {
-        if (s.grab == 1) {
-            s.at = {(*p)[0], y, (*p)[2]};
-        } else if (std::hypot((*p)[0] - s.at[0], (*p)[2] - s.at[2]) > 0.05) {
-            s.facing = std::fmod(std::atan2((*p)[0] - s.at[0], (*p)[2] - s.at[2]) * 180.0 / kPi + 360.0, 360.0);
-        }
-        s.moved = true;
-    }
-    return true;
+    if (s.source != 0 || !s.marker) return false;
+    return marker_and_gizmo(d);
 }
 
 void draw_camview_panel() {
@@ -583,6 +811,11 @@ void draw_camview_panel() {
     int pw = 0, ph = 0;
     if (gpu::take_offscreen_picture(&rgba, &pw, &ph)) {
         s.picture.set(pw, ph, rgba.data());
+        std::uint64_t hash = 1469598103934665603ull;
+        for (const std::uint8_t byte : rgba) hash = (hash ^ byte) * 1099511628211ull;
+        ++s.pictures;
+        if (hash != s.picture_hash) ++s.picture_changes;
+        s.picture_hash = hash;
         if (!s.save_path.empty()) {
             // A plain PPM for a scripted run's comparison.
             std::ofstream out(s.save_path, std::ios::binary);
@@ -632,6 +865,14 @@ std::string camview_command(const std::string& text) {
         in >> s.moment;
     } else if (word == "save") {
         in >> s.save_path;
+    } else if (word == "clickmode") {
+        int on = 1;
+        in >> on;
+        s.click_puts = on != 0;
+    } else if (word == "marker") {
+        int on = 1;
+        in >> on;
+        s.marker = on != 0;
     } else if (word == "scale") {
         in >> s.scale;
     } else if (word == "pause") {
@@ -639,15 +880,18 @@ std::string camview_command(const std::string& text) {
         in >> on;
         s.paused = on != 0;
     }
-    char out[640];
+    char out[960];
     std::snprintf(out, sizeof out,
                   "{\"shown\":%s,\"source\":%d,\"figure\":[%.3f,%.3f],\"facing\":%.1f,\"eye\":[%.3f,%.3f,%.3f],"
                   "\"yaw\":%.2f,\"pitch\":%.2f,\"zone\":\"%s\",\"picture\":[%d,%d],\"pass_ms\":%.3f,\"steps\":%zu,"
-                  "\"frame\":%d,\"draw_ms\":%.3f,\"fps\":%.1f}",
+                  "\"frame\":%d,\"draw_ms\":%.3f,\"fps\":%.1f,\"view_changes\":%d,\"pictures\":%d,"
+                  "\"picture_changes\":%d,\"selected\":%s,\"view_jump\":%.4f,\"view_turn\":%.6f}",
                   active() ? "true" : "false", s.source, s.at[0], s.at[2], s.facing, s.shot.eye[0], s.shot.eye[1],
                   s.shot.eye[2], s.shot.yaw, s.shot.pitch, s.zone.c_str(), s.want_w, s.want_h, s.cost_ms,
                   s.steps.size(), static_cast<int>(std::lround(s.time * 30.0)), gpu::offscreen_scene_ms(),
-                  static_cast<double>(ImGui::GetIO().Framerate));
+                  static_cast<double>(ImGui::GetIO().Framerate), s.view_changes, s.pictures, s.picture_changes,
+                  player_selected() ? "true" : "false", s.view_jump, s.view_turn);
+    s.view_jump = s.view_turn = 0.0;
     return out;
 }
 

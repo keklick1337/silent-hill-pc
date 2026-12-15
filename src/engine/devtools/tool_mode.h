@@ -44,6 +44,9 @@ struct ToolMode {
     // drawn with the streets wherever the player stands (the game draws the one or the other).
     bool all_cells = false;
     bool show_player = false;
+    // The player is posed and described to the frame but no pixel of him is drawn: the map editor's Camera view
+    // shows him in its own picture only, and a marker stands for him in the editor's view.
+    bool player_unseen = false;
 
     // Installed by the tools module. update: once per frame from the debug overlay's update, before the game's
     // frame. draw: from the overlay hook, after the panels of the engine and before the pointer and the console.

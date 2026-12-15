@@ -1059,6 +1059,9 @@ std::optional<ToolResult> t_set_view_option(const json::Value& args) {
         s.layers.opacity = static_cast<float>(std::clamp(*opacity, 0.1, 1.0));
     take("snap", [&s](bool on) { s.snap = on; });
     if (const auto step = number(args, "step")) s.step = std::clamp(*step, 0.001, 40.0);
+    if (const auto labels = number(args, "labels")) label_settings().mode = std::clamp(static_cast<int>(*labels), 0, 2);
+    if (const auto range = number(args, "label_range"))
+        label_settings().range = static_cast<float>(std::clamp(*range, 5.0, 500.0));
     json::Value out = json::Value::empty_object();
     out.set("fog", json::Value::from_bool(!v.fog_off));
     out.set("darkness", json::Value::from_bool(!v.full_bright));
@@ -2131,7 +2134,7 @@ const std::vector<Entry>& entries() {
              "snap, the layers of the mod's things (collision_walls, collision_floors, mesh_lines, opacity) "
              "and "
              "the player's figure for scale (player_figure, player_figure_at); step in metres.",
-             R"("weather":{"type":"boolean"},"player_figure":{"type":"boolean"},"player_figure_at":{"type":"array","items":{"type":"number"},"description":"[x, y, z]: the figure stands there"},"collision_walls":{"type":"boolean"},"collision_floors":{"type":"boolean"},"models":{"type":"boolean","description":"the placed models of the mod are drawn and can be clicked"},"weather_zones":{"type":"boolean"},"mesh_lines":{"type":"boolean"},"opacity":{"type":"number"},"fog":{"type":"boolean"},"darkness":{"type":"boolean"},"flashlight":{"type":"boolean"},"game_collision":{"type":"boolean"},"camera_zones":{"type":"boolean"},"rooms":{"type":"boolean"},"grid":{"type":"boolean"},"saved_view":{"type":"boolean","description":"the map's own objects as the game draws the saved files, in place of the document"},"snap":{"type":"boolean"},"step":{"type":"number"})",
+             R"("weather":{"type":"boolean"},"player_figure":{"type":"boolean"},"player_figure_at":{"type":"array","items":{"type":"number"},"description":"[x, y, z]: the figure stands there"},"collision_walls":{"type":"boolean"},"collision_floors":{"type":"boolean"},"models":{"type":"boolean","description":"the placed models of the mod are drawn and can be clicked"},"weather_zones":{"type":"boolean"},"mesh_lines":{"type":"boolean"},"opacity":{"type":"number"},"labels":{"type":"integer","description":"0 all near enough to read, 1 the selected only, 2 off"},"label_range":{"type":"number","description":"metres"},"fog":{"type":"boolean"},"darkness":{"type":"boolean"},"flashlight":{"type":"boolean"},"game_collision":{"type":"boolean"},"camera_zones":{"type":"boolean"},"rooms":{"type":"boolean"},"grid":{"type":"boolean"},"saved_view":{"type":"boolean","description":"the map's own objects as the game draws the saved files, in place of the document"},"snap":{"type":"boolean"},"step":{"type":"number"})",
              "", &t_set_view_option, false},
             {"screenshot", "A picture of the editor's view as it is now (ui: with the editor's panels).",
              R"("ui":{"type":"boolean"})", "", &t_screenshot, false},

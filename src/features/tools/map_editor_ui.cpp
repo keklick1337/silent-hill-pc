@@ -700,6 +700,18 @@ void draw_layers_panel() {
     ImGui::SetNextItemWidth(150.0f * ui_scale());
     ImGui::SliderFloat("opacity", &l.opacity, 0.1f, 1.0f, "%.2f");
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("how strongly the lines above are drawn over the picture");
+    if (camview_shown()) ImGui::Checkbox("the player marker of the camera view", &camview_marker());
+    ImGui::SetNextItemWidth(150.0f * ui_scale());
+    ImGui::Combo("labels (F6)", &label_settings().mode, "all near enough to read\0the selected only\0off\0");
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip(
+            "The names drawn in the picture. A name is shown while its thing is large enough on the screen\n"
+            "to read it by, never over another name (the nearer one stays), and always for what is selected.");
+    ImGui::SetNextItemWidth(150.0f * ui_scale());
+    ImGui::DragFloat("labels up to, m", &label_settings().range, 1.0f, 5.0f, 500.0f, "%.0f");
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("Beyond this distance the name of a point (a pickup, a door, a mark) is not shown;\n"
+                          "a zone's name goes by its size on the screen instead.");
 
     draw_pulse_options();
 
@@ -815,6 +827,7 @@ void draw_help_panel() {
         row("PageDown / PageUp", "the next / the previous room");
         row("G", "the grid");
         row("F1", "this window");
+        row("F6", "the labels in the picture: all, the selected only, off");
         ImGui::EndTable();
     }
     ImGui::SeparatorText("Tools (the strip at the left)");

@@ -762,6 +762,17 @@ void draw_camview_panel();
 void camview_update();
 // The figure's knobs, the game's camera and its trail in the main view; true: a knob took the click.
 bool camview_overlay(Draw3D& d);
+// The window is in use: the editor's own view is never moved for the preview then.
+bool camview_shown();
+// The player's marker in the editor's view, and "a left click on the ground puts the player".
+bool& camview_marker();
+bool& camview_click_puts();
+// Puts the player; no facing: the one he has.
+void camview_put(const me::Vec3& at, std::optional<double> facing);
+// A click on the marker selects the player; the middle button (or a left click in the click mode) puts him.
+bool camview_pick(const Pick& pick);
+// The Selection panel's rows of the player; false: he is not selected.
+bool camview_selection_rows();
 // A scripted run: the window's state as JSON text, and a command ("figure x z [facing]", "step n", "save path").
 std::string camview_command(const std::string& text);
 // The place a click of a drawing tool means: the mesh point or the clicked corner near the pointer, else the surface.
