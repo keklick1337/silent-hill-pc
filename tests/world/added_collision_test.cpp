@@ -2,6 +2,7 @@
 
 #include "framework/sh_test.h"
 
+#include "engine/camera/camera_rig.h"
 #include "engine/world/added_collision.h"
 #include "engine/world/ground_query.h"
 #include "engine/world/move_query.h"
@@ -342,4 +343,46 @@ SH_TEST(added_collision_leaves_nothing_out) {
     high.x0 = m(1), high.z0 = m(-270), high.x1 = m(3), high.z1 = m(-268), high.y = m(-200);
     cells = w::build_added_cells(std::vector<w::AddedFloor>{high}, {}, problems);
     SH_CHECK(problems.size() == 1 && problems[0].find("128 m") != std::string::npos && cells.size() == 1);
+}
+
+SH_TEST(camera_is_drawn_before_a_mod_wall) {
+    // A wall along z at x = 10; the character's head west of it, the camera 2.5 m behind him through the wall.
+    const std::vector<w::AddedWall> walls{{{{m(10), m(-265)}, {m(10), m(-255)}}, m(-3.0)}};
+    std::vector<std::string> problems;
+    std::vector<w::AddedCell> cells = w::build_added_cells({}, walls, problems);
+    SH_CHECK(cells.size() == 1);
+    const std::vector<w::ActiveCell> active_cells{active(cells[0])};
+    const sh::camera::Vec3 head{m(9.2), m(-1.6), m(-260)}, eye{m(11.7), m(-2.1), m(-260.4)};
+    w::RayRequest ray;
+    ray.from = w::Vec3{head.x, head.y, head.z};
+    ray.offset = w::Vec3{eye.x - head.x, eye.y - head.y, eye.z - head.z};
+    ray.enabled_groups = 0xFFFF;
+    const w::RayHit hit = w::trace_ray(ray, active_cells, {});
+    SH_CHECK(hit.hit && hit.distance > m(0.7) && hit.distance < m(0.9));
+    const sh::camera::Vec3 held = sh::camera::CameraRig::eye_before_wall(head, eye, hit.distance);
+    // On the head's side of the wall, a quarter of a metre before it, on the line to the camera's own place.
+    SH_CHECK(held.x < m(10) && held.x > m(9.6));
+    SH_CHECK(held.y < head.y && held.y > eye.y && held.z < head.z && held.z > eye.z);
+    // The same numbers on every machine.
+    SH_CHECK(held.x == 39948 && held.y == -7006 && held.z == -1065322);
+    // Nothing in the way, or a stop behind the camera: the eye stays.
+    const sh::camera::Vec3 free = sh::camera::CameraRig::eye_before_wall(head, eye, m(4.0));
+    SH_CHECK(free.x == eye.x && free.y == eye.y && free.z == eye.z);
+    // A wall at the character's face: the eye stays 0.15 m from the head, not inside it.
+    const sh::camera::Vec3 close = sh::camera::CameraRig::eye_before_wall(head, eye, m(0.1));
+    SH_CHECK(close.x > head.x + m(0.1) && close.x < head.x + m(0.2));
+
+    std::vector<std::string> warnings;
+    const auto read = sh::convert::mapdata::read_mod_cameras(
+        R"({"cameras": [{"id": "m:walls", "kind": "walls"},
+            {"id": "m:room", "kind": "zone", "switch_area": [0, 4, 0, 4], "before_walls": true},
+            {"id": "m:yard", "kind": "zone", "switch_area": [4, 8, 0, 4]}]})",
+        warnings);
+    SH_CHECK(read && read.value().size() == 3);
+    if (read && read.value().size() == 3) {
+        SH_CHECK(read.value()[0].kind == sh::convert::mapdata::ModCamera::Kind::Walls);
+        SH_CHECK(read.value()[1].before_walls && !read.value()[2].before_walls);
+    }
+    SH_CHECK(!sh::convert::mapdata::read_mod_cameras(
+        R"({"cameras": [{"id": "m:walls", "kind": "walls", "replaces": 2}]})", warnings));
 }

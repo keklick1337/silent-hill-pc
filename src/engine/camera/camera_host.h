@@ -57,6 +57,9 @@ public:
 
     // Walkable ground at (x, z) (Q12).
     virtual GroundSample ground_at(std::int32_t x, std::int32_t z) = 0;
+    // What stops the straight line from `head` to `eye` (Q12): the horizontal distance to it from the head, negative
+    // when nothing does. Asked only where a mod's camera rule wants it (CameraRoad::before_walls).
+    virtual std::int32_t wall_between(const Vec3& /*head*/, const Vec3& /*eye*/) { return -1; }
     virtual MapPlace map_place() = 0;
     // A fixed-angle shot is on screen this frame (the renderer's projection-centre correction).
     virtual void set_fixed_angle_shot(bool on) = 0;

@@ -679,6 +679,28 @@ GroundSample peek_ground(std::int32_t x, std::int32_t z) {
                          active_triggers().groups);
 }
 
+std::int32_t peek_wall(const Vec3& from, const Vec3& offset) {
+    boot_world();
+    static std::vector<ActiveCell> cells;
+    static std::vector<std::vector<std::uint8_t>> marks;
+    static std::vector<std::uint8_t> passes;
+    active_cells(cells);
+    marks.resize(cells.size());
+    passes.resize(cells.size());
+    for (std::size_t i = 0; i < cells.size(); ++i) {
+        marks[i].assign(cells[i].ledger.marks.begin(), cells[i].ledger.marks.end());
+        passes[i] = *cells[i].ledger.pass;
+        cells[i].ledger = VisitLedger{&passes[i], std::span<std::uint8_t>(marks[i])};
+    }
+    RayRequest request;
+    request.from = from;
+    request.offset = offset;
+    request.mode = RayMode::Solid;
+    request.enabled_groups = active_triggers().groups;
+    const RayHit hit = trace_ray(request, cells, {});
+    return hit.hit ? hit.distance : -1;
+}
+
 void log_world_stats() {
     log_line(0, world().stats_line());
 }

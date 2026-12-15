@@ -257,6 +257,8 @@ public:
     // that is on for it, then the mods' own zones at their fixed places (one that is off engages nowhere). Without
     // mod zones it is camera_zones().
     void camera_zones_in_force(std::vector<sh::camera::CameraRoad>& out) const;
+    // A "walls" entry of a mod is on: the camera is drawn before collision walls everywhere on the map.
+    bool camera_before_walls() const;
     // The mod zone at place `index` of that list as it is now, nullptr for a zone of the map's own.
     const ModCameraInfo* mod_camera_at(int index) const;
     // A script's zone: a new one, or the one of that id again. Fails with the reason.

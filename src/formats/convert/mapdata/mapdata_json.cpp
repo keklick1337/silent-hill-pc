@@ -2001,7 +2001,7 @@ bool read_metre(Reader& r, const Value& v, const std::string& p, std::string_vie
     return true;
 }
 
-constexpr std::array<NamedValue, 3> kModCameraKinds = {{{"zone", 0}, {"fixed", 1}, {"off", 2}}};
+constexpr std::array<NamedValue, 4> kModCameraKinds = {{{"zone", 0}, {"fixed", 1}, {"off", 2}, {"walls", 3}}};
 constexpr std::uint8_t kCameraWarpIn = 1u << 1;
 constexpr std::uint8_t kCameraWarpOut = 1u << 2;
 constexpr int kCameraRoadTypeEvent = 2;
@@ -2039,6 +2039,20 @@ bool read_mod_camera_entry(Reader& r, const Value& v, const std::string& p, ModC
         return known_keys(
             r, v, p,
             {"id", "kind", "replaces", "enabled", "story", "required_flags", "forbidden_flags", "description"});
+    }
+
+    if (c.kind == ModCamera::Kind::Walls) {
+        if (c.replaces >= 0) {
+            return r.fail(v, p, "a \"walls\" entry is a rule of the whole map: it replaces no zone");
+        }
+        return known_keys(r, v, p,
+                          {"id", "kind", "enabled", "story", "required_flags", "forbidden_flags", "description"});
+    }
+    if (const Value* walls = v.find("before_walls")) {
+        if (!walls->is_bool()) {
+            return r.fail(*walls, p + ".before_walls", "expected true or false");
+        }
+        c.before_walls = walls->boolean();
     }
 
     ShMapCamera& rec = c.record;
@@ -2113,7 +2127,8 @@ bool read_mod_camera_entry(Reader& r, const Value& v, const std::string& p, ModC
                            "watch_offset_y_q4",
                            "lens_flare",
                            "fix_angle_x",
-                           "fix_angle_y"});
+                           "fix_angle_y",
+                           "before_walls"});
     }
 
     // Fixed: the camera's place, and optionally the point it keeps in the picture with the character.
@@ -2176,6 +2191,7 @@ bool read_mod_camera_entry(Reader& r, const Value& v, const std::string& p, ModC
                        "watch_offset_y",
                        "watch_offset_y_q4",
                        "lens_flare",
+                       "before_walls",
                        "position",
                        "look_at",
                        "follow",

@@ -151,6 +151,9 @@ void set_player_move_tap(const MoveTap* tap);
 std::uint16_t collision_scene(std::vector<ActiveCell>& cells);
 // The ground a query at (x, z) would answer right now, with the visit ledgers left as they are.
 GroundSample peek_ground(std::int32_t x, std::int32_t z);
+// The horizontal distance (Q12) from `from` to the collision that stops the ray `offset`, negative when nothing does;
+// the visit ledgers and the game's ray records are left as they are, so asking changes nothing the game computes.
+std::int32_t peek_wall(const Vec3& from, const Vec3& offset);
 // Writes the query counters to the journal.
 void log_world_stats();
 

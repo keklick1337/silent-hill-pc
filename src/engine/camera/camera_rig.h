@@ -83,6 +83,9 @@ public:
 
     // A, B and C in order.
     FrameResult update(const FrameInput& input);
+    // Where the eye is drawn when the line from `head` to `eye` is stopped `hit` (Q12, horizontal) from the head: on
+    // that line a quarter of a metre before the stop, never nearer the head than 0.15 m. Whole numbers only.
+    static Vec3 eye_before_wall(const Vec3& head, const Vec3& eye, std::int32_t hit);
 
     // ---- the camera API scripts and the game use between frames (camera_api.cpp) ----
 
@@ -124,6 +127,11 @@ public:
 private:
     std::vector<CameraRoad> roads_;
     bool roads_are_default_ = false;
+    // The frame's eye was drawn before a wall (before_walls): where the camera itself is, and where it was put. The
+    // camera goes on from its own place, so a wall bends the picture and not the camera's travel.
+    bool held_ = false;
+    Vec3 free_eye_{}, held_eye_{};
+    void hold_before_wall(const FrameInput& input);
     CameraState state_;
 };
 

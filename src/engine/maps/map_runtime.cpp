@@ -433,6 +433,12 @@ cam::CameraRoad mod_camera_road(const sh::convert::mapdata::ModCamera& c, const 
     if (given(Mod::kLensFlare)) road.lens_flare = own.lens_flare;
     if (given(Mod::kFixAngleX)) road.fix_angle_x = own.fix_angle_x;
     if (given(Mod::kFixAngleY)) road.fix_angle_y = own.fix_angle_y;
+    road.before_walls = c.before_walls;
+    if (c.kind == Mod::Kind::Walls) {
+        // A rule, not a zone: its place in the list engages nowhere.
+        road = cam::CameraRoad{};
+        road.flags = cam::road_flags::use_without_enemy | cam::road_flags::use_with_enemy;
+    }
     if (c.kind == Mod::Kind::Fixed) {
         // The shot does not travel: the follow camera's kinds of move have nothing to steer.
         road.camera_move = cam::CameraMove::Chase;
@@ -523,6 +529,15 @@ void MapRuntime::camera_zones_in_force(std::vector<cam::CameraRoad>& out) const 
             }
         }
     }
+}
+
+bool MapRuntime::camera_before_walls() const {
+    for (const ModCameraInfo& c : mod_cameras_) {
+        if (c.kind == sh::convert::mapdata::ModCamera::Kind::Walls && mod_camera_on(c)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 const ModCameraInfo* MapRuntime::mod_camera_at(int index) const {

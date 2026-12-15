@@ -108,6 +108,9 @@ struct CameraRoad {
     std::int8_t fix_angle_x = 0;           // Q.8 angle (256 = full turn)
     std::int8_t fix_angle_y = 0;
     FixedShot fixed{};  // off in every zone of the game's own data
+    // A mod's rule (mod_cameras.json "before_walls"): in this zone the camera is drawn before the nearest collision
+    // wall between the character's head and itself. Off in every zone of the game's own data.
+    bool before_walls = false;
 };
 
 // Reference to a zone of the rig's list. kDefaultRoad names the engine's fallback zone (below),
@@ -305,6 +308,11 @@ struct FrameInput {
     // how the head of the subject character looks is game knowledge.
     std::function<Angles(const GazeQuery&)> self_view_gaze;
     WideShot wide_shot{};
+    // The rule of CameraRoad::before_walls for the whole map, the ground outside every zone included (a mod's
+    // "walls" entry), and what answers it: the horizontal distance (Q12) from `head` to what stops the straight line
+    // to `eye`, negative when nothing does.
+    bool before_walls_everywhere = false;
+    std::function<std::int32_t(const Vec3& head, const Vec3& eye)> wall_between;
 };
 
 // What stage A computed for the frame.

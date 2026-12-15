@@ -179,6 +179,10 @@ void capture_input(cam::FrameInput& in, const cam::GameCamera& camera, const std
         in.npcs[i].is_target = static_cast<int>(i) == static_cast<int>(s.system.target_npc);
     }
     in.ground_at = ground_at;
+    in.before_walls_everywhere = s_roads_set && sh::maps::map_runtime().camera_before_walls();
+    in.wall_between = [](const cam::Vec3& head, const cam::Vec3& eye) {
+        return cam::camera_host().wall_between(head, eye);
+    };
     in.self_view_gaze = harry_self_view_gaze;
 
     const cam::MapCameraRules& rules = cam::camera_config().map_rules;

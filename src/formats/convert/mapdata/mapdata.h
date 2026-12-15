@@ -145,6 +145,7 @@ struct ModCamera {
         Zone,   // a record as the map's own (cameras.json)
         Fixed,  // the camera stands at `position` and turns to the character
         Off,    // the replaced zone of the map does not engage
+        Walls,  // no zone: while it is on, the map's camera is drawn before collision walls everywhere
     };
     // The keys of a zone record the file gave (bits of `given`); with `replaces` the others are the replaced zone's.
     enum Key : std::uint32_t {
@@ -175,6 +176,9 @@ struct ModCamera {
     std::int32_t look_at[3] = {};
     std::int32_t follow = 4096;  // Q12 share of the way from look_at to the character the camera aims at
     int projection = 0;          // the projection distance in the zone, 0: the game's
+    // Zone, Fixed: in this zone the camera is drawn before the nearest collision wall between the character's head
+    // and itself ("before_walls").
+    bool before_walls = false;
 };
 
 // A blood pool lying on the ground of a map (maps/<map>/blood_pools.json): the pool a wounded monster leaves, there

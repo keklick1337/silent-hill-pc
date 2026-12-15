@@ -455,12 +455,46 @@ StageCResult CameraRig::update_view(const FrameInput& input, const StageAResult&
     return ViewStep(state_, input, *this).run(stage_a, stage_b, frame_start_pos, frame_start_rotation);
 }
 
+Vec3 CameraRig::eye_before_wall(const Vec3& head, const Vec3& eye, std::int32_t hit) {
+    const std::int32_t far = fx::length(eye.x - head.x, 0, eye.z - head.z);
+    const std::int32_t keep = std::max(hit - q12(0.25f), q12(0.15f));
+    if (far <= 0 || keep >= far) {
+        return eye;
+    }
+    const auto part = [keep, far](std::int32_t from, std::int32_t to) {
+        return static_cast<std::int32_t>(from + static_cast<std::int64_t>(to - from) * keep / far);
+    };
+    return Vec3{part(head.x, eye.x), part(head.y, eye.y), part(head.z, eye.z)};
+}
+
+void CameraRig::hold_before_wall(const FrameInput& input) {
+    if (!input.wall_between || !(input.before_walls_everywhere || road(state_.current_road.road).before_walls)) {
+        return;
+    }
+    const std::int32_t hit = input.wall_between(state_.chara_head_pos, state_.cam_pos);
+    if (hit < 0) {
+        return;
+    }
+    const Vec3 held = eye_before_wall(state_.chara_head_pos, state_.cam_pos, hit);
+    free_eye_ = state_.cam_pos;
+    held_eye_ = held;
+    held_ = true;
+    state_.cam_pos = held;
+}
+
 FrameResult CameraRig::update(const FrameInput& input) {
+    // The eye a wall held last frame goes back to the camera's own place, unless the camera was placed anew since.
+    if (held_ && state_.cam_pos.x == held_eye_.x && state_.cam_pos.y == held_eye_.y &&
+        state_.cam_pos.z == held_eye_.z) {
+        state_.cam_pos = free_eye_;
+    }
+    held_ = false;
     const Vec3 start_pos = state_.cam_pos;
     const Angles start_rot = state_.cam_rotation;
     FrameResult result;
     result.zone = update_zone(input);
     result.target = update_target(input, result.zone);
+    hold_before_wall(input);
     result.view = update_view(input, result.zone, result.target, start_pos, start_rot);
     return result;
 }

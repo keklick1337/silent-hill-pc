@@ -158,6 +158,11 @@ public:
         return out;
     }
 
+    std::int32_t wall_between(const cam::Vec3& head, const cam::Vec3& eye) override {
+        return sh::world::game::peek_wall(sh::world::Vec3{head.x, head.y, head.z},
+                                          sh::world::Vec3{eye.x - head.x, eye.y - head.y, eye.z - head.z});
+    }
+
     // Where the player is, in the names the map camera rules (camera.json "map_rules") use: the map_info.json tag
     // of the running map type and which entry with that tag it is, the map and room.
     cam::MapPlace map_place() override {
