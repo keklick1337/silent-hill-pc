@@ -77,6 +77,9 @@ struct WorldObjectDef {
     // Drawn mirrored across its own x axis ("map_model" "mirror": true): a room of the game laid out the other way
     // round.
     bool map_model_mirror = false;
+    // Port addition ("two_sided": true): every face is drawn from behind too, for a one-sided plane of the game (a
+    // sign) a mod stands where it is seen from both sides. Off: the faces are culled as the game culls them.
+    bool two_sided = false;
     // Port addition: while the object is drawn, characters are stopped by these cylinders ("collision"). The game's
     // own objects have none: what blocks the way there is the map's collision.
     std::vector<WorldObjectCollider> collision;

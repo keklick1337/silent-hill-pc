@@ -156,6 +156,8 @@ bool draw_model_raw(const std::string& file, const std::string& name, const doub
     if (const float see = frame::state().see_through; see > 0.0f) {
         scene::current_frame().objects[code - static_cast<unsigned>(scene::kObjectItem) - 1].see_through = see;
     }
+    if (frame::state().two_sided)
+        scene::current_frame().objects[code - static_cast<unsigned>(scene::kObjectItem) - 1].two_sided = true;
     // The frame's camera and light now: the world draw may not have run yet this frame (or ran without cells).
     const source::Camera cam = source::camera();
     describe_camera(cam);
@@ -327,6 +329,7 @@ bool draw_mesh(std::shared_ptr<const sh::scene::CellMesh> mesh, const double rot
     o.mesh = std::move(mesh);
     std::copy(rot, rot + 9, o.rot.begin());
     std::copy(trans, trans + 3, o.trans.begin());
+    o.two_sided = frame::state().two_sided;
     f.objects.push_back(std::move(o));
     const unsigned code = static_cast<unsigned>(scene::kObjectItem) + static_cast<unsigned>(f.objects.size());
     const source::Camera cam = source::camera();

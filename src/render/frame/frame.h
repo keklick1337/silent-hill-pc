@@ -152,6 +152,7 @@ void submit_keyed(Kind kind, std::uint32_t id, OrderKey key, const void* packet 
 struct State {
     float chara_fade = 0.f;         // 0..1 fade of the character being drawn; the flashlight must not relight it
     float see_through = 0.f;        // 0..1 share of the pixels of what is drawn now left out (a multiplayer ghost)
+    bool two_sided = false;         // the object drawn now shows its faces from behind too (a mod's "two_sided")
     bool no_shadow_cast = false;    // the geometry being drawn does not cast a flashlight shadow (the player's body)
     // The character being drawn holds a flashlight: 1 the game's (the light hangs on its bones), above 1 one a script
     // gave it (scene::FrameBeam::holder); 0 none.

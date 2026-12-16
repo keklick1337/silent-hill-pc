@@ -42,8 +42,8 @@ bool ObjectQueue::push(ObjectModel& model, const ObjectPosition& pos, const Obje
             return false;
         }
     }
-    items_[count_++] = {&model,        wrap(x, 18),  wrap(y, 14),  wrap(z, 18),
-                        wrap(rx, 10),  wrap(ry, 12), wrap(rz, 10), see_through_};
+    items_[count_++] = {&model,       wrap(x, 18),  wrap(y, 14),  wrap(z, 18), wrap(rx, 10),
+                        wrap(ry, 12), wrap(rz, 10), see_through_, two_sided_};
     return true;
 }
 
@@ -58,6 +58,7 @@ QueuedObject ObjectQueue::at(int i) const {
     q.angle_y = static_cast<std::int16_t>(o.ry);
     q.angle_z = static_cast<std::int16_t>(o.rz * 4);
     q.see_through = o.see_through;
+    q.two_sided = o.two_sided;
     return q;
 }
 

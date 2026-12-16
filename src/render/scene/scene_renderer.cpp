@@ -1798,7 +1798,8 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
                 const CellMaterial& m = g.mesh->materials[static_cast<std::size_t>(r.material)];
                 if (skip_range(semi, m)) continue;
                 const int b = semi == 1 ? static_cast<int>(m.blend) : 0;
-                const int kind = layer_kind(r);
+                int kind = layer_kind(r);
+                if (o.two_sided && kind == kCullBack) kind = kNoCull;
                 const bool up = use(mirrored && kind != kNoCull ? kCullFront : kind, b, level);
                 const TextureH tex = shown(m, g.textures[static_cast<std::size_t>(r.material)]);
                 const float texels = m.semi_transparent ? (semi == 1 ? 2.0f : 1.0f) : 0.0f;

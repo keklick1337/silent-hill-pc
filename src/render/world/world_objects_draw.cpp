@@ -239,8 +239,10 @@ void object_add(world::ObjectModel& model, const world::ObjectPosition& pos, con
 void draw_objects() {
     world::object_queue().drain([](const world::QueuedObject& o) {
         sh::frame::state().see_through = o.see_through;
+        sh::frame::state().two_sided = o.two_sided;
         draw_one(o);
         sh::frame::state().see_through = 0.0f;
+        sh::frame::state().two_sided = false;
     });
 }
 

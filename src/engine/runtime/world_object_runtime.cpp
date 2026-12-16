@@ -306,9 +306,11 @@ void WorldObjectRuntime::draw() {
             }
         }
         sh::world::object_queue().set_see_through(see_through);
+        sh::world::object_queue().set_two_sided(table_->objects[i].two_sided);
         gs::world_object_record_draw(i);
     }
     sh::world::object_queue().set_see_through(0.0f);
+    sh::world::object_queue().set_two_sided(false);
     if (g_tool_draw != nullptr) {
         g_tool_draw();
     }

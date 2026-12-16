@@ -65,6 +65,7 @@ struct QueuedObject {
     std::int32_t x = 0, y = 0, z = 0;          // 1/256 m
     std::int16_t angle_x = 0, angle_y = 0, angle_z = 0;  // Q12 angles
     float see_through = 0;  // 0..1: the share of its pixels left out (a multiplayer ghost)
+    bool two_sided = false;  // its faces are drawn from behind too (WorldObjectDef::two_sided)
 };
 
 class ObjectQueue {
@@ -93,6 +94,8 @@ public:
 
     // The see-through share of the objects added from now on (0: solid).
     void set_see_through(float share) { see_through_ = share; }
+    // Whether the objects added from now on are drawn from both sides.
+    void set_two_sided(bool on) { two_sided_ = on; }
 
     void clear() { count_ = game_count_ = 0; }
     int count() const { return count_; }
@@ -114,11 +117,13 @@ private:
         std::int32_t x, y, z;     // stored 18, 14, 18 bits wide
         std::int32_t rx, ry, rz;  // stored 10, 12, 10 bits wide (x and z in quarter steps)
         float see_through;
+        bool two_sided;
     };
     Packed items_[kCapacity + kAddedCapacity] = {};
     int count_ = 0;
     int game_count_ = 0;  // of them, the game's own
     float see_through_ = 0;
+    bool two_sided_ = false;
 };
 
 ObjectQueue& object_queue();

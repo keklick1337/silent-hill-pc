@@ -147,6 +147,9 @@ Result<void> read_object(const Value& v, WorldObjectDef& out) {
             }
             out.item_model = file->string();
             out.item_model_scale = scale != nullptr ? scale->number() : 1.0;
+        } else if (key == "two_sided") {
+            if (!e.is_bool()) return fail_at(e, "\"two_sided\" must be true or false");
+            out.two_sided = e.boolean();
         } else if (key == "map_model") {
             const Value* map = e.is_object() ? e.find("map") : nullptr;
             const Value* model = e.is_object() ? e.find("model") : nullptr;

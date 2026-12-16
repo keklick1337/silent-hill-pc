@@ -209,6 +209,7 @@ struct ObjectRef {
     std::array<double, 9> rot{1, 0, 0, 0, 1, 0, 0, 0, 1};  // model to world, row-major; may carry one scale
     std::array<double, 3> trans{0, 0, 0};                  // world position (PS1 units)
     float see_through = 0;                                  // PrelitMesh::see_through
+    bool two_sided = false;  // drawn from behind too (a mod's "two_sided" world object): no face culled
 };
 
 // The scene item of frame.objects[i] is kObjectItem + i (cells are -1, posed meshes 0 .. prelit.size() - 1).
