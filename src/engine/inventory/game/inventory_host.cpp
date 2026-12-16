@@ -480,6 +480,13 @@ void Inventory_ItemUse(std::int32_t slot)
     }
 }
 
+// A script took the item (item.use, taken = true): the use is done, as when an event takes the item, and nothing of
+// the game's own use runs.
+void Inventory_ItemUseTaken(std::int32_t /*slot*/)
+{
+    use_accepted();
+}
+
 bool Inventory_HasUsableLongGunAmmo(bool /*unused*/)
 {
     // The scan reads the save's slots as the game does, beyond the 40 when no slot holds item 0.

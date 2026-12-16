@@ -6,7 +6,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 
 **Units.** Positions and lengths are Q12 integers (4096 = 1 m, Y grows downwards), angles Q12 (4096 = a full turn), times Q12 seconds, health Q12 (409600 = 100), unless a line says otherwise. A character is its slot number: 0 the player, 1 and up the others. Items, flags, characters, sounds and messages are given by name.
 
-**Coverage.** 1178 functions are listed, 1178 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
+**Coverage.** 1185 functions are listed, 1185 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
 
 ## Contents
 
@@ -52,7 +52,8 @@ Every function a script can call, by table. The same text is what the in-game Lu
 - [`sh.savegame`](#shsavegame) — 2 of 2 described
 - [`sh.screen`](#shscreen) — 18 of 18 described
 - [`sh.session`](#shsession) — 2 of 2 described
-- [`sh.sound`](#shsound) — 28 of 28 described
+- [`sh.slideshow`](#shslideshow) — 6 of 6 described
+- [`sh.sound`](#shsound) — 29 of 29 described
 - [`sh.story`](#shstory) — 6 of 6 described
 - [`sh.timer`](#shtimer) — 5 of 5 described
 - [`sh.ui`](#shui) — 3 of 3 described
@@ -1404,6 +1405,17 @@ Full-screen pictures, fades, the staff roll.
 | `sh.session.get(key[, default]) -> value` | An integer kept by name for the life of the process (not saved, survives map changes). |
 | `sh.session.set(key, value)` | Stores an integer by name for the life of the process. |
 
+## sh.slideshow
+
+| Function | What it does |
+| --- | --- |
+| `sh.slideshow.progress() -> 0..1` | How far the running slideshow is, 0 at its start; 1 when none runs. |
+| `sh.slideshow.running() -> bool` | True while a slideshow runs; it ends by itself after its last picture's time. |
+| `sh.slideshow.slide() -> index or nil` | The picture whose time it is in the running slideshow, 1 for the first; nil when none runs. |
+| `sh.slideshow.start{slides, fade_out, smooth} -> true or false, error` | Shows a sequence of full-screen pictures over the game, for a scene told in still pictures anywhere in the game (a cutscene, an ending, a memory): slides is a list of {image, duration, transition, transition_time}; image is a PNG of the game data or of a mod by its path ("pictures/mymod/scene_001.png"), duration the seconds from its change to the next one's (3 by default), transition how it replaces the picture before: "cut" (default), "crossfade", "flash_white" (the old picture burns out to white, the new one comes out of it) or "fade_black" (through black); transition_time is the seconds of that change (0 by default), centred on the change and shortened to half of the shorter picture's time. The first picture comes in from black (or from white with "flash_white") over its transition_time. fade_out (seconds, 0 by default) takes the end to black; smooth = false scales the pictures to the nearest pixel instead of filtering them. Each picture is fitted into the game's picture with its own proportions, black around it. The game goes on under it, so the script freezes the player and waits (sh.slideshow.running). A slideshow already running is replaced; one that cannot be shown (no pictures, a bad time, a missing file) leaves it alone and gives the reason. An unknown transition name or a time that is not a number is an error. Modding guide: slideshow.md. |
+| `sh.slideshow.stop()` | Ends the running slideshow at once (the skip button of a script). |
+| `sh.slideshow.time() -> seconds` | Seconds since the running slideshow started (the wall clock's, as the music's): a script times its own sounds to it. |
+
 ## sh.sound
 
 Sounds by registry name: playing, positions, the sound driver.
@@ -1425,6 +1437,7 @@ Sounds by registry name: playing, positions, the sound driver.
 | `sh.sound.play_3d(sound, pos, vol, flags)` | Plays a sound (a name of gamedata/sounds or a number) at pos (a reference such as "vec:0" or a map variable, {x, y, z}, or nil) with volume 0 silent..255 full and flags: 1 mono, 2 no distance attenuation, 4 update a playing sound. The same call as sh.sound.play_with_flags. |
 | `sh.sound.play_3d_falloff(sfx, x, y, z, vol, falloff, pitch)` | Plays a sound at a position with a distance falloff and a pitch. |
 | `sh.sound.play_falloff(sound, pos, vol, falloff, pitch)` | Plays a sound at pos (a reference such as "vec:1" or a map variable, {x, y, z}, or nil) with volume 0 silent..255 full fading with the player's distance up to falloff (the distance it is heard within), and a pitch. |
+| `sh.sound.play_from(sound, seconds[, {fade_in}]) -> bool` | Plays a sound from a point inside it: a streamed recording of the XA table (a sound of slot "xa" in sounds/*.json, such as the game's music and voices; it plays as sh.sd_call plays it, at the voice volume, and replaces the line that plays) or a sound that plays a file (a "file" entry of sounds/*.json, or sh.sound.swap). It starts seconds into the sound and, with fade_in (seconds, 0 by default), rises from silence along a smooth curve. false, with nothing played, for a tone of the game's sound banks. Example: sh.sound.play_from("ufo_ending_voice_2", 8, {fade_in = 2}). |
 | `sh.sound.play_with_flags(sound, pos, vol, flags)` | Plays a sound at pos (a reference such as "vec:1" or a map variable, {x, y, z}, or nil) with volume 0 silent..255 full and flags: 1 mono, 2 no distance attenuation, 4 update a playing sound. |
 | `sh.sound.radio_npc_clear()` | Makes the radio forget the monsters it tracks, so its static starts over from the characters near now. |
 | `sh.sound.radio_stop()` | Stops the radio's static on every radio channel and forgets which channel was playing. |

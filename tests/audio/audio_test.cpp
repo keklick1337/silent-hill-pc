@@ -1,5 +1,6 @@
 #include "engine/audio/effects.h"
 #include "engine/audio/engine.h"
+#include "engine/audio/file_player.h"
 #include "engine/audio/music_converter.h"
 #include "engine/audio/music_layers.h"
 #include "engine/audio/music_render.h"
@@ -354,6 +355,47 @@ SH_TEST(AudioVoiceStreamLength) {
     SH_CHECK(l[100] > 850 && l[100] <= 1000 && r[100] == l[100]);
     v.mix(l.data(), r.data(), 2000, 0x8000, 0x8000);
     SH_CHECK(v.drained());
+}
+
+// sh.sound.play_from: a line started further in is shorter by that much, and its first frames rise from silence.
+SH_TEST(AudioVoiceStreamSkipAndFadeIn) {
+    auto pcm = std::make_shared<const std::vector<std::int16_t>>(2 * 8064, std::int16_t{1000});
+    sh::audio::VoiceStream v;
+    v.start(pcm, 2, 37800, 0, 8064);
+    v.skip(4032);
+    SH_CHECK(v.output_frames_left() == 4704);
+    v.fade_in(1000);
+    std::vector<std::int32_t> l(2000, 0), r(2000, 0);
+    v.mix(l.data(), r.data(), 2000, 0x8000, 0x8000);
+    SH_CHECK(l[0] == 0);
+    SH_CHECK(l[100] < l[500] && l[500] < l[900]);
+    SH_CHECK(l[1500] > 850 && l[1500] <= 1000);
+    // Once mixed it no longer moves.
+    v.skip(100);
+    SH_CHECK(v.output_frames_left() == 2704);
+}
+
+// A file sound asked to start further in plays from there; one asked past its end does not play.
+SH_TEST(AudioFilePlayerStartsAt) {
+    std::vector<std::int16_t> ramp(44100);
+    for (std::size_t i = 0; i < ramp.size(); i++) ramp[i] = static_cast<std::int16_t>(i / 4);
+    auto pcm = std::make_shared<const std::vector<std::int16_t>>(std::move(ramp));
+    sh::audio::FilePlayer files;
+    files.set_start(7, 0.5);
+    files.play(pcm, 1, 44100, 1.0, sh::audio::FilePlayer::kUnity, sh::audio::FilePlayer::kUnity, false, 7);
+    std::vector<std::int32_t> l(4, 0), r(4, 0);
+    files.mix(l.data(), r.data(), 4);
+    SH_CHECK(l[0] == 22050 / 4);
+    // Taken by that play: the next starts at the beginning.
+    files.stop(7);
+    files.play(pcm, 1, 44100, 1.0, sh::audio::FilePlayer::kUnity, sh::audio::FilePlayer::kUnity, false, 7);
+    std::fill(l.begin(), l.end(), 0);
+    files.mix(l.data(), r.data(), 4);
+    SH_CHECK(l[0] == 0 && l[3] == 0);
+    files.stop(7);
+    files.set_start(7, 2.0);
+    files.play(pcm, 1, 44100, 1.0, sh::audio::FilePlayer::kUnity, sh::audio::FilePlayer::kUnity, false, 7);
+    SH_CHECK(files.active(7) == 0);
 }
 
 // A bank from its JSON and WAVs, as the importer writes it.

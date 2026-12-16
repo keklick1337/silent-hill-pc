@@ -28,6 +28,8 @@ public:
     // playing keeps the level for its next play() (the start of a fade-in from silence). False when no voice plays.
     static constexpr int kFadeUnity = 1 << 16;
     bool fade(int tag, int level, std::uint32_t frames, bool stop_at_end);
+    // The next play() of `tag` starts `seconds` into its file (past the end: it does not play).
+    void set_start(int tag, double seconds);
     int active(int tag) const;  // voices playing `tag`
     int active_count() const;
     // The voices playing now (the console's sound dump).
@@ -64,9 +66,15 @@ private:
         int tag = -1;
         int level = kFadeUnity;
     };
+    struct StartAt {
+        int tag = -1;
+        double seconds = 0.0;
+    };
     Voice voices_[kVoices];
     // Levels asked for sounds that were not playing: each is taken by the sound's next play().
     std::vector<StartLevel> start_levels_;
+    // Places to start at, taken the same way.
+    std::vector<StartAt> start_at_;
     std::uint64_t serial_ = 0;
 };
 

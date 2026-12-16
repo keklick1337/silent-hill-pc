@@ -21,6 +21,11 @@ public:
     void start(std::shared_ptr<const std::vector<std::int16_t>> pcm, int channels, std::uint32_t rate,
                std::uint32_t first, std::uint32_t frames);
     void stop();
+    // Before the line has been mixed: it starts `frames` frames (of its own rate) further in, and is that much
+    // shorter.
+    void skip(std::uint32_t frames);
+    // The next `frames` output frames rise from silence to the line's volume along a smooth curve.
+    void fade_in(std::uint32_t frames);
 
     bool active() const { return pcm_ != nullptr; }
     // Every frame of the line was mixed (or nothing plays).
@@ -46,6 +51,7 @@ private:
     std::uint32_t rate_ = 37800;
     std::uint32_t first_ = 0, frames_ = 0;
     std::uint64_t out_total_ = 0, out_done_ = 0;
+    std::uint32_t fade_total_ = 0, fade_done_ = 0;
     bool paused_ = false;
     std::array<Frame, 32> ring_{};
     std::uint32_t ring_pos_ = 0;

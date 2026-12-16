@@ -15,6 +15,7 @@ add_library(sh_script STATIC
     bind_console.cpp
     bind_coop.cpp
     bind_credits.cpp
+    bind_slideshow.cpp
     bind_engine.cpp
     bind_flags.cpp
     bind_hooks.cpp

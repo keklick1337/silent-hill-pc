@@ -47,6 +47,8 @@ int ShSound_PlayFile(const char* path, int tag, int left, int right, float semit
 void ShSound_StopFile(int tag);
 void ShSound_SetFileVolume(int tag, int left, int right);
 int ShSound_FadeFile(int tag, float level, float seconds, int stop_at_end);
+/* The next play of file sound `tag` starts `seconds` into its file. */
+void ShSound_SetFileStart(int tag, float seconds);
 
 /* Music. The music instruments are the bank in ShSound_SetMusicSlot (3 by default). Status: 0 none, 1 playing,
  * 2 stopped, 3 ended, 4 paused. */
@@ -69,6 +71,12 @@ int ShSound_LineStart(const char* track, unsigned sector, unsigned length_vblank
 /* A loose file: interleaved 16-bit frames (copied). side: mixed over the current line instead of replacing it. */
 void ShSound_LineStartPcm(const int16_t* pcm, unsigned frames, int channels, unsigned rate, int side);
 void ShSound_LineStop(int side);
+/* The next start of voice line `line` (a row of the XA table) begins `skip_seconds` into it and rises from silence
+ * over `fade_seconds`; the line's player takes the request with ShSound_TakeLineStart (1: it was for this line) and
+ * applies it to the line just started with ShSound_LineSeek, which returns the seconds really skipped. */
+void ShSound_RequestLineStart(int line, float skip_seconds, float fade_seconds);
+int ShSound_TakeLineStart(int line, float* skip_seconds, float* fade_seconds);
+float ShSound_LineSeek(float skip_seconds, float fade_seconds);
 int ShSound_LineActive(int side);
 int ShSound_LineDrained(int side);
 void ShSound_LinePause(int paused); /* the main line only */

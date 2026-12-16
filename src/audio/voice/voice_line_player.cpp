@@ -67,6 +67,9 @@ void VoiceLinePlayer::finish() { game_sound_driver().line_finished(); }
 
 void VoiceLinePlayer::play_line(std::uint16_t line) {
     ShSound_LineStop(1);
+    // A script's start further into the line (sh.sound.play_from), taken by whatever line starts now.
+    float skip = 0.0f, fade = 0.0f;
+    const bool seek = ShSound_TakeLineStart(line, &skip, &fade) != 0;
     const auto& lines = gconfig::active_sound_tables().tables.xa_lines;
     if (line >= lines.size() || lines[line].xa_file < kVoiceFiles[0] || lines[line].xa_file > kVoiceFiles[1]) {
         finish();
@@ -102,6 +105,12 @@ void VoiceLinePlayer::play_line(std::uint16_t line) {
     end_vblank_ = start_vblank_ + static_cast<int>(length) + kWatchdogVblanks;
     const int delay = start_delay_.take_delay();
     delay_end_vblank_ = delay != 0 ? start_vblank_ + delay : 0;
+    if (seek) {
+        // The line ends that much sooner.
+        const float skipped = ShSound_LineSeek(skip, fade);
+        end_vblank_ -= static_cast<int>(skipped * static_cast<float>(voice_blank_rate()));
+        SH_NOTE("[XA] %u starts %.2f s in, fading in over %.2f s", static_cast<unsigned>(line), skipped, fade);
+    }
 }
 
 void VoiceLinePlayer::stop() {

@@ -35,6 +35,10 @@ void apply_ranking_carry_over();
 // the overlay, under the tools and the console.
 void veil_credits_init();
 void draw_veil_credits();
+// The slideshow (slideshow.h): init gives it the finder of its pictures; draw is one frame of a running one on the
+// overlay, over the veil credits.
+void slideshow_init();
+void draw_slideshow();
 // The save's attack and kill counters (see ranking.h count_attack, kill_count).
 void count_player_attack(int kind, bool hit, std::int32_t distance);
 void add_enemy_kill(bool ranged);

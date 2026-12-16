@@ -95,6 +95,15 @@ public:
         return false;
     }
 
+    // sh.sound.play_from: plays a voice line of the XA table (`line` true) or a sound that plays a file `from`
+    // seconds into it, rising from silence over `fade_in` seconds.
+    virtual void play_from(int sfxId, bool line, float from, float fade_in) {
+        (void)sfxId;
+        (void)line;
+        (void)from;
+        (void)fade_in;
+    }
+
     // The world fade: everything the world plays (bank and file effects, the sequenced music) moves to `level`
     // (0..1) over `seconds`; streamed audio keeps its level, as do the step sounds when `keep_steps` and the sounds
     // of `keep` (`keep_count` sound numbers). world_level is the level of this moment.

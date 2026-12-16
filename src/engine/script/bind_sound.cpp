@@ -434,6 +434,34 @@ int l_sound_fade(lua_State* L) {
     lua_pushboolean(L, h->fade(id, static_cast<float>(level), static_cast<float>(seconds), lua_toboolean(L, 4) != 0));
     return 1;
 }
+// sh.sound.play_from(sound, seconds[, {fade_in = seconds}]) -> bool: a voice line of the XA table (a sound of slot
+// "xa") or a sound that plays a file starts `seconds` into its sound, rising from silence over fade_in. False, with
+// nothing played, for a sound of the banks.
+int l_sound_play_from(lua_State* L) {
+    NAMED_SOUND("sound.play_from")
+    const char* fn = "sound.play_from";
+    named_arity(L, 3, fn);
+    const int id = named_sfx(L, 1, fn);
+    const lua_Number from = luaL_checknumber(L, 2);
+    luaL_argcheck(L, from >= 0.0 && from <= 3600.0, 2, "a start is 0 to 3600 seconds");
+    lua_Number fade_in = 0.0;
+    if (!lua_isnoneornil(L, 3)) {
+        luaL_checktype(L, 3, LUA_TTABLE);
+        if (lua_getfield(L, 3, "fade_in") != LUA_TNIL) fade_in = luaL_checknumber(L, -1);
+        lua_pop(L, 1);
+        luaL_argcheck(L, fade_in >= 0.0 && fade_in <= 600.0, 3, "fade_in is 0 to 600 seconds");
+    }
+    // The XA table's rows are numbered after the sound table (game_numbers.cpp).
+    constexpr int kFirstLine = 4096;
+    const bool line = id >= kFirstLine;
+    if (!line && registry(L).file_sound(id) == nullptr && sh::audio::sound_swap(id) == nullptr) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    h->play_from(id, line, static_cast<float>(from), static_cast<float>(fade_in));
+    lua_pushboolean(L, 1);
+    return 1;
+}
 // sh.sound.world_fade(level[, seconds[, {keep_steps = bool, keep = {sounds}}]]): everything the world plays moves to
 // `level` (0 silent .. 1 as it plays) over `seconds`; step sounds (keep_steps, default true) and the sounds of `keep`
 // keep their level, as streamed audio does.
@@ -664,6 +692,7 @@ void install_sound_families(lua_State* L, Host* host) {
         {"sound", "stop", nullptr, l_sound_stop},
         {"sound", "attributes", nullptr, l_sound_attributes},
         {"sound", "fade", nullptr, l_sound_fade},
+        {"sound", "play_from", nullptr, l_sound_play_from},
         {"sound", "world_fade", nullptr, l_sound_world_fade},
         {"sound", "world_level", nullptr, l_sound_world_level},
         {"sound", "play", nullptr, l_sound_play},

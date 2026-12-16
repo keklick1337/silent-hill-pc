@@ -488,6 +488,7 @@ void DebugOverlay::draw() {
 
     // Bottom to top: the game's own panels, the tools, the pointers, the console.
     sh::screens::draw_veil_credits();
+    sh::screens::draw_slideshow();
     sh::screens::draw_drawn_map();
     if (const auto coop = sh::coop::link().draw_overlay) coop();
     for (void (*drawer)() : overlay_drawers()) drawer();

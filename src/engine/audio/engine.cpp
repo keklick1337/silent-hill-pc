@@ -458,6 +458,37 @@ void AudioEngine::voice_start_pcm(std::shared_ptr<const std::vector<std::int16_t
     if (!side) voice_.set_paused(true);
 }
 
+void AudioEngine::request_line_start(int line, float skip_seconds, float fade_seconds) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    line_start_ = LineStart{line, std::max(skip_seconds, 0.0f), std::max(fade_seconds, 0.0f)};
+}
+
+bool AudioEngine::take_line_start(int line, float& skip_seconds, float& fade_seconds) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const LineStart asked = line_start_;
+    line_start_ = LineStart{};
+    if (asked.line < 0 || asked.line != line) {
+        return false;
+    }
+    skip_seconds = asked.skip;
+    fade_seconds = asked.fade;
+    return true;
+}
+
+float AudioEngine::voice_seek(float skip_seconds, float fade_seconds) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!voice_.active()) {
+        return 0.0f;
+    }
+    const auto skip = static_cast<std::uint32_t>(
+        std::min<double>(std::max(skip_seconds, 0.0f) * static_cast<double>(voice_rate_), voice_frames_));
+    voice_.skip(skip);
+    voice_first_ += skip;
+    voice_frames_ -= skip;
+    voice_.fade_in(static_cast<std::uint32_t>(std::max(fade_seconds, 0.0f) * 44100.0f));
+    return static_cast<float>(skip) / static_cast<float>(voice_rate_);
+}
+
 void AudioEngine::voice_stop(bool side) {
     std::lock_guard<std::mutex> lock(mutex_);
     (side ? side_ : voice_).stop();
@@ -523,6 +554,11 @@ bool AudioEngine::play_file(const std::filesystem::path& path, int tag, int left
                 tag);
     ++files_started_;
     return true;
+}
+
+void AudioEngine::set_file_start(int tag, float seconds) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    files_.set_start(tag, seconds);
 }
 
 void AudioEngine::stop_file(int tag) {

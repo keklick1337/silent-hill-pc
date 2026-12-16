@@ -971,6 +971,7 @@ int main(int argc, char* argv[]) {
     // frozen picture such as the pause screen's.
     sh::platform::set_post_capture_hook(sh::debug::overlay_draw);
     sh::screens::veil_credits_init();
+    sh::screens::slideshow_init();
     SH_LOG_INFO(GAME, "game data: %s", gamedata);
 
     prepare_work_buffers();

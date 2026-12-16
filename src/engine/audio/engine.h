@@ -93,6 +93,8 @@ public:
     void set_file_volume(int tag, int left, int right);
     // FilePlayer::fade with the time in seconds. True when a voice of `tag` plays.
     bool fade_file(int tag, float level, float seconds, bool stop_at_end);
+    // The next play of `tag` starts `seconds` into its file.
+    void set_file_start(int tag, float seconds);
     std::uint64_t files_started() const { return files_started_; }
     std::vector<FilePlayer::VoiceInfo> file_voices();
 
@@ -121,6 +123,14 @@ public:
     void voice_start_pcm(std::shared_ptr<const std::vector<std::int16_t>> pcm, int channels, std::uint32_t rate,
                          bool side);
     void voice_stop(bool side);
+    // A start asked for by a script (sh.sound.play_from): the next line that starts, when it is `line`, begins
+    // `skip_seconds` into its sound and rises from silence over `fade_seconds`. take_line_start hands the request to
+    // the line's player once; a request for another line is dropped there.
+    void request_line_start(int line, float skip_seconds, float fade_seconds);
+    bool take_line_start(int line, float& skip_seconds, float& fade_seconds);
+    // The main line just started (paused, not mixed yet) moves `skip_seconds` further into its sound and fades in
+    // over `fade_seconds`. The seconds really skipped (no more than the line has).
+    float voice_seek(float skip_seconds, float fade_seconds);
     bool voice_active(bool side);
     bool voice_drained(bool side);
     void voice_set_paused(bool paused);
@@ -178,6 +188,11 @@ private:
 
     std::shared_ptr<const std::vector<std::int16_t>> voice_pcm_;
     std::uint32_t voice_rate_ = 37800, voice_first_ = 0, voice_frames_ = 0;
+    struct LineStart {
+        int line = -1;
+        float skip = 0.0f, fade = 0.0f;
+    };
+    LineStart line_start_;
     int voice_channels_ = 2;
 
     std::int16_t main_left_ = 0x3FFF, main_right_ = 0x3FFF;  // library units

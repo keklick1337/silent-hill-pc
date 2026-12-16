@@ -4401,6 +4401,10 @@
       "signature": "sh.sound.fade(sound, level[, seconds[, stop]]) -> bool",
       "description": "Moves a sound that plays a file (a \"file\" entry of sounds/*.json, or sh.sound.swap) to level of its volume (0 silent, 1 as it plays, up to 4) over seconds (0 or left out: at once), evenly in the mix, so there is no step in what is heard; with stop it ends when it gets there. A sound that is not playing keeps the level for its next play: sh.sound.fade(name, 0), sh.sound.play(name, 0, 0), sh.sound.fade(name, 1, 1.5) is a fade-in from silence. True when the sound was playing. The game's bank sounds are not changed. Example: sh.sound.fade(\"mymod:hum\", 0, 2.0, true)."
     },
+    "sh.sound.play_from": {
+      "signature": "sh.sound.play_from(sound, seconds[, {fade_in}]) -> bool",
+      "description": "Plays a sound from a point inside it: a streamed recording of the XA table (a sound of slot \"xa\" in sounds/*.json, such as the game's music and voices; it plays as sh.sd_call plays it, at the voice volume, and replaces the line that plays) or a sound that plays a file (a \"file\" entry of sounds/*.json, or sh.sound.swap). It starts seconds into the sound and, with fade_in (seconds, 0 by default), rises from silence along a smooth curve. false, with nothing played, for a tone of the game's sound banks. Example: sh.sound.play_from(\"ufo_ending_voice_2\", 8, {fade_in = 2})."
+    },
     "sh.story.active": {
       "signature": "sh.story.active() -> id or nil",
       "description": "The story of the game played: a mod's story id (\"cybil_story:main\", mod.json \"stories\"), nil for the game's own. Kept by every save and load."
@@ -4448,6 +4452,30 @@
     "sh.credits.progress": {
       "signature": "sh.credits.progress() -> 0..1",
       "description": "How far the running veil roll is, 0 at its start; 1 when none runs."
+    },
+    "sh.slideshow.start": {
+      "signature": "sh.slideshow.start{slides, fade_out, smooth} -> true or false, error",
+      "description": "Shows a sequence of full-screen pictures over the game, for a scene told in still pictures anywhere in the game (a cutscene, an ending, a memory): slides is a list of {image, duration, transition, transition_time}; image is a PNG of the game data or of a mod by its path (\"pictures/mymod/scene_001.png\"), duration the seconds from its change to the next one's (3 by default), transition how it replaces the picture before: \"cut\" (default), \"crossfade\", \"flash_white\" (the old picture burns out to white, the new one comes out of it) or \"fade_black\" (through black); transition_time is the seconds of that change (0 by default), centred on the change and shortened to half of the shorter picture's time. The first picture comes in from black (or from white with \"flash_white\") over its transition_time. fade_out (seconds, 0 by default) takes the end to black; smooth = false scales the pictures to the nearest pixel instead of filtering them. Each picture is fitted into the game's picture with its own proportions, black around it. The game goes on under it, so the script freezes the player and waits (sh.slideshow.running). A slideshow already running is replaced; one that cannot be shown (no pictures, a bad time, a missing file) leaves it alone and gives the reason. An unknown transition name or a time that is not a number is an error. Modding guide: slideshow.md."
+    },
+    "sh.slideshow.stop": {
+      "signature": "sh.slideshow.stop()",
+      "description": "Ends the running slideshow at once (the skip button of a script)."
+    },
+    "sh.slideshow.running": {
+      "signature": "sh.slideshow.running() -> bool",
+      "description": "True while a slideshow runs; it ends by itself after its last picture's time."
+    },
+    "sh.slideshow.progress": {
+      "signature": "sh.slideshow.progress() -> 0..1",
+      "description": "How far the running slideshow is, 0 at its start; 1 when none runs."
+    },
+    "sh.slideshow.time": {
+      "signature": "sh.slideshow.time() -> seconds",
+      "description": "Seconds since the running slideshow started (the wall clock's, as the music's): a script times its own sounds to it."
+    },
+    "sh.slideshow.slide": {
+      "signature": "sh.slideshow.slide() -> index or nil",
+      "description": "The picture whose time it is in the running slideshow, 1 for the first; nil when none runs."
     },
     "sh.coop.status": {
       "signature": "sh.coop.status() -> table",

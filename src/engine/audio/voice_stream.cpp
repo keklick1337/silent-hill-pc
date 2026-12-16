@@ -46,6 +46,7 @@ void VoiceStream::start(std::shared_ptr<const std::vector<std::int16_t>> pcm, in
     const std::uint64_t at_37800 = static_cast<std::uint64_t>(frames_) * (rate_ == 18900 ? 2 : 1);
     out_total_ = at_37800 / 6 * 7;
     out_done_ = 0;
+    fade_total_ = fade_done_ = 0;
     paused_ = false;
     ring_ = {};
     ring_pos_ = 0;
@@ -59,8 +60,25 @@ void VoiceStream::start(std::shared_ptr<const std::vector<std::int16_t>> pcm, in
 void VoiceStream::stop() {
     pcm_.reset();
     out_total_ = out_done_ = 0;
+    fade_total_ = fade_done_ = 0;
     paused_ = false;
     queued_ = queue_read_ = 0;
+}
+
+void VoiceStream::skip(std::uint32_t frames) {
+    if (!pcm_ || out_done_ != 0 || next_input_ != 0) {
+        return;
+    }
+    const std::uint32_t n = std::min(frames, frames_);
+    first_ += n;
+    frames_ -= n;
+    const std::uint64_t at_37800 = static_cast<std::uint64_t>(frames_) * (rate_ == 18900 ? 2 : 1);
+    out_total_ = at_37800 / 6 * 7;
+}
+
+void VoiceStream::fade_in(std::uint32_t frames) {
+    fade_total_ = frames;
+    fade_done_ = 0;
 }
 
 void VoiceStream::push_input() {
@@ -106,6 +124,13 @@ void VoiceStream::mix(std::int32_t* left, std::int32_t* right, std::uint32_t fra
             push_input();
         }
         const Frame& o = queue_[queue_read_++];
+        if (fade_done_ < fade_total_) {
+            const float x = static_cast<float>(fade_done_++) / static_cast<float>(fade_total_);
+            const auto gain = static_cast<std::int32_t>(x * x * (3.0f - 2.0f * x) * 32768.0f);
+            left[f] += (((o.left * volume_left) >> 15) * gain) >> 15;
+            right[f] += (((o.right * volume_right) >> 15) * gain) >> 15;
+            continue;
+        }
         left[f] += (o.left * volume_left) >> 15;
         right[f] += (o.right * volume_right) >> 15;
     }

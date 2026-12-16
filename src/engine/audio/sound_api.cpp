@@ -76,6 +76,7 @@ void ShSound_SetFileVolume(int tag, int left, int right) { audio_engine().set_fi
 int ShSound_FadeFile(int tag, float level, float seconds, int stop_at_end) {
     return audio_engine().fade_file(tag, level, seconds, stop_at_end != 0) ? 1 : 0;
 }
+void ShSound_SetFileStart(int tag, float seconds) { audio_engine().set_file_start(tag, seconds); }
 
 void ShSound_SetMusicSlot(int slot) { audio_engine().set_music_slot(slot); }
 int ShSound_OpenSong(const char* name) { return audio_engine().open_song(name ? name : "") ? 1 : 0; }
@@ -99,6 +100,19 @@ void ShSound_LineStartPcm(const int16_t* pcm, unsigned frames, int channels, uns
     audio_engine().voice_start_pcm(std::move(copy), channels, rate, side != 0);
 }
 void ShSound_LineStop(int side) { audio_engine().voice_stop(side != 0); }
+void ShSound_RequestLineStart(int line, float skip_seconds, float fade_seconds) {
+    audio_engine().request_line_start(line, skip_seconds, fade_seconds);
+}
+int ShSound_TakeLineStart(int line, float* skip_seconds, float* fade_seconds) {
+    float skip = 0.0f, fade = 0.0f;
+    if (!audio_engine().take_line_start(line, skip, fade)) return 0;
+    if (skip_seconds != nullptr) *skip_seconds = skip;
+    if (fade_seconds != nullptr) *fade_seconds = fade;
+    return 1;
+}
+float ShSound_LineSeek(float skip_seconds, float fade_seconds) {
+    return audio_engine().voice_seek(skip_seconds, fade_seconds);
+}
 int ShSound_LineActive(int side) { return audio_engine().voice_active(side != 0) ? 1 : 0; }
 int ShSound_LineDrained(int side) { return audio_engine().voice_drained(side != 0) ? 1 : 0; }
 void ShSound_LinePause(int paused) { audio_engine().voice_set_paused(paused != 0); }

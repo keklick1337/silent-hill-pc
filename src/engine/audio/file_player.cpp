@@ -48,6 +48,28 @@ void FilePlayer::play(std::shared_ptr<const std::vector<std::int16_t>> pcm, int 
             break;
         }
     }
+    for (auto it = start_at_.begin(); it != start_at_.end(); ++it) {
+        if (it->tag == tag) {
+            const auto first = static_cast<std::uint64_t>(std::max(it->seconds, 0.0) * static_cast<double>(rate));
+            start_at_.erase(it);
+            if (first >= v.frames) {
+                v = Voice{};
+            } else {
+                v.position = first << 32;
+            }
+            break;
+        }
+    }
+}
+
+void FilePlayer::set_start(int tag, double seconds) {
+    for (StartAt& s : start_at_) {
+        if (s.tag == tag) {
+            s.seconds = seconds;
+            return;
+        }
+    }
+    start_at_.push_back(StartAt{tag, seconds});
 }
 
 bool FilePlayer::fade(int tag, int level, std::uint32_t frames, bool stop_at_end) {

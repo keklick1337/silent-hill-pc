@@ -402,6 +402,17 @@ public:
     bool fade(int id, float level, float seconds, bool stop) override {
         return ShSound_FadeFile(id, level, seconds, stop ? 1 : 0) != 0;
     }
+    void play_from(int id, bool line, float from, float fade_in) override {
+        if (line) {
+            ShSound_RequestLineStart(id & 0xFFF, from, fade_in);
+            sd_call(id);
+            return;
+        }
+        ShSound_SetFileStart(id, from);
+        if (fade_in > 0.0f) ShSound_FadeFile(id, 0.0f, 0.0f, 0);
+        play(id);
+        if (fade_in > 0.0f) ShSound_FadeFile(id, 1.0f, fade_in, 0);
+    }
     void world_fade(float level, float seconds, bool keep_steps, const int* keep, int keep_count) override {
         std::vector<std::uint16_t> sounds;
         for (int i = 0; i < keep_count; i++) sounds.push_back(static_cast<std::uint16_t>(keep[i]));

@@ -41,7 +41,8 @@ constexpr FieldInfo kPicked[] = {
     {"flag", "string", false, "pickup flag name, \"\" when none"},
     {"map", "string", false, "map name"},
 };
-constexpr FieldInfo kItem[] = {{"item", "string", false, "item id"}};
+constexpr FieldInfo kItemUse[] = {{"item", "string", false, "item id"},
+                                  {"taken", "bool", true, "set true: the script took the item, the inventory closes"}};
 constexpr FieldInfo kGiven[] = {
     {"item", "string", false, "item id"},
     {"count", "int", true, "how many are added (0..255)"},
@@ -116,7 +117,8 @@ constexpr std::array kEvents = {
     EventInfo{"map.room_enter", false, kRoom, "Harry entered another room"},
     EventInfo{"item.pickup", true, kPickup, "Harry starts picking an item up; cancel leaves it lying"},
     EventInfo{"item.picked", false, kPicked, "an item was added to the inventory"},
-    EventInfo{"item.use", true, kItem, "an item is used from the inventory; cancel does nothing"},
+    EventInfo{"item.use", true, kItemUse,
+              "an item is used from the inventory; cancel does nothing, taken = true counts it as used by the script"},
     EventInfo{"item.given", true, kGiven,
               "an item is added without a pickup (story event, console, script, debug keys); cancel adds "
               "nothing"},

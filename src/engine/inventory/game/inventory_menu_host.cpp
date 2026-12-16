@@ -36,6 +36,7 @@ extern "C" {
 void Inventory_DirectionalInputSet(void);
 void Inventory_ScrollUpdate(std::int32_t direction, std::int32_t slot);
 void Inventory_ItemUse(std::int32_t slot);
+void Inventory_ItemUseTaken(std::int32_t slot);
 }
 
 namespace {
@@ -283,10 +284,18 @@ public:
 
     void use_item(int index) override
     {
-        effect([&] { Inventory_ItemUse(index); });
+        if (use_taken_)
+            effect([&] { Inventory_ItemUseTaken(index); });
+        else
+            effect([&] { Inventory_ItemUse(index); });
     }
 
-    bool item_use_allowed(int index) override { return sh::hooks::game_item_use(save_record().items[index].item); }
+    bool item_use_allowed(int index) override
+    {
+        const sh::hooks::ItemUse use = sh::hooks::game_item_use(save_record().items[index].item);
+        use_taken_ = use == sh::hooks::ItemUse::Taken;
+        return use != sh::hooks::ItemUse::Refused;
+    }
     int give_max(int index) override {
         const auto get = sh::coop::link().give_max;
         const sh::game::SaveItem& it = save_record().items[index];
@@ -299,6 +308,7 @@ public:
 private:
     inv::MenuState& state_;
     inv::MenuState seen_;
+    bool use_taken_ = false;  // the last item.use: a handler took the item
 };
 
 }  // namespace
