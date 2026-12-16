@@ -409,7 +409,8 @@ ResultsInfoLayout layout_results_info(const ResultsInfoData& data, const Results
             r.key = ResultsText::Star;
             r.x = row.x;
             r.y = row.y;
-            r.positioned = true;
+            // Only the first star sits at the row's point; the rest follow the text cursor, side by side.
+            r.positioned = (i == 0);
             r.budget = row.budget;
             r.color = color;
             r.hi_res = row.hi_res;
