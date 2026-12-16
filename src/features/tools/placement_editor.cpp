@@ -912,34 +912,34 @@ void draw_selected() {
     }
 
     ImGui::BeginDisabled(!s.history.can_undo());
-    if (ImGui::Button("Undo")) undo();
+    if (ImGui::Button("undo")) undo();
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::BeginDisabled(!s.history.can_redo());
-    if (ImGui::Button("Redo")) redo();
+    if (ImGui::Button("redo")) redo();
     ImGui::EndDisabled();
     ImGui::SameLine();
     const auto original = s.history.original(t->key);
     ImGui::BeginDisabled(!original || *original == s.edit);
-    if (ImGui::Button("Reset to the file")) reset_to_file(*t);
+    if (ImGui::Button("reset to the file")) reset_to_file(*t);
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Back to what it had before the first edit (what its file says).");
     ImGui::SameLine();
-    if (ImGui::Button("Fly to")) fly_to(centre_of(*t, s.edit));
+    if (ImGui::Button("fly to")) fly_to(centre_of(*t, s.edit));
     if (!ImGui::GetIO().WantTextInput && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z, false)) {
         ImGui::GetIO().KeyShift ? redo() : undo();
     }
-    if (ImGui::SmallButton("Player here")) teleport_player(s.edit.position[0], s.edit.position[2]);
+    if (ImGui::SmallButton("player here")) teleport_player(s.edit.position[0], s.edit.position[2]);
     ImGui::SameLine();
-    if (ImGui::SmallButton("Cursor here")) cursor_to(centre_of(*t, s.edit));
+    if (ImGui::SmallButton("cursor here")) cursor_to(centre_of(*t, s.edit));
     ImGui::SameLine();
-    if (ImGui::SmallButton("To cursor") && s.cursor_on) {
+    if (ImGui::SmallButton("to cursor") && s.cursor_on) {
         dt::EditValue to = s.edit;
         to.position = {s.cursor[0], (t->caps & kHeight) != 0 ? s.cursor[1] : s.edit.position[1], s.cursor[2]};
         set_value(*t, to, 0);
     }
     ImGui::SameLine();
-    if (ImGui::SmallButton("Deselect")) s.target = Target::None;
+    if (ImGui::SmallButton("deselect")) s.target = Target::None;
 
     ImGui::SeparatorText("Where it is written");
     if (s.origin.key != t->key) {
@@ -956,7 +956,7 @@ void draw_selected() {
             ImGui::TextDisabled("line %d of %zu matches", l.line, s.origin.place_lines.size());
         }
         if (!s.origin.lua_file.empty()) {
-            if (ImGui::SmallButton("Open in the Lua editor")) {
+            if (ImGui::SmallButton("open in the Lua editor")) {
                 const std::string file = s.origin.lua_file, mod = s.origin.lua_mod;
                 const std::string where = s.origin.lua_where;
                 defer([file, mod, where] {
@@ -970,7 +970,7 @@ void draw_selected() {
             }
             ImGui::SameLine();
         }
-        if (ImGui::SmallButton("Look again")) ask_origin(*t);
+        if (ImGui::SmallButton("look again")) ask_origin(*t);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("Read the files again (after you edited them).");
     }
 
@@ -993,35 +993,35 @@ void draw_selected() {
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.55f, 1.0f, 0.55f, 1.0f));
             ImGui::TextWrapped("+ %s", c.after.c_str());
             ImGui::PopStyleColor();
-            if (ImGui::SmallButton("Copy")) copy_line(c.where, c.before, c.after);
+            if (ImGui::SmallButton("copy")) copy_line(c.where, c.before, c.after);
             if (!c.record.empty()) {
                 ImGui::SameLine();
-                if (ImGui::SmallButton("Copy the whole record")) copy_line(c.where + " (the record)", {}, c.record);
+                if (ImGui::SmallButton("copy the whole record")) copy_line(c.where + " (the record)", {}, c.record);
             }
         }
         if (!c.note.empty()) ImGui::TextDisabled("%s", c.note.c_str());
         ImGui::PopID();
     }
-    if (ImGui::Button("Copy all")) {
+    if (ImGui::Button("copy all")) {
         print_fixes();
         copy_to_clipboard(all_fixes());
     }
     ImGui::SameLine();
-    if (ImGui::Button("Print to the console")) print_fixes();
+    if (ImGui::Button("print to the console")) print_fixes();
 }
 
 void draw_cursor() {
     ImGui::Checkbox("show", &s.cursor_on);
     ImGui::SameLine();
-    if (ImGui::SmallButton(s.cursor_arm ? "click the world..." : "Place by a click")) s.cursor_arm = !s.cursor_arm;
+    if (ImGui::SmallButton(s.cursor_arm ? "click the world..." : "place by a click")) s.cursor_arm = !s.cursor_arm;
     ImGui::SameLine();
-    if (ImGui::SmallButton("At the player")) {
+    if (ImGui::SmallButton("at the player")) {
         const sh::entities::Vec3 p = gs::chara_position(0);
         cursor_to({metres(p.x), metres(p.y), metres(p.z)});
         s.target = Target::Cursor;
     }
     ImGui::SameLine();
-    if (ImGui::SmallButton("In front of the camera")) {
+    if (ImGui::SmallButton("in front of the camera")) {
         Vec3 o = camera_position();
         double yaw = 0, pitch = 0;
         camera_angles(&yaw, &pitch);
@@ -1054,20 +1054,20 @@ void draw_cursor() {
         if (s.cursor_snap) cursor_to_ground();
     }
     ImGui::SameLine();
-    if (ImGui::SmallButton("Handles on the cursor")) s.target = Target::Cursor;
+    if (ImGui::SmallButton("handles on the cursor")) s.target = Target::Cursor;
     ImGui::Text("metres  %s, %s, %s", dt::tidy_number(s.cursor[0]).c_str(), dt::tidy_number(s.cursor[1]).c_str(),
                 dt::tidy_number(s.cursor[2]).c_str());
     ImGui::Text("raw     %d, %d, %d", q12(s.cursor[0]), q12(s.cursor[1]), q12(s.cursor[2]));
     const std::string row = cursor_row();
-    if (ImGui::SmallButton("Copy##row")) {
+    if (ImGui::SmallButton("copy##row")) {
         say(row);
         copy_to_clipboard(row);
     }
     ImGui::SameLine();
     ImGui::TextWrapped("%s", row.c_str());
-    if (ImGui::SmallButton("Player to the cursor")) teleport_player(s.cursor[0], s.cursor[2]);
+    if (ImGui::SmallButton("player to the cursor")) teleport_player(s.cursor[0], s.cursor[2]);
     ImGui::SameLine();
-    if (ImGui::SmallButton("Fly to##c")) fly_to({s.cursor[0], s.cursor[1], s.cursor[2]});
+    if (ImGui::SmallButton("fly to##c")) fly_to({s.cursor[0], s.cursor[1], s.cursor[2]});
 }
 
 void print_path() {
@@ -1084,7 +1084,7 @@ void print_path() {
 
 void draw_path() {
     ImGui::BeginDisabled(!s.cursor_on);
-    if (ImGui::Button("Add point")) {
+    if (ImGui::Button("add point")) {
         s.path.push_back({s.cursor[0], s.cursor[1], s.cursor[2]});
         s.target = Target::Cursor;  // the cursor goes on to the next point
     }
@@ -1093,7 +1093,7 @@ void draw_path() {
         ImGui::SetTooltip("A point at the cursor; the cursor stays for the next.");
     ImGui::SameLine();
     ImGui::BeginDisabled(s.path.empty());
-    if (ImGui::Button("Clear")) {
+    if (ImGui::Button("clear")) {
         s.path.clear();
         if (s.target == Target::Path) s.target = Target::None;
     }
@@ -1139,22 +1139,22 @@ void draw_path() {
         s.seconds = seconds;
         s.speed = dt::path_speed(length, seconds);
     }
-    if (ImGui::SmallButton("Copy Lua (raw)")) {
+    if (ImGui::SmallButton("copy Lua (raw)")) {
         print_path();
         copy_to_clipboard(dt::path_lua_raw(s.path));
     }
     ImGui::SameLine();
-    if (ImGui::SmallButton("Copy Lua (metres)")) {
+    if (ImGui::SmallButton("copy Lua (metres)")) {
         print_path();
         copy_to_clipboard(dt::path_lua_metres(s.path));
     }
     ImGui::SameLine();
-    if (ImGui::SmallButton("Copy JSON")) {
+    if (ImGui::SmallButton("copy JSON")) {
         print_path();
         copy_to_clipboard(dt::path_json(s.path));
     }
     ImGui::SameLine();
-    if (ImGui::SmallButton("Print")) print_path();
+    if (ImGui::SmallButton("print")) print_path();
 }
 
 void draw_panel() {
@@ -1175,7 +1175,7 @@ void draw_panel() {
     bool handles = overlay_enabled(kOverlay);
     if (!handles) {
         ImGui::TextWrapped("The editor's overlay is off: nothing is selected by a click and no handle is drawn.");
-        if (ImGui::SmallButton("Switch it on")) set_overlay_enabled(kOverlay, true);
+        if (ImGui::SmallButton("switch it on")) set_overlay_enabled(kOverlay, true);
     }
     if (ImGui::CollapsingHeader("Things on the map", ImGuiTreeNodeFlags_DefaultOpen)) draw_list();
     if (ImGui::CollapsingHeader("Selected", ImGuiTreeNodeFlags_DefaultOpen)) draw_selected();

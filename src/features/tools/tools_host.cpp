@@ -119,6 +119,7 @@ struct Host {
     bool hide_ui_this_frame = false;
     std::function<void()> editor_menu;  // more items of the menu bar's "Editor"
     std::function<void()> under_menu;   // a bar of the editor's under the menu bar (docked before the panels)
+    std::function<bool()> keeps_f2;     // true: F2 renames in a panel now instead of leaving the editor
     bool pick_marker = true;
     bool scripted_pick = false;
     // A scripted turn (`editorturn`): angle units added to the camera's aim at each of the next updates.
@@ -133,6 +134,7 @@ struct Host {
         bool down = false;
         int mods = 0;  // 1 Ctrl, 2 Shift held with the step (a click in a list), -1: the keyboard's own
         float wheel = 0.0f;  // notches the wheel turns with the step (+ scrolls up)
+        bool right = false;  // the right button is down with the step (a context menu)
     };
     std::deque<MouseStep> mouse_steps;
     // Keys of scripted runs: each is held for one frame (with its modifiers) and let go the next.
@@ -142,7 +144,7 @@ struct Host {
     };
     std::deque<KeyStep> key_steps;
     bool mouse_scripted = false;
-    bool mouse_down = false;
+    bool mouse_down = false, mouse_right_down = false;
     float mouse_at[2] = {0.f, 0.f};  // overlay pixels
     // The console's own `shot` and `shotwin`, wrapped so the editor's UI stays out of them.
     std::function<Result<void>(sh::console::Context&, const sh::console::Args&)> shot_run, shotwin_run;
@@ -710,6 +712,7 @@ void run_command(const std::string& line) {
 
 void set_editor_menu(std::function<void()> fn) { host().editor_menu = std::move(fn); }
 void set_under_menu(std::function<void()> fn) { host().under_menu = std::move(fn); }
+void set_f2_keeper(std::function<bool()> fn) { host().keeps_f2 = std::move(fn); }
 void set_pick_marker(bool shown) { host().pick_marker = shown; }
 
 void copy_to_clipboard(const std::string& text) {
@@ -1831,6 +1834,11 @@ void draw_hook() {
         draw_loading();
         return;
     }
+    // A scripted F2 out of the editor (in play) opens it, as the keyboard's does.
+    if (!mode.active && !h.key_steps.empty() && h.key_steps.front().key == ImGuiKey_F2) {
+        if (h.key_steps.front().down && tools_enabled()) h.toggle_requested = true;
+        h.key_steps.pop_front();
+    }
     if (!mode.active || !h.imgui_ready || g_window == nullptr) return;
     const overlay::Frame& frame = overlay::overlay().frame();
     if (!frame.valid()) return;
@@ -1845,9 +1853,15 @@ void draw_hook() {
     if (!h.key_steps.empty()) {
         const Host::KeyStep step = h.key_steps.front();
         h.key_steps.pop_front();
-        io.AddKeyEvent(ImGuiMod_Ctrl, step.down && step.ctrl);
-        io.AddKeyEvent(ImGuiMod_Shift, step.down && step.shift);
-        io.AddKeyEvent(static_cast<ImGuiKey>(step.key), step.down);
+        // A scripted F2 is taken as the keyboard's: a panel that renames keeps it, else it leaves the editor.
+        if (step.key == ImGuiKey_F2 && step.down && !(h.keeps_f2 && h.keeps_f2())) {
+            h.toggle_requested = true;
+            if (!h.key_steps.empty()) h.key_steps.pop_front();
+        } else {
+            io.AddKeyEvent(ImGuiMod_Ctrl, step.down && step.ctrl);
+            io.AddKeyEvent(ImGuiMod_Shift, step.down && step.shift);
+            io.AddKeyEvent(static_cast<ImGuiKey>(step.key), step.down);
+        }
     }
     if (!h.mouse_steps.empty()) {
         const Host::MouseStep step = h.mouse_steps.front();
@@ -1873,6 +1887,10 @@ void draw_hook() {
         if (step.down != h.mouse_down) {
             h.mouse_down = step.down;
             io.AddMouseButtonEvent(ImGuiMouseButton_Left, step.down);
+        }
+        if (step.right != h.mouse_right_down) {
+            h.mouse_right_down = step.right;
+            io.AddMouseButtonEvent(ImGuiMouseButton_Right, step.right);
         }
         if (step.wheel != 0.0f) io.AddMouseWheelEvent(0.0f, step.wheel);
     } else if (h.mouse_scripted) {
@@ -1973,7 +1991,7 @@ bool event_hook(const void* ev) {
     Host& h = host();
     sh::devtools::ToolMode& mode = sh::devtools::tool_mode();
     if (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_F2 && !e.key.repeat && !g_consoleTyping &&
-        tools_enabled()) {
+        tools_enabled() && !(mode.active && h.keeps_f2 && h.keeps_f2())) {
         h.toggle_requested = true;
         return true;
     }
@@ -2149,9 +2167,10 @@ void register_commands() {
                           ArgType::Enum,
                           false,
                           "what to do",
-                          {"move", "down", "up", "click", "drag", "wheel", "clickw", "dragw", "off", "shift+click",
-                           "ctrl+click", "ctrl+shift+click", "shift+drag", "shift+dragw", "ctrl+drag", "ctrl+dragw",
-                           "alt+click", "alt+clickw", "dblclick"},
+                          {"move",       "down",        "up",        "click",       "drag",       "wheel",
+                           "clickw",     "dragw",       "off",       "shift+click", "ctrl+click", "ctrl+shift+click",
+                           "shift+drag", "shift+dragw", "ctrl+drag", "ctrl+dragw",  "alt+click",  "alt+clickw",
+                           "dblclick",   "rclick"},
                           {}},
                   ArgSpec{"a", ArgType::Float, true, "", {}, {}},
                   ArgSpec{"b", ArgType::Float, true, "", {}, {}},
@@ -2206,6 +2225,10 @@ void register_commands() {
                 step.down = down;
                 h.mouse_steps.push_back(step);
             }
+        } else if (action == "rclick") {
+            push(a, false, 2);
+            for (int i = 0; i < 2; ++i) h.mouse_steps.push_back({false, a, false, -1, 0.0f, true});
+            push(a, false, 2);
         } else if (action == "dblclick") {
             push(a, false, 2);
             for (int i = 0; i < 2; ++i) push(a, true, 1), push(a, false, 1);

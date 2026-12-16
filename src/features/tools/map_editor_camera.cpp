@@ -1745,6 +1745,7 @@ void zone_list() {
     }
     ImGui::EndChild();
     const me::Item* it = selected_camera();
+    if (it != nullptr && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) keep_f2_this_frame();
     if (it != nullptr && !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F2, false)) {
         s_inline_rename = it->key, s_inline_focus = true;
         put(s_rename, sizeof(s_rename), it->id);

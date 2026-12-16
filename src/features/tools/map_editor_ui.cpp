@@ -647,6 +647,14 @@ bool drag_axes(const char* label, double* values, int count, float speed, const 
     return changed;
 }
 
+namespace {
+int s_f2_frame = -10;
+}  // namespace
+
+void keep_f2_this_frame() { s_f2_frame = ImGui::GetFrameCount(); }
+
+bool f2_kept() { return s_f2_frame >= ImGui::GetFrameCount() - 1; }
+
 bool pick_allows(const std::string& key) {
     if (item_locked(key)) return false;
     const int filter = state().pick_filter;

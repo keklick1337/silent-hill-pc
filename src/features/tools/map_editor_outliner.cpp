@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -17,6 +18,8 @@
 
 #include "features/tools/map_editor_internal.h"
 #include "formats/common/json.h"
+
+extern "C" const char* ShGameData_Path(void);
 
 namespace sh::tools::mapedit {
 
@@ -34,14 +37,20 @@ struct Outliner {
     std::string map;
     std::set<std::string> hidden, locked;
     std::vector<Group> groups;
-    // A group's name being edited in its row.
+    int current = -1;  // the group last clicked: F2 renames it
+    // Things renamed since the last save (before, after): the file keeps the names the saved map has, and an undone
+    // rename finds its thing again by the name before.
+    std::vector<std::pair<std::string, std::string>> renames;
+    // A group's name being edited in its row, or a thing's (renaming_key).
     int renaming = -1;
+    std::string renaming_key;
     char name[64] = {};
     bool focus = false;
 };
 Outliner s_out;
 
 constexpr const char* kPayload = "SH_OUTLINER_KEYS";
+constexpr const char* kGroupPayload = "SH_OUTLINER_GROUP";
 
 fs::path data_path(const fs::path& root) { return root / ".editor" / "outliner.json"; }
 
@@ -90,6 +99,27 @@ Outliner& outliner() {
     return s_out;
 }
 
+// The name a key has in the saved map.
+std::string saved_key(std::string key) {
+    for (auto r = s_out.renames.rbegin(); r != s_out.renames.rend(); ++r)
+        if (r->second == key) key = r->first;
+    return key;
+}
+
+json::Value saved_list(const auto& keys) {
+    std::vector<std::string> out;
+    for (const std::string& k : keys) out.push_back(saved_key(k));
+    return string_list(out);
+}
+
+// The key a thing of the outliner has in the document now: an undone rename gives it its name before.
+std::string live_key(std::string key) {
+    if (doc() == nullptr || doc()->find(key) != nullptr) return key;
+    for (auto r = s_out.renames.rbegin(); r != s_out.renames.rend(); ++r)
+        if (r->second == key && doc()->find(r->first) != nullptr) return r->first;
+    return key;
+}
+
 void write_data() {
     const Outliner& o = s_out;
     if (o.root.empty() || o.map.empty()) return;
@@ -105,12 +135,12 @@ void write_data() {
     for (const Group& g : o.groups) {
         json::Value v = json::Value::empty_object();
         v.set("name", json::Value::from_string(g.name));
-        v.set("things", string_list(g.keys));
+        v.set("things", saved_list(g.keys));
         groups.array_mut().push_back(std::move(v));
     }
     here.set("groups", std::move(groups));
-    here.set("hidden", string_list(o.hidden));
-    here.set("locked", string_list(o.locked));
+    here.set("hidden", saved_list(o.hidden));
+    here.set("locked", saved_list(o.locked));
     root.find_mut("maps")->set(o.map, std::move(here));
     std::error_code ec;
     fs::create_directories(path.parent_path(), ec);
@@ -130,8 +160,8 @@ std::string shown_name(const std::string& id) {
 int group_of(const std::string& key) {
     const Outliner& o = outliner();
     for (std::size_t i = 0; i < o.groups.size(); ++i)
-        if (std::find(o.groups[i].keys.begin(), o.groups[i].keys.end(), key) != o.groups[i].keys.end())
-            return static_cast<int>(i);
+        for (const std::string& k : o.groups[i].keys)
+            if (k == key || live_key(k) == key) return static_cast<int>(i);
     return -1;
 }
 
@@ -147,6 +177,95 @@ void move_to_group(const std::vector<std::string>& keys, int group) {
     if (group >= 0 && group < static_cast<int>(o.groups.size()))
         for (const std::string& k : keys) o.groups[static_cast<std::size_t>(group)].keys.push_back(k);
     write_data();
+}
+
+// The things of a group that the map still has.
+std::vector<std::string> group_keys(const Group& g) {
+    std::vector<std::string> out;
+    for (const std::string& k : g.keys)
+        if (const std::string at = live_key(k); doc() != nullptr && doc()->find(at) != nullptr) out.push_back(at);
+    return out;
+}
+
+void start_rename_group(int index) {
+    Outliner& o = outliner();
+    o.renaming = index;
+    o.renaming_key.clear();
+    std::snprintf(o.name, sizeof(o.name), "%s", o.groups[static_cast<std::size_t>(index)].name.c_str());
+    o.focus = true;
+}
+
+void start_rename_thing(const me::Item& it) {
+    Outliner& o = outliner();
+    o.renaming = -1;
+    o.renaming_key = it.key;
+    std::snprintf(o.name, sizeof(o.name), "%s", shown_name(it.id).c_str());
+    o.focus = true;
+}
+
+bool renamable(const me::Item& it) {
+    return it.kind == me::Kind::Model || it.kind == me::Kind::Room || it.kind == me::Kind::Weather ||
+           it.kind == me::Kind::Floor || it.kind == me::Kind::Wall || it.kind == me::Kind::Camera;
+}
+
+// What every row's right-click menu offers for its things; `named` is the thing the row renames (nullptr: none),
+// `group` the author's group the row is (-1: not a group's row).
+void row_menu(const std::vector<std::string>& keys, const me::Item* named, int group) {
+    Outliner& o = outliner();
+    if (named != nullptr && renamable(*named) && ImGui::MenuItem("rename", "F2")) start_rename_thing(*named);
+    if (group >= 0 && ImGui::MenuItem("rename", "F2")) start_rename_group(group);
+    if (ImGui::MenuItem("select", nullptr, false, !keys.empty())) select(keys);
+    const bool hidden = !keys.empty() && std::all_of(keys.begin(), keys.end(),
+                                                     [&](const std::string& k) { return o.hidden.count(k) != 0; });
+    const bool locked = !keys.empty() && std::all_of(keys.begin(), keys.end(),
+                                                     [&](const std::string& k) { return o.locked.count(k) != 0; });
+    if (ImGui::MenuItem(hidden ? "show" : "hide", nullptr, false, !keys.empty())) {
+        for (const std::string& k : keys) hidden ? (void)o.hidden.erase(k) : (void)o.hidden.insert(k);
+        write_data();
+    }
+    if (ImGui::MenuItem(locked ? "unlock" : "lock", nullptr, false, !keys.empty())) {
+        for (const std::string& k : keys) locked ? (void)o.locked.erase(k) : (void)o.locked.insert(k);
+        write_data();
+    }
+    if (ImGui::MenuItem("duplicate", "Ctrl+D", false, !keys.empty()))
+        defer([keys] { (void)duplicate_keys(keys, {state().step, 0.0, 0.0}); });
+    if (ImGui::MenuItem(group >= 0 ? "delete its things" : "delete", nullptr, false, !keys.empty()))
+        defer([keys] { (void)remove_keys(keys); });
+    if (ImGui::BeginMenu("move to group", !keys.empty())) {
+        for (std::size_t g = 0; g < o.groups.size(); ++g)
+            if (static_cast<int>(g) != group &&
+                ImGui::MenuItem((o.groups[g].name + "##to" + std::to_string(g)).c_str()))
+                move_to_group(keys, static_cast<int>(g));
+        if (ImGui::MenuItem("a new group")) {
+            o.groups.push_back({"Group " + std::to_string(o.groups.size() + 1), {}});
+            move_to_group(keys, static_cast<int>(o.groups.size()) - 1);
+            start_rename_group(static_cast<int>(o.groups.size()) - 1);
+        }
+        ImGui::EndMenu();
+    }
+    const bool grouped = std::any_of(keys.begin(), keys.end(), [](const std::string& k) { return group_of(k) >= 0; });
+    if (group < 0 && ImGui::MenuItem("out of its group", nullptr, false, grouped)) move_to_group(keys, -1);
+    if (group >= 0 && ImGui::MenuItem("delete the group (its things stay)")) outliner_ungroup(o.groups[group].name);
+}
+
+// The name field of a row being renamed: true while it is shown.
+bool rename_field(const std::string& key) {
+    Outliner& o = outliner();
+    if (o.renaming_key != key) return false;
+    if (o.focus) ImGui::SetKeyboardFocusHere(), o.focus = false;
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
+    const bool enter = ImGui::InputText("##thing_name", o.name, sizeof(o.name),
+                                        ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+    if (enter || ImGui::IsItemDeactivated()) {
+        const std::string wanted = o.name;
+        o.renaming_key.clear();
+        if (enter && !wanted.empty())
+            defer([key, wanted] {
+                const Result<std::string> done = rename_thing(key, wanted);
+                state().status = done ? "renamed: " + done.value() : done.error();
+            });
+    }
+    return true;
 }
 
 // --- icons ---
@@ -376,20 +495,23 @@ void thing_row(const me::Item& it, Rows& rows, int group) {
     if (hidden && !selected) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
     const std::string label = it.kind == me::Kind::Hidden ? it.detail : shown_name(it.id);
     const float keep = ImGui::GetTextLineHeight() * 2.0f + 12.0f * ui_scale();
+    if (rename_field(it.key)) {
+        if (hidden && !selected) ImGui::PopStyleColor();
+        if (selected) ImGui::PopStyleColor();
+        rows.shown.push_back(it.key);
+        ImGui::PopID();
+        return;
+    }
     if (ImGui::Selectable(label.c_str(), selected, ImGuiSelectableFlags_AllowOverlap,
                           ImVec2(std::max(20.0f, ImGui::GetContentRegionAvail().x - keep), 0)))
-        rows.clicked = it.key;
+        rows.clicked = it.key, outliner().current = -1;
+    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && renamable(it))
+        start_rename_thing(it);
     if (hidden && !selected) ImGui::PopStyleColor();
     if (selected) ImGui::PopStyleColor();
     drag_source(it.key);
     if (ImGui::BeginPopupContextItem("row")) {
-        if (ImGui::MenuItem("new group with the selection")) {
-            Outliner& o = outliner();
-            o.groups.push_back({"Group " + std::to_string(o.groups.size() + 1), {}});
-            std::vector<std::string> keys = selected ? s.selection : std::vector<std::string>{it.key};
-            move_to_group(keys, static_cast<int>(o.groups.size()) - 1);
-        }
-        if (ImGui::MenuItem("out of its group", nullptr, false, group >= 0)) move_to_group({it.key}, -1);
+        row_menu(selected ? s.selection : std::vector<std::string>{it.key}, &it, -1);
         ImGui::EndPopup();
     }
     if (list_row(selected && it.key == s.selection.back())) rows.keyed = it.key;
@@ -414,9 +536,15 @@ void kind_nodes(const std::vector<const me::Item*>& things, Rows& rows, const st
         icon(kind);
         if (revealed != nullptr && std::find(mine.begin(), mine.end(), revealed) != mine.end())
             ImGui::SetNextItemOpen(true);
-        const bool open =
-            ImGui::TreeNodeEx(title, (mine.size() <= 40 ? ImGuiTreeNodeFlags_DefaultOpen : 0) |
-                                         ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_SpanAvailWidth);
+        const bool open = ImGui::TreeNodeEx(
+            title, (mine.size() <= 40 ? ImGuiTreeNodeFlags_DefaultOpen : 0) | ImGuiTreeNodeFlags_AllowOverlap |
+                       ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_OpenOnArrow);
+        // A click on the row takes all its things as one selection.
+        if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) select(keys), outliner().current = -1;
+        if (ImGui::BeginPopupContextItem("kind")) {
+            row_menu(keys, nullptr, -1);
+            ImGui::EndPopup();
+        }
         drop_target(-1);
         eye_and_lock(keys, title);
         if (!open) continue;
@@ -428,13 +556,28 @@ void kind_nodes(const std::vector<const me::Item*>& things, Rows& rows, const st
 void group_rows(me::Document& d, Rows& rows, const char* filter) {
     Outliner& o = outliner();
     const State& s = state();
-    int remove = -1;
+    int move_from = -1, move_to = -1;
+    // F2 renames the group last clicked while this panel has the keyboard.
+    if (o.current >= static_cast<int>(o.groups.size())) o.current = -1;
+    // Else the one thing selected.
+    const me::Item* single = o.current < 0 && s.selection.size() == 1 ? d.find(s.selection[0]) : nullptr;
+    if ((o.current >= 0 || (single != nullptr && renamable(*single))) && o.renaming < 0 && o.renaming_key.empty() &&
+        ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
+        keep_f2_this_frame();
+        if (!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F2, false)) {
+            if (o.current >= 0)
+                start_rename_group(o.current);
+            else
+                start_rename_thing(*single);
+        }
+    }
     for (std::size_t gi = 0; gi < o.groups.size(); ++gi) {
         Group& g = o.groups[gi];
         const int index = static_cast<int>(gi);
         std::vector<const me::Item*> things;
         for (const std::string& k : g.keys)
-            if (const me::Item* it = d.find(k); it != nullptr && matches(it->id, filter)) things.push_back(it);
+            if (const me::Item* it = d.find(live_key(k)); it != nullptr && matches(it->id, filter))
+                things.push_back(it);
         ImGui::PushID(index);
         icon(kGroupIcon);
         if (o.renaming == index) {
@@ -454,30 +597,44 @@ void group_rows(me::Document& d, Rows& rows, const char* filter) {
             if (it->key == s.reveal) ImGui::SetNextItemOpen(true);
         char title[96];
         std::snprintf(title, sizeof(title), "%s (%zu)###group", g.name.c_str(), things.size());
-        const bool open = ImGui::TreeNodeEx(title, ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_SpanAvailWidth);
-        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-            std::vector<std::string> keys;
-            for (const me::Item* it : things) keys.push_back(it->key);
-            select(keys);
+        const bool open = ImGui::TreeNodeEx(title, ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_SpanAvailWidth |
+                                                       ImGuiTreeNodeFlags_OpenOnArrow |
+                                                       (o.current == index ? ImGuiTreeNodeFlags_Selected : 0));
+        // A click takes the whole group as one selection: the handles move, turn and size it together.
+        if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
+            o.current = index;
+            select(group_keys(g));
         }
+        if (ImGui::BeginDragDropSource()) {
+            ImGui::SetDragDropPayload(kGroupPayload, &index, sizeof(index));
+            ImGui::Text("group %s", g.name.c_str());
+            ImGui::EndDragDropSource();
+        }
+        if (ImGui::BeginDragDropTarget()) {
+            if (const ImGuiPayload* p = ImGui::AcceptDragDropPayload(kGroupPayload)) {
+                int from = 0;
+                std::memcpy(&from, p->Data, sizeof(from));
+                move_from = from, move_to = index;
+            }
+            ImGui::EndDragDropTarget();
+        }
+        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) start_rename_group(index);
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip(
-                "a group of yours: drag things onto it; right click to rename or delete; double click selects all of "
-                "it");
+                "a group of yours: a click selects all of it (the handles move, turn and size it as one);\n"
+                "drag things onto it, or the group onto another to take that one's place;\n"
+                "F2, a double click or the right button renames it");
         drop_target(index);
         if (ImGui::BeginPopupContextItem("group")) {
-            if (ImGui::MenuItem("rename")) {
-                o.renaming = index;
-                std::snprintf(o.name, sizeof(o.name), "%s", g.name.c_str());
-                o.focus = true;
-            }
-            if (ImGui::MenuItem("select its things")) {
-                std::vector<std::string> keys;
-                for (const me::Item* it : things) keys.push_back(it->key);
-                select(keys);
-            }
-            if (ImGui::MenuItem("delete the group (its things stay)")) remove = index;
+            const int before = static_cast<int>(o.groups.size());
+            row_menu(group_keys(g), nullptr, index);
             ImGui::EndPopup();
+            // The menu took a group away: the rows below are of the list before it.
+            if (static_cast<int>(o.groups.size()) != before) {
+                o.current = -1;
+                ImGui::PopID();
+                break;
+            }
         }
         std::vector<std::string> keys;
         for (const me::Item* it : things) keys.push_back(it->key);
@@ -488,9 +645,13 @@ void group_rows(me::Document& d, Rows& rows, const char* filter) {
         }
         ImGui::PopID();
     }
-    if (remove >= 0) {
-        o.groups.erase(o.groups.begin() + remove);
+    if (move_from >= 0 && move_from != move_to && move_from < static_cast<int>(o.groups.size())) {
+        Group moved = std::move(o.groups[static_cast<std::size_t>(move_from)]);
+        o.groups.erase(o.groups.begin() + move_from);
+        o.groups.insert(o.groups.begin() + move_to, std::move(moved));
+        o.current = move_to;
         write_data();
+        state().status = "group moved to place " + std::to_string(move_to + 1);
     }
 }
 
@@ -522,6 +683,77 @@ bool outliner_ungroup(const std::string& name) {
     o.groups.erase(at);
     write_data();
     return true;
+}
+
+int outliner_selected_group() {
+    const Outliner& o = outliner();
+    const State& s = state();
+    if (s.selection.empty()) return -1;
+    const std::set<std::string> chosen(s.selection.begin(), s.selection.end());
+    // The group last clicked first: two groups of the same things are told apart by it.
+    for (int pass = 0; pass < 2; ++pass)
+        for (std::size_t g = 0; g < o.groups.size(); ++g) {
+            if ((pass == 0) != (static_cast<int>(g) == o.current)) continue;
+            const std::vector<std::string> keys = group_keys(o.groups[g]);
+            if (!keys.empty() && std::set<std::string>(keys.begin(), keys.end()) == chosen) return static_cast<int>(g);
+        }
+    return -1;
+}
+
+std::string outliner_group_name(int group) {
+    const Outliner& o = outliner();
+    return group >= 0 && group < static_cast<int>(o.groups.size()) ? o.groups[static_cast<std::size_t>(group)].name
+                                                                   : std::string();
+}
+
+void outliner_rename_group(int group, const std::string& name) {
+    Outliner& o = outliner();
+    if (group < 0 || group >= static_cast<int>(o.groups.size()) || name.empty()) return;
+    o.groups[static_cast<std::size_t>(group)].name = name;
+    write_data();
+}
+
+Result<std::string> rename_thing(const std::string& key, const std::string& typed) {
+    me::Document* d = doc();
+    const me::Item* it = d != nullptr ? d->find(key) : nullptr;
+    if (it == nullptr) return Result<std::string>::fail("no such thing: " + key);
+    std::string name = typed;
+    if (it->kind == me::Kind::Model) {
+        // A record of the game's own object changes that object by its name: another name would make a new one.
+        const fs::path base = fs::path(ShGameData_Path()) / "maps" / state().map / "world_objects.json";
+        const json::Value game = read_file(base);
+        if (const json::Value* list = game.find("objects"); list != nullptr && list->is_array())
+            for (const json::Value& r : list->array())
+                if (const json::Value* n = r.find("name"); n != nullptr && n->is_string() && n->string() == it->id)
+                    return Result<std::string>::fail(it->id + " is an object of the game: it keeps the game's name");
+    } else if (name.find(':') == std::string::npos) {
+        // The namespaced form: a name typed without the mod's prefix gets it.
+        name = state().mod_id + ":" + name;
+    }
+    const Result<std::string> renamed = d->rename(key, name);
+    if (!renamed) return renamed;
+    const std::string& now = renamed.value();
+    if (now == key) return renamed;
+    Outliner& o = outliner();
+    o.renames.emplace_back(key, now);
+    for (Group& g : o.groups)
+        for (std::string& k : g.keys)
+            if (k == key || live_key(k) == key) k = now;
+    if (o.hidden.erase(key) != 0) o.hidden.insert(now);
+    if (o.locked.erase(key) != 0) o.locked.insert(now);
+    write_data();
+    State& s = state();
+    std::replace(s.selection.begin(), s.selection.end(), key, now);
+    return renamed;
+}
+
+void outliner_saved() {
+    Outliner& o = outliner();
+    if (o.renames.empty()) return;
+    for (Group& g : o.groups)
+        for (std::string& k : g.keys) k = live_key(k);
+    o.renames.clear();
+    write_data();
 }
 
 void set_item_hidden(const std::vector<std::string>& keys, bool hidden, bool locked) {
@@ -572,6 +804,10 @@ std::string draw_outliner(me::Document& d, const char* filter) {
         ImGui::PushID(room.key.c_str());
         const bool selected = std::find(s.selection.begin(), s.selection.end(), room.key) != s.selection.end();
         icon(static_cast<int>(me::Kind::Room));
+        if (rename_field(room.key)) {
+            ImGui::PopID();
+            continue;
+        }
         if (revealed != nullptr &&
             (revealed == &room || std::find(in[r].begin(), in[r].end(), revealed) != in[r].end()))
             ImGui::SetNextItemOpen(true);
@@ -580,12 +816,18 @@ std::string draw_outliner(me::Document& d, const char* filter) {
         const bool open =
             ImGui::TreeNodeEx(title, ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_SpanAvailWidth |
                                          ImGuiTreeNodeFlags_OpenOnArrow | (selected ? ImGuiTreeNodeFlags_Selected : 0));
-        if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) rows.clicked = room.key;
+        std::vector<std::string> keys{room.key};
+        for (const me::Item* it : in[r]) keys.push_back(it->key);
+        // A click takes the room with what stands in it.
+        if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) select(keys), o.current = -1;
+        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) start_rename_thing(room);
         rows.shown.push_back(room.key);
         drag_source(room.key);
         drop_target(-1);
-        std::vector<std::string> keys{room.key};
-        for (const me::Item* it : in[r]) keys.push_back(it->key);
+        if (ImGui::BeginPopupContextItem("room")) {
+            row_menu(keys, &room, -1);
+            ImGui::EndPopup();
+        }
         eye_and_lock(keys, "room");
         if (open) {
             kind_nodes(in[r], rows, room.key);

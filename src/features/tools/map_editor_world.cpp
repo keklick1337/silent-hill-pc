@@ -17,6 +17,8 @@
 #include <utility>
 
 #include "engine/effects/named_effects_host.h"
+#include "engine/game_state/game_state.h"
+#include "engine/game_state/game_state_world.h"
 #include "engine/log/log.h"
 #include "engine/maps/map_runtime.h"
 #include "engine/mods/stories.h"
@@ -610,7 +612,9 @@ std::vector<std::string> split_commands(const std::string& text) {
 std::vector<std::string> commands_for(const std::string& story, const std::vector<std::string>& own) {
     if (!own.empty()) return own;
     const sh::mods::Story* found = story.empty() ? nullptr : sh::mods::find_story(story);
-    return found != nullptr ? split_commands(found->decl.editor_start) : std::vector<std::string>{};
+    // A story that describes its view as flags (editor_flags) needs none of its commands.
+    if (found == nullptr || !found->decl.editor_flags.empty()) return {};
+    return split_commands(found->decl.editor_start);
 }
 
 std::vector<std::string> wanted_commands(const std::string& story) {
@@ -627,6 +631,7 @@ struct Start {
     bool commands_ran = false;
     std::string story;
     std::vector<std::string> commands;
+    std::vector<std::string> flags;
 };
 Start s_start;
 
@@ -645,12 +650,23 @@ void plan_start() {
                 if (line.is_string() && !line.string().empty()) own.push_back(line.string());
     }
     s_start.story = story_for(mod, chosen);
+    const sh::mods::Story* found = s_start.story.empty() ? nullptr : sh::mods::find_story(s_start.story);
+    s_start.flags = found != nullptr ? found->decl.editor_flags : std::vector<std::string>{};
     s_start.commands = commands_for(s_start.story, own);
 }
 
 }  // namespace
 
 void apply_story() { s_story_stage = 1; }
+
+bool apply_story_flags(const std::string& story) {
+    const sh::mods::Story* found = story.empty() ? nullptr : sh::mods::find_story(story);
+    if (found == nullptr || found->decl.editor_flags.empty()) return false;
+    for (const std::string& name : found->decl.editor_flags)
+        if (const int flag = sh::game_state::flag_number(name.c_str()); flag > 0)
+            sh::game_state::set_event_flag(flag, true);
+    return true;
+}
 
 void start_update() {
     sh::devtools::MapEditorStart& start = sh::devtools::map_editor_start();
@@ -662,8 +678,10 @@ void start_update() {
     switch (s_start.stage) {
         case 0:
             plan_start();
-            // The game's own story starts as it always did, by the title's new game.
-            if (!s_start.story.empty()) start.game_story = s_start.story;
+            // The start's game is begun from the boot by the game flow (title_host.cpp), in this story.
+            start.game_story = s_start.story;
+            start.game_flags = s_start.flags;
+            start.planned = true;
             hold_reopen(true);
             s_start.stage = 1;
             break;
@@ -717,6 +735,8 @@ void story_update(bool is_active) {
             s_story_stage = 0;
             if (std::exchange(s_start.commands_ran, false) && wanted == s_start.story) {
                 // The start ran them before the editor opened.
+            } else if (apply_story_flags(wanted)) {
+                // The warp of a story whose view is flags: they are set as the start sets them.
             } else if (const std::vector<std::string> commands = wanted_commands(wanted); !commands.empty()) {
                 for (const std::string& line : commands) run_command(line);
                 // A command that loads a map (a mod's chapter command) takes the editor down: it comes back.

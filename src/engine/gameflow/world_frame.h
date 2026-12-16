@@ -68,6 +68,9 @@ public:
     // The world is in this frame's draw list: pick its framing where it is submitted.
     virtual void frame_world() = 0;
     virtual void advance_random() = 0;
+    // The map editor holds the world: the frame only describes the picture (camera, world, characters as they
+    // stand); the game's own steps (triggers, map hooks, spawns, music, sound loops) do not run.
+    virtual bool editor_holds() { return false; }
 };
 
 void run_world_frame(WorldFrameHost& host, const WorldFrameRules& rules);

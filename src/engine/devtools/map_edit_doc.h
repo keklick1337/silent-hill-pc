@@ -60,6 +60,7 @@ struct Item {
     Vec3 rotation{};  // Model: degrees about x, y, z
     ModelSource source;
     std::string model_name;  // Model: the record's "model" (the name its mesh is registered under, at most 8)
+    bool two_sided = false;  // Model: "two_sided", drawn from behind too
     // Floor, camera zone, room: two opposite corners. Wall: its line.
     std::vector<Point> points;
     double y = 0.0;  // Floor: its height; of a ramp, at the corner points[0] (the least x and z)
@@ -159,8 +160,8 @@ public:
     Result<std::string> add_room(const Point& a, const Point& b, int number, const std::string& name = {});
     // A weather zone over a rectangle; `kind` is "none", "snow", "rain" or "weather".
     Result<std::string> add_weather(const Point& a, const Point& b, const std::string& id, const std::string& kind);
-    // Another name for a room area, a weather zone, a camera zone, a floor or a wall (its key changes with it; the
-    // new key is returned).
+    // Another name for a placed model, a room area, a weather zone, a camera zone, a floor or a wall (its key changes
+    // with it; the new key is returned).
     Result<std::string> rename(std::string_view key, const std::string& name);
     // A weather zone's kind, its heights (nothing: every height), whether its file lists it as on, the flags it
     // follows ("enabled_when", "disabled_when": names joined by spaces, empty for none) and its openings.

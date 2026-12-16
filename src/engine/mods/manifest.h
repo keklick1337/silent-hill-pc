@@ -36,6 +36,9 @@ struct StoryDecl {
     // Console commands (separated by ';') the map editor runs once it holds a map in this story: what puts the
     // story's game into the state its maps are built for, such as a chapter command of the mod's script.
     std::string editor_start;
+    // Event flags (names) the map editor's view of the story starts with, set with the game's new one: which variant
+    // of a map and which placed things it shows. With them the editor runs no command of editor_start at its start.
+    std::vector<std::string> editor_flags;
 
     friend bool operator==(const StoryDecl&, const StoryDecl&) = default;
 };

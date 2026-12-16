@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "engine/devtools/tool_mode.h"
 #include "engine/coop/coop_link.h"
 #include "engine/app/pc_paths.h"
 #include "engine/game_state/game_state.h"
@@ -56,6 +57,12 @@ namespace gf = sh::gameflow;
 namespace link = sh::gameflow::game;
 using sh::game::PlayerVar;
 namespace gs = sh::game_state;
+
+// The map editor is open and lets no frame of play run.
+bool editor_holds_world() {
+    const sh::devtools::ToolMode& tool = sh::devtools::tool_mode();
+    return tool.active && tool.run_frames == 0;
+}
 
 // A multiplayer game keeps the world going under this player's screens and messages (defined below).
 bool shared_world();
@@ -536,6 +543,7 @@ public:
         link::frame_world_widescreen(cutscene_live);
     }
     void advance_random() override { link::demo_random_advance(); }
+    bool editor_holds() override { return editor_holds_world(); }
 };
 
 void world_frame() {
@@ -584,8 +592,12 @@ extern "C" void GameState_InGame_Update(void) {
         link::pause_menu_reset();
     }
 
-    GameStateHost host;
-    machine().frame(host);
+    // While the map editor holds the world the game's state machine (play, events, menus) is not run: the frame
+    // describes the picture only.
+    if (!editor_holds_world()) {
+        GameStateHost host;
+        machine().frame(host);
+    }
 
     link::demo_random_restore();
     world_frame();

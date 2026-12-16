@@ -1386,9 +1386,9 @@ void draw_browser() {
         e.rows = scan_files();
         e.rows_valid = true;
     }
-    if (ImGui::SmallButton("New script...")) e.new_request = true;
+    if (ImGui::Button("new script...")) e.new_request = true;
     ImGui::SameLine();
-    if (ImGui::SmallButton("Refresh")) e.rows_valid = false;
+    if (ImGui::Button("refresh")) e.rows_valid = false;
     ImGui::SetNextItemWidth(-1);
     ImGui::InputTextWithHint("##filter", "filter", e.filter, sizeof(e.filter));
     ImGui::BeginChild("##files", rest_of_cell(), ImGuiChildFlags_Borders);
@@ -1581,14 +1581,14 @@ void draw_new_script() {
     else ImGui::TextDisabled("%s", plan.error().c_str());
     if (!e.new_error.empty()) ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "%s", e.new_error.c_str());
     ImGui::BeginDisabled(!plan);
-    if (ImGui::Button("Create")) {
+    if (ImGui::Button("create")) {
         auto r = create_script(mod, std::string(kind.id), e.new_subject);
         if (r) ImGui::CloseCurrentPopup();
         else e.new_error = r.error();
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
-    if (ImGui::Button("Cancel")) ImGui::CloseCurrentPopup();
+    if (ImGui::Button("cancel")) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
 }
 
@@ -1596,7 +1596,7 @@ void draw_save_bar() {
     Editor& e = ed();
     mod_combo("##mod", &e.target_mod, e.new_mod, sizeof(e.new_mod));
     ImGui::SameLine();
-    if (ImGui::Button("Save to mod")) {
+    if (ImGui::Button("save to mod")) {
         auto r = save_to_mod(chosen_mod(e.target_mod, e.new_mod), e.replace_whole);
         if (!r) set_status(r.error(), true);
     }
@@ -1607,16 +1607,16 @@ void draw_save_bar() {
                           "not as an extension after it (docs/modding/scripting.md).");
     ImGui::SameLine();
     ImGui::BeginDisabled(!e.source_writable);
-    if (ImGui::Button("Save over")) {
+    if (ImGui::Button("save over")) {
         auto r = save_over();
         if (!r) set_status(r.error(), true);
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
-    if (ImGui::Button("Check")) check_syntax();
-    if (ImGui::Button("Reload (mods reload)")) reload_mods();
+    if (ImGui::Button("check")) check_syntax();
+    if (ImGui::Button("reload (mods reload)")) reload_mods();
     ImGui::SameLine();
-    if (ImGui::Button("Re-run map script")) reload_map_script();
+    if (ImGui::Button("re-run map script")) reload_map_script();
 }
 
 // The height of the Lua line's output; the Log tab is as tall as the whole Lua tab, so the tabs never change the
@@ -1633,11 +1633,11 @@ void draw_lua_line() {
                                         ImGuiInputTextFlags_EnterReturnsTrue);
     if (run) ImGui::SetKeyboardFocusHere(-1);
     ImGui::SameLine();
-    run |= ImGui::Button("Run");
+    run |= ImGui::Button("run");
     if (run && e.lua_line[0] != '\0') run_lua(e.lua_target, e.lua_line);
     ImGui::BeginDisabled(e.text.empty());
     const bool part = e.sel_b > e.sel_a;
-    if (ImGui::Button(part ? "Run selection" : "Run file")) run_script(e.lua_target);
+    if (ImGui::Button(part ? "run selection" : "run file")) run_script(e.lua_target);
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::TextDisabled("in the %s script's state (F5)", e.lua_target == 1 ? "map" : "game");
@@ -1666,7 +1666,7 @@ void draw_tests() {
     }
     ImGui::SameLine();
     ImGui::BeginDisabled(e.tests_running);
-    if (ImGui::Button("Run tests")) {
+    if (ImGui::Button("run tests")) {
         auto r = run_tests(mods[static_cast<std::size_t>(e.test_mod)].id);
         if (!r) set_status(r.error(), true);
     }
@@ -1707,7 +1707,8 @@ void draw_log() {
 void draw_toolbar() {
     Editor& e = ed();
     if (e.rel.empty()) {
-        ImGui::TextDisabled("Pick a file on the left (the current map's files are on top) or make one with New script.");
+        ImGui::TextDisabled(
+            "Pick a file on the left (the current map's files are on top) or make one with \"new script...\".");
     } else {
         const bool dirty = e.text != e.saved_text;
         ImGui::Text("%s%s", e.rel.c_str(), dirty ? " *" : "");
@@ -1725,7 +1726,7 @@ void draw_toolbar() {
         ImGui::SetKeyboardFocusHere(-1);
     }
     ImGui::SameLine();
-    if (ImGui::Button("Next")) find_next(false);
+    if (ImGui::Button("next")) find_next(false);
     ImGui::SameLine();
     if (e.focus_goto) {
         ImGui::SetKeyboardFocusHere();
@@ -1734,18 +1735,18 @@ void draw_toolbar() {
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 4);
     if (ImGui::InputInt("##goto", &e.goto_line, 0, 0, ImGuiInputTextFlags_EnterReturnsTrue)) go_to_line(e.goto_line);
     ImGui::SameLine();
-    if (ImGui::Button("Go to line")) go_to_line(e.goto_line);
+    if (ImGui::Button("go to line")) go_to_line(e.goto_line);
     ImGui::SameLine();
     ImGui::BeginDisabled(e.undo.empty());
-    if (ImGui::Button("Undo")) do_undo(false);
+    if (ImGui::Button("undo")) do_undo(false);
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::BeginDisabled(e.redo.empty());
-    if (ImGui::Button("Redo")) do_undo(true);
+    if (ImGui::Button("redo")) do_undo(true);
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::BeginDisabled(!last_pick().hit);
-    if (ImGui::Button("Insert pick")) insert_at_cursor(pick_snippet(e.snippet_form));
+    if (ImGui::Button("insert pick")) insert_at_cursor(pick_snippet(e.snippet_form));
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6);

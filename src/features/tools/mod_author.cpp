@@ -348,20 +348,20 @@ void draw_object(dt::ModObject& o) {
         o.yaw = yaw_q12(yaw);
         changed = true;
     }
-    if (ImGui::SmallButton("To player")) {
+    if (ImGui::SmallButton("to player")) {
         const Vec3 p = player_metres();
         o.x = q12(p.x), o.y = q12(p.y), o.z = q12(p.z);
         o.yaw = gs::chara_rotation(0).y & 4095;
         changed = true;
     }
     ImGui::SameLine();
-    if (ImGui::SmallButton("To camera")) {
+    if (ImGui::SmallButton("to camera")) {
         const Vec3 c = camera_position();
         o.x = q12(c.x), o.y = q12(c.y), o.z = q12(c.z);
         changed = true;
     }
     ImGui::SameLine();
-    if (ImGui::SmallButton("To last pick") && last_pick().hit) {
+    if (ImGui::SmallButton("to last pick") && last_pick().hit) {
         o.x = q12(last_pick().point.x), o.y = q12(last_pick().point.y), o.z = q12(last_pick().point.z);
         changed = true;
     }
@@ -414,7 +414,7 @@ void draw_object(dt::ModObject& o) {
             }
             break;
         case dt::ModObjectKind::Script:
-            if (ImGui::Button("Create script")) {
+            if (ImGui::Button("create script")) {
                 if (s.dirty) (void)save();
                 if (auto r = create_script(o); !r) set_status(r.error(), true);
             }
@@ -457,25 +457,25 @@ void draw_panel() {
         ImGui::TextUnformatted("New mod");
         ImGui::InputTextWithHint("id##new", "mymod", s.new_id, sizeof s.new_id);
         ImGui::InputTextWithHint("name##new", "My mod", s.new_name, sizeof s.new_name);
-        if (ImGui::Button("Create")) {
+        if (ImGui::Button("create")) {
             if (auto r = new_mod(s.new_id, s.new_name); !r) set_status(r.error(), true);
         }
         ImGui::Separator();
         ImGui::InputTextWithHint("##open", "id of a mod in mods/", s.open_id, sizeof s.open_id);
         ImGui::SameLine();
-        if (ImGui::Button("Open")) {
+        if (ImGui::Button("open")) {
             if (auto r = open_mod(s.open_id); !r) set_status(r.error(), true);
         }
     } else {
         ImGui::Text("mods/%s on %s%s%s", s.mod.c_str(), s.map.c_str(), s.dirty ? "  (unsaved)" : "",
                     mod_running() ? "" : "  (not running)");
-        if (ImGui::Button("Save")) {
+        if (ImGui::Button("save")) {
             if (auto r = save(); !r) set_status(r.error(), true);
         }
         ImGui::SameLine();
-        if (ImGui::Button("Reload mod")) reload();
+        if (ImGui::Button("reload mod")) reload();
         ImGui::SameLine();
-        if (ImGui::Button("Close")) s = State{};
+        if (ImGui::Button("close")) s = State{};
         ImGui::Separator();
         ImGui::TextUnformatted("Add:");
         for (int k = 0; k < 4; ++k) {
@@ -517,9 +517,9 @@ void draw_panel() {
             ImGui::EndListBox();
         }
         if (s.selected >= 0 && s.selected < static_cast<int>(s.objects.size())) {
-            if (ImGui::SmallButton("Delete")) remove = s.selected;
+            if (ImGui::SmallButton("delete")) remove = s.selected;
             ImGui::SameLine();
-            if (ImGui::SmallButton("Player here")) {
+            if (ImGui::SmallButton("player here")) {
                 const dt::ModObject& o = s.objects[static_cast<std::size_t>(s.selected)];
                 char line[96];
                 std::snprintf(line, sizeof line, "tp %.3f %.3f %.3f", metres(o.x), metres(o.y), metres(o.z));

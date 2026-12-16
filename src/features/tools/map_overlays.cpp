@@ -1210,7 +1210,7 @@ char s_search[96] = "";
 
 void copy_row(const char* id, const char* label, const std::string& text) {
     ImGui::PushID(id);
-    if (ImGui::SmallButton("Copy")) copy_to_clipboard(text);
+    if (ImGui::SmallButton("copy")) copy_to_clipboard(text);
     ImGui::PopID();
     ImGui::SameLine();
     ImGui::TextUnformatted(label);
@@ -1522,7 +1522,7 @@ void draw_inspector() {
         ImGui::SetTooltip("What runs now: events and world objects the flags shut are left out;\n"
                           "the scripts' pickups, marks (sh.world.mark) and the characters in the world are shown.");
     ImGui::SameLine();
-    if (ImGui::SmallButton("Reload names")) {
+    if (ImGui::SmallButton("reload names")) {
         const std::string map = rt().name();
         defer([map] { load_extras(map); });
     }
@@ -1537,7 +1537,7 @@ void draw_inspector() {
                 if (m.search.find(q) == std::string::npos) continue;
                 if (++shown > 200) break;
                 ImGui::PushID(shown);
-                if (ImGui::SmallButton("Go")) {
+                if (ImGui::SmallButton("go")) {
                     select_marker(m.kind, m.index);
                     fly_to(m.pos);
                     set_overlay_enabled(kOverlayIds[static_cast<int>(m.kind)], true);
@@ -1565,9 +1565,9 @@ void draw_inspector() {
         return;
     }
     ImGui::Text("%s  %s", kKindNames[static_cast<int>(m->kind)], m->label.c_str());
-    if (ImGui::SmallButton("Fly to")) fly_to(m->pos);
+    if (ImGui::SmallButton("fly to")) fly_to(m->pos);
     ImGui::SameLine();
-    if (ImGui::SmallButton("Deselect")) s_selection.valid = false;
+    if (ImGui::SmallButton("deselect")) s_selection.valid = false;
     inspect_marker(*m);
 }
 

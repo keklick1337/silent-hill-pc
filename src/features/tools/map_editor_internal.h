@@ -153,6 +153,9 @@ struct State {
     std::string map, area;                     // the loaded map and its area ("THR")
     std::map<std::string, me::Document> docs;  // by map: edits of a map left behind stay until saved
     std::vector<std::string> selection;        // keys of the document and of pieces ("game:...")
+    // The point a selection of several things turns and sizes about: 0 the middle of its box (as handles_at says),
+    // 1 its first thing, 2 the last picked point.
+    int group_pivot = 0;
     Tool tool = Tool::Move;
     bool snap = true;  // to the grid
     // To the geometry under the pointer: the corners, the edges and the surfaces of everything that is not moved.
@@ -455,6 +458,10 @@ int pick_kind_of_id(const std::string& id);  // 0 for an unknown one
 int pick_kind_of_key(const std::string& key);
 // The filter lets a click take this key.
 bool pick_allows(const std::string& key);
+// A panel that renames by F2 asks for the key each frame it could (its window has the keyboard); f2_kept answers the
+// host, which otherwise leaves the editor on F2.
+void keep_f2_this_frame();
+bool f2_kept();
 // Fields of a vector of `count` (2 or 3) numbers, each in its axis's colour with its letter (`plan`: x and z).
 bool drag_axes(const char* label, double* values, int count, float speed, const char* format, bool plan = false);
 // Sets the filter, with a word in the status line.
@@ -511,6 +518,14 @@ void set_item_hidden(const std::vector<std::string>& keys, bool hidden, bool loc
 // A group of the author's made of `keys`; and one taken away (its things stay). For scripted runs.
 std::string outliner_group(const std::string& name, const std::vector<std::string>& keys);
 bool outliner_ungroup(const std::string& name);
+// The author's group whose things are the selection, exactly (-1 none); its name, given another name.
+int outliner_selected_group();
+std::string outliner_group_name(int group);
+void outliner_rename_group(int group, const std::string& name);
+// Another name for a thing of the mod (the editor's name, saved in the mod): its groups, eye and lock follow it.
+Result<std::string> rename_thing(const std::string& key, const std::string& name);
+// The map's files were saved: the outliner's file takes the things' new names.
+void outliner_saved();
 // The small picture of a kind (me::Kind as int, -1 a group) at the cursor, followed on the same line.
 void draw_kind_icon(int kind);
 // The filter of the lists (case ignored, a part of the text) and a click on a row as every list takes it.
@@ -575,6 +590,8 @@ void draw_mesh_users_rows(const std::string& key);
 bool remember_window();
 // The story and the start commands of the chosen mod are applied: the map loads again in the story.
 void apply_story();
+// The event flags the story's view begins with (mod.json "editor_flags") set in the running game; false: it has none.
+bool apply_story_flags(const std::string& story);
 // The story is still being set: its warp or its commands are under way.
 bool story_settling();
 void draw_story_rows();

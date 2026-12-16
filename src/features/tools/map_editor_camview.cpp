@@ -1117,7 +1117,7 @@ void tip(const char* text) {
 void toolbar() {
     View& s = view();
     const float unit = ui_scale();
-    if (ImGui::Button(s.paused ? "Play" : "Pause")) s.paused = !s.paused;
+    if (ImGui::Button(s.paused ? "play" : "pause")) s.paused = !s.paused;
     tip("The preview's camera runs (thirty frames a second, as the game's) or is held between two frames.");
     ImGui::SameLine();
     ImGui::BeginDisabled(!s.paused);

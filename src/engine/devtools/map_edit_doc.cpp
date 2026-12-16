@@ -465,6 +465,8 @@ const std::vector<Item>& Document::items() const {
                     it.rotation = triple_of(r.find("rotation"));
                     it.source = source_of(r);
                     it.model_name = member_string(r, "model");
+                    if (const Value* two = r.find("two_sided"); two != nullptr && two->is_bool())
+                        it.two_sided = two->boolean();
                     break;
                 case Kind::Floor:
                     it.y = member_number(r, "y");
@@ -1135,14 +1137,27 @@ Result<std::string> Document::rename(std::string_view key, const std::string& na
     const Item* it = find(key);
     if (it == nullptr) return Result<std::string>::fail(no_such(key).error());
     if (it->kind != Kind::Room && it->kind != Kind::Weather && it->kind != Kind::Floor && it->kind != Kind::Wall &&
-        it->kind != Kind::Camera)
+        it->kind != Kind::Camera && it->kind != Kind::Model)
         return Result<std::string>::fail(
-            "only a room area, a weather zone, a camera zone, a floor or a wall is renamed here");
+            "only a placed model, a room area, a weather zone, a camera zone, a floor or a wall is renamed here");
     if (it->id == name) return Result<std::string>::ok(std::string(key));
-    if (const Result<void> free = name_is_free(name, key); !free) return Result<std::string>::fail(free.error());
+    if (it->kind == Kind::Model) {
+        // A world object's name: the game's names are letters, digits and _, without the mod's prefix.
+        const bool plain = !name.empty() && name.size() <= 48 && std::all_of(name.begin(), name.end(), [](char c) {
+            return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
+        });
+        if (!plain) return Result<std::string>::fail("a model's name is Latin letters, digits and _");
+        for (const Item& other : items())
+            if (other.kind == Kind::Model && other.id == name && other.key != key)
+                return Result<std::string>::fail("the map has a model with that name already");
+        for (const std::string& p : patches())
+            if (p == name) return Result<std::string>::fail("the map has a thing with that name already");
+    } else if (const Result<void> free = name_is_free(name, key); !free) {
+        return Result<std::string>::fail(free.error());
+    }
     const Kind kind = it->kind;
     const Result<void> done = edit(key, "rename", [&name](Value& r, Kind k) {
-        r.set(k == Kind::Room ? "name" : "id", Value::from_string(name));
+        r.set(k == Kind::Room || k == Kind::Model ? "name" : "id", Value::from_string(name));
         return Result<void>::ok();
     });
     if (!done) return Result<std::string>::fail(done.error());

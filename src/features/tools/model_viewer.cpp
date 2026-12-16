@@ -589,7 +589,7 @@ void draw_timeline(Viewer& v, CharaEntry& e) {
         v.keyframe += static_cast<float>(ImGui::GetIO().DeltaTime * fps * v.speed);
         if (v.keyframe > span) v.keyframe = std::fmod(v.keyframe, span);
     }
-    if (ImGui::Button(v.playing ? "Pause" : "Play")) v.playing = !v.playing;
+    if (ImGui::Button(v.playing ? "pause" : "play")) v.playing = !v.playing;
     ImGui::SameLine();
     ImGui::SetNextItemWidth(-FLT_MIN);
     char fmt[48];
@@ -626,7 +626,7 @@ void draw_viewer_panel() {
                             ImGuiCond_Always);
     }
     Viewer& v = viewer_state();
-    if (ImGui::Button("Reload textures/models from disk")) reload_from_disk();
+    if (ImGui::Button("reload textures/models from disk")) reload_from_disk();
     draw_sources(v);
     // Measured to the end of the panel, for the list's height next frame.
     const float below_from = ImGui::GetCursorPosY();
@@ -648,7 +648,7 @@ void draw_viewer_panel() {
         ImGui::Checkbox("Skeleton", &v.skeleton);
     }
     ImGui::SameLine();
-    if (ImGui::SmallButton("Reset view")) {
+    if (ImGui::SmallButton("reset view")) {
         v.yaw = 210.0f;
         v.pitch = -12.0f;
         v.zoom = 1.0f;
@@ -713,7 +713,7 @@ void draw_viewer_panel() {
             for (std::size_t i = 0; i < m.materials.size(); ++i) {
                 const std::string& t = m.materials[i].texture;
                 ImGui::PushID(static_cast<int>(i));
-                if (!t.empty() && ImGui::SmallButton("Browse")) browse_texture(t, m.materials[i].palette);
+                if (!t.empty() && ImGui::SmallButton("browse")) browse_texture(t, m.materials[i].palette);
                 ImGui::SameLine();
                 ImGui::TextUnformatted(t.empty() ? "(untextured)" : t.c_str());
                 ImGui::PopID();

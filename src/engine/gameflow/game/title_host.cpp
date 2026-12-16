@@ -102,7 +102,7 @@ const gf::WarpStory& warp_story() {
 
 // The flags of the chapters before the warp's map, set before the map loads: its init code reads them (map2_s00
 // holds back its street monsters until the cafe exit is done).
-void warp_story_apply(int map_id) {
+void warp_story_apply(int map_id, const char* tag = "[WARP]") {
     const char* map = sh::loader::map_name(map_id);
     if (map == nullptr) {
         return;
@@ -117,7 +117,8 @@ void warp_story_apply(int map_id) {
         gs::set_event_flag(flag, true);
     }
     if (!flags.empty()) {
-        SH_LOG_INFO(MAP, "[WARP] %s: %d story flag(s) of the earlier chapters set", map, static_cast<int>(flags.size()));
+        SH_LOG_INFO(MAP, "%s %s: %d story flag(s) of the earlier chapters set", tag, map,
+                    static_cast<int>(flags.size()));
     }
 }
 
@@ -131,7 +132,8 @@ StoryBoot g_story_boot;
 
 // The New Game boot of the title menu, also run by the map warp: the savegame wipe, the run hooks, the player and
 // the first map load. `story`: the story the game belongs to (a mod's), empty for the game's own.
-void new_game_boot(int map_id, std::int32_t base_difficulty, bool warp = false, const std::string& story = {}) {
+void new_game_boot(int map_id, std::int32_t base_difficulty, bool warp = false, const std::string& story = {},
+                   const char* warp_tag = "[WARP]") {
     link::boot_savegame_initialize(map_id, base_difficulty);
     // The saved map variables start from their defaults with the wiped save, before the run hooks read them.
     sh::scripting::reset_saved_map_vars();
@@ -141,7 +143,7 @@ void new_game_boot(int map_id, std::int32_t base_difficulty, bool warp = false, 
         gs::set_save_difficulty(g_newGameDifficulty);
     }
     if (warp) {
-        warp_story_apply(map_id);
+        warp_story_apply(map_id, warp_tag);
     }
     // The game script and the mods start their run after the savegame wipe and before the map load, so their
     // per-map hooks see the run on the first area.
@@ -563,8 +565,40 @@ extern "C" void MainMenu_SelectedOptionIdxReset(void) {
     menu().select_continue();
 }
 
+// The map editor's start (--mapeditor): its map is loaded once, straight from the boot, as a game of the story the
+// editor shows, with the flags that story's view begins with. No title, no opening, no warp after it.
+static bool editor_boot(TitleMenuHost& host) {
+    sh::devtools::MapEditorStart& start = sh::devtools::map_editor_start();
+    if (!start.requested || start.booted) return false;
+    // The tools plan the start (the story, its flags) in their first frames; the title is not shown meanwhile.
+    if (!start.planned) return true;
+    start.booted = true;
+    int map_id = sh::loader::find_map(sh::config::settings().mapName);
+    if (map_id < 0) map_id = 0;
+    g_story_boot = {};
+    const std::string story = std::exchange(start.game_story, {}).value_or(std::string());
+    new_game_boot(map_id, link::difficulty_base(link::difficulty_default()), !story.empty(), story, "[EDITOR]");
+    int set = 0;
+    for (const std::string& name : start.game_flags) {
+        const int flag = link::flag_number(name.c_str());
+        if (flag <= 0) {
+            SH_ERR("[EDITOR] mod.json editor_flags: unknown flag \"%s\"", name.c_str());
+            continue;
+        }
+        gs::set_event_flag(flag, true);
+        ++set;
+    }
+    host.finish_loading();
+    new_game_player_place();
+    host.change_game_state("MainLoadScreen");
+    SH_LOG_INFO(GAME, "[EDITOR] %s loaded for the editor, story %s, %d flag(s) of its view",
+                sh::loader::map_name(map_id), story.empty() ? "of the game" : story.c_str(), set);
+    return true;
+}
+
 extern "C" void GameState_MainMenu_Update(void) {
     TitleMenuHost host;
+    if (editor_boot(host)) return;
     menu().frame(host);
     // The debug menu (F10) over the title: its input and draw run after the title's own frame.
     if (g_PcDebugMenuActive) {

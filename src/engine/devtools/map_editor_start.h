@@ -9,6 +9,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace sh::devtools {
 
@@ -22,6 +23,12 @@ struct MapEditorStart {
     // The story the start's game is of ("" the game's own), set by the tools before the title starts that game: the
     // map is then loaded once, in the story the editor shows, and not warped to again. Taken by that start.
     std::optional<std::string> game_story;
+    // The flags (names) the start's game begins with, from the story's "editor_flags" (mod.json): the map is shown in
+    // the state they describe without a command of the story run. Set with planned, by the tools' first frames.
+    std::vector<std::string> game_flags;
+    bool planned = false;
+    // The start's game was begun straight from the boot, without the title.
+    bool booted = false;
     // The editor has not opened yet in this run: the tools module opens it once the map is in play.
     bool pending = false;
 };

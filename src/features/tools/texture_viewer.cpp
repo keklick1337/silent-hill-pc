@@ -253,7 +253,7 @@ void draw_list() {
     ImGui::TextDisabled("%d shown", shown);
     if (b.source == 1) {
         ImGui::SameLine();
-        if (ImGui::SmallButton("Rescan")) scan_files();
+        if (ImGui::SmallButton("rescan")) scan_files();
     }
 }
 
@@ -371,7 +371,7 @@ void draw_browser() {
                             ImGuiCond_Always);
     }
     Browser& b = browser();
-    if (ImGui::Button("Reload textures/models from disk")) reload_from_disk();
+    if (ImGui::Button("reload textures/models from disk")) reload_from_disk();
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Reads the mods' files again (added, changed or removed PNG and glb): the world, the\n"
                           "characters and these panels show the new pictures and models.");

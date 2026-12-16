@@ -188,7 +188,7 @@ void draw_flags_tab() {
     ImGui::SameLine();
     ImGui::Checkbox("only set", &s.only_set);
     ImGui::SameLine();
-    if (ImGui::Button("Reload names")) load_flags();
+    if (ImGui::Button("reload names")) load_flags();
     const std::string f = lower(s.filter);
     std::vector<const FlagRow*> rows;
     int set_count = 0;

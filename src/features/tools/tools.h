@@ -121,6 +121,8 @@ void copy_to_clipboard(const std::string& text);
 void set_editor_menu(std::function<void()> fn);
 // A bar docked under the menu bar, made every frame after it (the map editor's "Select:" bar).
 void set_under_menu(std::function<void()> fn);
+// Asked when F2 is pressed in the editor: true keeps the key for the panel (a rename there), false leaves the editor.
+void set_f2_keeper(std::function<bool()> fn);
 // Whether the cross at the last clicked point is drawn (on by default; a tool with a cursor of its own draws that).
 void set_pick_marker(bool shown);
 // The camera ray through the pointer of this frame (metres, `dir` unit) and the pointer in overlay pixels; false

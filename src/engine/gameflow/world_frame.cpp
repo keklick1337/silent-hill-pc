@@ -55,23 +55,26 @@ bool WorldFrameRules::particles_on(std::string_view map) const {
 
 void run_world_frame(WorldFrameHost& host, const WorldFrameRules& rules) {
     host.latch_chunks_ready();
+    const bool editor = host.editor_holds();
     // A paused soundtrack (a cutscene hold) freezes the map objects and, below, the rest of the world.
     if (!host.music_paused()) {
         host.update_world_objects();
     }
-    host.cutscene_camera();
-    host.crosshair();
-    host.music_track();
+    if (!editor) {
+        host.cutscene_camera();
+        host.crosshair();
+        host.music_track();
+    }
     host.restore_random();
     host.restore_random();
     if (host.music_paused()) {
         return;
     }
 
-    host.collision_triggers();
+    if (!editor) host.collision_triggers();
     host.move_camera();
     host.alternate_cameras();
-    host.map_frame_hook();
+    if (!editor) host.map_frame_hook();
     host.restore_random();
 
     host.update_player();
@@ -87,11 +90,11 @@ void run_world_frame(WorldFrameHost& host, const WorldFrameRules& rules) {
     }
     host.restore_random();
 
-    host.npc_spawn_pass();
+    if (!editor) host.npc_spawn_pass();
     host.update_npcs();
     host.update_2d_effects();
     host.close_range_chunks();
-    host.sustain_positional_loops();
+    if (!editor) host.sustain_positional_loops();
     host.draw_world();
     host.frame_world();
     host.advance_random();

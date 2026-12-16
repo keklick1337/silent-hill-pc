@@ -276,7 +276,7 @@ void draw_mesh_materials(const Hit& hit) {
                             m.semi_transparent ? blend_name(m.blend) : "solid",
                             static_cast<int>(i) == hit.material ? "   <- clicked" : "");
         ImGui::TableNextColumn();
-        if (!m.texture.empty() && ImGui::SmallButton("Browse")) browse_texture(m.texture, m.palette);
+        if (!m.texture.empty() && ImGui::SmallButton("browse")) browse_texture(m.texture, m.palette);
         ImGui::PopID();
     }
     ImGui::EndTable();
@@ -347,14 +347,14 @@ void draw_inspector() {
             return;
         case Kind::Character: {
             ImGui::Text("Character  %s  (slot %d)", hit.name.c_str(), hit.slot);
-            if (ImGui::Button("Open in model viewer")) view_character(hit.name);
+            if (ImGui::Button("open in model viewer")) view_character(hit.name);
             draw_character(hit);
             return;
         }
         case Kind::Object:
             ImGui::Text("World object  %s", hit.name.c_str());
             ImGui::TextDisabled("%.3f m from the click", hit.distance);
-            if (!hit.file.empty() && ImGui::Button("Open in model viewer")) view_library_model(hit.file, hit.name);
+            if (!hit.file.empty() && ImGui::Button("open in model viewer")) view_library_model(hit.file, hit.name);
             break;
         case Kind::Cell:
             ImGui::Text("Map cell  %s", hit.name.c_str());

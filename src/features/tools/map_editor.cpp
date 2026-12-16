@@ -183,6 +183,7 @@ struct Ui {
     std::optional<me::Vec3> play_at;
     std::optional<double> play_facing;  // degrees; nothing: the way the editor's camera looks
     bool play_after_reload = false;
+    bool play_warped = false;       // the game of Play from here has been started anew on the map
     bool play_camera_shot = false;  // that play was asked from the Cameras tab
     std::optional<std::array<double, 5>> camera_after_reload;  // x y z yaw pitch
     short projection_before = 0;
@@ -320,7 +321,9 @@ Result<void> open_document() {
 
 bool backs_shown(const std::string& key) {
     const State& s = state();
-    return s.layers.back_faces == 2 || (s.layers.back_faces == 1 && !key.empty() && key == s.edit_key);
+    if (s.layers.back_faces == 2 || (s.layers.back_faces == 1 && !key.empty() && key == s.edit_key)) return true;
+    const me::Item* it = doc() != nullptr && !key.empty() ? doc()->find(key) : nullptr;
+    return it != nullptr && it->two_sided;
 }
 
 // --- shared with the editor's other files (map_editor_internal.h) ---
@@ -545,6 +548,10 @@ double level_of(const me::Item& it) {
 }
 
 me::Vec3 pivot_of(const std::vector<std::string>& keys) {
+    if (const int pivot = state().group_pivot; keys.size() > 1 && pivot != 0) {
+        if (pivot == 2 && last_pick().hit) return a3(last_pick().point);
+        if (pivot == 1) return pivot_of({keys[0]});
+    }
     // By the box of what is drawn (its middle, or the middle of its foot): a model's origin may lie away from it.
     if (const int mode = state().layers.handles_at; mode != 1) {
         Box all;
@@ -829,7 +836,9 @@ void draw_models() {
             record.record, {q12(it->position[0]), q12(it->position[1]), q12(it->position[2])},
             {sh::world::world_degrees_to_angle(it->rotation[0]), sh::world::world_degrees_to_angle(it->rotation[1]),
              sh::world::world_degrees_to_angle(it->rotation[2])});
+        sh::world::object_queue().set_two_sided(it->two_sided);
         gs::pickup_record_draw(record.record);
+        sh::world::object_queue().set_two_sided(false);
     }
 }
 
@@ -2408,6 +2417,60 @@ void draw_workspace_panel() {
     }
 }
 
+// The Inspector of an author's group selected whole: its name, how many things, the point it turns about, and the
+// place and turn of that point, which move and turn every thing of it together.
+void draw_group_properties(me::Document& d, int group) {
+    State& s = state();
+    draw_kind_icon(-1);
+    static int named_for = -1;
+    static char name[64] = "";
+    static std::string turned_for;
+    static double turned = 0.0;
+    std::string chosen;
+    for (const std::string& k : s.selection) chosen += k + '\n';
+    if (named_for != group || turned_for != chosen) {
+        named_for = group;
+        std::snprintf(name, sizeof(name), "%s", outliner_group_name(group).c_str());
+    }
+    if (turned_for != chosen) turned_for = chosen, turned = 0.0;
+    ImGui::SetNextItemWidth(200.0f * ui_scale());
+    if (ImGui::InputText("group", name, sizeof(name), ImGuiInputTextFlags_EnterReturnsTrue) ||
+        (ImGui::IsItemDeactivatedAfterEdit() && name[0] != '\0'))
+        outliner_rename_group(group, name);
+    ImGui::TextDisabled("%zu things: the handles move, turn and size them as one", s.selection.size());
+    ImGui::SetNextItemWidth(200.0f * ui_scale());
+    ImGui::Combo("pivot", &s.group_pivot, "the centre\0the first thing\0the picked point\0");
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip(
+            "the point the group turns and sizes about: the middle of its box (as \"handles at\" in\n"
+            "Layers says), the first thing of it, or the point last picked in the picture");
+    const std::vector<std::string> keys = document_keys(s.selection);
+    const me::Vec3 pivot = pivot_of(keys);
+    // A hold of a field is one step of the undo list.
+    static ImGuiID held_before = 0;
+    static int holds = 0;
+    if (const ImGuiID held = ImGui::GetActiveID(); held != held_before) held_before = held, ++holds;
+    const int gesture = (holds & 0x3FFFFFFF) | 0x40000000;
+    double at[3] = {pivot[0], pivot[1], pivot[2]};
+    ImGui::SetNextItemWidth(260.0f * ui_scale());
+    if (ImGui::DragScalarN("position", ImGuiDataType_Double, at, 3, 0.05f, nullptr, nullptr, "%.3f")) {
+        const me::Vec3 by{at[0] - pivot[0], at[1] - pivot[1], at[2] - pivot[2]};
+        d.begin("move group", gesture);
+        for (const std::string& k : keys) (void)d.translate(k, by);
+        d.commit();
+    }
+    double turn = turned;
+    ImGui::SetNextItemWidth(260.0f * ui_scale());
+    if (ImGui::DragScalar("turn about y", ImGuiDataType_Double, &turn, 0.5f, nullptr, nullptr, "%.1f deg") &&
+        std::abs(turn - turned) > 1e-9) {
+        d.begin("turn group", gesture);
+        for (const std::string& k : keys) (void)d.rotate_y(k, pivot[0], pivot[2], turn - turned);
+        d.commit();
+        turned = turn;
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("how far the group has been turned since it was selected");
+}
+
 void draw_properties() {
     State& s = state();
     me::Document& d = *doc();
@@ -2453,6 +2516,10 @@ void draw_properties() {
         if (ImGui::Button("hide the original only")) {
             if (const Result<void> hidden = hide_piece(key); !hidden) s.status = hidden.error();
         }
+        return;
+    }
+    if (const int group = outliner_selected_group(); group >= 0) {
+        draw_group_properties(d, group);
         return;
     }
     const me::Item* found = d.find(key);
@@ -2531,7 +2598,18 @@ void draw_properties() {
         if (!it.source.map.empty()) {
             bool mirror = it.source.mirror;
             if (ImGui::Checkbox("mirror", &mirror)) (void)d.mirror_x(it.key, it.position[0]);
+            ImGui::SameLine();
         }
+        bool two_sided = it.two_sided;
+        if (ImGui::Checkbox("two-sided", &two_sided)) {
+            const Result<void> done =
+                two_sided ? d.set_switch(it.key, "two_sided", true) : d.erase_field(it.key, "two_sided");
+            if (!done) s.status = done.error();
+        }
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip(
+                "Draws every face of this model from behind too (\"two_sided\" of its record), for a one-sided\n"
+                "plane of the game such as a sign; the game itself culls their backs. Off by default.");
     }
     if (it.kind == me::Kind::Model && ImGui::CollapsingHeader("Model", ImGuiTreeNodeFlags_DefaultOpen)) {
         if (!it.source.map.empty()) {
@@ -3085,6 +3163,7 @@ struct Install {
         register_panel({"mapedit.collision", "Collision", "Map editor", &draw_collision_panel, false, true});
         set_editor_menu(&draw_editor_menu);
         set_under_menu(&draw_select_bar);
+        set_f2_keeper(&f2_kept);
         register_panel({"mapedit.textures", "Textures", "Map editor", &draw_texture_panel, false, false});
         register_panel({"mapedit.help", "Map editor: help", "Map editor", &draw_help_panel, false, true});
         register_panel({"mapedit.rooms", "Rooms", "Map editor", &draw_rooms_panel, false, false});
@@ -3360,6 +3439,7 @@ Result<std::string> save_all(bool reload) {
     }
     if (said.empty()) said = "nothing to save";
     said += sync_saved(all_written);
+    if (wrote) outliner_saved();
     // The meshes this save left without a model (combined, separated, renamed away) do not stay in the mod.
     if (wrote) {
         const Result<std::string> cleaned = clean_unused_after_save();
@@ -3588,6 +3668,19 @@ void play_from(const me::Vec3& from, bool camera_shot) {
         });
         return;
     }
+    if (!s_ui.play_warped) {
+        // A real start: a new game of the story shown begins on this map (its flags as the editor's view has them),
+        // and the editor, back over it, plays it from the place.
+        s_ui.play_warped = true;
+        s_ui.play_at = point;
+        s_ui.play_camera_shot = camera_shot;
+        s_ui.play_after_reload = true;
+        keep_camera_over_reload();
+        warp_to_map(s.map);
+        return;
+    }
+    s_ui.play_warped = false;
+    (void)apply_story_flags(game_story());
     // He looks the way the editor's camera looked: the play starts with the same thing in front of him.
     double yaw = 0, pitch = 0;
     camera_angles(&yaw, &pitch);

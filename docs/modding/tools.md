@@ -10,7 +10,7 @@ The game carries its own modding tools: an editor that stops the game and lets y
 
 The game can also start straight in the editor, to build what a mod adds to a map: `./SilentHillPC --mapeditor --map <map> --mod <mod>` ([map-editor.md](map-editor.md)).
 
-While the editor is open the game stands still: no AI, no events, no timers. Leaving it (F2, `editor off`) restores everything the editor borrowed — fog, draw distance, brightness, the camera — and the game continues unchanged. Only explicit actions change the game: "Place player here", "Teleport player", "Warp", and the edits of the placement editor, which last until the map is loaded again.
+While the editor is open the game stands still: no AI, no events, no timers. Its frame only describes the picture (the camera, the world, the characters as they stand): the game's state machine, the collision triggers, the map's frame hooks, the spawns, the music and the sound loops do not run. Leaving it (F2, `editor off`) restores everything the editor borrowed — fog, draw distance, brightness, the camera — and the game continues unchanged. Only explicit actions change the game: "place player here", "teleport player", "warp", and the edits of the placement editor, which last until the map is loaded again.
 
 ## The editor
 
@@ -32,15 +32,15 @@ While the editor is open the game stands still: no AI, no events, no timers. Lea
 | Cell bounds | the 40 m cells of the streaming window with their file names |
 | Player marker | where Harry stands |
 
-The options act only while the editor is open. "Save viewer settings" keeps them in `config.cfg`.
+The options act only while the editor is open. "save viewer settings" keeps them in `config.cfg`.
 
 ### Navigation
 
-The map and its description; the player's position in metres and Q12, heading and cell; the camera's position. Buttons: "Camera to player", "Player to camera", a field for x y z in metres with "Teleport camera" and "Teleport player", and the list of all maps with a filter and "Warp" (a new game on that map).
+The map and its description; the player's position in metres and Q12, heading and cell; the camera's position. Buttons: "camera to player", "player to camera", a field for x y z in metres with "teleport camera" and "teleport player", and the list of all maps with a filter and "warp" (a new game on that map).
 
 ### Picking a point
 
-A left click on the world casts a ray from the camera and finds the first solid point of the drawn geometry. The point is shown in metres and Q12 with its normal and cell, and "Copy" buttons put it on the clipboard in the form you need:
+A left click on the world casts a ray from the camera and finds the first solid point of the drawn geometry. The point is shown in metres and Q12 with its normal and cell, and "copy" buttons put it on the clipboard in the form you need:
 
 | Form | Example |
 | --- | --- |
@@ -50,7 +50,7 @@ A left click on the world casts a ray from the camera and finds the first solid 
 | a Lua table | `{ x = -245760, y = 0, z = -260915 }` |
 | `world_objects.json` | `"position": [-60.0, 0.0, -63.7]` |
 
-"Place player here" puts Harry at the point; "Camera here" puts the camera 1.7 m above it.
+"place player here" puts Harry at the point; "camera here" puts the camera 1.7 m above it.
 
 ### The story shown
 
@@ -89,7 +89,7 @@ The world inspector (*Panels*) reacts to a click on the world: for a character i
 
 **Zones.** A script zone is drawn as its circle with its label; a box trigger of the map as its box. Drag the orange dot on the edge, or the edge of a circle itself, to resize it, or use the *radius* field (*half x*, *half z* for a box, kept in quarter metres as the map stores them). For a script zone the editor moves the mark the script drew of it: the script's own test changes when its file does.
 
-**Step back.** *Undo* (Ctrl+Z) and *Redo* (Ctrl+Shift+Z) step through the edits of the map, one drag a step. *Reset to the file* gives the selected thing what it had before its first edit. A map load puts everything back as the files say.
+**Step back.** *undo* (Ctrl+Z) and *redo* (Ctrl+Shift+Z) step through the edits of the map, one drag a step. *reset to the file* gives the selected thing what it had before its first edit. A map load puts everything back as the files say.
 
 **Where it is written.** Under the fields: the file that holds the thing, base data or a mod's, with the line.
 
@@ -100,15 +100,15 @@ The world inspector (*Panels*) reacts to a click on the world: for a character i
 | map trigger, map point | the point's entry of `points.json`; a mod changes it in its `map.json` |
 | spawn row | `spawns.json` and `spawn_overrides.json` |
 
-The engine notes the script line when the thing is made, so a mod needs nothing for it. The line with the numbers is found by the numbers themselves: a place written as two literals on one line (a row of a table, a `{ x = ..., z = ... }` constant) is found; one computed in the script is not, and the editor then gives the new numbers to put by hand. When several lines match, *next matching line* steps through them. *Open in the Lua editor* opens the script.
+The engine notes the script line when the thing is made, so a mod needs nothing for it. The line with the numbers is found by the numbers themselves: a place written as two literals on one line (a row of a table, a `{ x = ..., z = ... }` constant) is found; one computed in the script is not, and the editor then gives the new numbers to put by hand. When several lines match, *next matching line* steps through them. *open in the Lua editor* opens the script.
 
-**The corrected line.** After an edit the panel shows each place to change: the file and line, the old text in red and the new in green. Only the changed numbers are rewritten, in the form the file wrote them (metres stay metres, a Q12 integer stays an integer); the rest of the line and its comment stay. *Copy* puts the new line on the clipboard and prints file, old and new to the log; for a world object *Copy the whole record* gives the record with every other key as the file has it, and for a base object a second entry gives the record a mod writes to patch it by name. *Copy all* and *Print to the console* take every entry.
+**The corrected line.** After an edit the panel shows each place to change: the file and line, the old text in red and the new in green. Only the changed numbers are rewritten, in the form the file wrote them (metres stay metres, a Q12 integer stays an integer); the rest of the line and its comment stay. *copy* puts the new line on the clipboard and prints file, old and new to the log; for a world object *copy the whole record* gives the record with every other key as the file has it, and for a base object a second entry gives the record a mod writes to patch it by name. *copy all* and *print to the console* take every entry.
 
-**The cursor point** is a point of its own, for places with no ground under them. *Place by a click* puts it on the surface under the next click, *At the player* and *In front of the camera* where they say; then drag its handles or its three fields. *snap to the ground* keeps it on the surface under the pointer; *free height* keeps its height on a drag, and the green handle changes it. Its place is shown in metres and in the game's integers, and *Copy* gives the row a script writes: `{ x = -40, y = -2, z = -74729 } -- -0.01, -0.0005, -18.2444 m`. *Player to the cursor* teleports the player there.
+**The cursor point** is a point of its own, for places with no ground under them. *place by a click* puts it on the surface under the next click, *at the player* and *in front of the camera* where they say; then drag its handles or its three fields. *snap to the ground* keeps it on the surface under the pointer; *free height* keeps its height on a drag, and the green handle changes it. Its place is shown in metres and in the game's integers, and *copy* gives the row a script writes: `{ x = -40, y = -2, z = -74729 } -- -0.01, -0.0005, -18.2444 m`. *player to the cursor* teleports the player there.
 
-**The path.** *Add point* drops a point at the cursor and the cursor stays for the next one. The points are joined by a line with each segment's length and the running total; a click on a point's dot (or its row) puts the handles on it, the *x* of its row deletes it. Type a *speed* to read the time each segment and the whole path take, or a *time* to read the speed it needs. The table is copied as Lua in the game's integers, as Lua in metres or as JSON, and printed to the log.
+**The path.** *add point* drops a point at the cursor and the cursor stays for the next one. The points are joined by a line with each segment's length and the running total; a click on a point's dot (or its row) puts the handles on it, the *x* of its row deletes it. Type a *speed* to read the time each segment and the whole path take, or a *time* to read the speed it needs. The table is copied as Lua in the game's integers, as Lua in metres or as JSON, and printed to the log.
 
-**Teleporting.** *Player here*, *Player to the cursor* and the room buttons of the menu bar hold the player at the place until its floor has loaded. Every teleport of the tools and of the console (`tp`, `goto`) takes the play camera along in the same frame: it is put behind the player as after a map load, and the camera zone of the place takes over from there. `sh.player.set_pos` of a script does not move the camera: a scene sets its own.
+**Teleporting.** *player here*, *player to the cursor* and the room buttons of the menu bar hold the player at the place until its floor has loaded. Every teleport of the tools and of the console (`tp`, `goto`) takes the play camera along in the same frame: it is put behind the player as after a map load, and the camera zone of the place takes over from there. `sh.player.set_pos` of a script does not move the camera: a scene sets its own.
 
 The console command `edit` does all of this for scripted runs (`help edit`), and `editormouse` clicks and drags at a place of the picture or at a world point where no pointer exists (`wheel <fx> <fy> <notches>` turns the wheel there; `shift+click`, `ctrl+click`, `alt+click`, `alt+clickw`: with the key held, as a row of a list is clicked; `dblclick`: twice; `shift+drag`, `shift+dragw`: a drag with the key held); `editorkey` presses a key there (`editorkey tab`, `editorkey ctrl+c`, `editorkey shift+down`, `editorkey pagedown`, `home`, `end`, `f2`, `backspace`), `editortype` types text into the focused field, and `editorfly` holds the flight keys for some frames (`editorfly look+w 40`).
 
@@ -128,11 +128,11 @@ The console command `edit` does all of this for scripted runs (`help edit`), and
 - **Editing**: line numbers, syntax highlighting, completion of `sh.` and its tables from the live script states (Ctrl+Space), and under the code the signature and description of the function at the cursor — the text of the [Lua API reference](lua-api.md). A member of `sh.*` that the running game does not have is underlined in red.
 - **Signature help**: while the cursor is inside the parentheses of a described function, a tooltip over the line shows its parameters with the one being typed highlighted, and its one-line description.
 - **API tab**: every function of the live state with search; a click inserts a call.
-- **Running code**: the Lua tab runs one line, and "Run file" (F5) runs the whole open file, or the selected part of it ("Run selection"), in the live game or map script state; what it prints and returns, or its error, appears under it.
+- **Running code**: the Lua tab runs one line, and "run file" (F5) runs the whole open file, or the selected part of it ("run selection"), in the live game or map script state; what it prints and returns, or its error, appears under it.
 - **Tests tab**: runs a mod's `tests/*.lua` ([Tests](scripting.md#tests)) and lists each test as passed or failed with its error.
-- **New script...** creates a script in a mod: the mod's `main.lua`, a layer over a map's `events.lua`, `hooks.lua` or `world_objects.lua`, a layer over a character's `behavior.lua`, or a menu file. The mod's `mod.json` gets `"scripts": true`.
-- **Saving** never writes the base data. "Save to mod" writes the file at the same relative path into a mod you choose or a new one, creating `mod.json` when needed. The syntax is checked first; a file with an error is not written.
-- **Taking effect**: a new mod and a changed `mod.json` are read at start. For a file a mod already provides, "Re-run map script" runs the current map's `events.lua` again without reloading the map, and "Reload" does a `mods reload`.
+- **new script...** creates a script in a mod: the mod's `main.lua`, a layer over a map's `events.lua`, `hooks.lua` or `world_objects.lua`, a layer over a character's `behavior.lua`, or a menu file. The mod's `mod.json` gets `"scripts": true`.
+- **Saving** never writes the base data. "save to mod" writes the file at the same relative path into a mod you choose or a new one, creating `mod.json` when needed. The syntax is checked first; a file with an error is not written.
+- **Taking effect**: a new mod and a changed `mod.json` are read at start. For a file a mod already provides, "re-run map script" runs the current map's `events.lua` again without reloading the map, and "Reload" does a `mods reload`.
 
 ### Flags
 

@@ -36,7 +36,7 @@ Vec3 player_position() {
 
 void copy_button(const char* id, const std::string& text) {
     ImGui::PushID(id);
-    if (ImGui::SmallButton("Copy")) copy_to_clipboard(text);
+    if (ImGui::SmallButton("copy")) copy_to_clipboard(text);
     ImGui::PopID();
 }
 
@@ -60,9 +60,9 @@ void draw_viewer() {
     bool marker = overlay_enabled("tools.player_marker");
     if (ImGui::Checkbox("Player marker", &marker)) set_overlay_enabled("tools.player_marker", marker);
     ImGui::Separator();
-    if (ImGui::Button("Reset")) v = ViewerSettings{};
+    if (ImGui::Button("reset")) v = ViewerSettings{};
     ImGui::SameLine();
-    if (ImGui::Button("Save viewer settings")) save_viewer_settings();
+    if (ImGui::Button("save viewer settings")) save_viewer_settings();
     ImGui::TextDisabled("Applied only in the editor; leaving restores the game's look.");
 }
 
@@ -93,17 +93,19 @@ void draw_navigation() {
     camera_angles(&cy, &cp);
     ImGui::Text("%.3f  %.3f  %.3f m", c.x, c.y, c.z);
     ImGui::Text("yaw %.1f  pitch %.1f", cy, cp);
-    if (ImGui::Button("Camera to player")) place_camera({p.x - 2.0 * std::sin(yaw * std::numbers::pi / 180.0), p.y - 1.7,
-                                                        p.z - 2.0 * std::cos(yaw * std::numbers::pi / 180.0)}, yaw);
+    if (ImGui::Button("camera to player"))
+        place_camera({p.x - 2.0 * std::sin(yaw * std::numbers::pi / 180.0), p.y - 1.7,
+                      p.z - 2.0 * std::cos(yaw * std::numbers::pi / 180.0)},
+                     yaw);
     ImGui::SameLine();
-    if (ImGui::Button("Player to camera")) {
+    if (ImGui::Button("player to camera")) {
         const std::int32_t x = q12(c.x), z = q12(c.z);
         defer([x, z] { gs::place_player(x, z, nullptr); });
     }
     ImGui::InputFloat3("x y z (m)", s_teleport, "%.3f");
-    if (ImGui::Button("Teleport camera")) place_camera({s_teleport[0], s_teleport[1], s_teleport[2]}, cy);
+    if (ImGui::Button("teleport camera")) place_camera({s_teleport[0], s_teleport[1], s_teleport[2]}, cy);
     ImGui::SameLine();
-    if (ImGui::Button("Teleport player")) {
+    if (ImGui::Button("teleport player")) {
         const std::int32_t x = q12(s_teleport[0]), y = q12(s_teleport[1]), z = q12(s_teleport[2]);
         defer([x, y, z] { gs::place_player(x, z, &y); });
     }
@@ -119,7 +121,7 @@ void draw_navigation() {
                 (d == nullptr || std::strstr(d, s_map_filter) == nullptr))
                 continue;
             ImGui::PushID(i);
-            if (ImGui::SmallButton("Warp")) warp_to_map(n);
+            if (ImGui::SmallButton("warp")) warp_to_map(n);
             ImGui::SameLine();
             ImGui::Text("%s%s", n, i == map ? "  (here)" : "");
             if (d && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", d);
@@ -145,12 +147,12 @@ void draw_coordinates() {
     ImGui::TextDisabled("normal %.2f %.2f %.2f   cell %d, %d", pick.normal.x, pick.normal.y, pick.normal.z,
                         static_cast<int>(std::floor(pick.point.x / kCellMetres)),
                         static_cast<int>(std::floor(pick.point.z / kCellMetres)));
-    if (ImGui::Button("Place player here")) {
+    if (ImGui::Button("place player here")) {
         const std::int32_t x = q.x, y = q.y, z = q.z;
         defer([x, y, z] { gs::place_player(x, z, &y); });
     }
     ImGui::SameLine();
-    if (ImGui::Button("Camera here")) {
+    if (ImGui::Button("camera here")) {
         double yaw = 0;
         camera_angles(&yaw, nullptr);
         place_camera({pick.point.x, pick.point.y - 1.7, pick.point.z}, yaw);
