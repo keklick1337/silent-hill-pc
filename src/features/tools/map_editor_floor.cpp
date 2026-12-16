@@ -20,6 +20,7 @@
 #include "engine/vfs/vfs_data_json.h"
 #include "engine/world/added_collision.h"
 #include "features/tools/combo_row.h"
+#include "features/tools/flow.h"
 #include "features/tools/map_editor_internal.h"
 
 extern "C" const char* ShGameData_Path(void);
@@ -191,13 +192,13 @@ void draw_level_question() {
                      ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking)) {
         double lo = s_shape.ask[0][1], hi = lo;
         for (const me::Vec3& p : s_shape.ask) lo = std::min(lo, p[1]), hi = std::max(hi, p[1]);
-        ImGui::Text("The clicked corners differ by %.2f m in height. The floor is:", hi - lo);
+        ImGui::TextWrapped("The clicked corners differ by %.2f m in height. The floor is:", hi - lo);
         int how = 0;
         if (ImGui::Button("level at the lowest corner")) how = 1;
         if (ImGui::Button("level at the highest corner")) how = 2;
         if (ImGui::Button("level at their average")) how = 3;
         if (ImGui::Button("a ramp through them (each corner keeps its height)")) how = 4;
-        ImGui::TextDisabled("The Collision panel can fix the answer for the next floors.");
+        text_disabled_wrapped("The Collision panel can fix the answer for the next floors.");
         if (how != 0) {
             (void)lay_floor(levelled(std::exchange(s_shape.ask, {}), how, s_shape.ask_rectangle));
         }
@@ -634,20 +635,20 @@ void combo_tools() {
     button("draw a floor", Tool::CollisionFloor,
            "Click its corners on the model: each click takes the place and the height of the corner, edge or\n"
            "surface under the pointer. Enter (or a double click) ends: two clicks are a rectangle, more an outline.");
-    ImGui::SameLine();
+    flow_button("ramp between two edges");
     button("ramp between two edges", Tool::FloorRamp,
            "Click the bottom edge of the stairs on the model, then the top edge: a ramp as wide as the edges.");
     button("draw a wall", Tool::CollisionWall, "Click its line on the ground; Enter ends.");
-    ImGui::SameLine();
+    flow_button("corner onto corner");
     button("corner onto corner", Tool::Meet,
            "Click a corner of what is selected, then the corner it has to meet: the whole selection moves\n"
            "so the two are one place, and keeps its shape. Floors, walls and models.");
-    ImGui::SameLine();
+    flow_button("walk here");
     button("walk here", Tool::WalkHere, "Click a place: the game plays from there (F2 comes back to the editor).");
-    ImGui::SetNextItemWidth(260 * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(260 * ui_scale(), "corners not level"));
     ImGui::Combo("corners not level", &s_shape.level,
                  "ask\0level at the lowest\0level at the highest\0level at the average\0a ramp through them\0");
-    ImGui::SetNextItemWidth(260 * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(260 * ui_scale(), "sides of a new ramp"));
     ImGui::Combo("sides of a new ramp", &s_shape.ramp_sides, kEdgeNames, 3);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
@@ -664,7 +665,7 @@ void floor_rows(const me::Item& it) {
         return s_gesture;
     };
     int ground = std::clamp(it.number, 0, 11);
-    ImGui::SetNextItemWidth(260 * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(260 * ui_scale(), "material under the feet"));
     if (ImGui::BeginCombo("material under the feet", materials()[static_cast<std::size_t>(ground)].c_str())) {
         for (int i = 0; i < 12; ++i)
             if (sh::tools::combo_row(materials()[static_cast<std::size_t>(i)].c_str(), i == ground))
@@ -701,7 +702,7 @@ void floor_rows(const me::Item& it) {
         }
         ImGui::SameLine();
         me::Vec3 c = it.outline[static_cast<std::size_t>(i)];
-        ImGui::SetNextItemWidth(230 * ui_scale());
+        ImGui::SetNextItemWidth(fit_width(230 * ui_scale(), "##c"));
         if (ImGui::DragScalarN("##c", ImGuiDataType_Double, c.data(), 3, static_cast<float>(state().step * 0.1),
                                nullptr, nullptr, "%.3f")) {
             std::vector<me::Vec3> all = it.outline;
@@ -710,7 +711,7 @@ void floor_rows(const me::Item& it) {
         }
         ImGui::SameLine();
         int kind = it.edges[static_cast<std::size_t>(i)];
-        ImGui::SetNextItemWidth(90 * ui_scale());
+        ImGui::SetNextItemWidth(fit_width(90 * ui_scale(), "##edge"));
         if (ImGui::Combo("##edge", &kind, kEdgeNames, 3)) {
             std::vector<int> e = it.edges;
             e[static_cast<std::size_t>(i)] = kind;
@@ -723,7 +724,7 @@ void floor_rows(const me::Item& it) {
                 "higher).\n"
                 "drop: he walks off it and falls to the floor below; from below it is a wall.\n"
                 "closed: a wall on it from both sides.");
-        ImGui::SameLine();
+        flow_button("+");
         if (ImGui::SmallButton("+")) {
             add_corner_on_edge(
                 it, i,
@@ -741,7 +742,7 @@ void floor_rows(const me::Item& it) {
         ImGui::SetTooltip(
             "The chosen corners (with none chosen: the lower end of the ramp) take the height of the\n"
             "other floor under each of them, so the ramp starts level with it.");
-    ImGui::SameLine();
+    flow_button("match heights with the neighbour");
     if (ImGui::Button("match heights with the neighbour")) match_neighbour(it, which);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
@@ -754,19 +755,19 @@ void floor_rows(const me::Item& it) {
             "floor he walks off it and falls, from below he is stopped and not lifted up.\n"
             "Made on the sides of a ramp and on the edges of a level floor over lower ground.");
     if (which.empty()) {
-        ImGui::TextDisabled("click a corner (white) or an edge (orange) in the picture, or tick corners here");
+        text_disabled_wrapped("click a corner (white) or an edge (orange) in the picture, or tick corners here");
         return;
     }
     const double step = state().step;
     ImGui::Text("%zu chosen:", which.size());
-    ImGui::SameLine();
+    flow_button("raise");
     if (ImGui::Button("raise")) set_heights(it, which, [step](double y) { return y - step; }, "raise");
-    ImGui::SameLine();
+    flow_button("lower");
     if (ImGui::Button("lower")) set_heights(it, which, [step](double y) { return y + step; }, "lower");
     ImGui::SameLine();
-    ImGui::TextDisabled("by %.2f m", step);
+    text_disabled_wrapped("by %.2f m", step);
     double y = it.outline[static_cast<std::size_t>(which[0])][1];
-    ImGui::SetNextItemWidth(120 * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(120 * ui_scale(), "height"));
     if (ImGui::InputDouble("height", &y, 0.0, 0.0, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue))
         set_heights(it, which, [y](double) { return y; }, "set height");
     ImGui::SameLine();
@@ -778,7 +779,7 @@ void floor_rows(const me::Item& it) {
     }
     if (picking) ImGui::PopStyleColor();
     if (ImGui::Button("delete the chosen corners")) delete_corners(it, which);
-    ImGui::SameLine();
+    flow_button("split between the two");
     ImGui::BeginDisabled(which.size() != 2);
     if (ImGui::Button("split between the two")) split_floor(it, which[0], which[1]);
     ImGui::EndDisabled();
@@ -793,7 +794,7 @@ void wall_rows(const me::Item& it) {
     me::Document& d = *doc();
     static int s_gesture = 0;
     double top = it.top;
-    ImGui::SetNextItemWidth(120 * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(120 * ui_scale(), "top (y, down is +)"));
     if (ImGui::DragScalar("top (y, down is +)", ImGuiDataType_Double, &top, 0.01f, nullptr, nullptr, "%.3f")) {
         if (ImGui::IsItemActivated()) s_gesture = next_gesture();
         d.begin("set", s_gesture);
@@ -811,7 +812,7 @@ void wall_rows(const me::Item& it) {
         set_tool(Tool::CollisionWall);
         state().status = "click the next points of the wall; Enter ends";
     }
-    ImGui::SameLine();
+    flow_button("extend from its start");
     if (ImGui::Button("extend from its start")) {
         s_shape.extend = it.key;
         s_shape.extend_front = true;
@@ -829,13 +830,13 @@ void wall_rows(const me::Item& it) {
         ImGui::PushID(i);
         ImGui::Text("%2d  %.3f, %.3f", i, it.points[static_cast<std::size_t>(i)][0],
                     it.points[static_cast<std::size_t>(i)][1]);
-        ImGui::SameLine();
+        flow_button("split here");
         if (ImGui::SmallButton("split here")) {
             split_wall(it, i);
             ImGui::PopID();
             return;
         }
-        ImGui::SameLine();
+        flow_button("x");
         if (ImGui::SmallButton("x")) {
             if (const Result<void> gone = d.remove_point(it.key, i); !gone) state().status = gone.error();
             ImGui::PopID();
@@ -843,7 +844,7 @@ void wall_rows(const me::Item& it) {
         }
         ImGui::PopID();
     }
-    ImGui::TextDisabled(
+    text_disabled_wrapped(
         "a new point: the knife (K), a click on the wall's line; drag a point onto another\n"
         "wall's end and they stay together");
 }
@@ -1297,7 +1298,7 @@ void draw_collision_panel() {
         return;
     }
     combo_tools();
-    ImGui::Checkbox("show where a character would stand (the ground probe)", &s.ground_probe);
+    checkbox_wrapped("show where a character would stand (the ground probe)", &s.ground_probe);
     colgen_rows();
     const std::vector<std::string> keys = selected_things();
     if (keys.size() == 2) {
@@ -1309,7 +1310,7 @@ void draw_collision_panel() {
             ImGui::BeginDisabled(!free);
             if (ImGui::Button("merge into one")) merge_floors(*a, *b);
             ImGui::EndDisabled();
-            if (!free) ImGui::TextDisabled("both have to be floors of corners (\"free its corners\")");
+            if (!free) text_disabled_wrapped("both have to be floors of corners (\"free its corners\")");
         }
     }
     if (const me::Item* it = chosen_item(me::Kind::Floor)) {
@@ -1321,7 +1322,7 @@ void draw_collision_panel() {
         colgen_keep_row(*wall);
         wall_rows(*wall);
     } else {
-        ImGui::TextDisabled("select a floor or a wall: its corners, heights and edges are here");
+        text_disabled_wrapped("select a floor or a wall: its corners, heights and edges are here");
     }
     if (ImGui::CollapsingHeader("How a character meets floors and walls")) {
         ImGui::TextWrapped(

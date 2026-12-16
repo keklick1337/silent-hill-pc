@@ -15,6 +15,7 @@
 #include <imgui.h>
 
 #include "features/tools/map_editor_internal.h"
+#include "features/tools/flow.h"
 
 namespace sh::tools::mapedit {
 
@@ -89,14 +90,14 @@ void draw_unique_window() {
             if (!s_unique.appearing) s_unique.open = false;
         } else {
             const std::string file = file_of(s_unique.keys.front());
-            ImGui::Text("The mesh %s is drawn by %d objects: editing its points changes them all.", file.c_str(),
-                        mesh_users(file));
+            ImGui::TextWrapped("The mesh %s is drawn by %d objects: editing its points changes them all.", file.c_str(),
+                               mesh_users(file));
             ImGui::TextUnformatted(
                 s_unique.shared == 1 ? "The selected object gets a copy of it; the others keep the old one. Its name:"
                                      : "The selected objects get a copy of it; the others keep the old one. Its name:");
             if (s_unique.appearing) ImGui::SetKeyboardFocusHere();
             s_unique.appearing = false;
-            ImGui::SetNextItemWidth(320.0f * ui_scale());
+            ImGui::SetNextItemWidth(fit_width(320.0f * ui_scale(), "##name"));
             bool accept = ImGui::InputText("##name", s_unique.text, sizeof(s_unique.text),
                                            ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
             if (s_unique.shared > 1) {
@@ -109,7 +110,7 @@ void draw_unique_window() {
                 ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", s_unique.error.c_str());
             accept = ImGui::Button("ok (Enter)") || accept || ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
                      ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
-            ImGui::SameLine();
+            flow_button("cancel (Esc)");
             const bool cancel = ImGui::Button("cancel (Esc)") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
             if (accept) {
                 const Result<std::string> made = make_unique(s_unique.keys, s_unique.text, s_unique.each);
@@ -140,16 +141,16 @@ void draw_unique_window() {
         return;
     }
     s_enter.appearing = false;
-    ImGui::Text("%d objects draw the mesh %s: a change of its points shows on every one of them.", s_enter.users,
-                file_of(s_enter.key).c_str());
+    ImGui::TextWrapped("%d objects draw the mesh %s: a change of its points shows on every one of them.", s_enter.users,
+                       file_of(s_enter.key).c_str());
     char all[64];
     std::snprintf(all, sizeof(all), "edit all %d copies", s_enter.users);
     const bool edit_all = ImGui::Button(all);
-    ImGui::SameLine();
+    flow_button("make this one its own mesh");
     const bool own = ImGui::Button("make this one its own mesh");
-    ImGui::SameLine();
+    flow_button("cancel (Esc)");
     const bool cancel = ImGui::Button("cancel (Esc)") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
-    ImGui::Checkbox("remember my choice (Layers panel: \"a mesh other copies draw\")", &s_enter.remember);
+    checkbox_wrapped("remember my choice (Layers panel: \"a mesh other copies draw\")", &s_enter.remember);
     if (edit_all || own || cancel) {
         const EnterAsk ask = std::exchange(s_enter, EnterAsk{});
         ImGui::CloseCurrentPopup();
@@ -195,7 +196,7 @@ void draw_mesh_users_rows(const std::string& key) {
     if (users <= 1) return;
     ImGui::PushID("mesh users");
     ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "this mesh is used by %d objects", users);
-    ImGui::SameLine();
+    flow_button("select them");
     if (ImGui::SmallButton("select them")) {
         std::vector<std::string> keys;
         for (const me::Item& it : doc()->items())

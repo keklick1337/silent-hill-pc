@@ -119,6 +119,8 @@ void run_command(const std::string& line);
 void copy_to_clipboard(const std::string& text);
 // More items for the "Editor" menu of the menu bar, drawn after its own (inside the open menu).
 void set_editor_menu(std::function<void()> fn);
+// A menu of its own in the menu bar, drawn after "Editor" (the map editor's "Create"); `fn` begins and ends it.
+void set_next_menu(std::function<void()> fn);
 // A bar docked under the menu bar, made every frame after it (the map editor's "Select:" bar).
 void set_under_menu(std::function<void()> fn);
 // Asked when F2 is pressed in the editor: true keeps the key for the panel (a rename there), false leaves the editor.

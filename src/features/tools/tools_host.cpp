@@ -11,6 +11,7 @@
 #include "engine/devtools/map_editor_start.h"
 #include "engine/runtime/world_object_runtime.h"
 #include "features/tools/tools.h"
+#include "features/tools/flow.h"
 #include "features/tools/tools_internal.h"
 
 #include <SDL3/SDL.h>
@@ -118,6 +119,7 @@ struct Host {
     bool shot_window = false;  // the window form (shotwin)  // frames until the capture (the UI must be drawn, or left out, in a whole frame first)
     bool hide_ui_this_frame = false;
     std::function<void()> editor_menu;  // more items of the menu bar's "Editor"
+    std::function<void()> next_menu;    // a menu after "Editor"
     std::function<void()> under_menu;   // a bar of the editor's under the menu bar (docked before the panels)
     std::function<bool()> keeps_f2;     // true: F2 renames in a panel now instead of leaving the editor
     bool pick_marker = true;
@@ -711,6 +713,7 @@ void run_command(const std::string& line) {
 }
 
 void set_editor_menu(std::function<void()> fn) { host().editor_menu = std::move(fn); }
+void set_next_menu(std::function<void()> fn) { host().next_menu = std::move(fn); }
 void set_under_menu(std::function<void()> fn) { host().under_menu = std::move(fn); }
 void set_f2_keeper(std::function<bool()> fn) { host().keeps_f2 = std::move(fn); }
 void set_pick_marker(bool shown) { host().pick_marker = shown; }
@@ -1515,7 +1518,7 @@ void draw_layout_dialogs() {
         }
         ImGui::EndDisabled();
     }
-    ImGui::SameLine();
+    flow_button("cancel (Esc)");
     if (ImGui::Button("cancel (Esc)") || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) done = true;
     if (done) {
         l.ask = Layouts::Ask::None;
@@ -1534,6 +1537,7 @@ void draw_menu_bar() {
         if (h.editor_menu) h.editor_menu();
         ImGui::EndMenu();
     }
+    if (h.next_menu) h.next_menu();
     if (ImGui::BeginMenu("Panels")) {
         std::vector<std::string> menus;
         for (const PanelEntry& e : h.panels)
@@ -1620,9 +1624,13 @@ void draw_menu_bar() {
     }
     ImGui::Separator();
     const Vec3 cam = camera_position();
-    ImGui::TextDisabled(
-        "  camera %.2f %.2f %.2f m   |   hold RMB: look, W A S D fly, Q down, E up; wheel: speed; LMB pick", cam.x,
-        cam.y, cam.z);
+    char where[64];
+    std::snprintf(where, sizeof where, "  camera %.2f %.2f %.2f m", cam.x, cam.y, cam.z);
+    constexpr const char* kKeys = "   |   hold RMB: look, W A S D fly, Q down, E up; wheel: speed; LMB pick";
+    // The keys only where the bar has room for them: a narrow window keeps the camera's place readable.
+    const bool room = ImGui::CalcTextSize(where).x + ImGui::CalcTextSize(kKeys).x <= ImGui::GetContentRegionAvail().x;
+    ImGui::TextDisabled("%s%s", where, room ? kKeys : "");
+    if (!room && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kKeys + 7);
     ImGui::EndMainMenuBar();
 }
 
@@ -1762,7 +1770,16 @@ void draw_ui() {
         ImGui::SetNextWindowSize(ImVec2(width, 0), ImGuiCond_FirstUseEver);
         const ImGuiWindowFlags flags = e.panel.auto_size ? ImGuiWindowFlags_AlwaysAutoResize : 0;
         settle_new_panel(e);
-        if (ImGui::Begin(e.panel.title.c_str(), &e.open, flags)) e.panel.draw();
+        // A floating panel never grows past the screen nor sits partly off it, so its rows are not cut.
+        ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(io.DisplaySize.x - 2 * gap, io.DisplaySize.y - top));
+        const bool shown = ImGui::Begin(e.panel.title.c_str(), &e.open, flags);
+        if (!ImGui::IsWindowDocked() && !ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
+            const ImVec2 pos = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
+            const ImVec2 fit(std::clamp(pos.x, 0.0f, std::max(0.0f, io.DisplaySize.x - size.x)),
+                             std::clamp(pos.y, top - gap, std::max(top - gap, io.DisplaySize.y - size.y)));
+            if (fit.x != pos.x || fit.y != pos.y) ImGui::SetWindowPos(fit);
+        }
+        if (shown) e.panel.draw();
         if (e.front_frames > 0 && --e.front_frames == 0) {
             ImGuiWindow* window = ImGui::GetCurrentWindow();
             // The focused window of a dock is the tab it shows.

@@ -29,6 +29,7 @@
 #include "engine/mods/stories.h"
 #include "engine/version/engine_version.h"
 #include "features/tools/combo_row.h"
+#include "features/tools/flow.h"
 #include "features/tools/tools.h"
 #include "features/tools/tools_internal.h"
 #if defined(SH_LUA)
@@ -354,13 +355,13 @@ void draw_object(dt::ModObject& o) {
         o.yaw = gs::chara_rotation(0).y & 4095;
         changed = true;
     }
-    ImGui::SameLine();
+    flow_button("to camera");
     if (ImGui::SmallButton("to camera")) {
         const Vec3 c = camera_position();
         o.x = q12(c.x), o.y = q12(c.y), o.z = q12(c.z);
         changed = true;
     }
-    ImGui::SameLine();
+    flow_button("to last pick");
     if (ImGui::SmallButton("to last pick") && last_pick().hit) {
         o.x = q12(last_pick().point.x), o.y = q12(last_pick().point.y), o.z = q12(last_pick().point.z);
         changed = true;
@@ -381,7 +382,7 @@ void draw_object(dt::ModObject& o) {
         std::snprintf(s.flag, sizeof s.flag, "%s", o.flag.c_str());
         s.text_for = s.selected;
     }
-    if (ImGui::InputTextWithHint("flag", "condition: a flag name (empty: none)", s.flag, sizeof s.flag)) {
+    if (input_with_hint("flag", "condition: a flag name (empty: none)", s.flag, sizeof s.flag)) {
         o.flag = s.flag;
         changed = true;
     }
@@ -421,7 +422,7 @@ void draw_object(dt::ModObject& o) {
             break;
         case dt::ModObjectKind::Spawn: {
             load_lists();
-            ImGui::InputTextWithHint("##cf", "filter characters", s.chara_filter, sizeof s.chara_filter);
+            input_with_hint("##cf", "filter characters", s.chara_filter, sizeof s.chara_filter);
             if (ImGui::BeginCombo("character", o.chara.c_str())) {
                 for (const std::string& c : s.charas) {
                     if (s.chara_filter[0] != '\0' && c.find(s.chara_filter) == std::string::npos) continue;
@@ -455,14 +456,14 @@ void draw_panel() {
     }
     if (s.mod.empty()) {
         ImGui::TextUnformatted("New mod");
-        ImGui::InputTextWithHint("id##new", "mymod", s.new_id, sizeof s.new_id);
-        ImGui::InputTextWithHint("name##new", "My mod", s.new_name, sizeof s.new_name);
+        input_with_hint("id##new", "mymod", s.new_id, sizeof s.new_id);
+        input_with_hint("name##new", "My mod", s.new_name, sizeof s.new_name);
         if (ImGui::Button("create")) {
             if (auto r = new_mod(s.new_id, s.new_name); !r) set_status(r.error(), true);
         }
         ImGui::Separator();
-        ImGui::InputTextWithHint("##open", "id of a mod in mods/", s.open_id, sizeof s.open_id);
-        ImGui::SameLine();
+        input_with_hint("##open", "id of a mod in mods/", s.open_id, sizeof s.open_id);
+        flow_button("open");
         if (ImGui::Button("open")) {
             if (auto r = open_mod(s.open_id); !r) set_status(r.error(), true);
         }
@@ -472,9 +473,9 @@ void draw_panel() {
         if (ImGui::Button("save")) {
             if (auto r = save(); !r) set_status(r.error(), true);
         }
-        ImGui::SameLine();
+        flow_button("reload mod");
         if (ImGui::Button("reload mod")) reload();
-        ImGui::SameLine();
+        flow_button("close");
         if (ImGui::Button("close")) s = State{};
         ImGui::Separator();
         ImGui::TextUnformatted("Add:");
@@ -494,7 +495,7 @@ void draw_panel() {
                 (void)add_object(kind, player_metres(), gs::chara_rotation(0).y & 4095, "");
                 s.place_kind = -1;
             }
-            ImGui::SameLine();
+            flow_button("at camera");
             if (ImGui::SmallButton("at camera")) {
                 double yaw = 0, pitch = 0;
                 camera_angles(&yaw, &pitch);
@@ -504,7 +505,7 @@ void draw_panel() {
         }
         ImGui::SliderFloat("step", &s.step, 0.01f, 2.0f, "%.2f m", ImGuiSliderFlags_Logarithmic);
         ImGui::Checkbox("arrow keys move", &s.arrows);
-        ImGui::SameLine();
+        flow_checkbox("strong drag");
         ImGui::Checkbox("strong drag", &s.strong);
         ImGui::Separator();
         int remove = -1;
@@ -518,7 +519,7 @@ void draw_panel() {
         }
         if (s.selected >= 0 && s.selected < static_cast<int>(s.objects.size())) {
             if (ImGui::SmallButton("delete")) remove = s.selected;
-            ImGui::SameLine();
+            flow_button("player here");
             if (ImGui::SmallButton("player here")) {
                 const dt::ModObject& o = s.objects[static_cast<std::size_t>(s.selected)];
                 char line[96];

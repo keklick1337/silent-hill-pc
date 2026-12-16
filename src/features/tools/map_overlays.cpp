@@ -10,6 +10,7 @@
 // in the deferred update, the draws only read.
 
 #include "features/tools/tools.h"
+#include "features/tools/flow.h"
 #include "features/tools/tools_internal.h"
 
 #include <imgui.h>
@@ -1147,9 +1148,9 @@ void draw_points(Draw3D& d) {
 void inspect_point(int i) {
     const sh::maps::MapPointRecord& p = rt().points()[i];
     ImGui::Text("x %.4f  z %.4f m", metres(p.x), metres(p.z));
-    ImGui::Text("heading %d/256 (%.1f deg)  second byte %d", p.param0(), p.param0() * 360.0 / 256.0, p.param1());
-    ImGui::Text("paper map %d  weather on entering %d  loading screen %d", p.paper_map(), p.weather_on_enter(),
-                p.loading_screen());
+    ImGui::TextWrapped("heading %d/256 (%.1f deg)  second byte %d", p.param0(), p.param0() * 360.0 / 256.0, p.param1());
+    ImGui::TextWrapped("paper map %d  weather on entering %d  loading screen %d", p.paper_map(), p.weather_on_enter(),
+                       p.loading_screen());
     ImGui::TextDisabled("%s", data_source("maps/" + rt().name() + "/map.json").c_str());
     ImGui::TextDisabled("key: points[%d]", i);
 }
@@ -1213,7 +1214,7 @@ void copy_row(const char* id, const char* label, const std::string& text) {
     if (ImGui::SmallButton("copy")) copy_to_clipboard(text);
     ImGui::PopID();
     ImGui::SameLine();
-    ImGui::TextUnformatted(label);
+    ImGui::TextWrapped("%s", label);
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
     ImGui::TextWrapped("%s", text.c_str());
     ImGui::PopStyleColor();
@@ -1222,7 +1223,7 @@ void copy_row(const char* id, const char* label, const std::string& text) {
 void field(const char* name, const std::string& value) {
     ImGui::TextDisabled("%-16s", name);
     ImGui::SameLine();
-    ImGui::TextUnformatted(value.empty() ? "-" : value.c_str());
+    ImGui::TextWrapped("%s", value.empty() ? "-" : value.c_str());
 }
 
 void field(const char* name, long long value) { field(name, std::to_string(value)); }
@@ -1304,7 +1305,7 @@ void inspect_spawn(int row) {
     field("difficulty", std::string(difficulty_name(s.difficulty_min)) + " (difficulty_min " +
                             std::to_string(s.difficulty_min) + ")");
     ImGui::Text("%.3f, %.3f m   rot %.1f deg", metres(s.x), metres(s.z), s.rotation_y * 360.0 / 256.0);
-    ImGui::TextDisabled("As loaded: spawn_overrides.json and spawn_variants are applied.");
+    text_disabled_wrapped("As loaded: spawn_overrides.json and spawn_variants are applied.");
     ImGui::SeparatorText("Source");
     ImGui::TextWrapped("%s", kind_source("spawns.json").c_str());
     ImGui::TextWrapped("%s", source_of("maps/" + rt().name() + "/spawn_overrides.json").c_str());
@@ -1516,19 +1517,19 @@ void draw_inspector() {
     ImGui::SliderFloat("distance (m)", &s_settings.distance, 5.0f, 200.0f, "%.0f");
     ImGui::SliderFloat("labels within (m)", &s_settings.label_distance, 0.0f, 100.0f, "%.0f");
     ImGui::Checkbox("labels", &s_settings.labels);
-    ImGui::SameLine();
+    flow_checkbox("live");
     ImGui::Checkbox("live", &s_settings.live);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("What runs now: events and world objects the flags shut are left out;\n"
                           "the scripts' pickups, marks (sh.world.mark) and the characters in the world are shown.");
-    ImGui::SameLine();
+    flow_button("reload names");
     if (ImGui::SmallButton("reload names")) {
         const std::string map = rt().name();
         defer([map] { load_extras(map); });
     }
 
     ImGui::SeparatorText("Find");
-    ImGui::InputTextWithHint("##find", "name, handler, flag, chara, model", s_search, sizeof(s_search));
+    input_with_hint("##find", "name, handler, flag, chara, model", s_search, sizeof(s_search));
     if (s_search[0] != '\0') {
         const std::string q = lower(s_search);
         if (ImGui::BeginChild("found", ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * 8), ImGuiChildFlags_Borders)) {
@@ -1566,7 +1567,7 @@ void draw_inspector() {
     }
     ImGui::Text("%s  %s", kKindNames[static_cast<int>(m->kind)], m->label.c_str());
     if (ImGui::SmallButton("fly to")) fly_to(m->pos);
-    ImGui::SameLine();
+    flow_button("deselect");
     if (ImGui::SmallButton("deselect")) s_selection.valid = false;
     inspect_marker(*m);
 }

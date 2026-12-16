@@ -23,6 +23,7 @@
 #include "engine/world/object_queue.h"
 #include "engine/world/world_objects.h"
 #include "features/tools/tools.h"
+#include "features/tools/flow.h"
 #include "features/tools/tools_internal.h"
 
 namespace sh::tools {
@@ -136,7 +137,7 @@ void nudge_keys() {
 void draw_panel() {
     ImGui::Checkbox("click sets the point", &s.armed);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("The next left clicks on the world put the point where they hit.");
-    ImGui::SameLine();
+    flow_button("at player");
     if (ImGui::SmallButton("at player")) {
         const sh::entities::Vec3 p = gs::chara_position(0);
         s.pos[0] = metres(p.x);
@@ -145,7 +146,7 @@ void draw_panel() {
         s.have_point = true;
     }
     if (!s.have_point) {
-        ImGui::TextDisabled("Click the world (with the box ticked) or take the player's place.");
+        text_disabled_wrapped("Click the world (with the box ticked) or take the player's place.");
         return;
     }
     nudge_keys();
@@ -153,18 +154,18 @@ void draw_panel() {
     ImGui::DragScalarN("x y z", ImGuiDataType_Double, s.pos, 3, 0.01f, nullptr, nullptr, "%.3f");
     ImGui::SliderFloat("arrow step (m)", &s.step, 0.005f, 1.0f, "%.3f", ImGuiSliderFlags_Logarithmic);
     if (ImGui::SmallButton("snap to ground")) snap_to_ground();
-    ImGui::SameLine();
+    flow_button("player here");
     if (ImGui::SmallButton("player here")) {
         const double x = s.pos[0], z = s.pos[2];
         run_command("tp " + fmt(x) + " " + fmt(z));
     }
     const int cx = static_cast<int>(std::floor(s.pos[0] / 40.0)), cz = static_cast<int>(std::floor(s.pos[2] / 40.0));
-    ImGui::Text("cell x %d, z %d  (zone {\"x\": %d, \"z\": %d});  the player's room %d", cx, cz, cx, cz,
-                gs::save_room());
-    ImGui::TextDisabled("Arrows move along x and z, Shift+Up/Down up and down.");
+    ImGui::TextWrapped("cell x %d, z %d  (zone {\"x\": %d, \"z\": %d});  the player's room %d", cx, cz, cx, cz,
+                       gs::save_room());
+    text_disabled_wrapped("Arrows move along x and z, Shift+Up/Down up and down.");
 
     ImGui::SeparatorText("Try a model here");
-    ImGui::InputTextWithHint("model", "BULLET_N, ITEM/UNQ41.TMD, mymod/prop.glb", s.model, sizeof(s.model));
+    input_with_hint("model", "BULLET_N, ITEM/UNQ41.TMD, mymod/prop.glb", s.model, sizeof(s.model));
     ImGui::Checkbox("draw it", &s.preview);
     ImGui::DragFloat3("rotation (deg)", s.rot, 0.5f, -360.0f, 360.0f, "%.1f");
     for (int i = 0; i < 3; ++i) {
@@ -180,9 +181,9 @@ void draw_panel() {
 
     ImGui::SeparatorText("Copy");
     if (ImGui::Button("world_objects.json")) copy_to_clipboard(object_snippet());
-    ImGui::SameLine();
+    flow_button("pickup_create");
     if (ImGui::Button("pickup_create")) copy_to_clipboard(pickup_snippet());
-    ImGui::SameLine();
+    flow_button("Lua { x, z }");
     if (ImGui::Button("Lua { x, z }")) copy_to_clipboard(lua_row());
     ImGui::TextWrapped("%s", object_snippet().c_str());
 }

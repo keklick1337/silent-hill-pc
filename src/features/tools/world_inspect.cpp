@@ -8,6 +8,7 @@
 // beyond the characters' positions.
 
 #include "features/tools/asset_views.h"
+#include "features/tools/flow.h"
 #include "features/tools/tools.h"
 
 #include <imgui.h>
@@ -248,8 +249,8 @@ void file_lines(const std::string& file) {
 
 void draw_mesh_materials(const Hit& hit) {
     const scene::CellMesh& mesh = *hit.mesh;
-    ImGui::Text("%zu vertices, %zu triangles, %zu materials", mesh.vertices.size(), mesh.indices.size() / 3,
-                mesh.materials.size());
+    ImGui::TextWrapped("%zu vertices, %zu triangles, %zu materials", mesh.vertices.size(), mesh.indices.size() / 3,
+                       mesh.materials.size());
     const float thumb = ImGui::GetTextLineHeight() * 3.0f;
     if (!ImGui::BeginTable("materials", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH)) return;
     ImGui::TableSetupColumn("tex", ImGuiTableColumnFlags_WidthFixed, thumb + 4);
@@ -296,8 +297,8 @@ void draw_character(const Hit& hit) {
     }
     std::size_t triangles = 0;
     for (const auto& g : model->groups) triangles += g.indices.size() / 3;
-    ImGui::Text("%zu vertices, %zu triangles, %d bones, %zu materials", model->vertices.size(), triangles,
-                model->bone_count, model->materials.size());
+    ImGui::TextWrapped("%zu vertices, %zu triangles, %d bones, %zu materials", model->vertices.size(), triangles,
+                       model->bone_count, model->materials.size());
     const float thumb = ImGui::GetTextLineHeight() * 3.0f;
     if (!ImGui::BeginTable("materials", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH)) return;
     ImGui::TableSetupColumn("tex", ImGuiTableColumnFlags_WidthFixed, thumb + 4);

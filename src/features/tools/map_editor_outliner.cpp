@@ -208,13 +208,37 @@ bool renamable(const me::Item& it) {
            it.kind == me::Kind::Floor || it.kind == me::Kind::Wall || it.kind == me::Kind::Camera;
 }
 
+// A selection made in the tree: its row is where the pointer is, so the tree neither scrolls nor opens for it.
+void select_here(const std::vector<std::string>& keys) {
+    select(keys);
+    state().reveal.clear();
+}
+
+// Where the eye and the lock of the row about to be drawn begin (screen x): a click there is theirs, not the row's.
+float icons_left() {
+    return ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x - ImGui::GetTextLineHeight() * 2.0f -
+           8.0f * ui_scale();
+}
+
+// A row's name that the eye and the lock cover is read whole on the pointer.
+void tooltip_if_cut(const char* name, float text_x, float icons_x) {
+    const char* end = std::strstr(name, "###");
+    if (text_x + ImGui::CalcTextSize(name, end).x <= icons_x) return;
+    if (ImGui::IsItemHovered() && ImGui::GetMousePos().x < icons_x)
+        ImGui::SetTooltip("%.*s", static_cast<int>(end != nullptr ? end - name : std::strlen(name)), name);
+}
+
+bool row_clicked(float icons_x) {
+    return ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen() && ImGui::GetMousePos().x < icons_x;
+}
+
 // What every row's right-click menu offers for its things; `named` is the thing the row renames (nullptr: none),
 // `group` the author's group the row is (-1: not a group's row).
 void row_menu(const std::vector<std::string>& keys, const me::Item* named, int group) {
     Outliner& o = outliner();
     if (named != nullptr && renamable(*named) && ImGui::MenuItem("rename", "F2")) start_rename_thing(*named);
     if (group >= 0 && ImGui::MenuItem("rename", "F2")) start_rename_group(group);
-    if (ImGui::MenuItem("select", nullptr, false, !keys.empty())) select(keys);
+    if (ImGui::MenuItem("select", nullptr, false, !keys.empty())) select_here(keys);
     const bool hidden = !keys.empty() && std::all_of(keys.begin(), keys.end(),
                                                      [&](const std::string& k) { return o.hidden.count(k) != 0; });
     const bool locked = !keys.empty() && std::all_of(keys.begin(), keys.end(),
@@ -482,7 +506,10 @@ void thing_row(const me::Item& it, Rows& rows, int group) {
     State& s = state();
     const bool selected = std::find(s.selection.begin(), s.selection.end(), it.key) != s.selection.end();
     if (it.key == s.reveal) {
-        ImGui::SetScrollHereY(0.5f);
+        // Brought into view only when it is not wholly in it, and once.
+        const float top = ImGui::GetCursorScreenPos().y, bottom = top + ImGui::GetTextLineHeightWithSpacing();
+        const ImDrawList* dl = ImGui::GetWindowDrawList();
+        if (top < dl->GetClipRectMin().y || bottom > dl->GetClipRectMax().y) ImGui::SetScrollHereY(0.5f);
         s.reveal.clear();
     }
     ImGui::PushID(it.key.c_str());
@@ -505,6 +532,7 @@ void thing_row(const me::Item& it, Rows& rows, int group) {
     if (ImGui::Selectable(label.c_str(), selected, ImGuiSelectableFlags_AllowOverlap,
                           ImVec2(std::max(20.0f, ImGui::GetContentRegionAvail().x - keep), 0)))
         rows.clicked = it.key, outliner().current = -1;
+    tooltip_if_cut(label.c_str(), ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().x);
     if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && renamable(it))
         start_rename_thing(it);
     if (hidden && !selected) ImGui::PopStyleColor();
@@ -536,11 +564,13 @@ void kind_nodes(const std::vector<const me::Item*>& things, Rows& rows, const st
         icon(kind);
         if (revealed != nullptr && std::find(mine.begin(), mine.end(), revealed) != mine.end())
             ImGui::SetNextItemOpen(true);
+        const float icons_x = icons_left();
         const bool open = ImGui::TreeNodeEx(
             title, (mine.size() <= 40 ? ImGuiTreeNodeFlags_DefaultOpen : 0) | ImGuiTreeNodeFlags_AllowOverlap |
                        ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_OpenOnArrow);
+        tooltip_if_cut(title, ImGui::GetItemRectMin().x + ImGui::GetTreeNodeToLabelSpacing(), icons_x);
         // A click on the row takes all its things as one selection.
-        if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) select(keys), outliner().current = -1;
+        if (row_clicked(icons_x)) select_here(keys), outliner().current = -1;
         if (ImGui::BeginPopupContextItem("kind")) {
             row_menu(keys, nullptr, -1);
             ImGui::EndPopup();
@@ -597,13 +627,15 @@ void group_rows(me::Document& d, Rows& rows, const char* filter) {
             if (it->key == s.reveal) ImGui::SetNextItemOpen(true);
         char title[96];
         std::snprintf(title, sizeof(title), "%s (%zu)###group", g.name.c_str(), things.size());
+        const float icons_x = icons_left();
         const bool open = ImGui::TreeNodeEx(title, ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_SpanAvailWidth |
                                                        ImGuiTreeNodeFlags_OpenOnArrow |
                                                        (o.current == index ? ImGuiTreeNodeFlags_Selected : 0));
+        tooltip_if_cut(title, ImGui::GetItemRectMin().x + ImGui::GetTreeNodeToLabelSpacing(), icons_x);
         // A click takes the whole group as one selection: the handles move, turn and size it together.
-        if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
+        if (row_clicked(icons_x)) {
             o.current = index;
-            select(group_keys(g));
+            select_here(group_keys(g));
         }
         if (ImGui::BeginDragDropSource()) {
             ImGui::SetDragDropPayload(kGroupPayload, &index, sizeof(index));
@@ -618,7 +650,9 @@ void group_rows(me::Document& d, Rows& rows, const char* filter) {
             }
             ImGui::EndDragDropTarget();
         }
-        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) start_rename_group(index);
+        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) &&
+            ImGui::GetMousePos().x < icons_x)
+            start_rename_group(index);
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip(
                 "a group of yours: a click selects all of it (the handles move, turn and size it as one);\n"
@@ -813,14 +847,18 @@ std::string draw_outliner(me::Document& d, const char* filter) {
             ImGui::SetNextItemOpen(true);
         char title[96];
         std::snprintf(title, sizeof(title), "%s (%zu)###room", shown_name(room.id).c_str(), in[r].size());
+        const float icons_x = icons_left();
         const bool open =
             ImGui::TreeNodeEx(title, ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_SpanAvailWidth |
                                          ImGuiTreeNodeFlags_OpenOnArrow | (selected ? ImGuiTreeNodeFlags_Selected : 0));
         std::vector<std::string> keys{room.key};
         for (const me::Item* it : in[r]) keys.push_back(it->key);
+        tooltip_if_cut(title, ImGui::GetItemRectMin().x + ImGui::GetTreeNodeToLabelSpacing(), icons_x);
         // A click takes the room with what stands in it.
-        if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) select(keys), o.current = -1;
-        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) start_rename_thing(room);
+        if (row_clicked(icons_x)) select_here(keys), o.current = -1;
+        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) &&
+            ImGui::GetMousePos().x < icons_x)
+            start_rename_thing(room);
         rows.shown.push_back(room.key);
         drag_source(room.key);
         drop_target(-1);

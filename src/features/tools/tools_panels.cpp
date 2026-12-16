@@ -6,6 +6,7 @@
 // the Lua and JSON forms to copy. Also the overlays they own: the cell bounds and the player marker.
 
 #include "features/tools/tools.h"
+#include "features/tools/flow.h"
 #include "features/tools/tools_internal.h"
 
 #include <imgui.h>
@@ -45,7 +46,7 @@ void copy_button(const char* id, const std::string& text) {
 void draw_viewer() {
     ViewerSettings& v = viewer();
     ImGui::SeparatorText("Fog and distance");
-    ImGui::Checkbox("Fog off (whole room / map visible)", &v.fog_off);
+    checkbox_wrapped("Fog off (whole room / map visible)", &v.fog_off);
     ImGui::SeparatorText("Lighting");
     ImGui::Checkbox("Full bright", &v.full_bright);
     ImGui::SliderFloat(v.full_bright ? "Light level" : "Map light scale", &v.light_scale, 0.0f, 3.0f, "%.2f");
@@ -61,9 +62,9 @@ void draw_viewer() {
     if (ImGui::Checkbox("Player marker", &marker)) set_overlay_enabled("tools.player_marker", marker);
     ImGui::Separator();
     if (ImGui::Button("reset")) v = ViewerSettings{};
-    ImGui::SameLine();
+    flow_button("save viewer settings");
     if (ImGui::Button("save viewer settings")) save_viewer_settings();
-    ImGui::TextDisabled("Applied only in the editor; leaving restores the game's look.");
+    text_disabled_wrapped("Applied only in the editor; leaving restores the game's look.");
 }
 
 // --- navigation ---
@@ -97,21 +98,21 @@ void draw_navigation() {
         place_camera({p.x - 2.0 * std::sin(yaw * std::numbers::pi / 180.0), p.y - 1.7,
                       p.z - 2.0 * std::cos(yaw * std::numbers::pi / 180.0)},
                      yaw);
-    ImGui::SameLine();
+    flow_button("player to camera");
     if (ImGui::Button("player to camera")) {
         const std::int32_t x = q12(c.x), z = q12(c.z);
         defer([x, z] { gs::place_player(x, z, nullptr); });
     }
     ImGui::InputFloat3("x y z (m)", s_teleport, "%.3f");
     if (ImGui::Button("teleport camera")) place_camera({s_teleport[0], s_teleport[1], s_teleport[2]}, cy);
-    ImGui::SameLine();
+    flow_button("teleport player");
     if (ImGui::Button("teleport player")) {
         const std::int32_t x = q12(s_teleport[0]), y = q12(s_teleport[1]), z = q12(s_teleport[2]);
         defer([x, y, z] { gs::place_player(x, z, &y); });
     }
 
     ImGui::SeparatorText("Maps");
-    ImGui::InputTextWithHint("##filter", "filter (name or description)", s_map_filter, sizeof(s_map_filter));
+    input_with_hint("##filter", "filter (name or description)", s_map_filter, sizeof(s_map_filter));
     if (ImGui::BeginChild("maps", ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * 10), ImGuiChildFlags_Borders)) {
         for (int i = 0; i < gs::map_count(); ++i) {
             const char* n = gs::map_name(i);
@@ -123,13 +124,13 @@ void draw_navigation() {
             ImGui::PushID(i);
             if (ImGui::SmallButton("warp")) warp_to_map(n);
             ImGui::SameLine();
-            ImGui::Text("%s%s", n, i == map ? "  (here)" : "");
+            ImGui::TextWrapped("%s%s", n, i == map ? "  (here)" : "");
             if (d && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", d);
             ImGui::PopID();
         }
     }
     ImGui::EndChild();
-    ImGui::TextDisabled("A warp is a new game on that map; the editor opens again there.");
+    text_disabled_wrapped("A warp is a new game on that map; the editor opens again there.");
 }
 
 // --- coordinates ---
@@ -151,7 +152,7 @@ void draw_coordinates() {
         const std::int32_t x = q.x, y = q.y, z = q.z;
         defer([x, y, z] { gs::place_player(x, z, &y); });
     }
-    ImGui::SameLine();
+    flow_button("camera here");
     if (ImGui::Button("camera here")) {
         double yaw = 0;
         camera_angles(&yaw, nullptr);
@@ -165,7 +166,7 @@ void draw_coordinates() {
         std::snprintf(id, sizeof(id), "s%d", i++);
         copy_button(id, s.text);
         ImGui::SameLine();
-        ImGui::TextUnformatted(s.label.c_str());
+        ImGui::TextWrapped("%s", s.label.c_str());
         ImGui::TextDisabled("  %s", s.text.c_str());
     }
 }

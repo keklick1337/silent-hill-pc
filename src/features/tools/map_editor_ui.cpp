@@ -17,6 +17,7 @@
 
 #include "engine/log/sh_log.h"
 #include "features/tools/map_editor_internal.h"
+#include "features/tools/flow.h"
 #include "features/tools/tools_internal.h"
 
 namespace sh::tools::mapedit {
@@ -116,7 +117,11 @@ enum class Icon : int {
     Help,
     Grid,
     Layers,
-    Camera
+    Camera,
+    Room,
+    Weather,
+    Event,
+    Model
 };
 
 // A button's picture inside the square at `o` of side `s`; the coordinates below are parts of the side.
@@ -331,7 +336,53 @@ void draw_icon(ImDrawList* dl, ImVec2 o, float s, Icon icon, ImU32 ink) {
                 dl->AddLine(P(0.2f, t), P(0.8f, t), ink, w * 0.8f);
             }
             break;
+        case Icon::Room:
+            dl->AddRect(P(0.18f, 0.22f), P(0.82f, 0.78f), ink, 0.0f, 0, w);
+            dl->AddLine(P(0.50f, 0.22f), P(0.50f, 0.50f), ink, w);
+            dl->AddLine(P(0.18f, 0.50f), P(0.36f, 0.50f), ink, w);
+            break;
+        case Icon::Weather:
+            dl->AddRect(P(0.16f, 0.24f), P(0.84f, 0.82f), soft, 0.0f, 0, w);
+            for (int i = 0; i < 3; ++i) {
+                const float x = 0.32f + 0.18f * static_cast<float>(i);
+                dl->AddLine(P(x, 0.14f + 0.08f * static_cast<float>(i % 2)), P(x - 0.08f, 0.62f), ink, w);
+            }
+            break;
+        case Icon::Event:
+            dl->AddRect(P(0.22f, 0.22f), P(0.78f, 0.78f), soft, 0.0f, 0, w);
+            dl->AddLine(P(0.50f, 0.28f), P(0.50f, 0.58f), ink, w * 1.6f);
+            dl->AddCircleFilled(P(0.50f, 0.70f), s * 0.05f, ink);
+            break;
+        case Icon::Model:
+            cube(ink);
+            break;
     }
+}
+
+// A button with a drawn picture and its name beside it; `on` lights it. True when pressed.
+bool labelled_icon_button(const char* label, Icon icon, bool on, const char* hint) {
+    const float h = ImGui::GetFrameHeight(), pad = ImGui::GetStyle().FramePadding.x;
+    const ImVec2 text = ImGui::CalcTextSize(label, nullptr, true);
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    const bool pressed = ImGui::InvisibleButton(label, ImVec2(h + text.x + pad, h));
+    const bool hovered = ImGui::IsItemHovered();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImU32 back =
+        on ? IM_COL32(215, 160, 30, 255) : (hovered ? IM_COL32(90, 90, 100, 255) : IM_COL32(48, 48, 54, 255));
+    const ImU32 ink = on ? IM_COL32(20, 20, 20, 255) : IM_COL32(235, 235, 235, 255);
+    dl->AddRectFilled(at, ImVec2(at.x + h + text.x + pad, at.y + h), back, 4.0f);
+    draw_icon(dl, at, h, icon, ink);
+    const char* end = label;
+    while (*end != '\0' && !(end[0] == '#' && end[1] == '#')) ++end;
+    dl->AddText(ImVec2(at.x + h, at.y + (h - text.y) * 0.5f), ink, label, end);
+    if (hovered && hint != nullptr) {
+        ImGui::BeginTooltip();
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 24.0f);
+        ImGui::TextUnformatted(hint);
+        ImGui::PopTextWrapPos();
+        ImGui::EndTooltip();
+    }
+    return pressed;
 }
 
 // A square button with a drawn picture; `on` lights it. True when pressed.
@@ -669,6 +720,59 @@ void set_pick_filter(int kind) {
                                         " only; Esc with nothing selected, or Select: All, takes everything again";
 }
 
+namespace {
+
+// The Add group of the top bar: what can be made, each a button that starts its tool; the status line then says
+// what the next click does. On a bar too narrow for the names the buttons show their pictures only.
+void draw_add_group() {
+    static constexpr struct {
+        AddKind kind;
+        Icon icon;
+        const char* name;
+        const char* hint;
+    } kAdd[] = {
+        {AddKind::Room, Icon::Room, "room",
+         "Add a room: one click on the map. A rectangle 10 m square round the point counts as a room\n"
+         "(rooms.json): its sounds and footsteps hold in it. A window asks its name and number."},
+        {AddKind::WeatherZone, Icon::Weather, "weather zone",
+         "Add a weather zone: two clicks, its opposite corners on the map, then its name and kind.\n"
+         "The mod keeps the snow and the rain out of it or lets them fall; windows and doors are its openings."},
+        {AddKind::Event, Icon::Event, "event",
+         "Add an event: one click on the map. A box 2 m square answering the action button; a script\n"
+         "answers it on the hook map.event by its id."},
+        {AddKind::CameraZone, Icon::Camera, "camera zone",
+         "Add a camera zone: two clicks (or a drag), the opposite corners of the ground the character\n"
+         "stands on; a window then asks its name and how the camera behaves."},
+        {AddKind::Floor, Icon::CollisionFloor, "floor",
+         "Add a collision floor: click its corners on the model, Enter ends; two clicks are a rectangle,\n"
+         "more are its outline."},
+        {AddKind::Wall, Icon::CollisionWall, "wall",
+         "Add a collision wall: click its line on the ground; Enter or a double click ends it."},
+        {AddKind::Model, Icon::Model, "model",
+         "Add a model: the Models panel opens; choose one, then \"place\" and click the world."},
+    };
+    float full = ImGui::CalcTextSize("Add:").x;
+    for (const auto& a : kAdd)
+        full += ImGui::GetStyle().ItemSpacing.x + ImGui::GetFrameHeight() + ImGui::CalcTextSize(a.name).x +
+                ImGui::GetStyle().FramePadding.x;
+    const bool names = ImGui::GetItemRectMax().x + 16.0f * ui_scale() + full <= content_right();
+    ImGui::SameLine(0.0f, 16.0f * ui_scale());
+    ImGui::TextUnformatted("Add:");
+    const bool open = doc() != nullptr;
+    ImGui::BeginDisabled(!open);
+    for (const auto& a : kAdd) {
+        ImGui::SameLine();
+        ImGui::PushID(a.name);
+        const bool pressed = names ? labelled_icon_button(a.name, a.icon, add_waits(a.kind), a.hint)
+                                   : icon_button("##add", a.icon, add_waits(a.kind), a.name, "", a.hint);
+        if (pressed) start_add(a.kind);
+        ImGui::PopID();
+    }
+    ImGui::EndDisabled();
+}
+
+}  // namespace
+
 float select_bar_height() {
     return state().on ? ImGui::GetFrameHeight() + 2.0f * 3.0f * ui_scale() : 0.0f;
 }
@@ -686,8 +790,8 @@ void draw_select_bar() {
                                     select_bar_height(), flags)) {
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted("Select:");
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(210.0f * ui_scale());
+        same_line_if_fits(210.0f * ui_scale());
+        ImGui::SetNextItemWidth(fit_width(210.0f * ui_scale(), ""));
         const bool narrowed = s.pick_filter != 0;
         if (narrowed) ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.55f, 0.25f, 0.1f, 1.0f));
         if (ImGui::BeginCombo("##pick_filter", pick_kind_name(s.pick_filter), ImGuiComboFlags_HeightLargest)) {
@@ -704,9 +808,10 @@ void draw_select_bar() {
                 "pointer, the nearest. A kind: only things of that kind, the others are passed through (still\n"
                 "drawn). A hidden layer never takes a click. Esc with nothing selected: back to All.");
         if (narrowed) {
-            ImGui::SameLine();
+            flow_button("all");
             if (ImGui::SmallButton("all")) set_pick_filter(0);
         }
+        draw_add_group();
     }
     ImGui::End();
     ImGui::PopStyleVar();
@@ -732,7 +837,11 @@ void draw_status_bar() {
             // The trail of what the editor did, to send along with a report of something going wrong.
             if (!said.empty()) SH_LOG("[MAPEDIT] status: %s", said.c_str());
         }
-        if (!said.empty() && ImGui::GetTime() - said_at < 6.0) {
+        // A creation waiting for its clicks says what the next one does for as long as it waits.
+        const std::string waiting = waiting_hint();
+        if (!waiting.empty()) {
+            ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "%s", waiting.c_str());
+        } else if (!said.empty() && ImGui::GetTime() - said_at < 6.0) {
             ImGui::TextUnformatted(said.c_str());
         } else {
             ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.3f, 1.0f), "%s", tool_hint().c_str());
@@ -797,19 +906,19 @@ void draw_layers_panel() {
     layer("mesh lines", &l.mesh_wire, kMeshColor, "the edges of the mesh being edited");
     layer("grid (G)", &l.grid, kGridColor,
           "the snapping step, fading with distance; every few lines a stronger one; the world's x axis red, z blue");
-    ImGui::Checkbox("the grid stands under the selection", &l.grid_follows);
+    checkbox_wrapped("the grid stands under the selection", &l.grid_follows);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
             "At the lowest point of what is selected, or at the last point clicked when nothing is.\n"
             "Off: at the height below, wherever the selection is.");
-    ImGui::SetNextItemWidth(90.0f * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(90.0f * ui_scale(), "grid height, m"));
     if (ImGui::InputDouble("grid height, m", &l.grid_y, 0.0, 0.0, "%.4f")) l.grid_follows = false;
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("y of the grid's plane; up is negative (a floor 1.1 m up is -1.1)");
     if (ImGui::SmallButton("at the clicked point") && last_pick().hit) {
         l.grid_y = last_pick().point.y;
         l.grid_follows = false;
     }
-    ImGui::SameLine();
+    flow_button("at the selection's floor");
     if (ImGui::SmallButton("at the selection's floor")) {
         bool known = false;
         for (const std::string& key : state().selection) {
@@ -820,10 +929,10 @@ void draw_layers_panel() {
         }
         if (known) l.grid_follows = false;
     }
-    ImGui::SetNextItemWidth(90.0f * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(90.0f * ui_scale(), "a stronger line every"));
     ImGui::SliderInt("a stronger line every", &l.grid_major, 2, 16);
     ImGui::Checkbox("overlays through walls", &l.through_walls);
-    ImGui::SetNextItemWidth(190.0f * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(190.0f * ui_scale(), "handles at"));
     ImGui::Combo("handles at", &l.handles_at, "the middle of the box\0the model's origin\0the foot (bottom middle)\0");
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
@@ -834,9 +943,9 @@ void draw_layers_panel() {
         ImGui::SetTooltip(
             "The cursor is a point put on purpose (Shift and the right mouse button on a surface):\n"
             "Mirror can go about it. Ordinary clicks and drags do not move it.");
-    ImGui::Checkbox("an open mesh shows through itself", &l.mesh_through);
+    checkbox_wrapped("an open mesh shows through itself", &l.mesh_through);
     ImGui::Checkbox("ask the name of a new mesh", &state().ask_names);
-    ImGui::SetNextItemWidth(150.0f * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(150.0f * ui_scale(), "a mesh other copies draw"));
     ImGui::Combo("a mesh other copies draw", &state().shared_mesh_choice, "ask\0edit all the copies\0its own mesh\0");
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
@@ -847,7 +956,7 @@ void draw_layers_panel() {
         ImGui::SetTooltip(
             "Off: a model made editable, combined or separated takes the suggested name at once.\n"
             "The name can be changed later: Selection or Mesh panel, \"rename\".");
-    ImGui::SetNextItemWidth(190.0f * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(190.0f * ui_scale(), "show back faces"));
     ImGui::Combo("show back faces", &l.back_faces, "no\0of the open mesh\0of every model\0");
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
@@ -867,20 +976,20 @@ void draw_layers_panel() {
             "Off: the grid, the collision, the rooms, the zones and the marks are hidden where a surface\n"
             "of the world stands before them, as in any 3D editor. On: everything is drawn over the\n"
             "picture, as it was.");
-    ImGui::SameLine();
+    flow_checkbox("selected shows through");
     ImGui::Checkbox("selected shows through", &l.xray);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("what is selected is drawn faintly where something hides it");
-    ImGui::SetNextItemWidth(150.0f * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(150.0f * ui_scale(), "opacity"));
     ImGui::SliderFloat("opacity", &l.opacity, 0.1f, 1.0f, "%.2f");
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("how strongly the lines above are drawn over the picture");
-    if (camview_shown()) ImGui::Checkbox("the player marker of the camera view", &camview_marker());
-    ImGui::SetNextItemWidth(150.0f * ui_scale());
+    if (camview_shown()) checkbox_wrapped("the player marker of the camera view", &camview_marker());
+    ImGui::SetNextItemWidth(fit_width(150.0f * ui_scale(), "labels (F6)"));
     ImGui::Combo("labels (F6)", &label_settings().mode, "all near enough to read\0the selected only\0off\0");
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
             "The names drawn in the picture. A name is shown while its thing is large enough on the screen\n"
             "to read it by, never over another name (the nearer one stays), and always for what is selected.");
-    ImGui::SetNextItemWidth(150.0f * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(150.0f * ui_scale(), "labels up to, m"));
     ImGui::DragFloat("labels up to, m", &label_settings().range, 1.0f, 5.0f, 500.0f, "%.0f");
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Beyond this distance the name of a point (a pickup, a door, a mark) is not shown;\n"
@@ -927,7 +1036,7 @@ void draw_layers_panel() {
         legend_mark(row.color);
         overlay_switch(row.label, row.overlay, row.tip);
     }
-    ImGui::SetNextItemWidth(150.0f * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(150.0f * ui_scale(), "within, m"));
     ImGui::SliderFloat("within, m", &l.marker_distance, 10.0f, 400.0f, "%.0f");
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("how far from the camera these marks are drawn");
 
@@ -944,16 +1053,16 @@ void draw_layers_panel() {
     ImGui::SeparatorText("Picture");
     bool fog = !v.fog_off, dark = !v.full_bright, light = !v.flashlight_off;
     if (ImGui::Checkbox("fog", &fog)) v.fog_off = !fog;
-    ImGui::SameLine();
+    flow_checkbox("darkness");
     if (ImGui::Checkbox("darkness", &dark)) v.full_bright = !dark;
-    ImGui::SameLine();
+    flow_checkbox("flashlight");
     if (ImGui::Checkbox("flashlight", &light)) v.flashlight_off = !light;
     ImGui::Checkbox("weather", &l.weather);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
             "the snow and rain of the map. They fall around the game's own camera, so from the free camera\nthey look "
             "like a clump in one place: hidden unless switched on here.");
-    ImGui::SameLine();
+    flow_checkbox("wireframe");
     ImGui::Checkbox("wireframe", &v.wireframe);
 
     ImGui::SeparatorText("Scale");
@@ -962,7 +1071,7 @@ void draw_layers_panel() {
         ImGui::SetTooltip(
             "the editor shows the map without its characters; this puts the player's model in,\nto judge the size of a "
             "door or a window by");
-    ImGui::SameLine();
+    flow_button("stand it at the clicked point");
     ImGui::BeginDisabled(!l.figure || !last_pick().hit);
     if (ImGui::Button("stand it at the clicked point")) {
         const Vec3 at = last_pick().point;
@@ -972,20 +1081,21 @@ void draw_layers_panel() {
 }
 
 void draw_help_panel() {
-    place_panel(0, 0.0f, 0.0f);
+    place_panel(0, 640.0f, 560.0f);
     const auto row = [](const char* key, const char* what) {
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
-        ImGui::TextUnformatted(key);
+        ImGui::TextWrapped("%s", key);
         ImGui::TableNextColumn();
         ImGui::TextWrapped("%s", what);
     };
     const auto table = [](const char* id) {
-        if (!ImGui::BeginTable(id, 2,
-                               ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit))
+        if (!ImGui::BeginTable(
+                id, 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp))
             return false;
-        ImGui::TableSetupColumn("key", ImGuiTableColumnFlags_WidthFixed, 150.0f * ui_scale());
-        ImGui::TableSetupColumn("what", ImGuiTableColumnFlags_WidthFixed, 470.0f * ui_scale());
+        // Both columns share the window's width: on a narrow panel the text wraps instead of running past its edge.
+        ImGui::TableSetupColumn("key", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+        ImGui::TableSetupColumn("what", ImGuiTableColumnFlags_WidthStretch, 3.0f);
         return true;
     };
     ImGui::SeparatorText("View");
@@ -1064,7 +1174,7 @@ void draw_help_panel() {
     colour({1.0f, 0.3f, 0.3f, 1.0f}, "red: spawn points");
     colour(kPieceColor, "light blue: a selected piece of the game's own map");
     colour(kMeshColor, "white: the edges of the mesh being edited; red, green, blue arrows: x, up, z");
-    ImGui::TextDisabled("Each kind is switched in the Layers panel (Panels > Map editor > Layers).");
+    text_disabled_wrapped("Each kind is switched in the Layers panel (Panels > Map editor > Layers).");
 }
 
 }  // namespace sh::tools::mapedit

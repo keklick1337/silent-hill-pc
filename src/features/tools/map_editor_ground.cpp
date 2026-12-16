@@ -19,6 +19,7 @@
 #include "engine/maps/map_runtime.h"
 #include "engine/world/game/character_world.h"
 #include "features/tools/map_editor_internal.h"
+#include "features/tools/flow.h"
 #include "formats/convert/mapdata/mapdata.h"
 
 namespace sh::tools::mapedit {
@@ -350,10 +351,10 @@ void draw_side_rows(const me::Item& it) {
     const std::array<double, 4> c = ramp_corners(it);
     const double middle[4] = {(c[0] + c[3]) * 0.5, (c[1] + c[2]) * 0.5, (c[0] + c[1]) * 0.5, (c[3] + c[2]) * 0.5};
     static constexpr const char* kNames[4] = {"side x0", "side x1", "side z0", "side z1"};
-    ImGui::TextDisabled("sides (the height of a side's middle: lifting one makes a slope)");
+    text_disabled_wrapped("sides (the height of a side's middle: lifting one makes a slope)");
     for (int i = 0; i < 4; ++i) {
         double h = middle[i];
-        ImGui::SetNextItemWidth(110 * ui_scale());
+        ImGui::SetNextItemWidth(fit_width(110 * ui_scale(), ""));
         const bool changed = ImGui::DragScalar(kNames[i], ImGuiDataType_Double, &h, 0.01f, nullptr, nullptr, "%.3f");
         if (ImGui::IsItemActivated()) gesture_now = ++gestures;
         if (!changed || std::abs(h - middle[i]) < 1e-9) continue;
@@ -378,7 +379,7 @@ void draw_side_rows(const me::Item& it) {
         d.commit();
         break;
     }
-    ImGui::Checkbox("floors that touch the side follow", &neighbours);
+    checkbox_wrapped("floors that touch the side follow", &neighbours);
     (void)w, (void)depth;
 }
 
@@ -390,10 +391,10 @@ void draw_ramp_rows(const me::Item& it) {
     if (w < 1e-6 || depth < 1e-6) return;
     const std::array<double, 4> corners = ramp_corners(it);
     static constexpr const char* kNames[4] = {"corner x0 z0", "corner x1 z0", "corner x1 z1", "corner x0 z1"};
-    ImGui::TextDisabled("heights of the corners (a ramp for stairs; y grows downward)");
+    text_disabled_wrapped("heights of the corners (a ramp for stairs; y grows downward)");
     for (int i = 0; i < 4; ++i) {
         double h = corners[static_cast<std::size_t>(i)];
-        ImGui::SetNextItemWidth(110 * ui_scale());
+        ImGui::SetNextItemWidth(fit_width(110 * ui_scale(), ""));
         const bool changed = ImGui::DragScalar(kNames[i], ImGuiDataType_Double, &h, 0.01f, nullptr, nullptr, "%.3f");
         if (ImGui::IsItemActivated()) gesture_now = ++gestures;
         if (!changed) continue;
@@ -427,7 +428,7 @@ void draw_ramp_rows(const me::Item& it) {
     }
     if (std::abs(it.slope[0]) > 1e-9 || std::abs(it.slope[1]) > 1e-9) {
         ImGui::TextDisabled("slope %.3f along x, %.3f along z", it.slope[0], it.slope[1]);
-        ImGui::SameLine();
+        flow_button("make level");
         if (ImGui::SmallButton("make level")) (void)d.set_ramp(it.key, (corners[0] + corners[2]) * 0.5, {0, 0});
     }
     if (const me::Item* now = d.find(it.key)) draw_side_rows(*now);

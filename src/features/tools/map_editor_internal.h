@@ -252,6 +252,18 @@ void set_tool(Tool tool);
 // One line: what the current tool expects of the pointer.
 std::string tool_hint();
 
+// What the Add group of the top bar and the Create menu make; each starts the tool of that thing.
+enum class AddKind { Room, WeatherZone, Event, CameraZone, Floor, Wall, Model };
+void start_add(AddKind kind);
+// The kind whose tool is waiting for its clicks now.
+bool add_waits(AddKind kind);
+// A room or an event waits for its point: the click puts it there. true: the click was taken.
+bool add_pick(const Pick& pick);
+// What the next click makes while a creation waits for it; empty when none does.
+std::string waiting_hint();
+// The items of the menu bar's "Create" menu.
+void draw_create_items();
+
 // --- shared by the editor's files (map_editor.cpp) ---
 
 double snap_length(double metres);
@@ -735,6 +747,8 @@ void colgen_keep_row(const me::Item& it);
 void ask_room_area(const me::Point& at);
 // The next two clicks on the map are the corners of a new weather zone; its name is asked then.
 void arm_weather_zone();
+// What the waiting clicks of a weather zone or an opening are for; nullptr when none waits.
+const char* weather_waiting();
 // true: the click was a corner of a new zone or an end of an opening.
 bool weather_pick(const Pick& pick);
 void weather_overlay(Draw3D& d);
@@ -774,6 +788,8 @@ void arm_camera_zone();
 bool camera_pick(const Pick& pick);
 // A zone, a path, a box or a walk of the Cameras tab is being drawn by clicks: a drag is not a selection rectangle.
 bool camera_drawing();
+// The corners of a new camera zone are waited for.
+bool camera_zone_armed();
 // The window, the corners clicked so far and the handles of the selected zone; true: a handle took the click.
 bool camera_overlay(Draw3D& d);
 void draw_camera_item(Draw3D& d, const me::Item& it, bool selected);

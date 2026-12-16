@@ -8,6 +8,7 @@
 // formats/convert/anim) with the skeleton drawn over the picture. Read only: nothing of the game is posed or moved.
 
 #include "features/tools/combo_row.h"
+#include "features/tools/flow.h"
 #include "features/tools/asset_views.h"
 #include "features/tools/tools.h"
 
@@ -498,7 +499,7 @@ void request_picture(Viewer& v, int w, int h, std::string* why) {
 
 void draw_sources(Viewer& v) {
     ImGui::SetNextItemWidth(-FLT_MIN);
-    ImGui::InputTextWithHint("##modelfilter", "filter characters and loaded models", v.filter, sizeof(v.filter));
+    input_with_hint("##modelfilter", "filter characters and loaded models", v.filter, sizeof(v.filter));
     // Groups: everything, the characters, the loaded models, or the models of one folder.
     auto folder_of = [](const std::string& file) {
         const std::size_t cut = file.find_last_of('/');
@@ -598,7 +599,7 @@ void draw_timeline(Viewer& v, CharaEntry& e) {
     ImGui::SetNextItemWidth(120);
     ImGui::SliderFloat("speed", &v.speed, 0.1f, 2.0f, "%.2fx");
     ImGui::SameLine();
-    ImGui::TextDisabled("%.0f keyframes/s", fps);
+    text_disabled_wrapped("%.0f keyframes/s", fps);
 }
 
 void draw_parts(Viewer& v, const sh::assets::SkinModel& model) {
@@ -636,18 +637,18 @@ void draw_viewer_panel() {
         ~Measure() { v.below_list = ImGui::GetCursorPosY() - from; }
     } measure{v, below_from};
     if (v.source == Source::None) {
-        ImGui::TextDisabled("Pick a character or a model (or click one in the world, then Open in model viewer).");
+        text_disabled_wrapped("Pick a character or a model (or click one in the world, then Open in model viewer).");
         return;
     }
     ImGui::Text("%s", v.source == Source::Character ? ("Character " + v.folder).c_str() : (v.name + "  " + v.file).c_str());
     ImGui::Checkbox("Lit", &v.lit);
-    ImGui::SameLine();
+    flow_checkbox("Wireframe");
     ImGui::Checkbox("Wireframe", &v.wireframe);
     if (v.source == Source::Character) {
-        ImGui::SameLine();
+        flow_checkbox("Skeleton");
         ImGui::Checkbox("Skeleton", &v.skeleton);
     }
-    ImGui::SameLine();
+    flow_button("reset view");
     if (ImGui::SmallButton("reset view")) {
         v.yaw = 210.0f;
         v.pitch = -12.0f;
@@ -695,7 +696,7 @@ void draw_viewer_panel() {
     ImGui::TextDisabled("drag: orbit   wheel: zoom");
     ImGui::SetNextItemWidth(160);
     ImGui::SliderFloat("yaw", &v.yaw, 0.0f, 360.0f, "%.0f");
-    ImGui::SameLine();
+    same_line_if_fits(160);
     ImGui::SetNextItemWidth(160);
     ImGui::SliderFloat("pitch", &v.pitch, -89.0f, 89.0f, "%.0f");
 
@@ -707,15 +708,15 @@ void draw_viewer_panel() {
         }
     } else if (v.library) {
         const scene::CellMesh& m = v.library->mesh;
-        ImGui::TextDisabled("%zu vertices, %zu triangles, %zu materials", m.vertices.size(), m.indices.size() / 3,
-                            m.materials.size());
+        text_disabled_wrapped("%zu vertices, %zu triangles, %zu materials", m.vertices.size(), m.indices.size() / 3,
+                              m.materials.size());
         if (ImGui::TreeNode("Materials")) {
             for (std::size_t i = 0; i < m.materials.size(); ++i) {
                 const std::string& t = m.materials[i].texture;
                 ImGui::PushID(static_cast<int>(i));
                 if (!t.empty() && ImGui::SmallButton("browse")) browse_texture(t, m.materials[i].palette);
                 ImGui::SameLine();
-                ImGui::TextUnformatted(t.empty() ? "(untextured)" : t.c_str());
+                ImGui::TextWrapped("%s", t.empty() ? "(untextured)" : t.c_str());
                 ImGui::PopID();
             }
             ImGui::TreePop();

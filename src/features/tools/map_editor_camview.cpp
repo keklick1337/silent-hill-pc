@@ -36,6 +36,7 @@
 #include "engine/log/sh_log.h"
 #include "engine/maps/map_runtime.h"
 #include "features/tools/asset_views.h"
+#include "features/tools/flow.h"
 #include "features/tools/map_editor_internal.h"
 #include "features/tools/tools_internal.h"
 #include "formats/common/json.h"
@@ -280,14 +281,15 @@ void step_frames(int frames) {
 
 void figure_rows() {
     View& s = view();
-    ImGui::Text("figure at %.2f, %.2f, facing %.0f; camera %.2f %.2f %.2f", s.at[0], s.at[2], s.facing, s.shot.eye[0],
-                s.shot.eye[1], s.shot.eye[2]);
+    ImGui::TextWrapped("figure at %.2f, %.2f, facing %.0f; camera %.2f %.2f %.2f", s.at[0], s.at[2], s.facing,
+                       s.shot.eye[0], s.shot.eye[1], s.shot.eye[2]);
     ImGui::Checkbox("show the player marker", &s.marker);
-    ImGui::SameLine();
-    ImGui::Checkbox("move the player by a click (F7)", &s.click_puts);
-    ImGui::SameLine();
+    flow_checkbox("move the player by a click (F7)");
+    checkbox_wrapped("move the player by a click (F7)", &s.click_puts);
+    flow_checkbox("he faces the way he came");
     ImGui::Checkbox("he faces the way he came", &s.face_travel);
-    ImGui::TextDisabled("click the pink box and drag it with Move; the middle button puts the player where it clicks");
+    text_disabled_wrapped(
+        "click the pink box and drag it with Move; the middle button puts the player where it clicks");
 }
 
 void sequence_rows() {
@@ -302,7 +304,7 @@ void sequence_rows() {
         s.time = 0.0;
     }
     ImGui::EndDisabled();
-    ImGui::SameLine();
+    flow_button("copy the sequence as Lua");
     ImGui::BeginDisabled(s.steps_list.empty());
     if (ImGui::Button("copy the sequence as Lua")) {
         copy_to_clipboard(sequence_lua());
@@ -316,20 +318,20 @@ void sequence_rows() {
         Step& step = s.steps_list[i];
         ImGui::TextColored(static_cast<int>(i) == shown ? ImVec4(1.0f, 0.9f, 0.3f, 1.0f) : ImVec4(1, 1, 1, 1), "%zu",
                            i + 1);
-        ImGui::SameLine();
+        flow_button("fly my view there");
         if (ImGui::SmallButton("fly my view there"))
             place_camera({step.shot.eye[0], step.shot.eye[1], step.shot.eye[2]}, step.shot.yaw, step.shot.pitch);
-        ImGui::SameLine();
+        flow_button("= this view");
         if (ImGui::SmallButton("= this view")) step.shot = editor_shot();
         if (i > 0) {
-            ImGui::SameLine();
-            ImGui::SetNextItemWidth(70.0f * ui_scale());
+            same_line_if_fits(70.0f * ui_scale() + label_width("s"));
+            ImGui::SetNextItemWidth(fit_width(70.0f * ui_scale(), "s"));
             ImGui::DragFloat("s", &step.seconds, 0.05f, 0.1f, 60.0f, "%.1f");
-            ImGui::SameLine();
-            ImGui::SetNextItemWidth(110.0f * ui_scale());
+            same_line_if_fits(110.0f * ui_scale());
+            ImGui::SetNextItemWidth(fit_width(110.0f * ui_scale(), "##ease"));
             ImGui::Combo("##ease", &step.ease, "cut\0even\0smooth\0slow start\0slow end\0");
         }
-        ImGui::SameLine();
+        flow_button("x");
         const bool gone = ImGui::SmallButton("x");
         ImGui::PopID();
         if (gone) {
@@ -342,13 +344,13 @@ void sequence_rows() {
         s.playing = !s.playing;
         if (s.playing && s.time >= total) s.time = 0.0;
     }
-    ImGui::SameLine();
+    flow_button("|<");
     if (ImGui::Button("|<")) step_frames(-1000000);
-    ImGui::SameLine();
+    flow_button("< frame");
     if (ImGui::Button("< frame")) step_frames(-1);
-    ImGui::SameLine();
+    flow_button("frame >");
     if (ImGui::Button("frame >")) step_frames(1);
-    ImGui::SameLine();
+    flow_checkbox("loop");
     ImGui::Checkbox("loop", &s.loop);
     int frame = static_cast<int>(std::lround(s.time * 30.0));
     const int frames = static_cast<int>(std::lround(total * 30.0));
@@ -357,7 +359,7 @@ void sequence_rows() {
         s.playing = false;
         s.time = frame / 30.0;
     }
-    ImGui::Text("frame %d of %d, %.2f s of %.2f s (30 game frames a second)", frame, frames, s.time, total);
+    ImGui::TextWrapped("frame %d of %d, %.2f s of %.2f s (30 game frames a second)", frame, frames, s.time, total);
 }
 
 void walk_rows() {
@@ -383,7 +385,7 @@ void walk_rows() {
         }
         last = zone;
     }
-    ImGui::TextDisabled("red marks: the zone in force changes there");
+    text_disabled_wrapped("red marks: the zone in force changes there");
 }
 
 void window_keys() {
@@ -969,7 +971,7 @@ bool camview_selection_rows() {
     View& s = view();
     if (!player_selected()) return false;
     ImGui::TextUnformatted("player (camera preview)");
-    ImGui::TextDisabled("not a thing of the map: never saved, no step of the undo list");
+    text_disabled_wrapped("not a thing of the map: never saved, no step of the undo list");
     if (!active()) {
         ImGui::TextDisabled("the Camera view window is closed");
         return true;
@@ -977,13 +979,13 @@ bool camview_selection_rows() {
     float place[3] = {static_cast<float>(s.at[0]),
                       static_cast<float>(ground_height(s.at[0], s.at[2]).value_or(s.at[1])),
                       static_cast<float>(s.at[2])};
-    ImGui::SetNextItemWidth(240.0f * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(240.0f * ui_scale(), "x, y, z"));
     if (ImGui::DragFloat3("x, y, z", place, 0.05f, 0.0f, 0.0f, "%.2f")) {
         s.at[0] = place[0], s.at[2] = place[2];
         s.moved = true;
     }
     float facing = static_cast<float>(s.facing);
-    ImGui::SetNextItemWidth(120.0f * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(120.0f * ui_scale(), "facing, degrees"));
     if (ImGui::DragFloat("facing, degrees", &facing, 1.0f, -720.0f, 720.0f, "%.0f")) {
         s.facing = std::fmod(facing + 720.0, 360.0);
         s.moved = true;
@@ -992,10 +994,10 @@ bool camview_selection_rows() {
     if (ImGui::Button("put the player at the last clicked point (F8)"))
         camview_put({last_pick().point.x, last_pick().point.y, last_pick().point.z}, std::nullopt);
     ImGui::EndDisabled();
-    ImGui::Checkbox("move the player by a click (F7)", &s.click_puts);
-    ImGui::SameLine();
+    checkbox_wrapped("move the player by a click (F7)", &s.click_puts);
+    flow_checkbox("he faces the way he came");
     ImGui::Checkbox("he faces the way he came", &s.face_travel);
-    ImGui::TextDisabled("the height is the floor's under him; the middle button puts him at any time");
+    text_disabled_wrapped("the height is the floor's under him; the middle button puts him at any time");
     return true;
 }
 
@@ -1119,12 +1121,12 @@ void toolbar() {
     const float unit = ui_scale();
     if (ImGui::Button(s.paused ? "play" : "pause")) s.paused = !s.paused;
     tip("The preview's camera runs (thirty frames a second, as the game's) or is held between two frames.");
-    ImGui::SameLine();
+    flow_button("step");
     ImGui::BeginDisabled(!s.paused);
     if (ImGui::Button("step")) ++s.steps;
     ImGui::EndDisabled();
     tip("One camera frame (a thirtieth of a second) while paused.");
-    ImGui::SameLine();
+    same_line_if_fits(150.0f * unit);
     ImGui::SetNextItemWidth(150.0f * unit);
     if (ImGui::BeginCombo("##aspect", kAspects[s.aspect].name)) {
         for (int i = 0; i < kAspectCount; ++i)
@@ -1134,25 +1136,25 @@ void toolbar() {
     tip("The picture's shape. The game is drawn at this shape, never stretched: 4:3 is the original's, a wider one\n"
         "shows what the game shows on a wide screen.");
     if (kAspects[s.aspect].ratio < 0.0) {
-        ImGui::SameLine();
+        same_line_if_fits(90.0f * unit);
         ImGui::SetNextItemWidth(90.0f * unit);
         float wh[2] = {s.custom_w, s.custom_h};
         if (ImGui::DragFloat2("##custom", wh, 0.1f, 1.0f, 4096.0f, "%.4g")) s.custom_w = wh[0], s.custom_h = wh[1];
         tip("A ratio (21 : 9) or a size in pixels (1280 : 720): only the proportion counts.");
     }
-    ImGui::SameLine();
+    same_line_if_fits(130.0f * unit);
     ImGui::SetNextItemWidth(130.0f * unit);
     ImGui::Combo("##size", &s.size_mode, "up to 640x480\0as shown (sharp)\0half of shown\0");
     tip("How many pixels the preview draws: a small picture is cheap, \"as shown\" is drawn at the size it has here.");
-    ImGui::SameLine();
+    flow_checkbox("clear");
     ImGui::Checkbox("clear", &s.clear);
     tip("Flat light, to see the framing in a dark place; off: the map's own light.");
-    ImGui::SameLine();
+    flow_checkbox("safe");
     ImGui::Checkbox("safe", &s.safe);
     tip("Over the picture: the 4:3 frame inside a wider one, and the title-safe frame (90%).");
-    ImGui::SameLine();
+    flow_checkbox("stats");
     ImGui::Checkbox("stats", &s.stats);
-    ImGui::SameLine();
+    flow_text("game camera, no post effects");
     ImGui::TextDisabled("game camera, no post effects");
     tip("The game's own camera rules on the map as the editor has it, saved or not, drawn from the editor's scene\n"
         "with the map's fog, darkness and lights. Not drawn here: shadows, ray tracing, anti-aliasing, bloom and the\n"

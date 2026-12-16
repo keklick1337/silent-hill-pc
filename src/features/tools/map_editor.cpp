@@ -10,6 +10,7 @@
 // game's rules is here, and no file is written except through the document's save.
 
 #include "features/tools/combo_row.h"
+#include "features/tools/flow.h"
 #include "features/tools/map_editor_internal.h"
 
 #include <imgui.h>
@@ -21,6 +22,8 @@
 #include <fstream>
 #include <iterator>
 #include <numbers>
+#include <optional>
+#include <utility>
 
 #include "audio/game/game_sound_driver.h"
 #include "engine/app/map_info_tables.h"
@@ -501,6 +504,109 @@ me::Vec3 model_on_floor(const me::ModelSource& source, me::Vec3 at) {
     if (info.model == nullptr) return at;
     at[1] -= info.hi[1] * source.scale;
     return at;
+}
+
+namespace {
+// A room or an event waits for the click that puts it; the other kinds have tools of their own that wait.
+std::optional<AddKind> s_add_waits;
+}  // namespace
+
+void start_add(AddKind kind) {
+    State& s = state();
+    s_add_waits.reset();
+    switch (kind) {
+        case AddKind::Room:
+        case AddKind::Event:
+            set_tool(Tool::Select);
+            s_add_waits = kind;
+            s.status = waiting_hint();
+            break;
+        case AddKind::WeatherZone:
+            arm_weather_zone();
+            break;
+        case AddKind::CameraZone:
+            arm_camera_zone();
+            break;
+        case AddKind::Floor:
+            set_tool(Tool::CollisionFloor);
+            break;
+        case AddKind::Wall:
+            set_tool(Tool::CollisionWall);
+            break;
+        case AddKind::Model:
+            show_panel("mapedit.models");
+            s.status = "Models: choose a model, then \"place\" and click the world (Shift keeps placing, Esc stops)";
+            break;
+    }
+}
+
+bool add_waits(AddKind kind) {
+    const State& s = state();
+    switch (kind) {
+        case AddKind::Room:
+        case AddKind::Event:
+            return s_add_waits == kind;
+        case AddKind::WeatherZone:
+            return weather_waiting() != nullptr;
+        case AddKind::CameraZone:
+            return camera_zone_armed();
+        case AddKind::Floor:
+            return s.tool == Tool::CollisionFloor;
+        case AddKind::Wall:
+            return s.tool == Tool::CollisionWall;
+        case AddKind::Model:
+            return s.placing.has_value();
+    }
+    return false;
+}
+
+bool add_pick(const Pick& pick) {
+    if (!s_add_waits) return false;
+    State& s = state();
+    if (!pick.hit) {
+        s.status = "nothing under the pointer: click the ground of the map";
+        return true;
+    }
+    const AddKind kind = *std::exchange(s_add_waits, std::nullopt);
+    const me::Point at{pick.point.x, pick.point.z};
+    if (kind == AddKind::Room) {
+        ask_room_area(at);
+    } else {
+        const auto added = doc()->add_event(at, 1.0);
+        if (added) select({added.value()});
+        s.status = added ? "added " + added.value() : added.error();
+    }
+    return true;
+}
+
+std::string waiting_hint() {
+    if (s_add_waits == AddKind::Room)
+        return "room: click the map where the room is; a 10 m square goes round the point and its name is asked "
+               "(Esc: cancel)";
+    if (s_add_waits == AddKind::Event)
+        return "event: click the map where the event is; a box 2 m square answering the action button (Esc: cancel)";
+    if (const char* weather = weather_waiting()) return weather;
+    if (camera_zone_armed())
+        return state().pending.empty()
+                   ? "camera zone: click one corner of the ground the character stands on, then the opposite corner "
+                     "(or drag) (Esc: cancel)"
+                   : "camera zone: click the opposite corner (Esc: cancel)";
+    return {};
+}
+
+void draw_create_items() {
+    static constexpr struct {
+        AddKind kind;
+        const char* name;
+        const char* how;
+    } kItems[] = {
+        {AddKind::Room, "Room", "one click"},          {AddKind::WeatherZone, "Weather zone", "two clicks"},
+        {AddKind::Event, "Event", "one click"},        {AddKind::CameraZone, "Camera zone", "two clicks"},
+        {AddKind::Floor, "Collision floor", "clicks"}, {AddKind::Wall, "Collision wall", "clicks"},
+        {AddKind::Model, "Model...", "Models"},
+    };
+    for (const auto& item : kItems)
+        if (ImGui::MenuItem(item.name, item.how, add_waits(item.kind), doc() != nullptr)) start_add(item.kind);
 }
 
 namespace {
@@ -1770,7 +1876,7 @@ void draw_editor_menu() {
     ImGui::Separator();
     if (ImGui::BeginMenu("Mirror", own)) {
         static bool at_point = false;
-        ImGui::Checkbox("about the 3D cursor (off, or no cursor put: the middle of the selection)", &at_point);
+        checkbox_wrapped("about the 3D cursor (off, or no cursor put: the middle of the selection)", &at_point);
         const std::optional<me::Vec3> about = at_point ? s.cursor : std::nullopt;
         if (ImGui::MenuItem("left - right (across x)", "M")) (void)mirror_keys(s.selection, 0, about);
         if (ImGui::MenuItem("front - back (across z)", "Shift+M")) (void)mirror_keys(s.selection, 2, about);
@@ -1852,7 +1958,10 @@ void edit_keys() {
     }
     if (ImGui::IsKeyPressed(ImGuiKey_M)) (void)mirror_keys(s.selection, io.KeyShift ? 2 : 0);
     if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-        if (knife_end()) {
+        if (s_add_waits) {
+            s_add_waits.reset();
+            s.status = "cancelled";
+        } else if (knife_end()) {
         } else if (s.placing || !s.pending.empty() || s.tool >= Tool::Extrude) {
             set_tool(Tool::Move);
         } else if (s.selection.empty() && s.pick_filter != 0) {
@@ -2039,6 +2148,7 @@ bool on_pick(const Pick& pick) {
         return true;
     }
     if (match_edge_waiting()) return match_edge_pick();
+    if (add_pick(pick)) return true;
     if (weather_pick(pick)) return true;
     if (camera_pick(pick)) return true;
     if (floor_pick(pick)) return true;
@@ -2171,11 +2281,11 @@ void draw_backups() {
         s_ui.backups_read = true;
         defer([] { s_ui.backups = me::list_backups(state().mod_root); });
     }
-    ImGui::SetNextItemWidth(80 * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(80 * ui_scale(), "kept"));
     ImGui::InputInt("kept", &s.keep_backups);
     s.keep_backups = std::clamp(s.keep_backups, 1, 500);
     ImGui::TextDisabled("%s/%s/", s.mod_id.c_str(), std::string(me::kBackupFolder).c_str());
-    if (s_ui.backups.empty()) ImGui::TextDisabled("none yet: a save keeps what it replaces");
+    if (s_ui.backups.empty()) text_disabled_wrapped("none yet: a save keeps what it replaces");
     for (const me::Backup& b : s_ui.backups) {
         ImGui::PushID(b.name.c_str());
         if (ImGui::SmallButton("restore")) {
@@ -2183,7 +2293,7 @@ void draw_backups() {
             defer([name] { (void)restore_backup(name); });
         }
         ImGui::SameLine();
-        ImGui::Text("%s  (%zu file%s)", b.name.c_str(), b.files.size(), b.files.size() == 1 ? "" : "s");
+        ImGui::TextWrapped("%s  (%zu file%s)", b.name.c_str(), b.files.size(), b.files.size() == 1 ? "" : "s");
         if (ImGui::IsItemHovered()) {
             std::string all;
             for (const std::string& f : b.files) all += f + "\n";
@@ -2200,7 +2310,7 @@ void draw_main_panel() {
     const std::string shown = s.mod_id.empty()               ? "choose a mod..."
                               : s.new_mod == NewMod::Planned ? s.mod_id + " (new: made by the first edit)"
                                                              : s.mod_id;
-    ImGui::SetNextItemWidth(200 * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(200 * ui_scale(), "mod"));
     if (ImGui::BeginCombo("mod", shown.c_str())) {
         for (const ModRow& row : mod_rows()) {
             const std::string label =
@@ -2217,8 +2327,8 @@ void draw_main_panel() {
         }
         ImGui::EndCombo();
     }
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(130 * ui_scale());
+    same_line_if_fits(130 * ui_scale() + label_width("map"));
+    ImGui::SetNextItemWidth(fit_width(130 * ui_scale(), "map"));
     if (ImGui::BeginCombo("map", s.map.c_str())) {
         for (int i = 0; i < MapManifest_Count(); ++i) {
             const char* name = MapManifest_Name(i);
@@ -2240,13 +2350,13 @@ void draw_main_panel() {
     if (ImGui::Button(any_dirty ? "save *" : "save")) defer([] { (void)save_all(true); });
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Writes the mod's files (a backup first) and reads them into the running map. Ctrl+S");
-    ImGui::SameLine();
+    flow_button("unused files...");
     if (ImGui::Button("unused files...")) open_unused_window();
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
             "Model files of the mod that nothing names any more: listed, shown, and moved to the\n"
             "backups (never deleted).");
-    ImGui::SameLine();
+    flow_button("reload");
     if (ImGui::Button("reload")) {
         defer([] {
             state().docs.clear();
@@ -2262,18 +2372,18 @@ void draw_main_panel() {
     ImGui::BeginDisabled(in_mesh ? !edit_session()->history.can_undo() : !d.can_undo());
     if (ImGui::Button("undo")) s.status = "undo: " + editor_undo(false);
     ImGui::EndDisabled();
-    ImGui::SameLine();
+    flow_button("redo");
     ImGui::BeginDisabled(in_mesh ? !edit_session()->history.can_redo() : !d.can_redo());
     if (ImGui::Button("redo")) s.status = "redo: " + editor_undo(true);
     ImGui::EndDisabled();
-    ImGui::SameLine();
+    flow_button("play from here");
     if (ImGui::Button("play from here")) play_from(last_pick().hit ? a3(last_pick().point) : a3(camera_position()));
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
             "Saves, puts the player on the last picked point (or under the camera) and lets the game run.\n"
             "F2 comes back to the editor.");
 
-    ImGui::SameLine();
+    flow_button("?");
     if (ImGui::Button("?")) s.help = !s.help;
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("The tools, the keys and what the colours mean (F1)");
 
@@ -2311,13 +2421,13 @@ void draw_workspace_panel() {
 
     if (section("Snapping")) {
         draw_snap_rows();
-        ImGui::SetNextItemWidth(90 * ui_scale());
+        ImGui::SetNextItemWidth(fit_width(90 * ui_scale(), "step, m"));
         ImGui::InputDouble("step, m", &s.step, 0.0, 0.0, "%.4f");
         s.step = std::clamp(s.step, 0.001, 40.0);
         ImGui::SameLine();
-        ImGui::TextDisabled("= %d Q12", me::to_q12(s.step));
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(60 * ui_scale());
+        text_disabled_wrapped("= %d Q12", me::to_q12(s.step));
+        same_line_if_fits(60 * ui_scale() + label_width("deg"));
+        ImGui::SetNextItemWidth(fit_width(60 * ui_scale(), "deg"));
         ImGui::InputDouble("deg", &s.angle_step, 0.0, 0.0, "%.1f");
         s.angle_step = std::clamp(s.angle_step, 0.1, 180.0);
         for (const double preset : {0.0625, 0.25, 0.5, 1.0, 4.0}) {
@@ -2326,7 +2436,7 @@ void draw_workspace_panel() {
             if (ImGui::SmallButton(label)) s.step = preset;
             ImGui::SameLine();
         }
-        ImGui::TextDisabled("Ctrl turns the grid's snapping round, V the geometry's");
+        text_disabled_wrapped("Ctrl turns the grid's snapping round, V the geometry's");
     }
 
     if (section("View")) {
@@ -2335,7 +2445,7 @@ void draw_workspace_panel() {
             ImGui::SameLine();
         }
         if (ImGui::Button("focus (F)")) focus_on(s.selection);
-        ImGui::SetNextItemWidth(140 * ui_scale());
+        ImGui::SetNextItemWidth(fit_width(140 * ui_scale(), "lens"));
         ImGui::SliderFloat("lens", &s.lens, 1.0f, 16.0f, "x%.1f", ImGuiSliderFlags_Logarithmic);
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip(
@@ -2349,28 +2459,28 @@ void draw_workspace_panel() {
             ImGui::Text("%.4f  %.4f  %.4f m", p[0], p[1], p[2]);
             ImGui::Text("%d  %d  %d  (Q12)", me::to_q12(p[0]), me::to_q12(p[1]), me::to_q12(p[2]));
             if (ImGui::SmallButton("copy { x, y, z }")) copy_to_clipboard(me::point_lua(p));
-            ImGui::SameLine();
+            flow_button("copy [x, y, z]");
             if (ImGui::SmallButton("copy [x, y, z]")) copy_to_clipboard(me::point_json(p));
         } else {
-            ImGui::TextDisabled("click the world: the point is shown here in metres and Q12");
+            text_disabled_wrapped("click the world: the point is shown here in metres and Q12");
         }
         const me::Vec3 eye = a3(camera_position());
         ImGui::TextDisabled("camera %.2f %.2f %.2f", eye[0], eye[1], eye[2]);
-        ImGui::SameLine();
+        flow_button("copy##camera");
         if (ImGui::SmallButton("copy##camera")) copy_to_clipboard(me::point_lua(eye));
 
         ImGui::BeginDisabled(s.clipboard.empty() || !pick.hit);
         if (ImGui::Button("paste (Ctrl+V)")) (void)paste_at(a3(pick.point));
         ImGui::EndDisabled();
         ImGui::SameLine();
-        ImGui::TextDisabled("clipboard: %zu thing%s", s.clipboard.size(), s.clipboard.size() == 1 ? "" : "s");
+        text_disabled_wrapped("clipboard: %zu thing%s", s.clipboard.size(), s.clipboard.size() == 1 ? "" : "s");
         ImGui::BeginDisabled(!pick.hit);
         ImGui::Checkbox("ground probe", &s.ground_probe);
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip(
                 "Round the pointer: a dot every 25 cm at the height a character would stand at (the\n"
                 "unsaved floors count), red crosses where there is no ground, and the height in metres.");
-        ImGui::SameLine();
+        flow_checkbox("leaves with their tree");
         ImGui::Checkbox("leaves with their tree", &s.leaves_follow);
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip(
@@ -2385,35 +2495,6 @@ void draw_workspace_panel() {
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
             ImGui::SetTooltip(
                 "the glow of a tree or a bush under the flashlight; its kind is a number in the Inspector");
-    }
-    if (section("Add at the point")) {
-        ImGui::BeginDisabled(!pick.hit);
-        const auto added_thing = [&s](const Result<std::string>& added) {
-            if (added) select({added.value()});
-            s.status = added ? "added " + added.value() : added.error();
-        };
-        const me::Point at{pick.point.x, pick.point.z};
-        if (ImGui::Button("room")) ask_room_area(at);
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip(
-                "a rectangle of the map that counts as a room, 10 m square round the point: its sounds and\n"
-                "footsteps hold in it. A window asks its name and its room; drag its corners afterwards.");
-        ImGui::EndDisabled();
-        ImGui::SameLine();
-        if (ImGui::Button("weather zone")) arm_weather_zone();
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(
-                "a box where the mod keeps the snow and the rain out, or lets them fall: click its two\n"
-                "opposite corners on the map, then name it. Windows and doors are its openings.");
-        ImGui::BeginDisabled(!pick.hit);
-        ImGui::SameLine();
-        if (ImGui::Button("event")) added_thing(doc()->add_event(at, 1.0));
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip(
-                "an event of the mod's own: a box 2 m square answering the action button. A script answers\n"
-                "it on the hook map.event by its id; its other keys are edited in mod_events.json.");
-        ImGui::EndDisabled();
-        ImGui::TextDisabled("camera zones: the Cameras panel");
     }
 }
 
@@ -2433,12 +2514,12 @@ void draw_group_properties(me::Document& d, int group) {
         std::snprintf(name, sizeof(name), "%s", outliner_group_name(group).c_str());
     }
     if (turned_for != chosen) turned_for = chosen, turned = 0.0;
-    ImGui::SetNextItemWidth(200.0f * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(200.0f * ui_scale(), "group"));
     if (ImGui::InputText("group", name, sizeof(name), ImGuiInputTextFlags_EnterReturnsTrue) ||
         (ImGui::IsItemDeactivatedAfterEdit() && name[0] != '\0'))
         outliner_rename_group(group, name);
-    ImGui::TextDisabled("%zu things: the handles move, turn and size them as one", s.selection.size());
-    ImGui::SetNextItemWidth(200.0f * ui_scale());
+    text_disabled_wrapped("%zu things: the handles move, turn and size them as one", s.selection.size());
+    ImGui::SetNextItemWidth(fit_width(200.0f * ui_scale(), "pivot"));
     ImGui::Combo("pivot", &s.group_pivot, "the centre\0the first thing\0the picked point\0");
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
@@ -2452,7 +2533,7 @@ void draw_group_properties(me::Document& d, int group) {
     if (const ImGuiID held = ImGui::GetActiveID(); held != held_before) held_before = held, ++holds;
     const int gesture = (holds & 0x3FFFFFFF) | 0x40000000;
     double at[3] = {pivot[0], pivot[1], pivot[2]};
-    ImGui::SetNextItemWidth(260.0f * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(260.0f * ui_scale(), "position"));
     if (ImGui::DragScalarN("position", ImGuiDataType_Double, at, 3, 0.05f, nullptr, nullptr, "%.3f")) {
         const me::Vec3 by{at[0] - pivot[0], at[1] - pivot[1], at[2] - pivot[2]};
         d.begin("move group", gesture);
@@ -2460,7 +2541,7 @@ void draw_group_properties(me::Document& d, int group) {
         d.commit();
     }
     double turn = turned;
-    ImGui::SetNextItemWidth(260.0f * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(260.0f * ui_scale(), "turn about y"));
     if (ImGui::DragScalar("turn about y", ImGuiDataType_Double, &turn, 0.5f, nullptr, nullptr, "%.1f deg") &&
         std::abs(turn - turned) > 1e-9) {
         d.begin("turn group", gesture);
@@ -2489,9 +2570,9 @@ void draw_properties() {
         ImGui::Text("%s  (the game's, read only)", (piece->at.cell + "/" + piece->at.model).c_str());
         ImGui::Text("at %.3f %.3f %.3f, turned %.1f", piece->at.position[0], piece->at.position[1],
                     piece->at.position[2], piece->at.yaw);
-        if (!piece->at.upright) ImGui::TextDisabled("the cell leans or sizes it: a copy stands upright at size 1");
+        if (!piece->at.upright) text_disabled_wrapped("the cell leans or sizes it: a copy stands upright at size 1");
         if (ImGui::Button("copy (Ctrl+C)")) copy_keys(s.selection);
-        ImGui::SameLine();
+        flow_button("copy into the mod here");
         if (ImGui::Button("copy into the mod here")) {
             defer([keys = s.selection] { (void)copy_into_mod(keys); });
         }
@@ -2529,17 +2610,17 @@ void draw_properties() {
     ImGui::Text("%s", it.key.c_str());
     {
         bool hidden = item_hidden(it.key), locked = item_locked(it.key);
-        ImGui::SameLine();
+        flow_checkbox("hidden");
         if (ImGui::Checkbox("hidden", &hidden)) set_item_hidden({it.key}, hidden, locked);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("not drawn in the editor's view (the eye of its Scene row)");
-        ImGui::SameLine();
+        flow_checkbox("locked");
         if (ImGui::Checkbox("locked", &locked)) set_item_hidden({it.key}, hidden, locked);
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip("a click in the picture passes through it (the lock of its Scene row)");
     }
     if (s.selection.size() == 1 && it.kind == me::Kind::Model) draw_name_rows(it.key);
     if (s.selection.size() > 1)
-        ImGui::TextDisabled("and %zu more: the handles move them together", s.selection.size() - 1);
+        text_disabled_wrapped("and %zu more: the handles move them together", s.selection.size() - 1);
     if (s.selection.size() > 1 && it.kind == me::Kind::Model) {
         if (ImGui::Button("combine into one model (Ctrl+J)")) {
             join_named(s.selection);
@@ -2569,7 +2650,7 @@ void draw_properties() {
     if (transform) {
         ImGui::TextDisabled("Q12  %d  %d  %d", me::to_q12(it.position[0]), me::to_q12(it.position[1]),
                             me::to_q12(it.position[2]));
-        ImGui::SameLine();
+        flow_button("copy##position");
         if (ImGui::SmallButton("copy##position")) copy_to_clipboard(me::point_lua(it.position));
     }
     if (it.kind == me::Kind::Model && transform) {
@@ -2663,30 +2744,30 @@ void draw_properties() {
         for (std::size_t i = 0; i < it.points.size() && it.outline.empty() && it.kind != me::Kind::Camera; ++i) {
             ImGui::PushID(static_cast<int>(i));
             double p[2] = {it.points[i][0], it.points[i][1]};
-            ImGui::SetNextItemWidth(190 * ui_scale());
+            ImGui::SetNextItemWidth(fit_width(190 * ui_scale(), ""));
             if (drag_axes("##point", p, 2, static_cast<float>(s.step * 0.2), "%.4f", true)) {
                 d.begin("move point", gesture());
                 (void)d.set_point(it.key, static_cast<int>(i), {p[0], p[1]});
                 d.commit();
             }
             if (it.kind == me::Kind::Wall) {
-                ImGui::SameLine();
+                flow_button("+");
                 if (ImGui::SmallButton("+")) {
                     const me::Point next = i + 1 < it.points.size() ? it.points[i + 1] : me::Point{p[0] + 1.0, p[1]};
                     (void)d.insert_point(it.key, static_cast<int>(i), {(p[0] + next[0]) * 0.5, (p[1] + next[1]) * 0.5});
                 }
-                ImGui::SameLine();
+                flow_button("x");
                 if (ImGui::SmallButton("x")) (void)d.remove_point(it.key, static_cast<int>(i));
             }
             ImGui::PopID();
         }
-        if (it.kind == me::Kind::Wall) ImGui::TextDisabled("+ adds a point after the row, x deletes it");
+        if (it.kind == me::Kind::Wall) text_disabled_wrapped("+ adds a point after the row, x deletes it");
     }
     ImGui::SeparatorText("Actions");
     if (ImGui::Button("duplicate (Ctrl+D)")) (void)duplicate_keys(s.selection, {s.step, 0.0, 0.0});
-    ImGui::SameLine();
+    flow_button("mirror (M)");
     if (ImGui::Button("mirror (M)")) (void)mirror_keys(s.selection);
-    ImGui::SameLine();
+    flow_button("delete (Del)");
     if (ImGui::Button("delete (Del)")) (void)remove_keys(s.selection);
     if (ImGui::CollapsingHeader("The record in the file")) ImGui::TextUnformatted(d.record_text(it.key).c_str());
 }
@@ -2788,18 +2869,18 @@ void near_step(int by) {
 }
 
 void draw_near_controls(const me::Document& d) {
-    ImGui::SetNextItemWidth(120 * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(120 * ui_scale(), ""));
     const bool radius =
         ImGui::SliderFloat("within, m", &s_near.within, 2.0f, 300.0f, "%.0f", ImGuiSliderFlags_Logarithmic);
-    ImGui::SameLine();
+    flow_checkbox("game pieces");
     const bool pieces = ImGui::Checkbox("game pieces", &s_near.pieces);
     if (ImGui::Button("< nearer")) near_step(-1);
-    ImGui::SameLine();
+    flow_button("farther >");
     if (ImGui::Button("farther >")) near_step(1);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Steps through the list, selecting each thing in turn. The Up and Down keys do the same.");
     ImGui::SameLine();
-    ImGui::TextDisabled("%zu things", s_near.rows.size());
+    text_disabled_wrapped("%zu things", s_near.rows.size());
     // The list follows the flight, but not under a click: a row must not move away from the pointer.
     std::uint64_t made_of = d.items().size() * 1315423911ull + state().pieces.size();
     for (const char* c = s_ui.tree_filter; *c != 0; ++c) made_of = made_of * 131 + static_cast<unsigned char>(*c);
@@ -2847,7 +2928,7 @@ void draw_near_rows() {
     if (list_end()) focus_on(s.selection);
     // The row the keys chose is already in view (list_row): it is not brought to the middle as a revealed one is.
     if (!keyed.empty()) select({keyed}), s.reveal.clear();
-    if (s_near.rows.empty()) ImGui::TextDisabled("nothing within %.0f m: widen the radius", s_near.within);
+    if (s_near.rows.empty()) text_disabled_wrapped("nothing within %.0f m: widen the radius", s_near.within);
     if (!clicked.empty()) {
         std::vector<std::string> shown;
         for (const NearList::Row& row : s_near.rows) shown.push_back(row.key);
@@ -2864,10 +2945,10 @@ void draw_scene_panel() {
     }
     me::Document& d = *doc();
     ImGui::SetNextItemWidth(-FLT_MIN);
-    ImGui::InputTextWithHint("##treefilter", "filter", s_ui.tree_filter, sizeof(s_ui.tree_filter));
+    input_with_hint("##treefilter", "filter", s_ui.tree_filter, sizeof(s_ui.tree_filter));
     int order = s_near.on ? 1 : 0;
     ImGui::RadioButton("tree", &order, 0);
-    ImGui::SameLine();
+    flow_checkbox("by distance");
     ImGui::RadioButton("by distance", &order, 1);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("One list of everything, the nearest to the camera first, with the metres to each.");
@@ -2885,12 +2966,16 @@ void draw_scene_panel() {
             if (ImGui::Selectable("player (camera preview)", chosen)) select({"player:preview"});
         }
         if (const std::vector<std::string> patches = d.patches(); !patches.empty()) {
-            if (ImGui::TreeNode("patches", "Patches of the game's objects (%zu, kept as they are)", patches.size())) {
+            const bool open = ImGui::TreeNode("patches", "Patches of the game (%zu)", patches.size());
+            ImGui::SetItemTooltip("the mod's patches of the game's own objects, kept as they are");
+            if (open) {
                 for (const std::string& name : patches) ImGui::TextDisabled("%s", name.c_str());
                 ImGui::TreePop();
             }
         }
-        if (ImGui::TreeNode("pieces", "The game's pieces within 25 m (read only)")) {
+        const bool pieces_open = ImGui::TreeNode("pieces", "Game pieces within 25 m");
+        ImGui::SetItemTooltip("the game's own pieces of the map within 25 m of the camera, read only");
+        if (pieces_open) {
             const me::Vec3 eye = a3(camera_position());
             const auto near = [&](const Piece& piece) {
                 return length(sub(piece.at.position, eye)) <= 25.0 && matches(piece.key, s_ui.tree_filter);
@@ -2908,7 +2993,7 @@ void draw_scene_panel() {
             if (!clicked_key.empty()) list_click(shown, clicked_key);
             ImGui::TreePop();
         }
-        ImGui::SeparatorText("What the map and its scripts react to");
+        ImGui::SeparatorText("What scripts react to");
         draw_marker_tree(s_ui.tree_filter);
         if (list_end()) focus_on(s.selection);
         if (!keyed.empty()) select({keyed}), s.reveal.clear();
@@ -2929,7 +3014,7 @@ void draw_inspector_panel() {
     if (const me::Item* it = !s.selection.empty() ? d.find(s.selection.back()) : nullptr;
         it != nullptr && !layer_shows(*it)) {
         ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.3f, 1.0f), "its layer is hidden: not clickable in the picture");
-        ImGui::SameLine();
+        flow_button("show the layer");
         if (ImGui::SmallButton("show the layer")) *layer_switch(it->kind) = true;
     }
     draw_properties();
@@ -2943,7 +3028,7 @@ void draw_models_panel() {
         return;
     }
     if (s_ui.browser_map.empty()) s_ui.browser_map = s.map;
-    ImGui::SetNextItemWidth(130 * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(130 * ui_scale(), "map"));
     if (ImGui::BeginCombo("map", s_ui.browser_map.c_str())) {
         for (int i = 0; i < MapManifest_Count(); ++i) {
             const char* name = MapManifest_Name(i);
@@ -2954,10 +3039,9 @@ void draw_models_panel() {
     std::string area;
     const std::vector<std::string> names = models_of_map(s_ui.browser_map, &area);
     ImGui::SameLine();
-    ImGui::TextDisabled("%s, %zu models", area.empty() ? "reading..." : area_file(area).c_str(), names.size());
+    text_disabled_wrapped("%s, %zu models", area.empty() ? "reading..." : area_file(area).c_str(), names.size());
     ImGui::SetNextItemWidth(-FLT_MIN);
-    ImGui::InputTextWithHint("##modelfilter", "filter: a cell (THR0205) or a model (GAKU)", s_ui.filter,
-                             sizeof(s_ui.filter));
+    input_with_hint("##modelfilter", "filter: a cell (THR0205) or a model (GAKU)", s_ui.filter, sizeof(s_ui.filter));
     std::vector<const std::string*> shown;
     for (const std::string& name : names)
         if (matches(name, s_ui.filter)) shown.push_back(&name);
@@ -2991,7 +3075,7 @@ void draw_models_panel() {
     ImGui::EndChild();
     const std::size_t slash = s_ui.browser_model.find('/');
     if (slash == std::string::npos || area.empty()) {
-        ImGui::TextDisabled("choose a model: the Model viewer shows it");
+        text_disabled_wrapped("choose a model: the Model viewer shows it");
     } else {
         me::ModelSource source;
         source.map = s_ui.browser_map;
@@ -3007,7 +3091,7 @@ void draw_models_panel() {
             s.placing = source;
             s.status = "click the world to place " + source.model + " (Shift keeps placing, Esc stops)";
         }
-        ImGui::SameLine();
+        flow_button("place at the point");
         ImGui::BeginDisabled(!last_pick().hit);
         if (ImGui::Button("place at the point") || (place_keyed && last_pick().hit)) {
             const Pick& pick = last_pick();
@@ -3043,7 +3127,7 @@ void draw_models_panel() {
             s.status = "click the world to place " + file;
         }
         ImGui::SameLine();
-        ImGui::TextUnformatted(file.c_str());
+        ImGui::TextWrapped("%s", file.c_str());
         ImGui::PopID();
     }
 }
@@ -3162,10 +3246,15 @@ struct Install {
         register_panel({"mapedit.mesh", "Mesh", "Map editor", &draw_mesh_panel, false, true});
         register_panel({"mapedit.collision", "Collision", "Map editor", &draw_collision_panel, false, true});
         set_editor_menu(&draw_editor_menu);
+        set_next_menu([] {
+            if (!state().on || !ImGui::BeginMenu("Create")) return;
+            draw_create_items();
+            ImGui::EndMenu();
+        });
         set_under_menu(&draw_select_bar);
         set_f2_keeper(&f2_kept);
         register_panel({"mapedit.textures", "Textures", "Map editor", &draw_texture_panel, false, false});
-        register_panel({"mapedit.help", "Map editor: help", "Map editor", &draw_help_panel, false, true});
+        register_panel({"mapedit.help", "Map editor: help", "Map editor", &draw_help_panel, false, false});
         register_panel({"mapedit.rooms", "Rooms", "Map editor", &draw_rooms_panel, false, false});
         register_panel({"mapedit.cameras", "Cameras", "Map editor", &draw_cameras_panel, false, false});
         register_panel({"mapedit.camview", "Camera view", "Map editor", &draw_camview_panel, false, false});
@@ -3643,7 +3732,7 @@ void play_switches(bool camera_shot) {
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("The game started from here takes no damage (the cheat `god`), until the editor opens\n"
                           "again. Nothing of it goes into the mod or into a save.");
-    ImGui::Checkbox("Play: monsters ignore the player", camera_shot ? &s.camera_play_unseen : &s.play_unseen);
+    checkbox_wrapped("Play: monsters ignore the player", camera_shot ? &s.camera_play_unseen : &s.play_unseen);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("The enemies of the game started from here leave the player alone (the cheat\n"
                           "`notarget`), until the editor opens again.");

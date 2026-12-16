@@ -20,6 +20,7 @@
 
 #include "engine/devtools/collision_from_mesh.h"
 #include "features/tools/map_editor_internal.h"
+#include "features/tools/flow.h"
 #include "features/tools/tools_internal.h"
 
 namespace sh::tools::mapedit {
@@ -644,16 +645,16 @@ void piece_list() {
 // The numbers of the search, for the model the defaults do not fit.
 bool fine_tuning() {
     bool changed = false;
-    changed |= ImGui::Checkbox("a flight of steps as one ramp", &s_options.stairs);
+    changed |= checkbox_wrapped("a flight of steps as one ramp", &s_options.stairs);
     changed |=
-        ImGui::Checkbox("\"drop\" on the sides of ramps and the free edges of raised floors", &s_options.drop_edges);
+        checkbox_wrapped("\"drop\" on the sides of ramps and the free edges of raised floors", &s_options.drop_edges);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
             "A walker falls off such an edge and is stopped below it,\n"
             "instead of being lifted onto the higher floor from its side.");
-    changed |= ImGui::Checkbox("also find floors no walk reaches (roofs, table tops)", &s_options.unreachable);
+    changed |= checkbox_wrapped("also find floors no walk reaches (roofs, table tops)", &s_options.unreachable);
     const auto drag = [&changed](const char* label, double* value, double lo, double hi, float speed, const char* tip) {
-        ImGui::SetNextItemWidth(110 * ui_scale());
+        ImGui::SetNextItemWidth(fit_width(110 * ui_scale(), ""));
         if (ImGui::DragScalar(label, ImGuiDataType_Double, value, speed, &lo, &hi, "%.3f")) changed = true;
         *value = std::clamp(*value, lo, hi);
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
@@ -743,7 +744,7 @@ void colgen_rows() {
         }
         if (ImGui::Button("find floors and walls")) failed(preview(source, true));
         if (old > 0) {
-            ImGui::SameLine();
+            flow_button("update the collision of this model");
             if (ImGui::Button("update the collision of this model")) {
                 const Result<void> found = preview(source, true);
                 failed(found);
@@ -754,7 +755,7 @@ void colgen_rows() {
                     "Finds them again and makes the same kinds and pieces as the last time,\n"
                     "in place of what this model gave before.");
         }
-        if (old > 0 || kept > 0) ImGui::TextDisabled("%d made earlier, %d of them marked as kept", old + kept, kept);
+        if (old > 0 || kept > 0) text_disabled_wrapped("%d made earlier, %d of them marked as kept", old + kept, kept);
         return;
     }
     // In the mesh editor another choice of faces is taken with the button, not by itself.
@@ -771,19 +772,19 @@ void colgen_rows() {
         for (int kind = 0; kind < kKinds; ++kind) set_kind(static_cast<PieceKind>(kind), on);
     };
     if (ImGui::SmallButton("select all")) all(true);
-    ImGui::SameLine();
+    flow_button("deselect all");
     if (ImGui::SmallButton("deselect all")) all(false);
-    ImGui::SameLine();
+    flow_button("floors only");
     if (ImGui::SmallButton("floors only")) {
         for (int kind = 0; kind < kKinds; ++kind) set_kind(static_cast<PieceKind>(kind), kind == kFloors);
     }
-    ImGui::TextDisabled("click a piece in the picture to switch it (hold and sweep: several); grey is off");
+    text_disabled_wrapped("click a piece in the picture to switch it (hold and sweep: several); grey is off");
     piece_list();
     const cg::Generated chosen = ticked(s_shown);
     ImGui::TextWrapped("will be made: %s", words(chosen).c_str());
     ImGui::TextDisabled("%s", left_out(s_shown.made).c_str());
     if (ImGui::Button(old > 0 ? "update the collision of this model" : "make the collision")) failed(make_shown());
-    ImGui::SameLine();
+    flow_button("cancel");
     if (ImGui::Button("cancel")) s_shown = Shown{};
     if (old > 0 || kept > 0)
         ImGui::TextDisabled(source.faces.empty() ? "%d made earlier will be replaced, %d marked as kept stay"

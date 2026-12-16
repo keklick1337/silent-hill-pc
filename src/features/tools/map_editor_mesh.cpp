@@ -18,6 +18,7 @@
 
 #include "engine/log/sh_log.h"
 #include "features/tools/asset_views.h"
+#include "features/tools/flow.h"
 #include "features/tools/map_editor_internal.h"
 #include "features/tools/tools_internal.h"
 #include "render/scene/area_cells.h"
@@ -1051,7 +1052,7 @@ void draw_uv_view() {
     State& s = state();
     MeshSession* session = edit_session();
     if (session == nullptr || s.faces.empty()) {
-        ImGui::TextDisabled(
+        text_disabled_wrapped(
             "select faces of an open mesh (or a model and press U): their place on the picture is "
             "shown and moved here");
         return;
@@ -1109,8 +1110,8 @@ void draw_uv_view() {
             uv_drag_apply(*session, {under[0] - s_uv.start_uv[0], under[1] - s_uv.start_uv[1]});
         }
     }
-    ImGui::TextDisabled("%s  %d x %d; drag the outline: move; Shift: turn; Ctrl: size",
-                        of != nullptr ? of->texture.c_str() : "no picture", width, height);
+    text_disabled_wrapped("%s  %d x %d; drag the outline: move; Shift: turn; Ctrl: size",
+                          of != nullptr ? of->texture.c_str() : "no picture", width, height);
     const float wide = 70.0f * ui_scale();
     ImGui::SetNextItemWidth(wide);
     static const int kSteps[] = {1, 2, 4, 8, 16, 32, 64};
@@ -1126,7 +1127,7 @@ void draw_uv_view() {
     ImGui::InputScalarN("texels u, v", ImGuiDataType_Double, s_uv_numbers, 2, nullptr, nullptr, "%.2f");
     ImGui::SetNextItemWidth(wide);
     ImGui::InputDouble("degrees", &s_uv_numbers[2], 0, 0, "%.2f");
-    ImGui::SameLine();
+    same_line_if_fits(wide);
     ImGui::SetNextItemWidth(wide);
     ImGui::InputDouble("times", &s_uv_numbers[3], 0, 0, "%.3f");
     const auto run = [&s](const Result<std::string>& done) { s.status = done ? done.value() : done.error(); };
@@ -1137,14 +1138,14 @@ void draw_uv_view() {
         ImGui::SetTooltip(
             "the selected faces' picture moved by the texels, turned by the degrees and sized by the\n"
             "times, about the middle of their place on it");
-    ImGui::SameLine();
+    flow_button("continue across the seam");
     if (ImGui::Button("continue across the seam")) run(uv_continue_from(s.edit_key, first, {}));
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
             "The other selected faces take up the picture where the yellow one (the face the tool\n"
             "touched last) ends, across the edges they share and on from face to face: the pattern\n"
             "runs over the seam unbroken.");
-    ImGui::SameLine();
+    flow_button("reset");
     if (ImGui::Button("reset")) run(uv_reset(s.edit_key, {}));
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip("each selected face straight on its own part of the picture again: no turn, no skew");
@@ -2243,16 +2244,16 @@ void draw_name_window() {
     ImGui::TextUnformatted(s_ask.title.c_str());
     if (s_ask.appearing) ImGui::SetKeyboardFocusHere();
     s_ask.appearing = false;
-    ImGui::SetNextItemWidth(320.0f * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(320.0f * ui_scale(), "##name"));
     bool accept = ImGui::InputText("##name", s_ask.text, sizeof(s_ask.text),
                                    ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
-    ImGui::TextDisabled("the model's id and its files take this name: small letters, digits and _");
+    text_disabled_wrapped("the model's id and its files take this name: small letters, digits and _");
     if (!s_ask.error.empty()) ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", s_ask.error.c_str());
     accept = ImGui::Button("ok (Enter)") || accept;
-    ImGui::SameLine();
+    flow_button("cancel (Esc)");
     const bool cancel = ImGui::Button("cancel (Esc)") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
     bool quiet = !s.ask_names;
-    if (ImGui::Checkbox("do not ask: use the suggested name", &quiet)) s.ask_names = !quiet;
+    if (checkbox_wrapped("do not ask: use the suggested name", &quiet)) s.ask_names = !quiet;
     if (accept) {
         if (const Result<void> fits = name_fits(s_ask.text); !fits) {
             s_ask.error = fits.error();
@@ -2355,7 +2356,7 @@ void draw_join_window() {
     s_join.appearing = false;
     const int own = static_cast<int>(s_join.keys.size());
     ImGui::TextUnformatted("The main model: the others are glued to it and removed.");
-    ImGui::TextDisabled("It keeps its name, mesh file, model id, record (zones, flags) and origin.");
+    text_disabled_wrapped("It keeps its name, mesh file, model id, record (zones, flags) and origin.");
     for (int i = 0; i < own; ++i) {
         ImGui::PushID(i);
         ImGui::RadioButton(join_row(s_join.keys[static_cast<std::size_t>(i)]).c_str(), &s_join.main, i);
@@ -2363,8 +2364,8 @@ void draw_join_window() {
     }
     ImGui::Separator();
     ImGui::RadioButton("a new mesh named", &s_join.main, own);
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(260.0f * ui_scale());
+    same_line_if_fits(260.0f * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(260.0f * ui_scale(), ""));
     bool accept = false;
     if (ImGui::InputText("##name", s_join.text, sizeof(s_join.text),
                          ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll)) {
@@ -2372,11 +2373,12 @@ void draw_join_window() {
         accept = true;
     }
     if (ImGui::IsItemActivated()) s_join.main = own;
-    ImGui::TextDisabled("a new name: small letters, digits and _; the place and the record of the last clicked model");
+    text_disabled_wrapped(
+        "a new name: small letters, digits and _; the place and the record of the last clicked model");
     if (!s_join.error.empty()) ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", s_join.error.c_str());
     accept = ImGui::Button("combine (Enter)") || accept || ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
              ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
-    ImGui::SameLine();
+    flow_button("cancel (Esc)");
     const bool cancel = ImGui::Button("cancel (Esc)") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
     if (accept) {
         const bool named = s_join.main >= own;
@@ -2868,7 +2870,7 @@ void draw_crop_rows(const Open& open) {
     State& s = state();
     if (s_crop.of != s.edit_key) fit_crop(open);
     ImGui::Checkbox("show the box", &s_crop.show);
-    ImGui::SameLine();
+    flow_button("fit to the selection");
     if (ImGui::SmallButton("fit to the selection")) {
         fit_crop(open);
         s_crop.show = true;
@@ -2891,11 +2893,11 @@ void draw_crop_rows(const Open& open) {
             "its sides cross are cut there, their pictures cut with them.");
     ImGui::Separator();
     ImGui::TextDisabled("a plane through the picked point:");
-    ImGui::SetNextItemWidth(70.0f * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(70.0f * ui_scale(), "across"));
     ImGui::Combo("across", &s_crop.axis, "x\0y\0z\0");
-    ImGui::SameLine();
+    flow_checkbox("the other side");
     ImGui::Checkbox("the other side", &s_crop.far_side);
-    ImGui::SameLine();
+    flow_button("cut away");
     if (ImGui::Button("cut away")) {
         if (!last_pick().hit) {
             s.status = "crop by a plane: click a point of the world first, the plane goes through it";
@@ -3951,8 +3953,8 @@ void draw_merge_row() {
             "The selected faces leave this mesh for the mesh of the model clicked next, where they\n"
             "stand and with their pictures; points within the weld distance of its points are sewn.\n"
             "The target keeps its name. A model that is not an editable mesh yet is made one.");
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(170.0f * ui_scale());
+    same_line_if_fits(170.0f * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(170.0f * ui_scale(), "##merge_into"));
     if (ImGui::BeginCombo("##merge_into", "or choose it...")) {
         if (doc() != nullptr)
             for (const me::Item& it : doc()->items()) {
@@ -3975,7 +3977,7 @@ void draw_name_rows(const std::string& key) {
     ImGui::Text("object %s", it->id.c_str());
     ImGui::Text("model id %s", it->model_name.c_str());
     if (it->source.file.empty()) {
-        ImGui::TextDisabled("a model of the game: it gets a name when it is made editable");
+        text_disabled_wrapped("a model of the game: it gets a name when it is made editable");
         return;
     }
     static std::string shown_for;
@@ -3986,9 +3988,9 @@ void draw_name_rows(const std::string& key) {
         std::snprintf(text, sizeof(text), "%s", name.c_str());
     }
     ImGui::Text("mesh file %s", it->source.file.c_str());
-    ImGui::SetNextItemWidth(190.0f * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(190.0f * ui_scale(), "##mesh_name"));
     bool go = ImGui::InputText("##mesh_name", text, sizeof(text), ImGuiInputTextFlags_EnterReturnsTrue);
-    ImGui::SameLine();
+    flow_button("rename");
     go = ImGui::Button("rename") || go;
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
@@ -4016,7 +4018,7 @@ void draw_selection_coords(MeshSession& m) {
     if (!ImGui::CollapsingHeader("Coordinates of the selection", ImGuiTreeNodeFlags_DefaultOpen)) return;
     int where = local ? 1 : 0;
     ImGui::RadioButton("world", &where, 0);
-    ImGui::SameLine();
+    flow_checkbox("the model's own");
     ImGui::RadioButton("the model's own", &where, 1);
     local = where == 1;
     const auto shown = [&](int p) {
@@ -4108,7 +4110,7 @@ void draw_selection_coords(MeshSession& m) {
                 ImGui::DragScalarN("##at", ImGuiDataType_Double, put.data(), 3, speed, nullptr, nullptr, "%.4f");
             touched();
             ImGui::SameLine();
-            ImGui::TextDisabled("#%d", p);
+            text_disabled_wrapped("#%d", p);
             if (set && length(sub(put, at)) > 1e-12)
                 change("move", {p},
                        [&](mesh::Mesh& edited) { edited.points[static_cast<std::size_t>(p)] = stored(put); });
@@ -4116,7 +4118,7 @@ void draw_selection_coords(MeshSession& m) {
         }
         ImGui::TreePop();
     } else if (points.size() > kRows) {
-        ImGui::TextDisabled("each point has a row of its own up to %zu selected points", kRows);
+        text_disabled_wrapped("each point has a row of its own up to %zu selected points", kRows);
     }
 }
 
@@ -4129,9 +4131,9 @@ void draw_mesh_panel() {
     }
     const float wide = 70.0f * ui_scale();
     ImGui::SeparatorText("Meshes of the mod");
-    ImGui::SetNextItemWidth(140.0f * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(140.0f * ui_scale(), "name"));
     ImGui::InputText("name", s_num.name, sizeof(s_num.name));
-    ImGui::SameLine();
+    flow_button("new mesh at the clicked point");
     ImGui::BeginDisabled(!last_pick().hit);
     if (ImGui::Button("new mesh at the clicked point")) {
         const me::Vec3 at = a3(last_pick().point);
@@ -4196,50 +4198,51 @@ void draw_mesh_panel() {
                         now.materials.size());
     int element = static_cast<int>(s.element);
     ImGui::RadioButton("points (5)", &element, static_cast<int>(Element::Vertex));
-    ImGui::SameLine();
+    flow_checkbox("edges (6)");
     ImGui::RadioButton("edges (6)", &element, static_cast<int>(Element::Edge));
-    ImGui::SameLine();
+    flow_checkbox("faces (7)");
     ImGui::RadioButton("faces (7)", &element, static_cast<int>(Element::Face));
     if (element != static_cast<int>(s.element)) (void)edit_mesh(s.edit_key, static_cast<Element>(element));
-    ImGui::TextDisabled("selected: %zu points, %zu edges, %zu faces", s.points.size(), s.edges.size(), s.faces.size());
+    text_disabled_wrapped("selected: %zu points, %zu edges, %zu faces", s.points.size(), s.edges.size(),
+                          s.faces.size());
     if (!s.faces.empty()) {
         action_button("Separate into a new model (P)", "separate",
                       "The selected faces leave this mesh and become a model of the mod of their own, standing\n"
                       "exactly where they are, with their pictures. It asks for the name, then the new model is\n"
                       "selected: move, turn and size it as a thing. Ctrl+J combines models again.");
-        ImGui::SameLine();
+        flow_button("copy (Ctrl+C)");
         action_button("copy (Ctrl+C)", "copy", "then Ctrl+V: a copy of the faces as a new model in the same place");
     }
     action_button("all (Ctrl+A)", "select_all");
-    ImGui::SameLine();
+    flow_button("none");
     action_button("none", "select_none");
-    ImGui::SameLine();
+    flow_button("linked (L)");
     action_button("linked (L)", "select_linked", "everything joined to the selection");
-    ImGui::SameLine();
+    flow_button("grow (+)");
     action_button("grow (+)", "grow", "one step wider");
 
     draw_selection_coords(*m);
     if (ImGui::CollapsingHeader("Change by numbers")) {
         ImGui::SetNextItemWidth(wide * 3.0f);
         ImGui::InputScalarN("##move", ImGuiDataType_Double, s_num.move, 3, nullptr, nullptr, "%.3f");
-        ImGui::SameLine();
+        flow_button("move");
         action_button("move", "move", "metres along x, up, along z");
         ImGui::SetNextItemWidth(wide);
         ImGui::InputDouble("##turn", &s_num.turn, 0, 0, "%.1f");
-        ImGui::SameLine();
+        same_line_if_fits(wide);
         ImGui::SetNextItemWidth(wide);
         ImGui::Combo("##axis", &s_num.turn_axis, "about x\0upright\0about z\0");
-        ImGui::SameLine();
+        flow_button("rotate");
         action_button("rotate", "rotate",
                       "degrees about the axis through the middle of the selection; the ring of the Rotate tool uses "
                       "the same axis");
         ImGui::SetNextItemWidth(wide * 3.0f);
         ImGui::InputScalarN("##size", ImGuiDataType_Double, s_num.size, 3, nullptr, nullptr, "%.3f");
-        ImGui::SameLine();
+        flow_button("scale");
         action_button("scale", "scale", "times along x, up, z, about the middle of the selection");
         ImGui::SetNextItemWidth(wide);
         ImGui::InputDouble("##extrude", &s_num.extrude, 0, 0, "%.3f");
-        ImGui::SameLine();
+        flow_button("extrude (E)");
         action_button("extrude (E)", "extrude",
                       "the selected faces or edges out by so many metres (faces: along their normal; edges: up)");
     }
@@ -4260,7 +4263,7 @@ void draw_mesh_panel() {
                 "stored. A character walks up it smoothly (he does not step up onto a lip). It gives ground\n"
                 "only inside its rectangle; its corner heights are in the Inspector.\n"
                 "Stairs across the axes get the rectangle round them.");
-        ImGui::SameLine();
+        flow_button("a floor per level face");
         if (ImGui::Button("a floor per level face")) made(collision_from_faces(1));
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip(
@@ -4268,7 +4271,7 @@ void draw_mesh_panel() {
                 "squares it reaches and the highest one wins, and a character does not climb a lip between\n"
                 "two of them: for steps use the ramp.");
         if (ImGui::Button("walls from upright faces")) made(collision_from_faces(2));
-        ImGui::SameLine();
+        flow_button("make floors and walls");
         if (ImGui::Button("make floors and walls")) made(collision_from_faces(0));
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip(
@@ -4278,31 +4281,31 @@ void draw_mesh_panel() {
     }
     if (ImGui::CollapsingHeader("Shape", ImGuiTreeNodeFlags_DefaultOpen)) {
         action_button("delete (Del)", "delete");
-        ImGui::SameLine();
+        flow_button("flip (N)");
         action_button("flip (N)", "flip", "the selected faces are seen from their other side");
-        ImGui::SameLine();
+        flow_button("two sides");
         action_button("two sides", "double_sided_on",
                       "the selected faces are seen from both sides IN THE GAME: this changes the model\n"
                       "(View, \"show back faces\" only shows the other sides here in the editor)");
-        ImGui::SameLine();
+        flow_button("one side");
         action_button("one side", "double_sided_off",
                       "the selected faces are seen from their front only in the game: this changes the model");
         action_button("merge (M)", "merge", "the selected points become one, at their middle");
-        ImGui::SameLine();
+        flow_button("split edges");
         action_button("split edges", "split", "a new point in the middle of every selected edge");
-        ImGui::SameLine();
+        flow_button("connect");
         action_button("connect", "connect", "cuts a face between two selected points of it");
         ImGui::SetNextItemWidth(wide);
         ImGui::InputInt("##cuts", &s_num.cuts);
         s_num.cuts = std::clamp(s_num.cuts, 1, 16);
-        ImGui::SameLine();
+        flow_button("subdivide (Ctrl+U)");
         action_button("subdivide (Ctrl+U)", "subdivide",
                       "cuts every selected face with so many new points on each edge;\nthe picture stays as it is");
-        ImGui::SameLine();
+        flow_button("loop cut (Ctrl+R)");
         action_button("loop cut (Ctrl+R)", "loop_cut",
                       "with one edge selected: a cut round the ring of four-cornered faces it belongs to;\n"
                       "with several: only between them");
-        ImGui::TextDisabled("a point on an edge or in a face, a cut by clicks: the Cut tool (K)");
+        text_disabled_wrapped("a point on an edge or in a face, a cut by clicks: the Cut tool (K)");
         ImGui::Checkbox("keep the texture in place", &state().keep_texture);
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip(
@@ -4316,7 +4319,7 @@ void draw_mesh_panel() {
                 "panel that opens");
         ImGui::SetNextItemWidth(wide);
         ImGui::InputDouble("##weld", &s_num.weld, 0, 0, "%.3f");
-        ImGui::SameLine();
+        flow_button("weld");
         action_button("weld", "weld",
                       "makes one point of every group of points nearer than so many metres (among the selected\n"
                       "points when several are selected); the Weld tool of the toolbar marks them first");
@@ -4330,7 +4333,7 @@ void draw_mesh_panel() {
                 if (ImGui::SmallButton(label)) s_num.weld = preset;
             }
             ImGui::RadioButton("meet in the middle", &s_num.weld_at, 0);
-            ImGui::SameLine();
+            flow_checkbox("onto the first point");
             ImGui::RadioButton("onto the first point", &s_num.weld_at, 1);
             char found[96];
             std::snprintf(found, sizeof(found), "weld all %zu place(s) (Enter)###weld_all", s_weld.groups.size());
@@ -4353,17 +4356,17 @@ void draw_mesh_panel() {
     if (ImGui::CollapsingHeader("Copy, separate, crop")) {
         action_button("copy (Ctrl+C)", "copy",
                       "the selected faces with their pictures, for this or another mesh or map");
-        ImGui::SameLine();
+        flow_button("cut (Ctrl+X)");
         action_button("cut (Ctrl+X)", "cut");
-        ImGui::SameLine();
+        flow_button("paste (Ctrl+V)");
         action_button("paste (Ctrl+V)", "paste",
                       "the copied faces as a new model of the mod, where they were copied (or at the 3D cursor)");
         action_button("duplicate (Ctrl+D)", "duplicate", "a copy of the selected faces in place, selected");
-        ImGui::SameLine();
+        flow_button("separate (P)");
         action_button("separate (P)", "separate",
                       "the selected faces become a model of their own, standing where they are");
         draw_merge_row();
-        ImGui::TextDisabled("whole models: leave the mesh, select them, \"combine into one model\" (Ctrl+J)");
+        text_disabled_wrapped("whole models: leave the mesh, select them, \"combine into one model\" (Ctrl+J)");
         ImGui::Separator();
         if (const std::optional<Open> open = open_mesh()) draw_crop_rows(*open);
     }
@@ -4418,10 +4421,10 @@ void draw_texture_panel() {
                 }
                 if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) dragging = false;
             }
-            ImGui::TextDisabled("%d x %d; the part: %.0f,%.0f to %.0f,%.0f (drag on the picture)", b.width, b.height,
-                                b.lo[0] * b.width, b.lo[1] * b.height, b.hi[0] * b.width, b.hi[1] * b.height);
+            text_disabled_wrapped("%d x %d; the part: %.0f,%.0f to %.0f,%.0f (drag on the picture)", b.width, b.height,
+                                  b.lo[0] * b.width, b.lo[1] * b.height, b.hi[0] * b.width, b.hi[1] * b.height);
         }
-        ImGui::SetNextItemWidth(90.0f * ui_scale());
+        ImGui::SetNextItemWidth(fit_width(90.0f * ui_scale(), "texels a metre"));
         ImGui::InputDouble("texels a metre", &b.density, 0, 0, "%.1f");
         b.density = std::clamp(b.density, 1.0, 4096.0);
         if (ImGui::IsItemHovered())
@@ -4430,7 +4433,7 @@ void draw_texture_panel() {
                 "surface has the grain of the game's own");
         int mode = s.paint_tiles ? 1 : 0;
         ImGui::RadioButton("fit the part to each face", &mode, 0);
-        ImGui::SameLine();
+        flow_checkbox("tile at the density");
         ImGui::RadioButton("tile at the density", &mode, 1);
         if (ImGui::IsItemHovered())
             ImGui::SetTooltip(
@@ -4459,30 +4462,30 @@ void draw_texture_panel() {
         }
     }
     action_button("fit", "uv_fit", "each selected face takes the brush's part of the picture");
-    ImGui::SameLine();
+    flow_button("lay flat");
     action_button("lay flat", "uv_planar", "the faces lie on the picture at the brush's texels a metre");
-    ImGui::SameLine();
+    flow_button("turn");
     action_button("turn", "uv_turn", "a quarter turn of the picture on each face");
-    ImGui::SameLine();
+    flow_button("mirror u");
     action_button("mirror u", "uv_mirror_u");
-    ImGui::SameLine();
+    flow_button("mirror v");
     action_button("mirror v", "uv_mirror_v");
-    ImGui::SameLine();
+    flow_button("reset");
     action_button("reset", "uv_reset", "the picture laid over the selected faces anew");
     ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
     action_button("<", "uv_left", "the picture a texel to the side");
-    ImGui::SameLine();
+    flow_button(">");
     action_button(">", "uv_right");
-    ImGui::SameLine();
+    flow_button("^");
     action_button("^", "uv_up");
-    ImGui::SameLine();
+    flow_button("v");
     action_button("v", "uv_down");
     ImGui::PopItemFlag();
 
     ImGui::SeparatorText("Pictures");
-    ImGui::SetNextItemWidth(160.0f * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(160.0f * ui_scale(), "filter"));
     ImGui::InputText("filter", s_num.filter, sizeof(s_num.filter));
-    ImGui::SameLine();
+    flow_button(s_num.all_listed ? "list again" : "list every picture of the game");
     if (ImGui::Button(s_num.all_listed ? "list again" : "list every picture of the game")) list_all_pictures();
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(

@@ -20,6 +20,7 @@
 
 #include "engine/log/log.h"
 #include "features/tools/asset_views.h"
+#include "features/tools/flow.h"
 #include "features/tools/map_editor_internal.h"
 
 namespace sh::tools::mapedit {
@@ -258,14 +259,14 @@ void draw_unused_window() {
         "Cleaning MOVES the checked files to .editor_backups/<date_time>/unused/ in the mod. Nothing is "
         "deleted: Backups, restore puts them back.");
     if (ImGui::Button("scan again")) rescan();
-    ImGui::SameLine();
+    flow_button("select all");
     if (ImGui::Button("select all"))
         for (std::size_t i = 0; i < s_window.list.size(); ++i) s_window.checked[i] = 1;
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("the \"not sure\" ones too: look at each before cleaning");
-    ImGui::SameLine();
+    flow_button("only the sure ones");
     if (ImGui::Button("only the sure ones"))
         for (std::size_t i = 0; i < s_window.list.size(); ++i) s_window.checked[i] = s_window.list[i].sure ? 1 : 0;
-    ImGui::SameLine();
+    flow_button("none");
     if (ImGui::Button("none")) std::fill(s_window.checked.begin(), s_window.checked.end(), 0);
     std::size_t count = 0;
     std::uintmax_t bytes = 0, all_bytes = 0;
@@ -277,7 +278,7 @@ void draw_unused_window() {
     }
     const float below = ImGui::GetFrameHeightWithSpacing() * 3.2f;
     if (s_window.list.empty()) {
-        ImGui::TextDisabled("nothing unused: every model file of the mod is named somewhere");
+        text_disabled_wrapped("nothing unused: every model file of the mod is named somewhere");
     } else if (ImGui::BeginTable("unused", 4,
                                  ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV |
                                      ImGuiTableFlags_Resizable,
@@ -335,8 +336,8 @@ void draw_unused_window() {
         (void)list_end();
         ImGui::EndTable();
     }
-    ImGui::Text("%zu models listed, %s; checked: %zu files, %s", s_window.list.size(), size_text(all_bytes).c_str(),
-                count, size_text(bytes).c_str());
+    ImGui::TextWrapped("%zu models listed, %s; checked: %zu files, %s", s_window.list.size(),
+                       size_text(all_bytes).c_str(), count, size_text(bytes).c_str());
     ImGui::BeginDisabled(count == 0);
     if (ImGui::Button("clean the checked (moves them to the backups)")) {
         std::vector<std::string> files;

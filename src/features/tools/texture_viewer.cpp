@@ -7,6 +7,7 @@
 // cells, models and characters that use it, and the world highlight of every surface drawn with it.
 
 #include "features/tools/asset_views.h"
+#include "features/tools/flow.h"
 #include "features/tools/tools.h"
 
 #include <imgui.h>
@@ -207,12 +208,13 @@ Users users_of(const std::string& path) {
 void draw_list() {
     Browser& b = browser();
     ImGui::RadioButton("Loaded by the scene", &b.source, 0);
-    ImGui::SameLine();
+    flow_checkbox("All files (gamedata + mods)");
     if (ImGui::RadioButton("All files (gamedata + mods)", &b.source, 1) && !b.files_scanned) scan_files();
     ImGui::SetNextItemWidth(-FLT_MIN);
-    ImGui::InputTextWithHint("##texfilter", "filter by name", b.filter, sizeof(b.filter));
+    input_with_hint("##texfilter", "filter by name", b.filter, sizeof(b.filter));
     const float row = ImGui::GetTextLineHeightWithSpacing();
-    if (!ImGui::BeginChild("texlist", ImVec2(0, row * 12), ImGuiChildFlags_Borders)) {
+    if (!ImGui::BeginChild("texlist", ImVec2(0, row * 12), ImGuiChildFlags_Borders,
+                           ImGuiWindowFlags_HorizontalScrollbar)) {
         ImGui::EndChild();
         return;
     }
@@ -229,6 +231,7 @@ void draw_list() {
             char label[512];
             std::snprintf(label, sizeof(label), "%s  [p%d]%s", t.path.c_str(), t.palette, t.texture ? "" : "  (unreadable)");
             if (ImGui::Selectable(label, b.sel.path == t.path && b.sel.palette == t.palette)) select(t.path, t.palette);
+            ImGui::SetItemTooltip("%s", label);
             ImGui::PopID();
         }
     } else {
@@ -245,6 +248,7 @@ void draw_list() {
                 std::string label = f.path;
                 if (!f.mod.empty()) label += "  [mod " + f.mod + "]";
                 if (ImGui::Selectable(label.c_str(), b.sel.path == f.path)) select(f.path, palette_of(f.path));
+                ImGui::SetItemTooltip("%s", label.c_str());
                 ImGui::PopID();
             }
         }
@@ -252,7 +256,7 @@ void draw_list() {
     ImGui::EndChild();
     ImGui::TextDisabled("%d shown", shown);
     if (b.source == 1) {
-        ImGui::SameLine();
+        flow_button("rescan");
         if (ImGui::SmallButton("rescan")) scan_files();
     }
 }
@@ -261,7 +265,7 @@ void draw_selected() {
     Browser& b = browser();
     Selected& s = b.sel;
     if (s.path.empty()) {
-        ImGui::TextDisabled("Pick a texture above (or a material in the World inspector).");
+        text_disabled_wrapped("Pick a texture above (or a material in the World inspector).");
         return;
     }
     if (s.loaded && s.epoch != asset_epoch()) {
@@ -293,14 +297,14 @@ void draw_selected() {
                 s.bpp > 0 ? (std::to_string(s.bpp) + "-bit TIM, " + std::to_string(s.palettes) + " palette(s)").c_str()
                           : "true colour");
     if (!s.game_path.empty()) ImGui::TextDisabled("disc: %s", s.game_path.c_str());
-    ImGui::TextDisabled("texels: %d transparent, %d semi-transparent (STP)", holes, semi);
+    text_disabled_wrapped("texels: %d transparent, %d semi-transparent (STP)", holes, semi);
 
     if (s.palettes > 1) {
         int row = s.palette < 0 ? 0 : s.palette;
         ImGui::SetNextItemWidth(160);
         if (ImGui::SliderInt("palette", &row, 0, s.palettes - 1)) select(variant_path(s.path, row), row, s.material);
         ImGui::SameLine();
-        ImGui::TextDisabled("%s", variant_path(s.path, row).substr(variant_path(s.path, row).rfind('/') + 1).c_str());
+        text_disabled_wrapped("%s", variant_path(s.path, row).substr(variant_path(s.path, row).rfind('/') + 1).c_str());
         // Which rows the map really draws with: the other rows of the file recolour texels that were not made for
         // them (odd colours and transparency), which is how the file is, not damage.
         // Taken once per file, before this slider asks the store for other rows itself.
@@ -319,11 +323,12 @@ void draw_selected() {
         for (int r : s_rows) rows += (rows.empty() ? "" : ", ") + std::to_string(r);
         ImGui::TextDisabled(used ? "this colour table is used on the map" : "this colour table is NOT used on the map");
         if (!rows.empty()) ImGui::TextDisabled("used tables: %s", rows.c_str());
-        ImGui::TextDisabled("(one picture, several colour tables: a material picks one; view only, the game is not changed)");
+        text_disabled_wrapped(
+            "(one picture, several colour tables: a material picks one; view only, the game is not changed)");
     }
 
     if (ImGui::Checkbox("Highlight in world", &b.highlight) && !b.highlight) scene::viewer_overrides().highlight_texture.clear();
-    ImGui::SameLine();
+    same_line_if_fits(140);
     ImGui::SetNextItemWidth(140);
     ImGui::SliderFloat("zoom", &b.zoom, 0.25f, 8.0f, "%.2fx", ImGuiSliderFlags_Logarithmic);
     if (const Picture* p = scene_picture(s.texture)) {

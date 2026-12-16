@@ -19,6 +19,7 @@
 #include "engine/vfs/vfs_data_json.h"
 #include "engine/world/weather_zones.h"
 #include "features/tools/combo_row.h"
+#include "features/tools/flow.h"
 #include "features/tools/map_editor_internal.h"
 #include "features/tools/tools_internal.h"
 #include "formats/common/json.h"
@@ -227,7 +228,7 @@ void draw_asking() {
         }
         if (!s_ask.error.empty()) ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", s_ask.error.c_str());
         if (ImGui::Button("create") || ImGui::IsKeyPressed(ImGuiKey_Enter, false)) finish_asking();
-        ImGui::SameLine();
+        flow_button("cancel");
         if (ImGui::Button("cancel")) s_ask.open = false;
     }
     ImGui::End();
@@ -242,7 +243,7 @@ void name_row(const me::Item& it) {
     }
     ImGui::SetNextItemWidth(-90);
     const bool entered = ImGui::InputText("##name", s_rename, sizeof(s_rename), ImGuiInputTextFlags_EnterReturnsTrue);
-    ImGui::SameLine();
+    flow_button("rename");
     if ((ImGui::Button("rename") || entered) && it.id != s_rename) {
         const Result<std::string> done = doc()->rename(it.key, s_rename);
         if (done) {
@@ -284,9 +285,9 @@ void opening_rows(const me::Item& it) {
     for (std::size_t i = 0; i < it.openings.size(); ++i) {
         const std::array<double, 4>& o = it.openings[i];
         ImGui::PushID(static_cast<int>(i));
-        ImGui::Text("%zu: (%.2f, %.2f) - (%.2f, %.2f), %.2f m", i + 1, o[0], o[1], o[2], o[3],
-                    std::hypot(o[2] - o[0], o[3] - o[1]));
-        ImGui::SameLine();
+        ImGui::TextWrapped("%zu: (%.2f, %.2f) - (%.2f, %.2f), %.2f m", i + 1, o[0], o[1], o[2], o[3],
+                           std::hypot(o[2] - o[0], o[3] - o[1]));
+        flow_button("x");
         if (ImGui::SmallButton("x")) remove = static_cast<int>(i);
         ImGui::PopID();
     }
@@ -350,6 +351,16 @@ void arm_weather_zone() {
     s_arm = Arm::Zone;
     state().pending.clear();
     state().status = "weather zone: click one corner of the zone on the map, then the opposite corner";
+}
+
+const char* weather_waiting() {
+    if (s_arm == Arm::None) return nullptr;
+    const bool second = !state().pending.empty();
+    if (s_arm == Arm::Zone)
+        return second ? "weather zone: click the opposite corner on the map (Esc: cancel)"
+                      : "weather zone: click one corner of the zone on the map, then the opposite corner (Esc: cancel)";
+    return second ? "opening: click its other end (Esc: cancel)"
+                  : "opening: click one end, then the other (Esc: cancel)";
 }
 
 bool weather_pick(const Pick& pick) {
@@ -470,7 +481,7 @@ void area_rows(const me::Item& it) {
                 "weather; the room number decides the sounds and footsteps.",
                 it.id.c_str());
         if (none) {
-            ImGui::SameLine();
+            flow_button("select its zone");
             if (ImGui::SmallButton("select its zone")) select({twin});
         } else {
             const bool interior = [&] {

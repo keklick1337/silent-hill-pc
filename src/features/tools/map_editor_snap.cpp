@@ -20,6 +20,7 @@
 #include <imgui.h>
 
 #include "features/tools/map_editor_internal.h"
+#include "features/tools/flow.h"
 
 namespace sh::tools::mapedit {
 
@@ -609,11 +610,11 @@ void draw_match_edge(Draw3D& d) {
 void draw_snap_rows() {
     State& s = state();
     ImGui::Checkbox("grid", &s.snap);
-    ImGui::SameLine();
+    flow_checkbox("corners");
     ImGui::Checkbox("corners", &s.snap_vertex);
-    ImGui::SameLine();
+    flow_checkbox("edges");
     ImGui::Checkbox("edges", &s.snap_edge);
-    ImGui::SameLine();
+    flow_checkbox("surfaces");
     ImGui::Checkbox("surfaces", &s.snap_face);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
@@ -622,17 +623,17 @@ void draw_snap_rows() {
             "models, the game's own pieces, the mod's collision. The corner of the moved thing nearest\n"
             "to where the drag began is the one that lands there, at exactly the same coordinates.\n"
             "Hold V while dragging to turn this round for the drag; Ctrl does the same for the grid.");
-    ImGui::SetNextItemWidth(90.0f * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(90.0f * ui_scale(), "reach, pixels"));
     ImGui::SliderInt("reach, pixels", &s.snap_pixels, 4, 40);
-    ImGui::Checkbox("weld a point laid on a point of its own mesh", &s.snap_weld);
+    checkbox_wrapped("weld a point laid on a point of its own mesh", &s.snap_weld);
     ImGui::Checkbox("show seams and gaps", &s.show_seams);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
             "Of the mesh being edited, or of the selected model: its open edges in pink, the border\n"
             "points that sit exactly on a point of something else in green, and in red the ones that\n"
             "are nearer than the tolerance and yet not on it - the gaps.");
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(80.0f * ui_scale());
+    same_line_if_fits(80.0f * ui_scale() + label_width("tolerance, m"));
+    ImGui::SetNextItemWidth(fit_width(80.0f * ui_scale(), "tolerance, m"));
     ImGui::InputDouble("tolerance, m", &s.seam_tolerance, 0.0, 0.0, "%.3f");
     s.seam_tolerance = std::clamp(s.seam_tolerance, 0.001, 2.0);
     const auto run = [&s](const Result<std::string>& done) { s.status = done ? done.value() : done.error(); };
@@ -643,7 +644,7 @@ void draw_snap_rows() {
             "below it: a surface of the map, of another model, or a collision floor of the mod.");
     static int axis = 0;
     ImGui::TextUnformatted("line up to the last selected:");
-    ImGui::SetNextItemWidth(60.0f * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(60.0f * ui_scale(), "##align_axis"));
     ImGui::Combo("##align_axis", &axis, "x\0y\0z\0");
     static const char* const kModes[] = {"low side", "centre", "high side"};
     for (int mode = 0; mode < 3; ++mode) {

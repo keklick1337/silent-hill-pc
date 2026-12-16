@@ -28,6 +28,7 @@
 #include "engine/devtools/mod_authoring.h"
 #include "engine/version/engine_version.h"
 #include "features/tools/combo_row.h"
+#include "features/tools/flow.h"
 #include "features/tools/map_editor_internal.h"
 #include "formats/common/json.h"
 #include "imgui.h"
@@ -110,7 +111,7 @@ unsigned pulse_fill() {
 
 void draw_pulse_options() {
     Layers& l = state().layers;
-    ImGui::SetNextItemWidth(110.0f * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(110.0f * ui_scale(), "the selected model pulses"));
     ImGui::Combo("the selected model pulses", &l.pulse_mode, "off\0tint\0brightness\0");
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
@@ -118,8 +119,8 @@ void draw_pulse_options() {
             "picture: tinted yellow or only brightened. Off: a box around the model instead.");
     ImGui::Checkbox("outlines pulse too", &l.pulse);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("floors, walls, zones and marks, in the picture and in the lists");
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(90.0f * ui_scale());
+    same_line_if_fits(90.0f * ui_scale() + label_width("a second"));
+    ImGui::SetNextItemWidth(fit_width(90.0f * ui_scale(), "a second"));
     ImGui::SliderFloat("a second", &l.pulse_speed, 0.2f, 4.0f, "%.1f");
 }
 
@@ -205,7 +206,7 @@ void draw_marker_properties(const std::string& key) {
     draw_map_marker_details();
     const me::Vec3 at{m->pos.x, m->pos.y, m->pos.z};
     if (ImGui::SmallButton("copy point { x, y, z }")) copy_to_clipboard(me::point_lua(at));
-    ImGui::SameLine();
+    flow_button("copy point [x, y, z]");
     if (ImGui::SmallButton("copy point [x, y, z]")) copy_to_clipboard(me::point_json(at));
     if (m->area) {
         char text[160];
@@ -231,7 +232,7 @@ void draw_marker_properties(const std::string& key) {
         std::snprintf(lua, sizeof(lua), "x = %d, z = %d", me::to_q12(to[0]), me::to_q12(to[2]));
         if (ImGui::SmallButton("copy as Lua (Q12)")) copy_to_clipboard(lua);
         if (moved) {
-            ImGui::SameLine();
+            flow_button("put back");
             if (ImGui::SmallButton("put back")) s.mark_preview.reset();
         }
     }
@@ -402,20 +403,20 @@ void draw_rooms_panel() {
     place_panel(0, 300.0f, 360.0f);
     const std::vector<RoomStop> stops = room_stops();
     if (stops.empty()) {
-        ImGui::TextDisabled("this map has no rooms and no map points");
+        text_disabled_wrapped("this map has no rooms and no map points");
         return;
     }
     if (ImGui::Button("< previous")) step_room(-1);
-    ImGui::SameLine();
+    flow_button("next >");
     if (ImGui::Button("next >")) step_room(1);
-    ImGui::SameLine();
+    flow_text("PageUp / PageDown");
     ImGui::TextDisabled("PageUp / PageDown");
     if (ImGui::RadioButton("all rooms", s.isolate_room == 0)) show_all_rooms(true);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
             "Every room of the map is drawn at once, the streets and the insides of the houses,\n"
             "wherever the camera flies.");
-    ImGui::SameLine();
+    flow_checkbox("only this room");
     if (ImGui::RadioButton("only this room", s.isolate_room != 0)) show_all_rooms(false);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
@@ -441,9 +442,11 @@ void draw_rooms_panel() {
         if (doc() != nullptr) {
             for (const me::Item& it : doc()->items()) {
                 if (it.kind != me::Kind::Room) continue;
-                const std::string label = "the mod's " + it.id + " = room " + std::to_string(it.number);
+                const std::string label =
+                    "room " + std::to_string(it.number) + "   " + it.id.substr(it.id.find(':') + 1);
                 const bool own_selected = !s.selection.empty() && s.selection.back() == it.key && s_room_at < 0;
                 const bool clicked = ImGui::Selectable(label.c_str(), own_selected);
+                ImGui::SetItemTooltip("the mod's %s = room %d", it.id.c_str(), it.number);
                 if (list_row(own_selected) || clicked) {
                     s_room_at = -1;
                     select({it.key});
@@ -770,7 +773,7 @@ void draw_story_rows() {
         s.story.empty()
             ? "the mod's own (" + (wanted_story().empty() ? std::string("none: main") : wanted_story()) + ")"
             : s.story;
-    ImGui::SetNextItemWidth(220.0f * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(220.0f * ui_scale(), "##story"));
     if (ImGui::BeginCombo("##story", shown.c_str())) {
         if (sh::tools::combo_row("the mod's own, when it has one", s.story.empty())) s.story.clear();
         if (sh::tools::combo_row("main (the game's story)", s.story == "main")) s.story = "main";
@@ -791,21 +794,20 @@ void draw_story_rows() {
         for (const std::string& line : s.start_commands) joined += (joined.empty() ? "" : "; ") + line;
         std::snprintf(commands, sizeof(commands), "%s", joined.c_str());
     }
-    ImGui::SetNextItemWidth(220.0f * ui_scale());
-    ImGui::InputTextWithHint("##start_commands", "commands at the start (else the mod's own)", commands,
-                             sizeof(commands));
+    ImGui::SetNextItemWidth(fit_width(220.0f * ui_scale(), "##start_commands"));
+    input_with_hint("##start_commands", "commands at the start (else the mod's own)", commands, sizeof(commands));
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
             "Console commands run once the map stands in the story, separated by ';': what puts the\n"
             "mod's game into the state its rooms belong to, such as a chapter command of the mod\n"
             "that sets its flags. Kept by mod in the editor's settings, not in the mod.");
-    ImGui::SameLine();
+    flow_button("apply");
     if (ImGui::SmallButton("apply")) {
         s.start_commands = split_commands(commands);
         save_editor_settings();
         apply_story();
     }
-    ImGui::Checkbox("Play: the map's own events stay off", &s.play_holds_events);
+    checkbox_wrapped("Play: the map's own events stay off", &s.play_holds_events);
     if (ImGui::IsItemHovered())
         ImGui::SetTooltip(
             "Play from here runs the game without the map's event table: no entry scene starts, and\n"
@@ -1050,9 +1052,9 @@ void draw_mod_rename() {
                       m != nullptr ? m->candidate.manifest.name.c_str() : s.new_mod_name.c_str());
     }
     if (!ImGui::TreeNode("the mod's id and name")) return;
-    ImGui::SetNextItemWidth(160.0f * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(160.0f * ui_scale(), "id (and folder)"));
     ImGui::InputText("id (and folder)", id, sizeof(id));
-    ImGui::SetNextItemWidth(160.0f * ui_scale());
+    ImGui::SetNextItemWidth(fit_width(160.0f * ui_scale(), "name"));
     ImGui::InputText("name", name, sizeof(name));
     if (ImGui::Button("rename")) {
         const std::string new_id = id, new_name = name;
@@ -1202,9 +1204,9 @@ void draw_save_target() {
         shown_for = s.mod_id + "\n" + s.sync_to;
         std::snprintf(buffer, sizeof(buffer), "%s", s.sync_to.c_str());
     }
-    ImGui::SetNextItemWidth(260 * ui_scale());
-    if (ImGui::InputTextWithHint("sync to", "a second folder of the mod (optional)", buffer, sizeof(buffer),
-                                 ImGuiInputTextFlags_EnterReturnsTrue) ||
+    ImGui::SetNextItemWidth(fit_width(260 * ui_scale(), "sync to"));
+    if (input_with_hint("sync to", "a second folder of the mod (optional)", buffer, sizeof(buffer),
+                        ImGuiInputTextFlags_EnterReturnsTrue) ||
         ImGui::IsItemDeactivatedAfterEdit()) {
         s.sync_to = buffer;
         save_editor_settings();
