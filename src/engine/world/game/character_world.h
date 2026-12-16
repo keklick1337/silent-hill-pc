@@ -39,6 +39,22 @@ struct ColliderPart {
 };
 static_assert(sizeof(ColliderPart) == 20);
 
+// What a query of the world is made for. A mod's wall may let some of them through (mod_collision.json "stops_*");
+// the game's own collision stops them all. Everything is any query that names none: every wall stops it.
+enum class CollisionUse : std::uint8_t { Everything, Player, Walker, Flier, Sight, Shot };
+
+// The queries made while it lives are for `use`; the one before comes back after it.
+class CollisionUseScope {
+public:
+    explicit CollisionUseScope(CollisionUse use);
+    ~CollisionUseScope();
+    CollisionUseScope(const CollisionUseScope&) = delete;
+    CollisionUseScope& operator=(const CollisionUseScope&) = delete;
+
+private:
+    CollisionUse was_;
+};
+
 // The parts attached to a character.
 std::span<ColliderPart> collider_parts(const CharacterRecord& chara);
 

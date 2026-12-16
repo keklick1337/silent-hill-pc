@@ -173,6 +173,7 @@ void push_solids() {
         } else if (it.kind == me::Kind::Wall && it.points.size() >= 2) {
             for (const me::Point& p : it.points) solid.line.push_back({q12(p[0]), q12(p[1])});
             solid.y = q12(it.top);
+            solid.stops = it.stops;
         } else if (it.kind == me::Kind::Foliage) {
             solid.glow = true;
             solid.point[0] = q12(it.position[0]);

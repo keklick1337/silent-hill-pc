@@ -524,7 +524,7 @@ function point_visible(c, vec)
         EYE.x = c.pos_x
         EYE.y = s32(c.pos_y + c.box_top)
         EYE.z = c.pos_z
-        return not ray_trace(EYE, vec), dist, angle
+        return not ray_sight(EYE, vec), dist, angle
     end
 
     return false, dist, angle

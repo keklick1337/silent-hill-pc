@@ -116,6 +116,11 @@ function ray_trace(from, to)
     return ray_store(E.ray_trace(from.x, from.y, from.z, to.x, to.y, to.z))
 end
 
+-- The same ray for what the creature sees: a mod's low wall may let it through.
+function ray_sight(from, to)
+    return ray_store(E.ray_sight(from.x, from.y, from.z, to.x, to.y, to.z))
+end
+
 function ray_los(from, delta, c)
     return ray_store(E.ray_los(c.slot, from.x, from.y, from.z, delta.x, delta.y, delta.z))
 end

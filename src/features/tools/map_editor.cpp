@@ -813,12 +813,26 @@ double ray_item(const me::Item& it, const me::Vec3& o, const me::Vec3& d) {
             // Only where it is drawn: an unselected wall is its line on the ground and a low band over it, both as
             // lines, so what stands behind it (a vase on the cupboard it encloses) takes the click there; the
             // selected wall is filled up to its top.
+            // With Select: walls nothing else competes for the click: the whole wall up to its top takes it, and
+            // from above (where its face is seen edge on) the ground along its line.
             const double foot = wall_foot(it);
-            const bool chosen = item_selected(it.key);
+            const bool asked = state().pick_filter != 0 && state().pick_filter == pick_kind_of_key(it.key);
+            const bool chosen = item_selected(it.key) || asked;
             const double top = chosen ? it.top : std::max(it.top, foot - kWallBand);
             double best = -1.0;
             for (std::size_t i = 0; i + 1 < it.points.size(); ++i) {
-                const double t = ray_segment_wall(it.points[i], it.points[i + 1], top, foot, o, d, !chosen);
+                double t = ray_segment_wall(it.points[i], it.points[i + 1], top, foot, o, d, !chosen);
+                if (t <= 0.0 && asked && std::abs(d[1]) > 1e-6) {
+                    const double down = (foot - o[1]) / d[1];
+                    const me::Vec3 at = add(o, mul(d, down));
+                    const me::Point a = it.points[i], b = it.points[i + 1];
+                    const double ex = b[0] - a[0], ez = b[1] - a[1];
+                    const double u = std::clamp(
+                        ((at[0] - a[0]) * ex + (at[2] - a[1]) * ez) / std::max(ex * ex + ez * ez, 1e-12), 0.0, 1.0);
+                    if (down > 0.0 &&
+                        std::hypot(at[0] - a[0] - u * ex, at[2] - a[1] - u * ez) <= std::max(0.15, 0.015 * down))
+                        t = down;
+                }
                 if (t > 0.0 && (best < 0.0 || t < best)) best = t;
             }
             return best;
@@ -1092,7 +1106,7 @@ void draw_item(Draw3D& d, const me::Item& it, bool selected) {
             // A line on the ground and a low band over it; the selected wall alone stands to its true top.
             const double foot = wall_foot(it);
             const double band = selected ? it.top : std::max(it.top, foot - kWallBand);
-            const Color color = selected ? chosen : faded(kWallColor);
+            const Color color = selected ? chosen : faded(it.stops == 0x1F ? kWallColor : kLowWallColor);
             for (std::size_t i = 0; i < it.points.size(); ++i) {
                 const Vec3 low{it.points[i][0], foot, it.points[i][1]};
                 const Vec3 high{it.points[i][0], band, it.points[i][1]};
@@ -2168,7 +2182,36 @@ bool on_pick(const Pick& pick) {
     // A mark of the map or of a script is a small target: a click near one means it, whatever stands behind.
     if (!io.KeyShift && marker_pick(pick)) return true;
     double key_far = 1e30;
-    const std::string key = pick_key(a3(pick.ray_origin), a3(pick.ray_dir), s.pick_game, false, true, &key_far);
+    std::string key = pick_key(a3(pick.ray_origin), a3(pick.ray_dir), s.pick_game, false, true, &key_far);
+    // Select: rooms or weather zones: a click on one's box (its ground up to 4 m over it, as drawn) takes the
+    // smallest of those the pointer is over.
+    if (key.empty() && s.pick_filter != 0 &&
+        (s.pick_filter == pick_kind_of_key("room:") || s.pick_filter == pick_kind_of_key("weather:"))) {
+        const me::Vec3 o = a3(pick.ray_origin), dir = a3(pick.ray_dir);
+        double smallest = 1e30;
+        for (const me::Item& it : doc()->items()) {
+            if (it.points.size() != 2 || !layer_shows(it) || !pick_allows(it.key)) continue;
+            const double x0 = std::min(it.points[0][0], it.points[1][0]),
+                         x1 = std::max(it.points[0][0], it.points[1][0]);
+            const double z0 = std::min(it.points[0][1], it.points[1][1]),
+                         z1 = std::max(it.points[0][1], it.points[1][1]);
+            const double ground = pick.hit ? pick.point.y : 0.0;
+            // The part of the ray inside the box, slab by slab (y down: the box is ground - 4 .. ground + 0.5).
+            double near = 0.0, far = 1e30;
+            const double lo[3] = {x0, ground - 4.0, z0}, hi[3] = {x1, ground + 0.5, z1};
+            for (int k = 0; k < 3 && near <= far; ++k) {
+                if (std::abs(dir[k]) < 1e-12) {
+                    if (o[k] < lo[k] || o[k] > hi[k]) near = 1.0, far = 0.0;
+                    continue;
+                }
+                const double a = (lo[k] - o[k]) / dir[k], b = (hi[k] - o[k]) / dir[k];
+                near = std::max(near, std::min(a, b));
+                far = std::min(far, std::max(a, b));
+            }
+            if (near > far) continue;
+            if (const double area = (x1 - x0) * (z1 - z0); area < smallest) smallest = area, key = it.key;
+        }
+    }
     // The player of the Camera view is one of the things under the pointer: taken when he is the nearest.
     if (const double far = camview_marker_hit(pick);
         far >= 0.0 && far < key_far && pick_allows("player:preview") && !io.KeyShift && !io.KeyCtrl) {
@@ -2498,6 +2541,60 @@ void draw_workspace_panel() {
     }
 }
 
+// What a wall stops, for every selected wall at once: a kind of wall, and each switch by itself.
+void wall_stops_rows(me::Document& d, const me::Item& it) {
+    State& s = state();
+    static constexpr struct {
+        const char* name;
+        std::uint8_t stops;
+        const char* hint;
+    } kKinds[] = {
+        {"solid: stops everything", 0x1F, "the player, every monster, their sight and shots: a wall of the game"},
+        {"low: stops the player only", 0x01,
+         "a stump, a low hedge, a fence: Groaners and the like walk over it, Air Screamers fly over it, monsters see "
+         "across it and shots pass it"},
+        {"fence: stops the player and walkers", 0x03,
+         "the player and monsters on foot stay behind it; fliers, sight and shots pass it"},
+    };
+    static constexpr const char* kSwitch[5] = {"the player", "walking monsters", "flying monsters", "monsters' sight",
+                                               "shots"};
+    int now = 3;
+    for (int k = 0; k < 3; ++k)
+        if (kKinds[k].stops == it.stops) now = k;
+    const auto apply = [&](std::uint8_t stops) {
+        d.begin("wall kind");
+        for (const std::string& key : s.selection) {
+            const me::Item* w = d.find(key);
+            if (w == nullptr || w->kind != me::Kind::Wall) continue;
+            for (int bit = 0; bit < 5; ++bit) {
+                const Result<void> done = (stops & (1u << bit)) != 0 ? d.erase_field(key, me::kWallStops[bit])
+                                                                     : d.set_switch(key, me::kWallStops[bit], false);
+                if (!done) s.status = done.error();
+            }
+        }
+        d.commit();
+    };
+    ImGui::SetNextItemWidth(fit_width(230.0f * ui_scale(), "kind"));
+    if (ImGui::BeginCombo("kind", now < 3 ? kKinds[now].name : "custom")) {
+        for (int k = 0; k < 3; ++k) {
+            if (ImGui::Selectable(kKinds[k].name, now == k)) apply(kKinds[k].stops);
+            ImGui::SetItemTooltip("%s", kKinds[k].hint);
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::SetItemTooltip(
+        "What the wall stops (mod_collision.json \"stops_player\", \"stops_walkers\", \"stops_fliers\",\n"
+        "\"stops_sight\", \"stops_shots\"). A wall that lets something through is drawn pink. The game's own\n"
+        "walls stop everything.");
+    text_disabled_wrapped("stops:");
+    for (int bit = 0; bit < 5; ++bit) {
+        bool on = (it.stops & (1u << bit)) != 0;
+        if (bit > 0) flow_checkbox(kSwitch[bit]);
+        if (ImGui::Checkbox(kSwitch[bit], &on))
+            apply(static_cast<std::uint8_t>(on ? it.stops | (1u << bit) : it.stops & ~(1u << bit)));
+    }
+}
+
 // The Inspector of an author's group selected whole: its name, how many things, the point it turns about, and the
 // place and turn of that point, which move and turn every thing of it together.
 void draw_group_properties(me::Document& d, int group) {
@@ -2709,6 +2806,7 @@ void draw_properties() {
                 "you tick what becomes collision (the Collision panel).");
     } else if (it.kind != me::Kind::Model && ImGui::CollapsingHeader("Properties", ImGuiTreeNodeFlags_DefaultOpen)) {
         const auto number = [&](const char* label, const char* field, double value, float speed) {
+            ImGui::SetNextItemWidth(fit_width(180.0f * ui_scale(), label));
             if (ImGui::DragScalar(label, ImGuiDataType_Double, &value, speed, nullptr, nullptr, "%.4f")) {
                 d.begin("set", gesture());
                 (void)d.set_number(it.key, field, value);
@@ -2726,6 +2824,7 @@ void draw_properties() {
             draw_ramp_rows(it);
         } else if (it.kind == me::Kind::Wall) {
             number("top (y, down is +)", "top", it.top, 0.01f);
+            wall_stops_rows(d, it);
         } else if (it.kind == me::Kind::Foliage) {
             number("kind (0 tree, 1 bush)", "kind", it.number, 0.02f);
         } else if (it.kind == me::Kind::Room || it.kind == me::Kind::Weather) {

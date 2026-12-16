@@ -26,11 +26,13 @@
   },
   "params": {
     "health_base": 380.0,
-    "health_rand": 300.0
+    "health_rand": 300.0,
+    "collision_flier": 1
   },
   "_param_units": {
     "health_base": "health points, Q12 on use",
-    "health_rand": "health points, integer"
+    "health_rand": "health points, integer",
+    "collision_flier": "1: it flies: a mod's wall with \"stops_fliers\": false lets it through"
   },
   "anims": {
     "still": 0,

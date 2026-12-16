@@ -230,7 +230,18 @@ struct AddedSolid {
     bool glow = false;
     std::int32_t point[3] = {};
     int kind = 0;
+    // wall: what it stops ("stops_player", "stops_walkers", "stops_fliers", "stops_sight", "stops_shots"; each
+    // true when absent), a set of kAddedStops* bits. A low wall may stop the player and let monsters, their sight
+    // and shots through.
+    std::uint8_t stops = 0x1F;
 };
+
+inline constexpr std::uint8_t kAddedStopsPlayer = 1;
+inline constexpr std::uint8_t kAddedStopsWalkers = 2;  // characters on foot other than the player
+inline constexpr std::uint8_t kAddedStopsFliers = 4;   // characters with "collision_flier" in their data
+inline constexpr std::uint8_t kAddedStopsSight = 8;    // the rays by which characters see
+inline constexpr std::uint8_t kAddedStopsShots = 16;   // bullets, pellets and the aim's line
+inline constexpr std::uint8_t kAddedStopsAll = 0x1F;
 
 // A model the area's file places in a cell that a mod takes out of the picture (maps/<map>/hidden_pieces.json), so a
 // model of the mod's own can stand in its place. Only the drawing goes: the cell's collision is not touched.

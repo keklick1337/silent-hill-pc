@@ -193,6 +193,7 @@ public:
         const ent::Vec3 start = vec(from);
         ent::Vec3 ray = vec(offset);
         g_bulletHitActive = fat ? 1 : 0;
+        const wg::CollisionUseScope use(wg::CollisionUse::Shot);
         const bool hit = wg::trace(cg::world_record(trace),
                                    cg::world_vec(start), cg::world_vec(ray), wg::TraceKind::Chara,
                                    chara(exclude_slot));
@@ -211,6 +212,7 @@ public:
             return static_cast<std::int32_t>(static_cast<std::uint32_t>(a) - static_cast<std::uint32_t>(b));
         };
         const sh::world::Vec3 offset{wrap_sub(to.x, from.x), wrap_sub(to.y, from.y), wrap_sub(to.z, from.z)};
+        const wg::CollisionUseScope use(wg::CollisionUse::Shot);
         return wg::trace(cg::world_record(trace), sh::world::Vec3{from.x, from.y, from.z}, offset, wg::TraceKind::Solid,
                          nullptr);
     }

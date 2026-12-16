@@ -6,6 +6,7 @@
 // world, bone and system calls the flight code needs that the other parts of the API do not serve.
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -70,13 +71,15 @@ const bool s_speeds_registered = [] {
 }();
 
 const char* const kNames[] = {
-    "entity.ground_height", "entity.ground_kind",     "entity.slope_force",    "entity.ray_trace",
-    "entity.ray_los",       "entity.collide",         "entity.in_active_cell", "entity.spawn_point",
-    "entity.spawn_flags",   "entity.chara_spawn",     "entity.npc_mask",       "entity.vblanks",
-    "entity.event_npc",     "entity.player_aim",      "entity.sfx_stop",       "entity.anim_play",
-    "entity.anim_status_handover", "entity.bone_rotate_xyx", "entity.bone_multiply", "entity.bone_scale_xyz",
-    "entity.bone_points",   "entity.ranged_attack",   "entity.flyby_active",   "entity.angles_between",
-    "entity.chara_param_q12", "entity.chara_param_int",
+    "entity.ground_height",   "entity.ground_kind",     "entity.slope_force",
+    "entity.ray_trace",       "entity.ray_sight",       "entity.ray_los",
+    "entity.collide",         "entity.in_active_cell",  "entity.spawn_point",
+    "entity.spawn_flags",     "entity.chara_spawn",     "entity.npc_mask",
+    "entity.vblanks",         "entity.event_npc",       "entity.player_aim",
+    "entity.sfx_stop",        "entity.anim_play",       "entity.anim_status_handover",
+    "entity.bone_rotate_xyx", "entity.bone_multiply",   "entity.bone_scale_xyz",
+    "entity.bone_points",     "entity.ranged_attack",   "entity.flyby_active",
+    "entity.angles_between",  "entity.chara_param_q12", "entity.chara_param_int",
 };
 
 // The ray and wall results stay between calls, as the original's statics did.
@@ -114,8 +117,11 @@ int call(std::string_view fn, const Args& a, long long* out, char* err, int errC
         out[0] = force.distance, out[1] = force.height;
         return 2;
     }
-    if (fn == "ray_trace") {
+    if (fn == "ray_trace" || fn == "ray_sight") {
         // ray_trace(x, y, z, tx, ty, tz) -> blocked, has_hit, ground_type, x, y, z, distance, ground_height.
+        // ray_sight: the same ray for what the creature sees, which a mod's low wall may let through.
+        std::optional<wg::CollisionUseScope> use;
+        if (fn == "ray_sight") use.emplace(wg::CollisionUse::Sight);
         const ent::Vec3 from = vec(a, 0), to = vec(a, 3);
         // The offset wraps like the game's 32-bit coordinates.
         const auto wrap_sub = [](std::int32_t p, std::int32_t q) {

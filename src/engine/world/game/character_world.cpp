@@ -6,6 +6,7 @@
 
 #include <array>
 #include <climits>
+#include <map>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -126,6 +127,8 @@ std::vector<AddedCell>& added_cells() {
         std::vector<AddedFloor> floors;
         std::vector<AddedWall> walls;
         std::vector<AddedGlow> glows;
+        // Walls that let something through stand in cells of their own, one set per kind of wall.
+        std::map<std::uint8_t, std::vector<AddedWall>> letting_through;
         for (const sh::convert::mapdata::AddedSolid& s : map.added_solids()) {
             if (s.glow) {
                 glows.push_back(AddedGlow{s.point[0], s.point[1], s.point[2], static_cast<std::int16_t>(s.kind)});
@@ -133,18 +136,54 @@ std::vector<AddedCell>& added_cells() {
                 floors.push_back(AddedFloor{s.rect[0], s.rect[1], s.rect[2], s.rect[3], s.y,
                                             static_cast<std::uint8_t>(s.ground), s.slope[0], s.slope[1], s.outline,
                                             s.edges});
-            } else {
+            } else if (s.stops == sh::convert::mapdata::kAddedStopsAll) {
                 walls.push_back(AddedWall{s.line, s.y});
+            } else {
+                letting_through[s.stops].push_back(AddedWall{s.line, s.y});
             }
         }
         std::vector<std::string>& problems = added_problems();
         problems.clear();
         cells = build_added_cells(floors, walls, problems, glows);
+        for (const auto& [stops, own] : letting_through) {
+            for (AddedCell& a : build_added_cells({}, own, problems)) {
+                a.stops = stops;
+                cells.push_back(std::move(a));
+            }
+        }
         for (const std::string& p : problems) {
             log_line(1, "[WORLD] maps/" + map.name() + "/mod_collision.json: " + p);
         }
     }
     return cells;
+}
+
+CollisionUse s_use = CollisionUse::Everything;
+
+// The kAddedStops* bit of a use; every bit for Everything.
+std::uint8_t use_bit(CollisionUse use) {
+    namespace md = sh::convert::mapdata;
+    switch (use) {
+        case CollisionUse::Everything:
+            return md::kAddedStopsAll;
+        case CollisionUse::Player:
+            return md::kAddedStopsPlayer;
+        case CollisionUse::Walker:
+            return md::kAddedStopsWalkers;
+        case CollisionUse::Flier:
+            return md::kAddedStopsFliers;
+        case CollisionUse::Sight:
+            return md::kAddedStopsSight;
+        case CollisionUse::Shot:
+            return md::kAddedStopsShots;
+    }
+    return md::kAddedStopsAll;
+}
+
+// The kind of mover a character is for a mod's walls.
+CollisionUse mover_use(const CharacterRecord& c) {
+    if (&c == &slots().player) return CollisionUse::Player;
+    return Pc_CharaParamInt(c.model.chara_id, "collision_flier", 0) != 0 ? CollisionUse::Flier : CollisionUse::Walker;
 }
 
 ActiveCell active_of(AddedCell& a) {
@@ -165,8 +204,9 @@ void active_cells(std::vector<ActiveCell>& out) {
         }
         out.push_back(ActiveCell{PlacedCell{p->cell.get(), p->origin_x, p->origin_z}, p->ledger()});
     }
+    const std::uint8_t asked = use_bit(s_use);
     for (AddedCell& a : added_cells()) {
-        if (!a.cell.empty()) out.push_back(active_of(a));
+        if (!a.cell.empty() && (a.stops & asked) != 0) out.push_back(active_of(a));
     }
 }
 
@@ -354,6 +394,7 @@ int move_pass(MoveRecord& out, const Vec3& offset, CharacterRecord& chara, const
     const MoveCylinder cylinder = mover_cylinder(shape);
 
     const std::span<CharacterRecord* const> charas = collidable_characters(&chara, true);
+    const CollisionUseScope use(mover_use(chara));
     const int code = slide(out, offset, cylinder, state, rules.holes_as_walls, charas,
                            is_player(&chara) ? s_player_tap : nullptr);
 
@@ -415,9 +456,11 @@ bool trace_against(RayTraceRecord& out, const Vec3& from, const Vec3& offset, bo
 // characters with the player) or, `with_characters`, the solid ray with characters.
 class SightRays {
 public:
-    explicit SightRays(const CharacterRecord* exclude) : exclude_(exclude) {}
+    // `use`: the probes of a character's way (the mover it is) or of its sight.
+    SightRays(const CharacterRecord* exclude, CollisionUse use) : exclude_(exclude), use_(use) {}
 
     SightOutcome operator()(const Vec3& from, const Vec3& offset, bool with_characters) const {
+        const CollisionUseScope scope(use_);
         RayTraceRecord r{};
         const bool blocked = trace(r, from, offset, with_characters ? TraceKind::Chara : TraceKind::Sight, exclude_);
         return SightOutcome{blocked, r.character != nullptr};
@@ -425,6 +468,7 @@ public:
 
 private:
     const CharacterRecord* exclude_;
+    CollisionUse use_;
 };
 
 struct SightRng {
@@ -611,8 +655,16 @@ void ground_push(MoveRecord& out, const Vec3& position, std::int32_t start_heigh
     out.offset.z = band.offset_z;
 }
 
+CollisionUseScope::CollisionUseScope(CollisionUse use) : was_(s_use) { s_use = use; }
+CollisionUseScope::~CollisionUseScope() { s_use = was_; }
+
 bool trace(RayTraceRecord& out, const Vec3& from, const Vec3& offset, TraceKind kind, const CharacterRecord* excluded) {
     constexpr std::int16_t kThinPillar = 76;  // 0.3 in Q8: thinner pillars do not stop the probe
+    // A sight ray named for nothing else is a character's sight.
+    const CollisionUseScope use((kind == TraceKind::Sight || kind == TraceKind::Probe) &&
+                                        s_use == CollisionUse::Everything
+                                    ? CollisionUse::Sight
+                                    : s_use);
     switch (kind) {
         case TraceKind::Solid:
             return trace_against(out, from, offset, false, 0, {});
@@ -627,13 +679,13 @@ bool trace(RayTraceRecord& out, const Vec3& from, const Vec3& offset, TraceKind 
 }
 
 std::int32_t clear_heading(CharacterRecord& chara, std::int32_t dist, std::int32_t heading) {
-    return sh::world::clear_heading(head_of(chara), dist, heading, SightRays(&chara), SightRng{});
+    return sh::world::clear_heading(head_of(chara), dist, heading, SightRays(&chara, mover_use(chara)), SightRng{});
 }
 
 std::int32_t heading_toward(CharacterRecord& chara, std::int32_t dist, std::int32_t to_x, std::int32_t to_z,
                             std::int32_t span, bool clockwise) {
-    return sh::world::heading_toward(head_of(chara), dist, to_x, to_z, span, clockwise, SightRays(&chara),
-                                     SightRng{});
+    return sh::world::heading_toward(head_of(chara), dist, to_x, to_z, span, clockwise,
+                                     SightRays(&chara, mover_use(chara)), SightRng{});
 }
 
 bool sees_player(CharacterRecord& chara, std::int32_t count, std::int32_t base_dist_max, std::int32_t dist_step) {
@@ -641,19 +693,19 @@ bool sees_player(CharacterRecord& chara, std::int32_t count, std::int32_t base_d
     const std::uint8_t env = sh::game::session().system.environment.current.preset.flags;
     const LosBody body{position_of(player), player.collision.box.top, player.collision.box.offset_y,
                        (env & kHeadBandMask) == kHeadBandValue};
-    return is_visible(head_of(chara), body, count, base_dist_max, dist_step, SightRays(&chara));
+    return is_visible(head_of(chara), body, count, base_dist_max, dist_step, SightRays(&chara, CollisionUse::Sight));
 }
 
 bool wall_toward_character(CharacterRecord& from, const CharacterRecord& to) {
-    return wall_toward_body(position_of(from), to.position.x, to.position.z, SightRays(&from));
+    return wall_toward_body(position_of(from), to.position.x, to.position.z, SightRays(&from, mover_use(from)));
 }
 
 bool wall_ahead(CharacterRecord& from, std::int32_t dist, std::int32_t heading) {
-    return sh::world::wall_ahead(position_of(from), dist, heading, SightRays(&from));
+    return sh::world::wall_ahead(position_of(from), dist, heading, SightRays(&from, mover_use(from)));
 }
 
 bool blocked_ahead(CharacterRecord& from, std::int32_t dist, std::int32_t heading) {
-    return sh::world::blocked_ahead(position_of(from), dist, heading, SightRays(&from));
+    return sh::world::blocked_ahead(position_of(from), dist, heading, SightRays(&from, mover_use(from)));
 }
 
 void set_player_move_tap(const MoveTap* tap) {

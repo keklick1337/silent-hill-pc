@@ -402,3 +402,23 @@ SH_TEST(camera_is_drawn_before_a_mod_wall) {
         R"({"cameras": [{"id": "m:lane", "kind": "path", "switch_area": [0, 8, 0, 4], "points": [[0, 0, 0]]}]})",
         warnings));
 }
+
+// A wall's switches of what it stops: left out, each is on; a floor has none; a switch is true or false only.
+SH_TEST(added_collision_reads_what_a_wall_stops) {
+    namespace md = sh::convert::mapdata;
+    std::vector<std::string> warnings;
+    const auto read = md::read_added_solids(
+        R"({"solids": [{"id": "m:wall", "wall": [[0, 0], [1, 0]]},
+                       {"id": "m:stump", "wall": [[0, 0], [1, 0]], "stops_walkers": false, "stops_fliers": false,
+                        "stops_sight": false, "stops_shots": false}]})",
+        warnings);
+    SH_CHECK(static_cast<bool>(read));
+    if (read && read.value().size() == 2) {
+        SH_CHECK(read.value()[0].stops == md::kAddedStopsAll);
+        SH_CHECK(read.value()[1].stops == md::kAddedStopsPlayer);
+    }
+    SH_CHECK(!md::read_added_solids(R"({"solids": [{"id": "m:a", "floor": [0, 0, 1, 1], "stops_sight": false}]})",
+                                    warnings));
+    SH_CHECK(
+        !md::read_added_solids(R"({"solids": [{"id": "m:a", "wall": [[0, 0], [1, 0]], "stops_shots": 0}]})", warnings));
+}

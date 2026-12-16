@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <utility>
 
 namespace sh::convert::mapdata {
 
@@ -2443,7 +2444,22 @@ bool read_added_solid(Reader& r, const Value& v, const std::string& p, AddedSoli
     if (v.find("top") != nullptr && !read_metre(r, v, p, "top", -100.0, 100.0, solid.y)) {
         return false;
     }
-    return known_keys(r, v, p, {"id", "wall", "top", "description"});
+    static constexpr std::pair<const char*, std::uint8_t> kStops[] = {{"stops_player", kAddedStopsPlayer},
+                                                                      {"stops_walkers", kAddedStopsWalkers},
+                                                                      {"stops_fliers", kAddedStopsFliers},
+                                                                      {"stops_sight", kAddedStopsSight},
+                                                                      {"stops_shots", kAddedStopsShots}};
+    for (const auto& [key, bit] : kStops) {
+        const Value* stops = v.find(key);
+        if (stops == nullptr) continue;
+        if (!stops->is_bool()) {
+            return r.fail(*stops, p + "." + key, "expected true or false");
+        }
+        if (!stops->boolean()) solid.stops = static_cast<std::uint8_t>(solid.stops & ~bit);
+    }
+    return known_keys(r, v, p,
+                      {"id", "wall", "top", "stops_player", "stops_walkers", "stops_fliers", "stops_sight",
+                       "stops_shots", "description"});
 }
 
 // {"<key>": [entries]} read entry by entry; a second entry of one id fails.

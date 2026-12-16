@@ -39,6 +39,8 @@ namespace mesh = sh::devtools::meshedit;
 inline constexpr Color kSelected{1.0f, 0.9f, 0.2f, 1.0f};
 inline constexpr Color kFloorColor{0.3f, 0.9f, 0.4f, 0.9f};
 inline constexpr Color kWallColor{1.0f, 0.45f, 0.2f, 0.9f};
+// A wall that lets something through (monsters, their sight, shots): a low wall, a stump, a hedge.
+inline constexpr Color kLowWallColor{1.0f, 0.5f, 0.8f, 0.9f};
 inline constexpr Color kCameraColor{0.4f, 0.7f, 1.0f, 0.9f};
 inline constexpr Color kRoomColor{0.8f, 0.5f, 1.0f, 0.8f};
 inline constexpr Color kPieceColor{0.5f, 0.9f, 1.0f, 1.0f};

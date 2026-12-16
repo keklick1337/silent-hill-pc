@@ -50,6 +50,11 @@ struct ModelSource {
 };
 
 // One thing of the document, read from its record.
+// The keys of a wall's switches in mod_collision.json, by bit of Item::stops: what the wall stops (each true when
+// the key is absent).
+inline constexpr const char* kWallStops[5] = {"stops_player", "stops_walkers", "stops_fliers", "stops_sight",
+                                              "stops_shots"};
+
 struct Item {
     Kind kind = Kind::Model;
     std::string key;  // "<kind>:<id>", unique in the document
@@ -72,6 +77,8 @@ struct Item {
     std::vector<int> edges;
     std::optional<double> ceiling;  // Floor: the height of the room's ceiling over it, when the record gives one
     double top = -2.5;              // Wall
+    // Wall: what it stops, the bits of mod_collision.json's "stops_*" keys (sh::convert::mapdata::kAddedStops*).
+    std::uint8_t stops = 0x1F;
     int number = 0;                 // Floor: ground material. Foliage: kind. Room: the room number
     // Camera: its kind ("fixed", "zone", "off"). Hidden: the piece, "<CELL>/<MODEL>#<n>". Event: its shape and
     // trigger, for the label.

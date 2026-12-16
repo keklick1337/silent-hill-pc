@@ -485,6 +485,10 @@ const std::vector<Item>& Document::items() const {
                     break;
                 case Kind::Wall:
                     it.top = member_number(r, "top", -2.5);
+                    for (int bit = 0; bit < 5; ++bit)
+                        if (const Value* stops = r.find(kWallStops[bit]);
+                            stops != nullptr && stops->is_bool() && !stops->boolean())
+                            it.stops = static_cast<std::uint8_t>(it.stops & ~(1u << bit));
                     it.position = {mid[0], it.top, mid[1]};
                     break;
                 case Kind::Foliage:

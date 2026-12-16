@@ -53,6 +53,9 @@ struct AddedCell {
     std::int32_t origin_z = 0;
     std::uint8_t pass = 0;
     std::vector<std::uint8_t> marks;  // one per wall, never fewer than 256
+    // What its walls stop (mod_collision.json "stops_*", the kAddedStops* bits of mapdata.h): a query made for
+    // something they let through leaves the cell out.
+    std::uint8_t stops = 0x1F;
 };
 
 // Builds the cells. A cell holds any number of walls and floors and nothing is left out. What a cell cannot keep as

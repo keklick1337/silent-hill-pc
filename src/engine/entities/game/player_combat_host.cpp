@@ -20,6 +20,7 @@
 #include "engine/inventory/item_catalog.h"
 #include "engine/items/item_library.h"
 #include "engine/player/player_records.h"
+#include "engine/world/game/character_world.h"
 
 extern "C" {
 extern std::int32_t g_TpsCamPos[3];
@@ -39,6 +40,7 @@ void WeaponBeam_HyperBlasterDraw(const std::int32_t* from, const std::int16_t* y
 namespace {
 
 namespace ent = sh::entities;
+namespace wg = sh::world::game;
 using sh::chara::behavior::Args;
 using sh::chara::behavior::Field;
 using sh::chara::behavior::Kind;
@@ -220,6 +222,8 @@ int call(std::string_view fn, const Args& a, long long* out, char* err, int errC
         return 0;
     }
     if (fn == "ray_trace_slot") {
+        // The player's aim and attacks: a mod's wall may let shots through.
+        const wg::CollisionUseScope use(wg::CollisionUse::Shot);
         // ray_trace_slot(slot, x, y, z, dx, dy, dz) -> hit, the slot of the character hit (-1 none), the point.
         // The ray runs from (x, y, z) along (dx, dy, dz) against the world and the characters but `slot`'s.
         ent::CharacterRecord* r = slots.record(static_cast<int>(a.integer(0, -1)));
@@ -235,6 +239,7 @@ int call(std::string_view fn, const Args& a, long long* out, char* err, int errC
         return 5;
     }
     if (fn == "ray_world") {
+        const wg::CollisionUseScope use(wg::CollisionUse::Shot);
         // ray_world(x0, y0, z0, x1, y1, z1) -> hit, the point where the segment meets the world (its end
         // when it meets nothing).
         const Vec from = vec(a, 0);
@@ -251,6 +256,7 @@ int call(std::string_view fn, const Args& a, long long* out, char* err, int errC
         return 6;
     }
     if (fn == "aim_assist_find") {
+        const wg::CollisionUseScope use(wg::CollisionUse::Shot);
         // aim_assist_find(x, y, z, fx, fy, fz, range) -> the NPC the alternate camera's aim assist picks
         // (-1 none), its aim point.
         const Vec pos = vec(a, 0);
