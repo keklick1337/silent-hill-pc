@@ -20,7 +20,8 @@ bool kind_from(std::string_view name, TitleEntryKind& out) {
         TitleEntryKind kind;
     } kKinds[] = {{"load", TitleEntryKind::Load},       {"continue", TitleEntryKind::Continue},
                   {"new_game", TitleEntryKind::NewGame}, {"options", TitleEntryKind::Options},
-                  {"exit", TitleEntryKind::Exit},         {"menu", TitleEntryKind::Menu}};
+                  {"exit", TitleEntryKind::Exit},         {"menu", TitleEntryKind::Menu},
+                  {"credits", TitleEntryKind::Credits}};
     for (const auto& k : kKinds) {
         if (k.name == name) {
             out = k.kind;
@@ -62,7 +63,7 @@ bool number(const json::Value& obj, std::string_view key, int lo, int hi, int& o
 // An entry kind that is always listed (the others depend on saves).
 bool always_shown(TitleEntryKind k) {
     return k == TitleEntryKind::NewGame || k == TitleEntryKind::Options || k == TitleEntryKind::Exit ||
-           k == TitleEntryKind::Menu;
+           k == TitleEntryKind::Menu || k == TitleEntryKind::Credits;
 }
 
 }  // namespace
@@ -103,6 +104,24 @@ Result<TitleMenuData> TitleMenuData::parse(std::string_view json_text) {
         }
         if (e.kind == TitleEntryKind::Menu && e.menu.empty()) {
             return R::fail("title_menu.json: " + at(item, "an entry of kind menu needs a \"menu\""));
+        }
+        if (const json::Value* rolls = item.find("rolls"); rolls != nullptr || e.kind == TitleEntryKind::Credits) {
+            if (e.kind != TitleEntryKind::Credits || rolls == nullptr || !rolls->is_array() || rolls->array().empty()) {
+                return R::fail("title_menu.json: " +
+                               at(item, "an entry of kind credits needs \"rolls\", a list of one roll or more"));
+            }
+            for (const json::Value& r : rolls->array()) {
+                TitleRoll roll;
+                if (!r.is_object() || !text(r, "label", roll.label, error) || !text(r, "ending", roll.ending, error) ||
+                    !text(r, "file", roll.file, error)) {
+                    return R::fail("title_menu.json: " + (error.empty() ? at(r, "a roll must be an object") : error));
+                }
+                if (roll.label.empty() || roll.ending.empty() == roll.file.empty()) {
+                    return R::fail("title_menu.json: " +
+                                   at(r, "a roll needs a \"label\" and either an \"ending\" or a \"file\""));
+                }
+                e.rolls.push_back(std::move(roll));
+            }
         }
         out.entries.push_back(std::move(e));
     }
@@ -286,6 +305,12 @@ void TitleMenu::frame(TitleHost& host) {
     case State::NewGameStart:
         hand_off(host);
         break;
+    case State::CreditsChoice:
+        credits_frame(host);
+        break;
+    case State::Credits:
+        roll_frame(host);
+        break;
     }
     if (quit_) {
         return;
@@ -295,7 +320,7 @@ void TitleMenu::frame(TitleHost& host) {
         host.reset_idle();
     }
     // Reading the exit question or the update offer is not idling.
-    if (confirm_open_ || notice_open_ || over || lobby) {
+    if (confirm_open_ || notice_open_ || over || lobby || state_ == State::Credits) {
         host.reset_idle();
     }
     idle_timer(host, demo);
@@ -583,6 +608,19 @@ void TitleMenu::pick(TitleHost& host) {
         if (host.open_menu(e.menu)) host.play_sound(e.sound);
         return;
     }
+    // The Credits list opens under the title's rows, as the difficulties do.
+    if (e.kind == TitleEntryKind::Credits) {
+        host.stay_in_title();
+        if (host.state_step() != 1) {
+            host.set_state_step(1);
+            host.reset_file_queue();
+        }
+        host.play_sound(e.sound);
+        credits_entry_ = selected_;
+        roll_ = 0;
+        state_ = State::CreditsChoice;
+        return;
+    }
     host.stay_in_title();
     if (host.state_step() != 1) {
         host.set_state_step(1);
@@ -614,6 +652,7 @@ void TitleMenu::pick(TitleHost& host) {
         quit_ = true;
         break;
     case TitleEntryKind::Menu:
+    case TitleEntryKind::Credits:
         break;
     }
 }
@@ -759,6 +798,63 @@ void TitleMenu::difficulty_frame(TitleHost& host, bool demo) {
     }
 }
 
+const std::vector<TitleRoll>& TitleMenu::rolls() const {
+    static const std::vector<TitleRoll> kNone;
+    return credits_entry_ >= 0 && credits_entry_ < count() ? data_.entries[credits_entry_].rolls : kNone;
+}
+
+void TitleMenu::credits_frame(TitleHost& host) {
+    const int rows = static_cast<int>(rolls().size());
+    if (rows == 0) {
+        state_ = State::Main;
+        return;
+    }
+    list_mouse(host, rows, roll_);
+
+    TitlePad p = host.pad();
+    if (p.up || p.down || p.enter || p.cancel) {
+        host.stay_in_title();
+    }
+    if (p.up) {
+        roll_ = roll_ > 0 ? roll_ - 1 : rows - 1;
+    }
+    if (p.down) {
+        roll_ = roll_ < rows - 1 ? roll_ + 1 : 0;
+    }
+    if (p.up || p.down) {
+        host.play_sound(data_.sounds.move);
+    }
+
+    p = host.pad();
+    if (p.enter) {
+        if (host.start_roll(rolls()[roll_])) {
+            host.play_sound(data_.sounds.open_confirm);
+            host.fade_out();
+            state_ = State::Credits;
+        } else {
+            host.play_sound(data_.sounds.cancel);
+        }
+    } else if (p.cancel) {
+        host.play_sound(data_.sounds.cancel);
+        state_ = State::Main;
+    }
+}
+
+// The roll starts once the title has faded out; a roll that cannot start gives the title back.
+void TitleMenu::roll_frame(TitleHost& host) {
+    if (!host.fade_finished()) {
+        return;
+    }
+    const int step = host.roll_step();
+    if (step < 0) {
+        host.fade_in();
+        state_ = State::CreditsChoice;
+    } else if (step > 0) {
+        // The roll returns to the title, which then starts over from its first step.
+        state_ = State::Main;
+    }
+}
+
 void TitleMenu::hand_off(TitleHost& host) {
     if (!host.fade_finished()) {
         return;
@@ -830,6 +926,8 @@ void TitleMenu::draw(TitleHost& host) {
         }
     } else if (state_ == State::StoryChoice || (state_ == State::NewGameStart && started_from_choice_)) {
         draw_stories(host);
+    } else if (state_ == State::CreditsChoice || state_ == State::Credits) {
+        draw_rolls(host);
     } else {
         draw_difficulty(host);
     }
@@ -925,6 +1023,25 @@ void TitleMenu::draw_stories(TitleHost& host) const {
                            difficulty_top(rows) + i * pitch());
         host.text_white();
         const bool sel = i == story_;
+        host.text(sel ? "[" : "_");
+        host.text(label);
+        if (sel) {
+            host.text("]");
+        }
+        host.text("\n");
+    }
+}
+
+// The Credits list as the story choice: the rows centred under the title's rows.
+void TitleMenu::draw_rolls(TitleHost& host) const {
+    const std::vector<TitleRoll>& list = rolls();
+    const int rows = static_cast<int>(list.size());
+    for (int i = 0; i < rows; ++i) {
+        const char* label = host.roll_label(list[i].label);
+        host.text_position(data_.layout.column_x - ((host.text_width(label) >> 1) + host.text_width("[")),
+                           difficulty_top(rows) + i * pitch());
+        host.text_white();
+        const bool sel = i == roll_;
         host.text(sel ? "[" : "_");
         host.text(label);
         if (sel) {

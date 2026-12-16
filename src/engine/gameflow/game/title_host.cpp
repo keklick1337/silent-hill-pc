@@ -53,6 +53,9 @@ void MainMenu_FogUpdate(void);
 void Chara_PositionSet(const void* mapPoint);
 void TitleMenu_PollSaves(void);
 void SysWork_SavegameUpdatePlayer(void);
+// The title's Credits rolls (src/ui/screens/staff_roll_host.cpp).
+int StaffRoll_MenuStart(const char* ending, const char* file);
+int StaffRoll_MenuStep(void);
 }
 
 namespace {
@@ -426,6 +429,11 @@ public:
         const std::string state = api->status().state;
         return state != "off" && state != "failed";
     }
+    const char* roll_label(const std::string& key) const override { return sh::i18n::ui_menu_text(key.c_str()); }
+    bool start_roll(const gf::TitleRoll& roll) override {
+        return StaffRoll_MenuStart(roll.ending.c_str(), roll.file.c_str()) != 0;
+    }
+    int roll_step() override { return StaffRoll_MenuStep(); }
     int difficulty_count() const override { return link::difficulty_count(); }
     const char* difficulty_label(int index) const override { return link::difficulty_label(index); }
     int difficulty_default() const override { return link::difficulty_default(); }
@@ -554,11 +562,14 @@ extern "C" int TitleMenu_PickOptions(void) {
     return menu().request_pick(gf::TitleEntryKind::Options) ? 1 : 0;
 }
 
-// A list under the title's rows (the difficulties, the stories): Back goes up to the rows, so a phone shows its
+// A list under the title's rows (the difficulties, the stories, the credits): Back goes up to the rows, so a phone shows its
 // Back button there.
 extern "C" int TitleMenu_SubListOpen(void) {
     const gf::TitleMenu::State st = menu().state();
-    return st == gf::TitleMenu::State::Difficulty || st == gf::TitleMenu::State::StoryChoice ? 1 : 0;
+    return st == gf::TitleMenu::State::Difficulty || st == gf::TitleMenu::State::StoryChoice ||
+                   st == gf::TitleMenu::State::CreditsChoice
+               ? 1
+               : 0;
 }
 
 extern "C" void MainMenu_SelectedOptionIdxReset(void) {

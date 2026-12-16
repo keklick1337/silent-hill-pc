@@ -23,6 +23,14 @@
 #include "engine/screens/screens_view.h"
 #include "engine/screens/staff_roll_screen.h"
 #include "engine/app/loader/picture_places.h"
+#include "audio/game/game_sound_driver.h"
+#include "engine/audio/sound_api.h"
+#include "engine/screens/credits_roll_file.h"
+#include "engine/text/game_text.h"
+#include "engine/version/engine_version.h"
+#include "i18n/localization.h"
+#include "ui/menu/nm_draw.h"
+#include "ui/screens/title_style.h"
 #include "engine/loader/queue/disc_files.h"
 
 extern "C" {
@@ -55,6 +63,49 @@ constexpr KeptArea kKept[2] = {{320, 256, 160, 240, sh::memory::WorkBuffer::Movi
                                {480, 16, 32, 480, sh::memory::WorkBuffer::StaffRollKeep}};
 
 std::uint16_t* kept_pixels(const KeptArea& a) { return sh::memory::work_buffers().as<std::uint16_t>(a.buffer); }
+
+// The roll runs from the title's Credits (not after an ending): it returns to the title.
+bool s_menuRoll = false;
+// A credits file's song longer than its roll: the clock value it starts to fade out at (0: it plays to its end) and
+// the ticks of the fade.
+std::int32_t s_musicStop = 0;
+std::int32_t s_musicFade = 180;
+
+void fade_music_out() {
+    const std::int32_t past = sc::staff_roll_clock() - s_musicStop;
+    if (past < 0) {
+        return;
+    }
+    const int level = sh::audio::game_sound_driver().default_line_level();
+    if (past >= s_musicFade) {
+        SD_Call(kSoundStopVoice);
+        ShSound_SetLineVolume(level, level);
+        s_musicStop = 0;
+        return;
+    }
+    const int faded = static_cast<int>(static_cast<std::int64_t>(level) * (s_musicFade - past) / s_musicFade);
+    ShSound_SetLineVolume(faded, faded);
+}
+
+// A row the roll font cannot spell, drawn with the game font at the roll font's height, centred like the roll's own.
+void draw_row_text(std::int32_t index, std::int32_t y) {
+    const std::string* text = sc::staff_roll_screen().row_text(index);
+    if (text == nullptr) {
+        return;
+    }
+    // The 16-row cell's letters drawn as tall as the roll font's (its capitals fill about two thirds of the cell).
+    constexpr std::int32_t kRollGlyphScale = 7168;
+    constexpr std::int32_t kRollTextColor = 7;  // white: the glyphs at their own brightness, as the roll's
+    const std::string spelled = sh::ui::nm::font_text(*text, text->size() * 2 + 8);
+    const sh::i18n::ScopedDrawMode verbatim(sh::i18n::DrawMode::Verbatim);
+    sh::text::GameText& drawer = sh::text::game_text();
+    const std::int32_t width = (sh::i18n::text_width(sh::i18n::shown(spelled.c_str())) * kRollGlyphScale) >> 12;
+    drawer.set_scale(kRollGlyphScale);
+    drawer.set_color(kRollTextColor);
+    drawer.set_position(sh::text::kScreenOriginX - width / 2, sh::text::kScreenOriginY + y);
+    drawer.draw(spelled.c_str(), static_cast<std::int32_t>(spelled.size()) + 1);
+    drawer.set_scale(4096);
+}
 
 class RollHost final : public sc::StaffRollScreenHost {
 public:
@@ -113,7 +164,12 @@ public:
             play_stream(music);
         }
     }
-    std::int32_t music_state() override { return Sd_AudioStreamingCheck(); }
+    std::int32_t music_state() override {
+        if (s_menuRoll && s_musicStop > 0) {
+            fade_music_out();
+        }
+        return Sd_AudioStreamingCheck();
+    }
     void stop_bgm() override { SD_Call(kSoundStopMusic); }
     void stop_sfx() override { SD_Call(kSoundStopEffects); }
     void stop_voice() override { SD_Call(kSoundStopVoice); }
@@ -121,8 +177,19 @@ public:
     bool skip_pressed() override {
         const sh::game::GameBlock& g = sh::game::session().game;
         sh::input::note_skip_asked();
-        return (g.pads[0].clicked & g.settings.binds.skip) != 0;
+        // A roll watched from the title is left with Back as well.
+        const std::uint32_t keys = g.settings.binds.skip | (s_menuRoll ? g.settings.binds.cancel : 0u);
+        if ((g.pads[0].clicked & keys) == 0) {
+            return false;
+        }
+        // The music of a roll from the title stops with it, so the logo does not wait for the song's end.
+        if (s_menuRoll) {
+            SD_Call(kSoundStopVoice);
+        }
+        return true;
     }
+
+    void row_placed(std::int32_t index, std::int32_t y) override { draw_row_text(index, y); }
 
     void set_flat_blend_mode(std::uint32_t mode) override { sc::staff_roll_screen().set_flat_blend_mode(mode); }
     void plane_changed() override { sc::staff_roll_screen().plane_changed(); }
@@ -133,11 +200,20 @@ public:
     std::int32_t step(int level) override { return sh::game::session().game.game_steps[level]; }
     void set_step(int level, std::int32_t value) override { sh::game::session().game.game_steps[level] = value; }
     void reset_step_timer() override { sh::game::session().system.flow.frame_counters[1] = 0; }
-    bool came_from_gameplay() override {
-        return sh::game::session().game.game_state_previous == sh::game::game_state::kInGame;
+    bool returns_after_roll() override {
+        return s_menuRoll || sh::game::session().game.game_state_previous == sh::game::game_state::kInGame;
     }
     void enter_roll_state() override { sh::game::session().set_game_state_next(kRollState); }
-    void return_to_previous_state() override { sh::game::session().return_to_previous_screen(); }
+    void return_to_previous_state() override {
+        if (s_menuRoll) {
+            s_menuRoll = false;
+            sc::staff_roll_screen().use_game_lines();
+            // The roll's font was read over the title picture's texture pages.
+            sh::ui::title_art().load();
+            SH_LOG("[CREDITS] the roll is over, back to the title");
+        }
+        sh::game::session().return_to_previous_screen();
+    }
     std::int32_t file_queue_length() override { return sh::loader::queue_length(); }
 
     sc::Fade fade() override {
@@ -221,6 +297,125 @@ int StaffRoll_Finish(void) { return sh::screens::staff_roll_screen().finish(s_ro
 void StaffRoll_StartPerspective(void) { sh::screens::staff_roll_screen().start_perspective(s_rollHost); }
 int StaffRoll_UpdatePerspective(void) {
     return sh::screens::staff_roll_screen().update_perspective(s_rollHost) ? 1 : 0;
+}
+
+}  // extern "C"
+
+// The title's Credits: a staff roll started from the menu, the game's own (by ending) or the lines of a credits file
+// (engine/screens/credits_roll_file.h). The title has faded out before the first step; the roll then runs on its game
+// state as after an ending and returns to the title.
+namespace {
+
+struct MenuRoll {
+    int step = -1;
+    std::string ending;
+    std::string file;
+    std::int32_t index = 0;
+    int waited = 0;
+};
+MenuRoll s_menuStart;
+
+// Frames the music may take to start before the roll goes on without waiting for it.
+constexpr int kMusicWaitFrames = 300;
+// Clock ticks of the roll's own fade-in before its lines reach the screen.
+constexpr std::int32_t kMenuRollLead = 120;
+
+bool prepare_menu_roll(MenuRoll& m) {
+    sc::StaffRollScreen& screen = sc::staff_roll_screen();
+    if (m.file.empty()) {
+        for (std::size_t i = 0; i < sc::kEndingCount; ++i) {
+            if (sc::kEndingNames[i] == m.ending) {
+                m.index = static_cast<std::int32_t>(i);
+                return true;
+            }
+        }
+        SH_ERR("[CREDITS] no ending \"%s\" in the staff roll", m.ending.c_str());
+        return false;
+    }
+    std::string source;
+    sh::Result<sc::CreditsRollFile> file =
+        sc::load_credits_roll(s_rollHost.gamedata_dir(), s_rollHost.mods_dir(), m.file, &source);
+    if (!file) {
+        SH_ERR("[CREDITS] %s", file.error().c_str());
+        return false;
+    }
+    const sc::CreditsRollRows rows = sc::layout_credits_roll(
+        file.value(), [](const std::string& key) { return std::string(sh::i18n::ui_text(key.c_str())); },
+        sh::version::kText);
+    if (!screen.use_lines(rows.rows, file.value().logo, file.value().music, rows.length, s_rollHost)) {
+        return false;
+    }
+    SH_LOG("[CREDITS] %s: %zu rows over %d ticks, music %s", source.empty() ? m.file.c_str() : source.c_str(),
+           rows.rows.size(), static_cast<int>(rows.length), file.value().music.c_str());
+    m.index = sc::StaffRollScreen::kOwnRoll;
+    s_musicStop = file.value().music_hold > 0 ? rows.length + file.value().music_hold : 0;
+    s_musicFade = file.value().music_fade;
+    return true;
+}
+
+}  // namespace
+
+extern "C" {
+
+int StaffRoll_MenuStart(const char* ending, const char* file) {
+    s_menuStart = {};
+    s_musicStop = 0;
+    s_menuStart.ending = ending != nullptr ? ending : "";
+    s_menuStart.file = file != nullptr ? file : "";
+    if (s_menuStart.ending.empty() == s_menuStart.file.empty()) {
+        return 0;
+    }
+    s_menuStart.step = 0;
+    return 1;
+}
+
+int StaffRoll_MenuStep(void) {
+    MenuRoll& m = s_menuStart;
+    sc::StaffRollScreen& screen = sc::staff_roll_screen();
+    switch (m.step) {
+        case 0:
+            GameFs_StfRollBinLoad();
+            m.step = 1;
+            return 0;
+        case 1:
+            if (sh::loader::queue_length() != 0) {
+                return 0;
+            }
+            if (!prepare_menu_roll(m)) {
+                m.step = -1;
+                screen.use_game_lines();
+                return -1;
+            }
+            s_menuRoll = true;
+            screen.start_flat(m.index, s_rollHost);
+            m.step = screen.ending_music(m.index) >= 0 ? 2 : 3;
+            SH_LOG("[CREDITS] roll %s from the title, music %s (sound %d)", m.file.empty() ? m.ending.c_str() : m.file.c_str(),
+                   screen.ending_music_name(m.index).c_str(), static_cast<int>(screen.ending_music(m.index)));
+            return 0;
+        case 2:
+            if (!screen.music_started(s_rollHost) && ++m.waited < kMusicWaitFrames) {
+                return 0;
+            }
+            if (m.waited >= kMusicWaitFrames) {
+                SH_ERR("[CREDITS] the roll's music did not start; the roll goes on without it");
+            }
+            m.step = 3;
+            [[fallthrough]];
+        case 3:
+            // From the title the lines start with the music, no ending scene before them: the first line rises from
+            // the bottom once the roll has faded in.
+            sc::staff_roll_clock() = -kMenuRollLead;
+            m.step = 4;
+            [[fallthrough]];
+        case 4:
+            if (!screen.finish(s_rollHost)) {
+                return 0;
+            }
+            m.step = -1;
+            return 1;
+        default:
+            return -1;
+    }
 }
 
 }  // extern "C"

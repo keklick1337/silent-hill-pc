@@ -3,6 +3,8 @@
 
 #include "engine/screens/staff_roll_data.h"
 
+#include <algorithm>
+
 namespace sh::screens {
 namespace {
 
@@ -56,6 +58,9 @@ private:
 }  // namespace
 
 EndingTiming StaffRollScreen::ending_timing(std::int32_t ending) const {
+    if (own_ && ending == kOwnRoll) {
+        return own_->timing;
+    }
     if (!roll_ || ending < 0 || static_cast<std::size_t>(ending) >= kEndingCount) {
         return {};
     }
@@ -63,10 +68,23 @@ EndingTiming StaffRollScreen::ending_timing(std::int32_t ending) const {
 }
 
 std::int32_t StaffRollScreen::ending_music(std::int32_t ending) const {
+    if (own_ && ending == kOwnRoll) {
+        return own_->music;
+    }
     if (!roll_ || ending < 0 || static_cast<std::size_t>(ending) >= kEndingCount) {
         return -1;
     }
     return music_ids_[static_cast<std::size_t>(ending)];
+}
+
+std::string StaffRollScreen::ending_music_name(std::int32_t ending) const {
+    if (own_ && ending == kOwnRoll) {
+        return own_->music_name;
+    }
+    if (!roll_ || ending < 0 || static_cast<std::size_t>(ending) >= kEndingCount) {
+        return {};
+    }
+    return roll_->data.endings[static_cast<std::size_t>(ending)].music;
 }
 
 void StaffRollScreen::set_font_image(std::uint8_t page_byte, std::int16_t clut_x, std::int16_t clut_y) {
@@ -168,19 +186,118 @@ StaffRoll* StaffRollScreen::roll(StaffRollScreenHost& host) {
         }
     }
 
+    if (roll_->data.lines.size() > kLineCapacity) {
+        host.log(false, "[CREDITS] " + source + ": more than " + std::to_string(kLineCapacity) +
+                            " lines, the rest is dropped");
+    }
+    point_lines_at(own_ ? own_->lines : roll_->data.lines);
+    host.log(false, "[CREDITS] " + source + ": " + std::to_string(std::min(roll_->data.lines.size(), kLineCapacity)) + " lines");
+    return roll_->roll.get();
+}
+
+void StaffRollScreen::point_lines_at(std::vector<std::string>& lines) {
     lines_.clear();
-    for (std::string& line : roll_->data.lines) {
+    for (std::string& line : lines) {
         if (lines_.size() == kLineCapacity) {
-            host.log(false, "[CREDITS] " + source + ": more than " + std::to_string(kLineCapacity) +
-                                " lines, the rest is dropped");
             break;
         }
         lines_.push_back(line.data());
     }
-    const std::size_t n = lines_.size();
     lines_.push_back(nullptr);
-    host.log(false, "[CREDITS] " + source + ": " + std::to_string(n) + " lines");
-    return roll_->roll.get();
+}
+
+std::int32_t StaffRollScreen::roll_width(std::string_view text) const {
+    if (!roll_) {
+        return 0;
+    }
+    std::int32_t width = 0;
+    for (const char c : text) {
+        width += roll_->data.font.advance[static_cast<std::uint8_t>(c)];
+    }
+    return width;
+}
+
+bool StaffRollScreen::use_lines(const std::vector<std::string>& rows, const std::vector<std::string>& logo,
+                                const std::string& music, std::int32_t length, StaffRollScreenHost& host) {
+    if (roll(host) == nullptr) {
+        return false;
+    }
+    // Printable ASCII is what the roll font has glyphs for; a row with anything else is drawn by the host.
+    auto spellable = [](std::string_view text) {
+        for (const char c : text) {
+            if (static_cast<unsigned char>(c) < 0x20 || static_cast<unsigned char>(c) > 0x7E) {
+                return false;
+            }
+        }
+        return true;
+    };
+    // Centred as the game's own lines are: the measured span, moved back by half of it. Braces are markup.
+    auto encode = [&](std::string_view text) -> std::string {
+        std::string markup = "{span}{back_half}";
+        for (const char c : text) {
+            if (c == '{' || c == '}') {
+                static const char kHex[] = "0123456789ABCDEF";
+                markup += "{x";
+                markup += kHex[(static_cast<unsigned char>(c) >> 4) & 0xF];
+                markup += kHex[static_cast<unsigned char>(c) & 0xF];
+                markup += "}";
+            } else {
+                markup += c;
+            }
+        }
+        markup += "{/span}";
+        Result<std::string> bytes = encode_roll_markup(markup, roll_->data.font);
+        return bytes ? bytes.value() : std::string();
+    };
+
+    OwnRoll own;
+    own.lines.reserve(rows.size());
+    own.texts.reserve(rows.size());
+    for (const std::string& row : rows) {
+        if (row.empty() || spellable(row)) {
+            own.lines.push_back(row.empty() ? std::string() : encode(row));
+            own.texts.emplace_back();
+        } else {
+            own.lines.emplace_back();
+            own.texts.push_back(row);
+        }
+    }
+    for (std::size_t i = 0; i < logo.size(); ++i) {
+        // The font's line height is its glyphs' own: a blank line between keeps the rows' spacing.
+        if (i > 0) {
+            own.logo += "\n\n";
+        }
+        own.logo += spellable(logo[i]) ? encode(logo[i]) : std::string();
+    }
+    own.timing = {0, length};
+    own.music = host.sound_number(music);
+    own.music_name = music;
+    if (own.music < 0) {
+        host.log(true, "[CREDITS] music \"" + music + "\" is no sound - the roll plays silent");
+    }
+    own_ = std::move(own);
+    point_lines_at(own_->lines);
+    return true;
+}
+
+void StaffRollScreen::use_game_lines() {
+    if (!own_) {
+        return;
+    }
+    own_.reset();
+    if (roll_) {
+        point_lines_at(roll_->data.lines);
+    } else {
+        lines_.assign(1, nullptr);
+    }
+}
+
+const std::string* StaffRollScreen::row_text(std::int32_t index) const {
+    if (!own_ || index < 0 || static_cast<std::size_t>(index) >= own_->texts.size() ||
+        own_->texts[static_cast<std::size_t>(index)].empty()) {
+        return nullptr;
+    }
+    return &own_->texts[static_cast<std::size_t>(index)];
 }
 
 void StaffRollScreen::start_flat(std::int32_t ending, StaffRollScreenHost& host) {

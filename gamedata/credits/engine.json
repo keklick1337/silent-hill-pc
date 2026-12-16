@@ -1,0 +1,101 @@
+{
+  "description": "The engine's own credits, rolled from the title's CREDITS list (menu/title_menu.json) by the game's staff roll: its font, scroll and fades. music = sound name of the roll's music (sounds/sounds.json); length = clock ticks (1/60 s) the roll is fitted to; music_hold, music_fade = a song longer than the roll plays on this many ticks with the logo held, then fades out over music_fade ticks and the roll ends; row_pitch = pixels between rows the gaps between sections are stretched towards; section_gap = empty rows after a section at least. A section: heading = text key (gamedata/text/<lang>/credits.json), entries = a name as written (a string, or {\"name\"}), a translated line ({\"key\"}), or a name with a role under it ({\"name\", \"key\"}); \"\\n\" starts a new row, {version} is the engine's version. logo = the lines the roll ends on, as written. Text the roll's font has no letters for is drawn with the game font.",
+  "music": "staff_roll_music_good_plus",
+  "length": 6000,
+  "row_pitch": 42,
+  "section_gap": 8,
+  "music_hold": 900,
+  "music_fade": 240,
+  "sections": [
+    {
+      "entries": [{ "name": "Silent Hill PC Engine", "key": "ui.credits.version" }]
+    },
+    {
+      "heading": "ui.credits.heading.engine",
+      "entries": ["Vladislav Tislenko (keklick1337)"]
+    },
+    {
+      "heading": "ui.credits.heading.translation",
+      "entries": [{ "name": "boygo2239", "key": "ui.credits.role.traditional_chinese" }]
+    },
+    {
+      "heading": "ui.credits.heading.testing",
+      "entries": [
+        { "name": "ndiuky", "key": "ui.credits.role.testing" },
+        { "name": "fmil95", "key": "ui.credits.role.testing_bugs" }
+      ]
+    },
+    {
+      "heading": "ui.credits.heading.special_thanks",
+      "entries": [
+        { "name": "silent-hill-decomp", "key": "ui.credits.role.decomp" },
+        "github.com/shdecompilations/\nsilent-hill-decomp",
+        { "name": "fmil95", "key": "ui.credits.role.testing_bugs" },
+        { "key": "ui.credits.special_thanks.note" }
+      ]
+    },
+    {
+      "heading": "ui.credits.heading.patience"
+    },
+    {
+      "heading": "ui.credits.heading.thanks",
+      "entries": [
+        "Qwen3.8",
+        "GLM 5.3",
+        "GLM 5.4",
+        "Claude Opus 5.5",
+        { "name": "r/silenthill", "key": "ui.credits.role.reddit" }
+      ]
+    },
+    {
+      "heading": "ui.credits.heading.libraries",
+      "entries": [
+        { "key": "ui.credits.libraries.note" },
+        { "name": "SDL3", "key": "ui.credits.role.sdl" },
+        { "name": "Vulkan-Headers", "key": "ui.credits.role.vulkan" },
+        { "name": "volk", "key": "ui.credits.role.volk" },
+        { "name": "Vulkan Memory Allocator", "key": "ui.credits.role.vma" },
+        { "name": "MoltenVK", "key": "ui.credits.role.moltenvk" },
+        { "name": "Mesa llvmpipe", "key": "ui.credits.role.mesa" },
+        { "name": "OpenAL Soft", "key": "ui.credits.role.openal" },
+        { "name": "Opus", "key": "ui.credits.role.opus" },
+        { "name": "FFmpeg", "key": "ui.credits.role.ffmpeg" },
+        { "name": "libjpeg-turbo", "key": "ui.credits.role.jpeg" },
+        { "name": "stb_image, stb_truetype", "key": "ui.credits.role.stb" },
+        { "name": "bcdec", "key": "ui.credits.role.bcdec" },
+        { "name": "cgltf", "key": "ui.credits.role.cgltf" },
+        { "name": "miniz", "key": "ui.credits.role.miniz" },
+        { "name": "Lua", "key": "ui.credits.role.lua" },
+        { "name": "Dear ImGui", "key": "ui.credits.role.imgui" },
+        { "name": "libdatachannel, libjuice\nusrsctp, plog", "key": "ui.credits.role.datachannel" },
+        { "name": "Mbed TLS", "key": "ui.credits.role.mbedtls" },
+        { "name": "ncnn, glslang", "key": "ui.credits.role.ncnn" },
+        { "name": "Real-ESRGAN", "key": "ui.credits.role.esrgan" },
+        { "name": "LLVM libc++", "key": "ui.credits.role.libcxx" }
+      ]
+    },
+    {
+      "heading": "ui.credits.heading.fonts_data",
+      "entries": [
+        { "name": "JetBrains Mono", "key": "ui.credits.role.jetbrains_mono" },
+        { "name": "Oswald\nBarlow Semi Condensed", "key": "ui.credits.role.outline_fonts" },
+        { "name": "Shinonome", "key": "ui.credits.role.shinonome" },
+        { "name": "consolgames.ru", "key": "ui.credits.role.cyrillic" },
+        { "name": "Kenney Input Prompts Pixel", "key": "ui.credits.role.kenney" },
+        { "name": "SDL_GameControllerDB", "key": "ui.credits.role.controller_db" }
+      ]
+    },
+    {
+      "heading": "ui.credits.heading.servers",
+      "entries": [
+        { "name": "FastAPI, Starlette, Pydantic\nUvicorn, websockets", "key": "ui.credits.role.master_server" },
+        { "name": "Go, pion, coturn", "key": "ui.credits.role.relay" }
+      ]
+    },
+    {
+      "heading": "ui.credits.heading.legal",
+      "entries": [{ "key": "ui.credits.legal" }, { "key": "ui.credits.legal_fan" }]
+    }
+  ],
+  "logo": ["Silent Hill PC Engine", "github.com/keklick1337/silent-hill-pc"]
+}

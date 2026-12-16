@@ -148,13 +148,13 @@ bool has(const std::vector<std::string>& log, const std::string& s) {
     return false;
 }
 
-constexpr int kLoad = 0, kContinue = 1, kStart = 2, kMultiplayer = 3, kOption = 4, kExit = 5;
+constexpr int kLoad = 0, kContinue = 1, kStart = 2, kMultiplayer = 3, kOption = 4, kCredits = 5, kExit = 6;
 
 }  // namespace
 
 SH_TEST(title_menu_data_parses) {
     const gf::TitleMenuData d = data();
-    SH_CHECK(d.entries.size() == 6);
+    SH_CHECK(d.entries.size() == 7);
     SH_CHECK(d.entries[kMultiplayer].kind == gf::TitleEntryKind::Menu && d.entries[kMultiplayer].menu == "multiplayer");
     SH_CHECK(d.find(gf::TitleEntryKind::Exit) == kExit);
     SH_CHECK(d.entries[kContinue].next == "AutoLoadSavegame" && d.entries[kContinue].next_alt == "MainLoadScreen");
@@ -171,11 +171,12 @@ SH_TEST(title_menu_first_frame_opens_and_shows_fixed_entries) {
     SH_CHECK(h.log.front() == "open");
     SH_CHECK(h.step == 1);
     SH_CHECK(t.state() == gf::TitleMenu::State::Main);
-    SH_CHECK(t.visible() == ((1u << kStart) | (1u << kMultiplayer) | (1u << kOption) | (1u << kExit)));
+    SH_CHECK(t.visible() ==
+             ((1u << kStart) | (1u << kMultiplayer) | (1u << kOption) | (1u << kCredits) | (1u << kExit)));
     SH_CHECK(t.selected() == kStart);
-    // Four rows, bottom-aligned: START at 204, MULTIPLAYER at 224, OPTION at 244, EXIT at 264, retail centres for
-    // START and OPTION.
-    SH_CHECK(has(h.log, "pos 126 204") && has(h.log, "pos 119 244") &&
+    // Five rows, bottom-aligned: START at 184, MULTIPLAYER at 204, OPTION at 224, CREDITS at 244, EXIT at 264, retail
+    // centres for START and OPTION.
+    SH_CHECK(has(h.log, "pos 126 184") && has(h.log, "pos 119 224") &&
              has(h.log, "pos " + std::to_string(158 - 25) + " 264"));
     SH_CHECK(has(h.log, "text [") && has(h.log, "text START"));
 }
@@ -186,7 +187,7 @@ SH_TEST(title_menu_save_shows_load_and_moves_to_continue) {
     t.frame(h);
     h.saves = 2;
     t.frame(h);
-    SH_CHECK(t.visible() == 0x3Fu);
+    SH_CHECK(t.visible() == 0x7Fu);
     SH_CHECK(t.selected() == kContinue);
     // The card removed: continue stays (the autosave is gone too) only if shown; the cursor walks down.
     h.saves = 0;
@@ -207,7 +208,7 @@ SH_TEST(title_menu_newer_saves_show_load_without_continue) {
     SH_CHECK(t.selected() != kContinue);
     h.loadable = 1;
     t.frame(h);
-    SH_CHECK(t.visible() == 0x3Fu);
+    SH_CHECK(t.visible() == 0x7Fu);
 }
 
 SH_TEST(title_menu_selection_wraps_over_hidden_entries) {
@@ -360,7 +361,7 @@ SH_TEST(title_menu_mouse_hover_and_click) {
     SH_CHECK(t.selected() == kExit);
     h.m.moved = false;
     h.m.left = true;
-    h.m.y = 244;  // OPTION row
+    h.m.y = 224;  // OPTION row
     t.frame(h);
     SH_CHECK(has(h.log, "options"));
 }
@@ -513,4 +514,173 @@ SH_TEST(title_menu_update_offer_opens_the_page) {
     h.ci = gf::ConfirmInput{};
     t.frame(h);
     SH_CHECK(!t.notice_open());
+}
+
+SH_TEST(title_menu_credits_entry_parses_its_rolls) {
+    const gf::TitleMenuData d = data();
+    SH_CHECK(d.entries[kCredits].kind == gf::TitleEntryKind::Credits);
+    SH_CHECK(d.entries[kCredits].rolls.size() == 2);
+    SH_CHECK(d.entries[kCredits].rolls[0].ending == "good" && d.entries[kCredits].rolls[0].file.empty());
+    SH_CHECK(d.entries[kCredits].rolls[1].file == "credits/engine.json" && d.entries[kCredits].rolls[1].ending.empty());
+    // A credits entry needs its rolls, and each roll one source.
+    SH_CHECK(!gf::TitleMenuData::parse(R"({"entries": [{"kind": "credits", "label": "C"}],
+        "exit_confirm": {"question": "Q", "answers": ["Y", "N"]}, "sounds": {}})"));
+    SH_CHECK(!gf::TitleMenuData::parse(R"({"entries": [{"kind": "credits", "label": "C", "rolls": [
+        {"label": "a", "ending": "good", "file": "x.json"}]}],
+        "exit_confirm": {"question": "Q", "answers": ["Y", "N"]}, "sounds": {}})"));
+    SH_CHECK(!gf::TitleMenuData::parse(R"({"entries": [{"kind": "exit", "label": "E", "rolls": [
+        {"label": "a", "ending": "good"}]}],
+        "exit_confirm": {"question": "Q", "answers": ["Y", "N"]}, "sounds": {}})"));
+    SH_CHECK(static_cast<bool>(gf::TitleMenuData::parse(R"({"entries": [{"kind": "credits", "label": "C", "rolls": [
+        {"label": "a", "ending": "good"}]}],
+        "exit_confirm": {"question": "Q", "answers": ["Y", "N"]}, "sounds": {}})")));
+}
+
+namespace {
+
+// The title host with the Credits list's calls recorded.
+class CreditsHost final : public gf::TitleHost {
+public:
+    int step = 1;
+    bool title = true, fade_done = false, refuse = false;
+    int roll_answer = 0;
+    gf::TitlePad p;
+    gf::TitleMouse m;
+    std::vector<std::string> log;
+
+    int state_step() const override { return step; }
+    void set_state_step(int s) override { step = s; }
+    bool in_title() const override { return title; }
+    void stay_in_title() override { title = true; }
+    bool demo_loaded() const override { return false; }
+    int idle_frames() const override { return 0; }
+    void reset_idle() override {}
+    int demo_count() const override { return 0; }
+    void set_demo_count(int) override {}
+    bool skip_to_game() const override { return false; }
+    bool attract_demos() const override { return false; }
+    bool autosave_alive() const override { return false; }
+    void poll_saves() override {}
+    int save_count() const override { return 0; }
+    gf::TitlePad pad() const override { return p; }
+    gf::TitleMouse mouse() const override { return m; }
+    gf::ConfirmInput confirm_input() const override { return {}; }
+    void press_enter() override { p.enter = true; }
+    void press_cancel() override { p.cancel = true; }
+    void release_enter() override { p.enter = false; }
+    void consume_pad() override { p = gf::TitlePad{}; }
+    void open_title_screen() override { log.push_back("open"); }
+    void demo_startup() override {}
+    void reset_file_queue() override {}
+    void play_sound(std::string_view n) override { log.push_back("sound " + std::string(n)); }
+    void fade_in() override { log.push_back("fade in"); }
+    void fade_out() override { log.push_back("fade out"); }
+    void fade_reset() override {}
+    bool fade_finished() override { return fade_done; }
+    void continue_game() override {}
+    void load_save_screen() override {}
+    void load_options_screen() override {}
+    const char* roll_label(const std::string& key) const override { return key.c_str(); }
+    bool start_roll(const gf::TitleRoll& roll) override {
+        log.push_back("roll " + (roll.file.empty() ? roll.ending : roll.file));
+        return !refuse;
+    }
+    int roll_step() override {
+        log.push_back("roll step");
+        return roll_answer;
+    }
+    int difficulty_count() const override { return 3; }
+    const char* difficulty_label(int) const override { return "X"; }
+    int difficulty_default() const override { return 1; }
+    void start_new_game(int) override {}
+    void load_movie_stream() override {}
+    int file_queue_length() override { return 0; }
+    void quit() override {}
+    void finish_loading() override {}
+    void place_new_game_player() override {}
+    void change_game_state(std::string_view) override {}
+    void clear_background() override {}
+    void draw_background() override {}
+    void show_cursor() override {}
+    void leave_title_screen() override {}
+    bool text_translated(const char*) const override { return false; }
+    int text_width(const char* t) const override { return static_cast<int>(std::string(t).size()) * 10; }
+    void text_position(int, int) override {}
+    void text_white() override {}
+    void text(const char* t) override { log.push_back(std::string("text ") + t); }
+
+    void tap(bool gf::TitlePad::*button) {
+        p = gf::TitlePad{};
+        p.*button = true;
+    }
+};
+
+}  // namespace
+
+// CREDITS opens its list under the rows; Back returns to the rows, a pick fades the title out and starts the roll once
+// the fade is over.
+SH_TEST(title_menu_credits_list_starts_a_roll) {
+    gf::TitleMenu t = menu();
+    CreditsHost h;
+    t.frame(h);
+    h.tap(&gf::TitlePad::up);
+    t.frame(h);
+    h.tap(&gf::TitlePad::up);
+    t.frame(h);
+    SH_CHECK(t.selected() == kCredits);
+    h.tap(&gf::TitlePad::enter);
+    t.frame(h);
+    SH_CHECK(t.state() == gf::TitleMenu::State::CreditsChoice && t.roll() == 0);
+    SH_CHECK(has(h.log, "text ui.title.credits.silent_hill") && has(h.log, "text ui.title.credits.engine"));
+
+    h.tap(&gf::TitlePad::cancel);
+    t.frame(h);
+    SH_CHECK(t.state() == gf::TitleMenu::State::Main && has(h.log, "sound menu_cancel"));
+
+    h.tap(&gf::TitlePad::enter);
+    t.frame(h);
+    h.tap(&gf::TitlePad::down);
+    t.frame(h);
+    SH_CHECK(t.roll() == 1);
+    h.tap(&gf::TitlePad::enter);
+    h.log.clear();
+    t.frame(h);
+    SH_CHECK(has(h.log, "roll credits/engine.json") && has(h.log, "fade out"));
+    SH_CHECK(t.state() == gf::TitleMenu::State::Credits);
+    h.p = gf::TitlePad{};
+    h.log.clear();
+    t.frame(h);
+    SH_CHECK(!has(h.log, "roll step"));  // the title is still fading out
+    h.fade_done = true;
+    t.frame(h);
+    SH_CHECK(has(h.log, "roll step") && t.state() == gf::TitleMenu::State::Credits);
+    h.roll_answer = 1;
+    t.frame(h);
+    SH_CHECK(t.state() == gf::TitleMenu::State::Main);
+}
+
+// A roll that cannot start (or fails while starting) gives the title back with its list.
+SH_TEST(title_menu_credits_roll_that_fails_returns) {
+    gf::TitleMenu t = menu();
+    CreditsHost h;
+    t.frame(h);
+    h.tap(&gf::TitlePad::up);
+    t.frame(h);
+    h.tap(&gf::TitlePad::up);
+    t.frame(h);
+    h.tap(&gf::TitlePad::enter);
+    t.frame(h);
+    h.refuse = true;
+    h.tap(&gf::TitlePad::enter);
+    t.frame(h);
+    SH_CHECK(t.state() == gf::TitleMenu::State::CreditsChoice && has(h.log, "sound menu_cancel"));
+    h.refuse = false;
+    h.tap(&gf::TitlePad::enter);
+    t.frame(h);
+    h.p = gf::TitlePad{};
+    h.fade_done = true;
+    h.roll_answer = -1;
+    h.log.clear();
+    t.frame(h);
+    SH_CHECK(t.state() == gf::TitleMenu::State::CreditsChoice && has(h.log, "fade in"));
 }

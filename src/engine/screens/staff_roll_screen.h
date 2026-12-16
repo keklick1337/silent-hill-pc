@@ -16,6 +16,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace sh::screens {
@@ -49,7 +50,8 @@ public:
     char** lines() { return lines_.data(); }
     // The encoded logo line (StaffRollHost::logo), once the data is loaded.
     const std::uint8_t* logo() const {
-        return roll_ ? reinterpret_cast<const std::uint8_t*>(roll_->data.logo.c_str()) : nullptr;
+        const std::string* logo = own_ ? &own_->logo : roll_ ? &roll_->data.logo : nullptr;
+        return logo != nullptr ? reinterpret_cast<const std::uint8_t*>(logo->c_str()) : nullptr;
     }
 
     void start_flat(std::int32_t ending, StaffRollScreenHost& host);
@@ -63,6 +65,23 @@ public:
     // sound id of its music (-1: the name did not resolve, nothing plays). Valid once the data is loaded.
     EndingTiming ending_timing(std::int32_t ending) const;
     std::int32_t ending_music(std::int32_t ending) const;
+    // The sound name of that music ("" before the data is loaded).
+    std::string ending_music_name(std::int32_t ending) const;
+    // --- a roll of other lines (a credits file started from the title) ---
+    // The ending index that stands for the roll of other lines in the calls above.
+    static constexpr std::int32_t kOwnRoll = static_cast<std::int32_t>(kEndingCount);
+    // Rolls `rows` (UTF-8; empty: an empty row) and ends on `logo` (lines, centred) with music `music` fitted to
+    // `length` ticks, until use_game_lines(). A row the roll font cannot spell (row_text) is left to the host.
+    // False when the game's roll data cannot be read.
+    bool use_lines(const std::vector<std::string>& rows, const std::vector<std::string>& logo, const std::string& music,
+                   std::int32_t length, StaffRollScreenHost& host);
+    void use_game_lines();
+    // The text of row `index` the host draws itself (with a font that has its letters), null for a row of the roll's
+    // own font or an empty one.
+    const std::string* row_text(std::int32_t index) const;
+    // The width of `text` in the roll font, in pixels (0 before the data is loaded).
+    std::int32_t roll_width(std::string_view text) const;
+
     // A logo glyph is the fixed 16x16 sprite (size bits flipped in the code byte), a text glyph the free one.
     std::vector<draw2d::Command> commands(const RollPrim& prim) const;
 
@@ -73,7 +92,19 @@ private:
     };
     StaffRoll* roll(StaffRollScreenHost& host);
 
+    // Rows and logo of a roll of other lines, encoded; texts the roll font lacks letters for by row.
+    struct OwnRoll {
+        std::vector<std::string> lines;
+        std::vector<std::string> texts;
+        std::string logo;
+        EndingTiming timing;
+        std::int32_t music = -1;
+        std::string music_name;
+    };
+    void point_lines_at(std::vector<std::string>& lines);
+
     std::optional<Roll> roll_;
+    std::optional<OwnRoll> own_;
     std::array<std::int32_t, kEndingCount> music_ids_{};
     bool load_tried_ = false;
     std::uint32_t epoch_ = mods::kNeverRead;  // `mods reload` reads the roll again

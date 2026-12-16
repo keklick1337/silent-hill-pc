@@ -113,6 +113,10 @@ public:
 
     virtual bool skip_pressed() = 0;
 
+    // Row `index` of the flat roll is drawn at `y` this tick (its text pass): a row the roll font cannot spell is
+    // drawn by the host there.
+    virtual void row_placed(std::int32_t /*index*/, std::int32_t /*y*/) {}
+
     // The flat text's blend mode (0..3), which the game's texture page mirrors, and
     // the moment the perspective text takes its texture placement from the flat text.
     virtual void set_flat_blend_mode(std::uint32_t mode) = 0;
@@ -125,7 +129,8 @@ public:
     virtual std::int32_t step(int level) = 0;
     virtual void set_step(int level, std::int32_t value) = 0;
     virtual void reset_step_timer() = 0;
-    virtual bool came_from_gameplay() = 0;
+    // The roll gives the screen back to the state it came from: play after an ending, or the title that started it.
+    virtual bool returns_after_roll() = 0;
     virtual void enter_roll_state() = 0;
     virtual void return_to_previous_state() = 0;
     virtual std::int32_t file_queue_length() = 0;

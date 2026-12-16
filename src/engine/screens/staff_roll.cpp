@@ -230,7 +230,7 @@ bool StaffRoll::roll(StaffRollHost& host, RollSink& sink, RollSink& bar_sink) {
 }
 
 bool StaffRoll::leave(StaffRollHost& host) {
-    if (!host.came_from_gameplay()) {
+    if (!host.returns_after_roll()) {
         return false;
     }
     const std::int32_t sub_step = host.step(kSubStep);
@@ -285,6 +285,9 @@ bool StaffRoll::draw_flat(StaffRollHost& host, RollSink& sink) {
         for (std::int32_t i = 0; i < count; i++, y = add(y, row_step_)) {
             flat_.set_position(0, y);
             flat_.draw(host.row(first + i), sink);
+            if (pass == 0) {
+                host.row_placed(first + i, y);
+            }
         }
         if (logo_visible) {
             flat_.set_position(0, add(logo_y, offset));

@@ -21,7 +21,14 @@
 
 namespace sh::gameflow {
 
-enum class TitleEntryKind : std::uint8_t { Load, Continue, NewGame, Options, Exit, Menu };
+enum class TitleEntryKind : std::uint8_t { Load, Continue, NewGame, Options, Exit, Menu, Credits };
+
+// A row of the Credits list: a staff roll watched from the title, the game's own of an ending or a credits file's.
+struct TitleRoll {
+    std::string label;   // text key of the row
+    std::string ending;  // the staff roll of this ending (staff_roll.json "endings")
+    std::string file;    // or the roll of this credits file (gamedata path, credits/*.json)
+};
 
 struct TitleEntry {
     TitleEntryKind kind = TitleEntryKind::Options;
@@ -32,6 +39,7 @@ struct TitleEntry {
     std::string next_alt;       // continue: the state when an autosave exists; new game: when the movie is skipped
     std::string menu;           // kind menu: the id of the Lua menu it opens over the title (gamedata/menus)
     std::string shown_if;       // a setting (config.cfg key) that must be on for the entry to be listed; "" always
+    std::vector<TitleRoll> rolls;  // kind credits: the rows of its list
 };
 
 struct TitleLayout {
@@ -146,6 +154,11 @@ public:
     virtual bool setting_on(const std::string& /*key*/) const { return true; }
     // A multiplayer lobby is open: the title neither idles into the intro movie nor starts a demo.
     virtual bool session_open() const { return false; }
+    // The Credits list: the translated label of a row, the start of a roll (false: it cannot run) and one step of
+    // its start once the title has faded out (0 going on, 1 the roll took the screen, -1 it failed).
+    virtual const char* roll_label(const std::string& key) const { return key.c_str(); }
+    virtual bool start_roll(const TitleRoll& /*roll*/) { return false; }
+    virtual int roll_step() { return -1; }
     virtual int difficulty_count() const = 0;
     virtual const char* difficulty_label(int index) const = 0;
     virtual int difficulty_default() const = 0;
@@ -191,7 +204,7 @@ public:
 
 class TitleMenu {
 public:
-    enum class State : std::uint8_t { Start, Main, LoadGame, StoryChoice, Difficulty, NewGameStart };
+    enum class State : std::uint8_t { Start, Main, LoadGame, StoryChoice, Difficulty, NewGameStart, CreditsChoice, Credits };
 
     void set_data(TitleMenuData data);
     const TitleMenuData& data() const { return data_; }
@@ -210,6 +223,7 @@ public:
     std::uint32_t visible() const { return visible_; }
     int difficulty() const { return difficulty_; }
     int story() const { return story_; }  // the story choice's row (0: the game's own)
+    int roll() const { return roll_; }    // the Credits list's row
     int previous_saves() const { return previous_saves_; }
     int skip_step() const { return skip_step_; }
     bool confirm_open() const { return confirm_open_; }
@@ -243,6 +257,9 @@ private:
     // Mouse rows of a list under the menu (story choice, difficulties): hover moves `current`, a click confirms.
     void list_mouse(TitleHost& host, int rows, int& current);
     void difficulty_frame(TitleHost& host, bool demo);
+    void credits_frame(TitleHost& host);
+    void roll_frame(TitleHost& host);
+    const std::vector<TitleRoll>& rolls() const;
     void hand_off(TitleHost& host);
     void idle_timer(TitleHost& host, bool demo);
     void draw(TitleHost& host);
@@ -250,6 +267,7 @@ private:
     void draw_confirm(TitleHost& host) const;
     void draw_difficulty(TitleHost& host) const;
     void draw_stories(TitleHost& host) const;
+    void draw_rolls(TitleHost& host) const;
     int half_width(const TitleHost& host, const char* label) const;
     int pitch() const;
     int lead() const;
@@ -262,6 +280,8 @@ private:
     std::uint32_t visible_ = 0;
     int difficulty_ = 1;
     int story_ = 0;
+    int roll_ = 0;
+    int credits_entry_ = -1;  // the entry whose list is open
     // A story's start began the new game: the fade shows the choice, not the difficulty list.
     bool started_from_choice_ = false;
     bool difficulty_from_data_ = false;
@@ -280,5 +300,5 @@ std::int8_t& title_demo_count();
 
 }  // namespace sh::gameflow
 
-// 1 while the title shows a list under its rows (the difficulties, the stories), which Back leaves.
+// 1 while the title shows a list under its rows (the difficulties, the stories, the credits), which Back leaves.
 extern "C" int TitleMenu_SubListOpen(void);

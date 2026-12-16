@@ -542,6 +542,25 @@ A mod's own end credits are a data file of any name (`menu/credits.json`) that a
 
 A background is `{"movie": "XA/C1_20670", "from": 49.43, "to": 54.30, "fade_in": 0.9, "fade_out": 0.9}`: a movie of `config/movie_files.json` and the part of it in seconds (the disc's movies run at 15 frames a second); without `from` and `to` it is the whole movie, up to where the game stops it. The part fades in and out through the black inside its own time (1 s each by default), so two parts never cut into each other. The backgrounds play once, one after another: first the ones without `"tail": true`, in the file's order or, with `"shuffle": true`, in a new order every time the roll starts (drawn from the machine's randomness, never from the game's random numbers, so nothing of the game depends on it); then the `tail` ones in the file's order, so the roll always ends on the same pictures. They are read from the disc's movie itself, picture by picture and without its sound (a mod's replacement movie file is not used here); the music is whatever the script plays. In a wider picture than the movie's 4:3 its sides run out into the black.
 
+### Credits on the title
+
+The title's CREDITS entry (`menu/title_menu.json`, an entry of kind `credits`) opens a list of rolls under the title's rows; each row is `{"label": "<text key>", "ending": "<name>"}`, the game's own staff roll of that ending (`menu/staff_roll.json` `endings`, with its music), or `{"label": "<text key>", "file": "credits/<name>.json"}`, a credits file drawn by the same roll: the game's 24-pixel font, its scroll, shadow and fades. From the title the lines start with the music; Back or the skip button ends a roll, which then returns to the title. A mod adds a row by patching `title_menu.json`, and replaces the engine's credits with its own `credits/engine.json`.
+
+`gamedata/credits/engine.json` is the engine's own roll. An unknown key is an error.
+
+| Key | Default | What it is |
+|---|---|---|
+| `music` | | The roll's music, a sound name of `sounds/sounds.json` (a streamed recording of the game) |
+| `length` | | Clock ticks (1/60 s) the roll is fitted to; left out, as long as the rows need |
+| `music_hold` | 0 | A song longer than the roll plays on this many ticks after `length` with the logo held, then fades out and the roll ends; 0 waits for the song's end |
+| `music_fade` | 180 | Ticks of that fade |
+| `row_pitch` | 42 | Pixels between two rows; with a `length`, the gaps between sections grow until the rows keep this pitch |
+| `section_gap` | 8 | Empty rows after a section at least |
+| `sections` | | The sections, top to bottom: `heading` (a text key) and `entries` |
+| `logo` | `[]` | The lines the roll ends on, centred where it stops, as written |
+
+An entry is a name as written (`"Vladislav Tislenko"`), a translated line (`{"key": "ui.credits.legal"}`) or a name with its role under it (`{"name": "Dear ImGui", "key": "ui.credits.role.imgui"}`). A heading is followed by two empty rows and the entries are one empty row apart, as in the game's own roll; `\n` in a name or a text starts a new row and `{version}` is the engine's version. The text keys are in `gamedata/text/<lang>/credits.json`. The roll's font has the printable ASCII letters only: a row with any other letter is drawn with the game font at the same height, so a translated roll keeps every language's letters.
+
 ## Flags
 
 A flag is one yes-or-no fact of the story that the save keeps: an item taken, a door opened, a mark drawn on the map. A flag is its name; the engine gives it a save bit at load.

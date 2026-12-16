@@ -157,7 +157,7 @@ public:
     std::int32_t step(int l) override { return steps[l]; }
     void set_step(int l, std::int32_t v) override { steps[l] = v; }
     void reset_step_timer() override {}
-    bool came_from_gameplay() override { return true; }
+    bool returns_after_roll() override { return true; }
     void enter_roll_state() override { calls.push_back("enter"); }
     void return_to_previous_state() override {}
     std::int32_t file_queue_length() override { return 0; }
