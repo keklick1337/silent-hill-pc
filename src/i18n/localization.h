@@ -78,6 +78,8 @@ int glyph_count(const char* text);
 // ---- text for the TrueType overlays (UTF-8) ----
 // The text of an interface key, in reading order; the key itself when no layer has it.
 const char* ui_text(const char* key);
+// The same in English whatever the language in force (the base text and the mods' English).
+const char* ui_text_english(const char* key);
 // The text of the interface key whose English is `english` (screens that name their text by it); the
 // English itself when no key has it.
 const char* ui_text_of(const char* english);

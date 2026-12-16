@@ -7,6 +7,7 @@
 
 #include "framework/sh_test.h"
 
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -148,6 +149,29 @@ SH_TEST(credits_roll_file_engine_credits_fit_the_roll) {
     for (const std::string& l : file.value().logo) {
         SH_CHECK(roll_width(roll.value().font, l) <= 480);
     }
+}
+
+// The engine's roll is read in English only (staff_roll_host.cpp): no other language carries its text, while the
+// title's labels of the rolls are in every language.
+SH_TEST(credits_roll_file_text_is_english_only) {
+    const std::filesystem::path text = std::filesystem::path(SH_PROJECT_ROOT) / "gamedata" / "text";
+    int languages = 0;
+    for (const auto& dir : std::filesystem::directory_iterator(text)) {
+        if (!dir.is_directory() || dir.path().filename() == "en") {
+            continue;
+        }
+        ++languages;
+        for (const auto& file : std::filesystem::recursive_directory_iterator(dir.path())) {
+            if (file.is_regular_file() && file.path().extension() == ".json") {
+                SH_CHECK(read_file(std::filesystem::relative(file.path(), SH_PROJECT_ROOT).generic_string())
+                             .find("\"ui.credits.") == std::string::npos);
+            }
+        }
+        SH_CHECK(read_file(std::filesystem::relative(dir.path() / "ui.json", SH_PROJECT_ROOT).generic_string())
+                     .find("\"ui.title.credits.engine\"") != std::string::npos);
+    }
+    SH_CHECK(languages > 0);
+    SH_CHECK(english("credits.json").count("ui.credits.legal") == 1);
 }
 
 namespace {

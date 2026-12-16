@@ -3,9 +3,6 @@
   "version": 1,
   "lang": "en",
   "strings": {
-    "ui.title.credits": "CREDITS",
-    "ui.title.credits.silent_hill": "SILENT HILL CREDITS",
-    "ui.title.credits.engine": "SILENT HILL PC ENGINE CREDITS",
     "ui.credits.version": "Version {version}",
     "ui.credits.heading.engine": "Engine Design and Programming",
     "ui.credits.heading.translation": "Translation",

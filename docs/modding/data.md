@@ -559,7 +559,7 @@ The title's CREDITS entry (`menu/title_menu.json`, an entry of kind `credits`) o
 | `sections` | | The sections, top to bottom: `heading` (a text key) and `entries` |
 | `logo` | `[]` | The lines the roll ends on, centred where it stops, as written |
 
-An entry is a name as written (`"Vladislav Tislenko"`), a translated line (`{"key": "ui.credits.legal"}`) or a name with its role under it (`{"name": "Dear ImGui", "key": "ui.credits.role.imgui"}`). A heading is followed by two empty rows and the entries are one empty row apart, as in the game's own roll; `\n` in a name or a text starts a new row and `{version}` is the engine's version. The text keys are in `gamedata/text/<lang>/credits.json`. The roll's font has the printable ASCII letters only: a row with any other letter is drawn with the game font at the same height, so a translated roll keeps every language's letters.
+An entry is a name as written (`"Vladislav Tislenko"`), a line of text by its key (`{"key": "ui.credits.legal"}`) or a name with its role under it (`{"name": "Dear ImGui", "key": "ui.credits.role.imgui"}`). A heading is followed by two empty rows and the entries are one empty row apart, as in the game's own roll; `\n` in a name or a text starts a new row and `{version}` is the engine's version. A credits roll is in English whatever the language in force: its keys are read from the English text only (`gamedata/text/en/credits.json`, or a mod's English text); the labels of the title's rows are translated like the rest of the title. The roll's font has the printable ASCII letters only: a row with any other letter is drawn with the game font at the same height.
 
 ## Flags
 

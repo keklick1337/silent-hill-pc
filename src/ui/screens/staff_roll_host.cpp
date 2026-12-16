@@ -70,6 +70,9 @@ bool s_menuRoll = false;
 // the ticks of the fade.
 std::int32_t s_musicStop = 0;
 std::int32_t s_musicFade = 180;
+// The clock is shared with the map loader and keeps the last roll's end until the menu roll sets it: the fade looks
+// at it only once the roll's own count has begun, or it stops the new song at its start.
+bool s_musicClockOwn = false;
 
 void fade_music_out() {
     const std::int32_t past = sc::staff_roll_clock() - s_musicStop;
@@ -165,7 +168,7 @@ public:
         }
     }
     std::int32_t music_state() override {
-        if (s_menuRoll && s_musicStop > 0) {
+        if (s_menuRoll && s_musicClockOwn && s_musicStop > 0) {
             fade_music_out();
         }
         return Sd_AudioStreamingCheck();
@@ -207,6 +210,10 @@ public:
     void return_to_previous_state() override {
         if (s_menuRoll) {
             s_menuRoll = false;
+            s_musicClockOwn = false;
+            // A roll left during its song's fade leaves the line turned down.
+            const int level = sh::audio::game_sound_driver().default_line_level();
+            ShSound_SetLineVolume(level, level);
             sc::staff_roll_screen().use_game_lines();
             // The roll's font was read over the title picture's texture pages.
             sh::ui::title_art().load();
@@ -339,8 +346,9 @@ bool prepare_menu_roll(MenuRoll& m) {
         SH_ERR("[CREDITS] %s", file.error().c_str());
         return false;
     }
+    // The engine's credits read the same in every language.
     const sc::CreditsRollRows rows = sc::layout_credits_roll(
-        file.value(), [](const std::string& key) { return std::string(sh::i18n::ui_text(key.c_str())); },
+        file.value(), [](const std::string& key) { return std::string(sh::i18n::ui_text_english(key.c_str())); },
         sh::version::kText);
     if (!screen.use_lines(rows.rows, file.value().logo, file.value().music, rows.length, s_rollHost)) {
         return false;
@@ -360,6 +368,7 @@ extern "C" {
 int StaffRoll_MenuStart(const char* ending, const char* file) {
     s_menuStart = {};
     s_musicStop = 0;
+    s_musicClockOwn = false;
     s_menuStart.ending = ending != nullptr ? ending : "";
     s_menuStart.file = file != nullptr ? file : "";
     if (s_menuStart.ending.empty() == s_menuStart.file.empty()) {
@@ -405,6 +414,7 @@ int StaffRoll_MenuStep(void) {
             // From the title the lines start with the music, no ending scene before them: the first line rises from
             // the bottom once the roll has faded in.
             sc::staff_roll_clock() = -kMenuRollLead;
+            s_musicClockOwn = true;
             m.step = 4;
             [[fallthrough]];
         case 4:

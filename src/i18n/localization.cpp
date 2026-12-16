@@ -335,6 +335,14 @@ const char* ui_text(const char* key) {
     return text != nullptr ? text : key;
 }
 
+const char* ui_text_english(const char* key) {
+    if (key == nullptr) {
+        return "";
+    }
+    const char* text = Pc_TextGetIn(key, PC_TEXT_EN, 0);
+    return text != nullptr ? text : key;
+}
+
 const char* ui_text_of(const char* english) {
     if (english == nullptr) {
         return "";
