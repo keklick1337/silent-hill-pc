@@ -8,6 +8,7 @@ A mod can tell a scene in still pictures — a cutscene, a memory, a dream, an e
 | `sh.slideshow.running()`, `progress()`, `time()`, `slide()` | whether it runs, how far, which picture |
 | `sh.slideshow.stop()` | ends it at once (a skip) |
 | `sh.sound.play_from(sound, seconds[, {fade_in}])` | plays a sound from a point inside it, fading in |
+| `sh.sound.fade(sound, level[, seconds[, stop]])` | turns a playing sound down or up evenly, and may end it at silence |
 | `sh.credits.start(file)` | rolls a credits file of the mod ([data.md](data.md), "Credits of a mod") |
 
 The full descriptions are in the [Lua API reference](lua-api.md#shslideshow).
@@ -81,7 +82,20 @@ plays a sound starting `seconds` into it, rising from silence over `fade_in` sec
 - a streamed recording of the game's XA table: a sound of `"slot": "xa"` in `sounds/sounds.json` (the game's songs, its voices, the credits music). It plays as `sh.sd_call(name)` plays it — at the voice volume of the settings, replacing a line that plays, stopped by `sh.sd_call("stop_xa_audio")` and by the return to the title — and ends that much sooner. A mod's replacement file of the line (`XA/xa_NNNN.wav`) is started from the same point.
 - a sound of the mod that plays a file (a `"file"` entry of the mod's `sounds/*.json`, or one set with `sh.sound.swap`): it starts there and fades in; `sh.sound.fade` moves or ends it later.
 
-It returns `false`, with nothing played, for a tone of the game's sound banks (those cannot start in the middle). The log says where a line started (`[XA] 562 starts 8.00 s in, fading in over 2.00 s`).
+It returns `false`, with nothing played, for a tone of the game's sound banks (those cannot start in the middle). The log says where a line started (`[XA] 562 starts 8.00 s in, fading in over 2.00 s`, at the debug level of the `audio` category: `log audio debug` in the console).
+
+## Music that dies away: sh.sound.fade
+
+```lua
+sh.sound.fade("ufo_ending_voice_2", 0, 6, true)
+```
+
+turns the playing song down evenly from its level now to `level` (0 silent .. 1 as it plays) over `seconds` (0 or left out: at once), with no step in what is heard; with `stop` (default `false`) it ends at silence, as `sh.sd_call("stop_xa_audio")` would end it. It works on both kinds of sound `play_from` takes:
+
+- a streamed recording of the XA table, while it is the line that plays: the result is `true`, or `false` when another line or none plays (nothing is kept for later). The level belongs to that one line: the next line that starts, and any line stopped (a skip, the return to the title), plays again at its full level, so nothing stays silent. A line faded to 0 without `stop` plays on unheard to its end. A fade of a line that is still fading in (`play_from` with `fade_in`) works on top of it.
+- a sound of the mod that plays a file: levels go up to 4, and a sound that is not playing keeps the level for its next play.
+
+To have the music gone just before the pictures end, start the fade at a picture and give it the time left minus a margin: the time left is the sum of the durations from that picture on minus `sh.slideshow.time()` past its start, or simply the whole length minus `sh.slideshow.time()`.
 
 ## Credits after the scene
 
@@ -89,7 +103,7 @@ A mod's credits are a data file, `menu/credits.json` of the mod or any other pat
 
 ## A full example
 
-A dream in three pictures: it comes up from black, crossfades to the second picture, a flash to the third, the end to black; the game's UFO song from its eighth second under it, fading in over two seconds; then the mod's credits. Put `scene_001.png` to `scene_003.png` in `pictures/mymod/dream/` and call `dream()` from any handler of the mod (a spot, a map event, an item's use).
+A dream in three pictures (16 seconds in all): it comes up from black, crossfades to the second picture, a flash to the third, the end to black; the game's UFO song from its eighth second under it, fading in over two seconds and dying away over the last picture; then the mod's credits. Put `scene_001.png` to `scene_003.png` in `pictures/mymod/dream/` and call `dream()` from any handler of the mod (a spot, a map event, an item's use).
 
 ```lua
 function dream()
@@ -106,10 +120,15 @@ function dream()
         }
         if ok then
             sh.sound.play_from("ufo_ending_voice_2", 8, { fade_in = 2 })
-            local ticks = 0
+            local ticks, fading = 0, false
             while sh.slideshow.running() do
                 wait_frames(1)
                 ticks = ticks + 1
+                -- the song dies away over the last picture and is silent half a second before the end
+                if not fading and sh.slideshow.slide() == 3 then
+                    fading = true
+                    sh.sound.fade("ufo_ending_voice_2", 0, math.max(16 - sh.slideshow.time() - 0.5, 0), true)
+                end
                 if ticks > 60 and sh.input_action("skip", 1) then sh.slideshow.stop() end
             end
             sh.sd_call("stop_xa_audio")

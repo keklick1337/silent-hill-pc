@@ -47,6 +47,8 @@ void VoiceStream::start(std::shared_ptr<const std::vector<std::int16_t>> pcm, in
     out_total_ = at_37800 / 6 * 7;
     out_done_ = 0;
     fade_total_ = fade_done_ = 0;
+    level_ = level_from_ = level_to_ = 1.0f;
+    level_total_ = level_done_ = 0;
     paused_ = false;
     ring_ = {};
     ring_pos_ = 0;
@@ -61,6 +63,8 @@ void VoiceStream::stop() {
     pcm_.reset();
     out_total_ = out_done_ = 0;
     fade_total_ = fade_done_ = 0;
+    level_ = level_from_ = level_to_ = 1.0f;
+    level_total_ = level_done_ = 0;
     paused_ = false;
     queued_ = queue_read_ = 0;
 }
@@ -79,6 +83,17 @@ void VoiceStream::skip(std::uint32_t frames) {
 void VoiceStream::fade_in(std::uint32_t frames) {
     fade_total_ = frames;
     fade_done_ = 0;
+}
+
+void VoiceStream::fade_to(float level, std::uint32_t frames) {
+    level = std::clamp(level, 0.0f, 1.0f);
+    level_from_ = level_;
+    level_to_ = level;
+    level_total_ = frames;
+    level_done_ = 0;
+    if (frames == 0) {
+        level_ = level;
+    }
 }
 
 void VoiceStream::push_input() {
@@ -124,15 +139,26 @@ void VoiceStream::mix(std::int32_t* left, std::int32_t* right, std::uint32_t fra
             push_input();
         }
         const Frame& o = queue_[queue_read_++];
+        if (level_done_ < level_total_) {
+            ++level_done_;
+            const float x = static_cast<float>(level_done_) / static_cast<float>(level_total_);
+            level_ = level_from_ + (level_to_ - level_from_) * x;
+        }
+        std::int32_t gain = 0x8000;
         if (fade_done_ < fade_total_) {
             const float x = static_cast<float>(fade_done_++) / static_cast<float>(fade_total_);
-            const auto gain = static_cast<std::int32_t>(x * x * (3.0f - 2.0f * x) * 32768.0f);
-            left[f] += (((o.left * volume_left) >> 15) * gain) >> 15;
-            right[f] += (((o.right * volume_right) >> 15) * gain) >> 15;
+            gain = static_cast<std::int32_t>(x * x * (3.0f - 2.0f * x) * 32768.0f);
+        }
+        if (level_ < 1.0f) {
+            gain = static_cast<std::int32_t>(static_cast<float>(gain) * level_);
+        }
+        if (gain == 0x8000) {
+            left[f] += (o.left * volume_left) >> 15;
+            right[f] += (o.right * volume_right) >> 15;
             continue;
         }
-        left[f] += (o.left * volume_left) >> 15;
-        right[f] += (o.right * volume_right) >> 15;
+        left[f] += (((o.left * volume_left) >> 15) * gain) >> 15;
+        right[f] += (((o.right * volume_right) >> 15) * gain) >> 15;
     }
 }
 

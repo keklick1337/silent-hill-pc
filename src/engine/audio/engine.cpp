@@ -437,6 +437,8 @@ bool AudioEngine::voice_start(std::string_view track, std::uint32_t sector, std:
     if (!pcm) {
         return false;
     }
+    voice_line_ = -1;
+    voice_stop_at_zero_ = false;
     voice_pcm_ = pcm;
     voice_channels_ = channels;
     voice_rate_ = rate;
@@ -454,6 +456,10 @@ void AudioEngine::voice_start_pcm(std::shared_ptr<const std::vector<std::int16_t
     std::lock_guard<std::mutex> lock(mutex_);
     const std::uint32_t frames = pcm ? static_cast<std::uint32_t>(pcm->size() / static_cast<std::size_t>(channels == 1 ? 1 : 2)) : 0;
     (side ? side_ : voice_).start(std::move(pcm), channels, rate, 0, frames);
+    if (!side) {
+        voice_line_ = -1;
+        voice_stop_at_zero_ = false;
+    }
     // Only a file over a line plays at once; the line player starts the main stream when its delay is over.
     if (!side) voice_.set_paused(true);
 }
@@ -492,6 +498,30 @@ float AudioEngine::voice_seek(float skip_seconds, float fade_seconds) {
 void AudioEngine::voice_stop(bool side) {
     std::lock_guard<std::mutex> lock(mutex_);
     (side ? side_ : voice_).stop();
+    if (!side) {
+        voice_line_ = -1;
+        voice_stop_at_zero_ = false;
+    }
+}
+
+void AudioEngine::set_voice_line(int line) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    voice_line_ = voice_.active() ? line : -1;
+}
+
+bool AudioEngine::voice_fade(int line, float level, float seconds, bool stop) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (line < 0 || line != voice_line_ || !voice_.active() || voice_.drained()) {
+        return false;
+    }
+    voice_.fade_to(level, static_cast<std::uint32_t>(std::max(seconds, 0.0f) * 44100.0f));
+    voice_stop_at_zero_ = stop && level <= 0.0f;
+    return true;
+}
+
+bool AudioEngine::voice_faded_out() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return voice_stop_at_zero_ && voice_.active() && voice_.level_reached() && voice_.level() <= 0.0f;
 }
 
 bool AudioEngine::voice_active(bool side) {

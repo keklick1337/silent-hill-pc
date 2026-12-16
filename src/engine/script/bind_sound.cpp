@@ -422,6 +422,8 @@ int l_sound_attributes(lua_State* L) {
 // or sh.sound.swap) moves to `level` of its volume (0 silent .. 1 as it plays) over `seconds` (0: at once), smoothly
 // in the mix, and stops when it gets there if `stop`. A sound that is not playing keeps the level for its next play,
 // so "fade to 0, play, fade to 1 in a second" is a fade-in from silence. True when the sound was playing.
+// A streamed recording of the XA table (a sound of slot "xa") fades the same way while it is the line playing (its
+// level goes no higher than 1, and the next line starts at its full level); false, with nothing kept, otherwise.
 int l_sound_fade(lua_State* L) {
     NAMED_SOUND("sound.fade")
     const char* fn = "sound.fade";

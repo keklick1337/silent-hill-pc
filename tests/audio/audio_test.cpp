@@ -375,6 +375,30 @@ SH_TEST(AudioVoiceStreamSkipAndFadeIn) {
     SH_CHECK(v.output_frames_left() == 2704);
 }
 
+// A fade of the line goes evenly to its level and stays there; a new line starts at its full level.
+SH_TEST(AudioVoiceStreamFadeTo) {
+    auto pcm = std::make_shared<const std::vector<std::int16_t>>(2 * 8064, std::int16_t{1000});
+    sh::audio::VoiceStream v;
+    v.start(pcm, 2, 37800, 0, 8064);
+    std::vector<std::int32_t> l(500, 0), r(500, 0);
+    v.mix(l.data(), r.data(), 500, 0x8000, 0x8000);
+    const std::int32_t full = l[499];
+    SH_CHECK(full > 850);
+    v.fade_to(0.0f, 1000);
+    SH_CHECK(!v.level_reached());
+    l.assign(1200, 0);
+    r.assign(1200, 0);
+    v.mix(l.data(), r.data(), 1200, 0x8000, 0x8000);
+    SH_CHECK(l[0] > full - 10);
+    SH_CHECK(l[499] > full / 2 - 10 && l[499] < full / 2 + 10);
+    // The interpolator ripples by a few steps on a constant line.
+    for (int i = 1; i < 1000; i++) SH_CHECK(l[i] <= l[i - 1] + 8);
+    SH_CHECK(l[999] == 0 && l[1199] == 0);
+    SH_CHECK(v.level_reached() && v.level() == 0.0f);
+    v.start(pcm, 2, 37800, 0, 8064);
+    SH_CHECK(v.level() == 1.0f && v.level_reached());
+}
+
 // A file sound asked to start further in plays from there; one asked past its end does not play.
 SH_TEST(AudioFilePlayerStartsAt) {
     std::vector<std::int16_t> ramp(44100);

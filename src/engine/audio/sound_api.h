@@ -77,6 +77,12 @@ void ShSound_LineStop(int side);
 void ShSound_RequestLineStart(int line, float skip_seconds, float fade_seconds);
 int ShSound_TakeLineStart(int line, float* skip_seconds, float* fade_seconds);
 float ShSound_LineSeek(float skip_seconds, float fade_seconds);
+/* The main line's row of the XA table, named by its player once it has started; a fade of a script (sh.sound.fade)
+ * moves the line to `level` (0..1) over `seconds` when `line` plays (1), and with `stop` ShSound_LineFadedOut turns 1
+ * at silence, for the player to end the line. */
+void ShSound_SetLineNumber(int line);
+int ShSound_LineFade(int line, float level, float seconds, int stop);
+int ShSound_LineFadedOut(void);
 int ShSound_LineActive(int side);
 int ShSound_LineDrained(int side);
 void ShSound_LinePause(int paused); /* the main line only */

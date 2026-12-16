@@ -102,6 +102,7 @@ void VoiceLinePlayer::play_line(std::uint16_t line) {
                 static_cast<unsigned>(sector), static_cast<unsigned>(length));
     }
     line_ = line;
+    ShSound_SetLineNumber(line);
     end_vblank_ = start_vblank_ + static_cast<int>(length) + kWatchdogVblanks;
     const int delay = start_delay_.take_delay();
     delay_end_vblank_ = delay != 0 ? start_vblank_ + delay : 0;
@@ -129,6 +130,12 @@ bool VoiceLinePlayer::delayed() const {
 
 void VoiceLinePlayer::update() {
     if (held_ || !playing_) return;
+    // A script's fade that ends the line (sh.sound.fade with stop) has reached silence.
+    if (ShSound_LineFadedOut()) {
+        SH_NOTE("[XA] %u faded out by a script", static_cast<unsigned>(line_));
+        stop();
+        return;
+    }
     const int now = vblank_now();
     if (delay_end_vblank_ != 0) {
         if (now < delay_end_vblank_) return;

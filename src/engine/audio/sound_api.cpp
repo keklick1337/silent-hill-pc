@@ -113,6 +113,11 @@ int ShSound_TakeLineStart(int line, float* skip_seconds, float* fade_seconds) {
 float ShSound_LineSeek(float skip_seconds, float fade_seconds) {
     return audio_engine().voice_seek(skip_seconds, fade_seconds);
 }
+void ShSound_SetLineNumber(int line) { audio_engine().set_voice_line(line); }
+int ShSound_LineFade(int line, float level, float seconds, int stop) {
+    return audio_engine().voice_fade(line, level, seconds, stop != 0) ? 1 : 0;
+}
+int ShSound_LineFadedOut(void) { return audio_engine().voice_faded_out() ? 1 : 0; }
 int ShSound_LineActive(int side) { return audio_engine().voice_active(side != 0) ? 1 : 0; }
 int ShSound_LineDrained(int side) { return audio_engine().voice_drained(side != 0) ? 1 : 0; }
 void ShSound_LinePause(int paused) { audio_engine().voice_set_paused(paused != 0); }

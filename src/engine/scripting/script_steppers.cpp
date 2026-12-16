@@ -29,6 +29,7 @@
 #include "engine/app/loader/game_files.h"
 #include "engine/scripting/cutscene_calls.h"
 
+#include <algorithm>
 #include <vector>
 #include <cstring>
 
@@ -400,6 +401,10 @@ public:
         return Sd_PlaySfx(static_cast<std::uint16_t>(id), static_cast<std::int8_t>(bal), static_cast<std::uint8_t>(vol));
     }
     bool fade(int id, float level, float seconds, bool stop) override {
+        // The XA table's rows are numbered after the sound table: a streamed line fades only while it plays.
+        if (id >= 4096) {
+            return ShSound_LineFade(id & 0xFFF, std::min(level, 1.0f), seconds, stop ? 1 : 0) != 0;
+        }
         return ShSound_FadeFile(id, level, seconds, stop ? 1 : 0) != 0;
     }
     void play_from(int id, bool line, float from, float fade_in) override {

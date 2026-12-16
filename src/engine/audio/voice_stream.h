@@ -26,6 +26,12 @@ public:
     void skip(std::uint32_t frames);
     // The next `frames` output frames rise from silence to the line's volume along a smooth curve.
     void fade_in(std::uint32_t frames);
+    // From its level now the line moves evenly to `level` (0 silent .. 1 as it plays) over the next `frames` output
+    // frames (0: at once), on top of a fade-in. A new line starts at 1.
+    void fade_to(float level, std::uint32_t frames);
+    float level() const { return level_; }
+    // The last fade_to has reached its level.
+    bool level_reached() const { return level_done_ >= level_total_; }
 
     bool active() const { return pcm_ != nullptr; }
     // Every frame of the line was mixed (or nothing plays).
@@ -52,6 +58,8 @@ private:
     std::uint32_t first_ = 0, frames_ = 0;
     std::uint64_t out_total_ = 0, out_done_ = 0;
     std::uint32_t fade_total_ = 0, fade_done_ = 0;
+    float level_ = 1.0f, level_from_ = 1.0f, level_to_ = 1.0f;
+    std::uint32_t level_total_ = 0, level_done_ = 0;
     bool paused_ = false;
     std::array<Frame, 32> ring_{};
     std::uint32_t ring_pos_ = 0;

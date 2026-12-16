@@ -131,6 +131,14 @@ public:
     // The main line just started (paused, not mixed yet) moves `skip_seconds` further into its sound and fades in
     // over `fade_seconds`. The seconds really skipped (no more than the line has).
     float voice_seek(float skip_seconds, float fade_seconds);
+    // Which row of the XA table the main line plays (-1: none, or a file of its own); every start and stop of the
+    // main line forgets it, the line's player names it once the line has started.
+    void set_voice_line(int line);
+    // A script's fade of the main line (sh.sound.fade of a streamed sound): when `line` is the one playing it moves
+    // evenly to `level` (0..1 of its own volume) over `seconds`; with `stop` voice_faded_out() turns true at 0, for
+    // the line's player to end it. False when that line is not playing. A new line starts at its full level.
+    bool voice_fade(int line, float level, float seconds, bool stop);
+    bool voice_faded_out();
     bool voice_active(bool side);
     bool voice_drained(bool side);
     void voice_set_paused(bool paused);
@@ -193,6 +201,8 @@ private:
         float skip = 0.0f, fade = 0.0f;
     };
     LineStart line_start_;
+    int voice_line_ = -1;
+    bool voice_stop_at_zero_ = false;
     int voice_channels_ = 2;
 
     std::int16_t main_left_ = 0x3FFF, main_right_ = 0x3FFF;  // library units
