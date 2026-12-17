@@ -8,7 +8,8 @@
 --
 -- The door's angle is the record LockerDoor (the cat scene of events.lua turns it by name; LockerDoor2
 -- follows it here). The silver medallion is the record SilverMedallion: its start pose depends on the piano
--- puzzle (set below when the map loads), the puzzle scene of events.lua moves it.
+-- puzzle (set below when the map loads), the puzzle scene of events.lua moves it (and, for a multiplayer partner of
+-- the solver, medal_fall below).
 
 local CELL = 163840 -- 40 m
 local STEP_30_FPS = 136 -- Q12(1 / 30)
@@ -83,9 +84,78 @@ local function set_doors(angle)
 end
 
 -- After the piano puzzle the medallion lies on the floor: (-98.8, 0.0, 22.8) m, turned (-90, 28.5, 0) degrees.
-if sh.flag_get("M1S01_PianoPuzzleSolved") then
-    sh.world_object.position_set("SilverMedallion", -404684, 0, 93388)
-    sh.world_object.rotation_set("SilverMedallion", -1024, 324, 0)
+local MEDAL = "SilverMedallion"
+local REST_X, REST_Y, REST_Z = -404684, 0, 93388
+
+local function medal_rest()
+    sh.world_object.position_set(MEDAL, REST_X, REST_Y, REST_Z)
+    sh.world_object.rotation_set(MEDAL, -1024, 324, 0)
+end
+
+local solved = sh.flag_get("M1S01_PianoPuzzleSolved")
+if solved then
+    medal_rest()
+end
+
+-- In a multiplayer game the puzzle is solved in one player's game and its flag reaches the others: there the medallion
+-- falls as the puzzle's scene lets it fall (events.lua, steps 11 to 15), outside any event of theirs, so every player in
+-- the room sees it come down. The solver's own scene moves it and leaves it at rest. Alone this never runs.
+local fall = nil -- {phase, timer, speed}
+
+local function wrap16(v)
+    return ((v + 32768) % 65536) - 32768
+end
+
+local function medal_fall(dt)
+    if fall == nil then
+        if solved or not sh.flag_get("M1S01_PianoPuzzleSolved") then
+            return
+        end
+        solved = true
+        if not sh.coop.playing() then
+            return
+        end
+        fall = {phase = 0, timer = 0, speed = 0}
+    end
+    -- Another event of this player's own holds it (the solver's scene places it itself).
+    if sh.event.sys_state() == 10 then
+        return
+    end
+    local x, y, z = sh.world_object.position_get(MEDAL)
+    if fall.phase == 0 and x == REST_X and y == REST_Y and z == REST_Z then
+        fall = nil
+        return
+    end
+    fall.timer = fall.timer + dt
+    local rx, ry, rz = sh.world_object.rotation_get(MEDAL)
+    if fall.phase == 0 then
+        -- The scene's camera holds 1.5 s before the medallion moves.
+        if fall.timer >= 6144 then
+            fall.phase, fall.timer = 1, 0
+        end
+    elseif fall.phase == 1 then
+        -- It tips over its hook for 0.5 s.
+        rx = wrap16(rx + (dt * 227) // 4096)
+        sh.world_object.rotation_set(MEDAL, rx, ry, rz)
+        sh.world_object.position_set(MEDAL, x, (sh.math_cos(rx) * -491) // 4096 - 10486,
+            (sh.math_sin(rx) * -491) // 4096 + 97198)
+        if fall.timer >= 2048 then
+            fall.phase, fall.timer = 2, 0
+        end
+    elseif fall.phase == 2 then
+        fall.speed = fall.speed + sh.game.gravity_speed()
+        sh.world_object.rotation_set(MEDAL, wrap16(rx + (dt * 3072) // 4096), ry, rz)
+        y = y + (dt * fall.speed) // 4096
+        z = z + (dt * -2048) // 4096
+        sh.world_object.position_set(MEDAL, x, y, z)
+        if y >= 0 then
+            sh.sfx_flags_play("piano_note", x, 0, z, 128, 0)
+            fall.phase, fall.timer = 3, 0
+        end
+    elseif fall.timer >= 4096 then
+        medal_rest()
+        fall = nil
+    end
 end
 
 local function door_angle()
@@ -96,6 +166,7 @@ end
 set_doors(door_angle())
 
 function update(dt)
+    medal_fall(dt)
     local x, _, z = sh.player_pos()
     if not (in_chunk(x, 1, -2, -1, -2) and in_chunk(z, 0, 0, -1, 1)) then
         return

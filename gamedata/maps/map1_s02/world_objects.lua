@@ -41,9 +41,61 @@ local function rot_y_set(name, y)
     sh.world_object.rotation_set(name, x, y, z)
 end
 
+-- In a multiplayer game the rotating gate before the boss's lift turns in the game of the player at its panel
+-- (events.lua), and the angles its leaves come to rest at are the shared map variable boss_gate: in every other game
+-- the leaves turn to them at the gate's top speed, and out of their cell they stand there instead of going back to
+-- the closed pose, so every player meets the gate as the others left it. Alone none of this runs.
+local GATE_SPEED = 682 -- 60 degrees a second
+local GATE_SQUEAL_X, GATE_SQUEAL_Y, GATE_SQUEAL_Z = 247808, -2867, -245760 -- (60.5, -0.7, -60.0)
+local gate_placed = false
+local gate_moving = false
+
+local function gate_target()
+    local d1, d2 = sh.map.get("boss_gate", 0), sh.map.get("boss_gate", 1)
+    if d1 < 0 or d2 < 0 then
+        return sh.flag_get("M1S02_BossEntranceDoorsOpen") and ANGLE_180 or ANGLE_90, ANGLE_180
+    end
+    return d1, d2
+end
+
+local function gate_follow(dt)
+    if sh.map.get("boss_gate_turning") ~= 0 then
+        gate_placed = true
+        return
+    end
+    local leaf1, leaf2 = gate_target()
+    if not gate_placed then
+        gate_placed = true
+        rot_y_set("BossDoor1", leaf1)
+        rot_y_set("BossDoor2", leaf2)
+        return
+    end
+    local step = (dt * GATE_SPEED) // 4096
+    local moving = false
+    for name, target in pairs({BossDoor1 = leaf1, BossDoor2 = leaf2}) do
+        local cur = rot_y(name)
+        local d = ((target - cur + 2048) % 4096) - 2048
+        if d ~= 0 then
+            moving = true
+            if math.abs(d) <= step then
+                rot_y_set(name, target)
+            elseif d > 0 then
+                rot_y_set(name, cur + step)
+            else
+                rot_y_set(name, cur - step)
+            end
+        end
+    end
+    if moving and not gate_moving then
+        sh.sfx_flags_play("gate_squeal", GATE_SQUEAL_X, GATE_SQUEAL_Y, GATE_SQUEAL_Z, 128, 0)
+    end
+    gate_moving = moving
+end
+
 function update(dt)
     local x, _, z = sh.player_pos()
     local coll = 0
+    local shared_gate = sh.coop.playing()
 
     -- The drain's water stream runs while the player is in its cell once the key went down the drain.
     if in_chunk(x, 1, -1, 0, 0) and in_chunk(z, 1, -2, -1, -2) then
@@ -78,6 +130,9 @@ function update(dt)
     end
 
     if in_chunk(x, 1, 2, -1, 2) and in_chunk(z, 1, -2, -1, -2) then
+        if shared_gate then
+            gate_follow(dt)
+        end
         -- the doors locking the boss entrance collide until both stand at 180 degrees
         local door2 = rot_y("BossDoor2")
         if door2 ~= ANGLE_180 or rot_y("BossDoor1") ~= door2 then
@@ -87,6 +142,11 @@ function update(dt)
             sh.flag_set("M1S02_BossEntranceDoorsOpen", true)
         end
         coll = coll | COLLISION_1
+    elseif shared_gate then
+        local leaf1, leaf2 = gate_target()
+        rot_y_set("BossDoor1", leaf1)
+        rot_y_set("BossDoor2", leaf2)
+        gate_placed = true
     else
         rot_y_set("BossDoor1", sh.flag_get("M1S02_BossEntranceDoorsOpen") and ANGLE_180 or ANGLE_90)
         rot_y_set("BossDoor2", ANGLE_180)

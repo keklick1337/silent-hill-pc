@@ -124,8 +124,12 @@ std::vector<SavedMapVar> parse_saved_map_vars(std::string_view text, const std::
     const sh::json::Value* vars = doc.value().find("vars");
     if (vars == nullptr || vars->type() != sh::json::Value::Type::Object) return out;
     for (const auto& [name, v] : vars->members()) {
-        const sh::json::Value* saved = v.find("saved");
-        if (saved == nullptr || !saved->is_bool() || !saved->boolean()) continue;
+        const auto on = [&v](const char* key) {
+            const sh::json::Value* m = v.find(key);
+            return m != nullptr && m->is_bool() && m->boolean();
+        };
+        const bool saved = on("saved");
+        if (!saved && !on("shared")) continue;
         const sh::json::Value* storage = v.find("storage");
         const sh::json::Value* type = v.find("type");
         const auto text_of = [](const sh::json::Value* m) {
@@ -136,6 +140,7 @@ std::vector<SavedMapVar> parse_saved_map_vars(std::string_view text, const std::
             return m != nullptr && m->is_integer() ? static_cast<long long>(m->integer()) : fallback;
         };
         SavedMapVar s;
+        s.in_save = saved;
         s.name = text_of(storage);
         const std::string type_name = type != nullptr ? text_of(type) : "s32";
         std::string why;
@@ -158,7 +163,7 @@ std::vector<SavedMapVar> parse_saved_map_vars(std::string_view text, const std::
             }
         }
         if (!why.empty()) {
-            errors.push_back(file + ": variable '" + name + "' cannot be saved: " + why);
+            errors.push_back(file + ": variable '" + name + "' cannot be " + (saved ? "saved: " : "shared: ") + why);
             continue;
         }
         out.push_back(std::move(s));
@@ -232,7 +237,9 @@ void reset_saved_map_vars() {
 SavedMapVarValues saved_map_vars_snapshot() {
     SavedMapVarValues out;
     const std::vector<SavedMapVar>& vars = saved_map_vars();
-    for (std::size_t i = 0; i < vars.size(); ++i) out.emplace_back(vars[i].name, saved_map_var_values(i));
+    for (std::size_t i = 0; i < vars.size(); ++i) {
+        if (vars[i].in_save) out.emplace_back(vars[i].name, saved_map_var_values(i));
+    }
     return out;
 }
 

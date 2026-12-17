@@ -53,7 +53,29 @@ end
 
 apply()
 
+-- In a multiplayer game the bridge is lowered in one player's game (the switch, events.lua) and the flag reaches the
+-- others while their bridge still stands raised: there it comes down at the switch's pace, outside any event of
+-- theirs, with the motor's stop where it lands. Alone the flag is set only once the switch has brought it down.
+local BRIDGE_POS = {-143360, 0, 1441792} -- (-35.0, 0.0, 352.0) m
+
+local function bridge_follow(dt)
+    if not sh.flag_get("M2S00_DrawbridgeLowered") or sh.event.sys_state() == 10 or not sh.coop.playing() then
+        return
+    end
+    local z = sh.map.get("bridge_rot.z")
+    if z >= 0 then
+        return
+    end
+    z = z + (dt * 136) // 4096 -- the switch's 0.0332 turns a second
+    if z >= 0 then
+        z = 0
+        sh.sfx_flags_play("bridge_motor", BRIDGE_POS[1], BRIDGE_POS[2], BRIDGE_POS[3], 128, 0)
+    end
+    sh.map.set("bridge_rot.z", z)
+end
+
 function update(dt)
+    bridge_follow(dt)
     apply()
 end
 

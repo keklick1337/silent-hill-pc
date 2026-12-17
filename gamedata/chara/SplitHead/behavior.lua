@@ -1,7 +1,8 @@
 -- Split Head, the boss of the school (map1_s05; map1_s06 after the fight). It waits until the
 -- opening cutscene sets flag M1S05_SplitHeadIntroDone, then circles Harry (control 2), charges him (3), closes in for a
 -- bite (5, 1) and swallows him whole when the bite lands. A hit inside the open mouth hurts it 16
--- times more (32 with the shotgun's tap); under 24000 health it stops to roar (4), at 0 it dies (6).
+-- times more (32 with the shotgun's tap); under 24000 health it stops to roar (4), at 0 it dies (6). In a multiplayer
+-- room whose monsters have another health the roar comes at the same share of it.
 -- The collision is built from bone points every tick: a box over the head, nine points around the
 -- body that push Harry out.
 
@@ -231,6 +232,15 @@ local function jaws_toward(c, px, pz)
     return (left >= 0 and right <= 0) or (dist > 11264 and left >= -64 and right <= 64)
 end
 
+-- The health under which it roars: 24000 of its 25500. A multiplayer room's monster health scales its health when it
+-- sets itself up, and the roar comes after the same share of it as alone.
+local function roar_health()
+    if not sh.coop.playing() then
+        return 24000
+    end
+    return idiv(24000 * sh.coop.status().monster_health_percent, 100)
+end
+
 local function damage_take(c)
     local dead = sh.entity.player_damage_disable(c.health == 0 and 1 or 0)
     if c.damage_amount == 0 or c.health == 0 then
@@ -270,7 +280,7 @@ local function damage_take(c)
     end
     c.health = health
     -- A hit that crosses 24000 and 0 at once kills: the roar would keep it fighting at 0 health.
-    if c.health < 24000 and c.health ~= 0 and not has(c, F_ROARED) then
+    if c.health < roar_health() and c.health ~= 0 and not has(c, F_ROARED) then
         c.control_state = 4
         set(c, F_ROARED)
     elseif c.health == 0 then
@@ -1061,7 +1071,12 @@ local function bite_update(c)
         vx = knock(ox)
         vz = knock(oz)
     end
-    sh.entity.split_head_push_player(c.slot, s32(ox + push_x), s32(oz + push_z), vx, 0, vz)
+    -- A copy of a multiplayer partner's boss pushes nobody: its outline stands about that partner (who stands in
+    -- for Harry here), and the shove would knock this game's player wherever he is.
+    local copy = sh.entity.monster_copy(c.slot) ~= 0
+    if not copy then
+        sh.entity.split_head_push_player(c.slot, s32(ox + push_x), s32(oz + push_z), vx, 0, vz)
+    end
 
     if has(c, F_MOUTH_OPEN) then
         local dx, dz = asr(player.pos_x - c.pos_x, 6), asr(player.pos_z - c.pos_z, 6)
@@ -1081,7 +1096,6 @@ local function bite_update(c)
                     reach = player.cylinder_radius
                 end
             end
-            local copy = sh.entity.monster_copy(c.slot) ~= 0
             if upper.d < reach and lower.d < reach and not has(c, F_BITTEN) and not copy then
                 player.attack_received = ATTACK_SWALLOW
                 set(c, F_SWALLOWED | F_BITTEN)

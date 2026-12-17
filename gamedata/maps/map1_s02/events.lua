@@ -728,6 +728,26 @@ local function GateStep(cur, delta, limit)
     return delta, cur + delta
 end
 
+-- In a multiplayer game the leaves' angles at rest are the shared map variable boss_gate (world_objects.lua turns the
+-- leaves of the other players' games to it): the turn about to run names where it ends, before it starts. Alone it
+-- is never used.
+local function GateShareTurn()
+    if not sh.coop.playing() then
+        return
+    end
+    local long, short = 2048, 1024 -- the leaf on the panel's side turns half a turn, the other a quarter
+    if gateReverse ~= 0 then
+        long, short = -long, -short
+    end
+    local d1, d2 = short, long
+    if not sh.flag_get("M1S02_BossGateTurnedFromSouth") then
+        d1, d2 = long, short
+    end
+    sh.map.set("boss_gate_turning", 1)
+    sh.map.set("boss_gate", (RotY("BossDoor1") + d1 + 0x1040) & 0xC00, 0)
+    sh.map.set("boss_gate", (RotY("BossDoor2") + d2 + 0x1040) & 0xC00, 1)
+end
+
 local function GateStepBack(cur, delta, limit)
     -- (cur - delta > limit) ? (cur - limit, limit) : (delta, cur - delta)
     if cur - delta > limit then
@@ -770,6 +790,7 @@ function RotatingGates()
         return
     end
     if step == 5 then
+        GateShareTurn()
         if sh.flag_get("M1S02_BossGateTurnedFromSouth") then
             sh.sfx_flags_play("gate_squeal", 247808, -2867, -249856, 128, 0) -- first sound position
         else
@@ -826,6 +847,7 @@ function RotatingGates()
         sh.state_set(0)
         sh.flag_set("M1S02_BossGateTurnedFromNorth", false)
         sh.flag_set("M1S02_BossGateTurnedFromSouth", false)
+        sh.map.set("boss_gate_turning", 0)
         if gateCamDone ~= 0 then
             sh.camera_auto_return(false)
         end

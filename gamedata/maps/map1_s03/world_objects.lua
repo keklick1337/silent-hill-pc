@@ -87,6 +87,11 @@ local function locker_update(dt)
 
         if sh.flag_get("M1S03_LockerBodySceneStarted") and not sh.flag_get("M1S03_LockerBodyFellOut") then
             local side = rot_y("LockerDoor2")
+            -- A partner opened the locker while this player was out of the room or before this game's own swing got
+            -- there: the side door still bursts open here, or the body would be seen only lying.
+            if step < 6 and sh.coop.playing() then
+                step = 6
+            end
             if step == 6 then
                 sh.pad.effect(18)
                 play("otherworld_locker_door_burst", SIDE_DOOR, VOL_FULL, NO_DIST_ATTEN)

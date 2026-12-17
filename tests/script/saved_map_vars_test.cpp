@@ -55,6 +55,30 @@ SH_TEST(saved_map_vars_declare_and_refuse) {
     SH_CHECK(has(errors, "variable 'half' cannot be saved: its \"default\""));
 }
 
+SH_TEST(saved_map_vars_shared_not_saved) {
+    const char* text = R"({"vars": {
+        "gate": {"storage": "test:gate", "type": "s16", "count": 2, "shared": true, "default": -1},
+        "kept": {"storage": "test:kept", "saved": true},
+        "bad": {"symbol": "D_SOMETHING", "shared": true}
+    }})";
+    std::vector<std::string> errors;
+    std::vector<sm::SavedMapVar> vars = sm::parse_saved_map_vars(text, "maps/test/map_vars.json", errors);
+    SH_CHECK(vars.size() == 2 && errors.size() == 1);
+    SH_CHECK(has(errors, "variable 'bad' cannot be shared: only a \"storage\" variable"));
+    for (const sm::SavedMapVar& v : vars) SH_CHECK(v.in_save == (v.name == "test:kept"));
+    // Shared with the partners (in the list the multiplayer sends) but left out of the save; a load resets it.
+    sm::set_saved_map_vars_for_test(vars, false);
+    SH_CHECK(sm::saved_map_vars().size() == 2);
+    sm::reset_saved_map_vars();
+    const int gate = sm::saved_map_var_index("test:gate");
+    SH_CHECK(gate >= 0 && sm::set_saved_map_var(static_cast<std::size_t>(gate), 1, 2048));
+    const sm::SavedMapVarValues saved = sm::saved_map_vars_snapshot();
+    SH_CHECK(saved.size() == 1 && saved[0].first == "test:kept");
+    sm::restore_saved_map_vars(saved, nullptr);
+    SH_CHECK((sm::saved_map_var_values(static_cast<std::size_t>(gate)) == std::vector<std::int64_t>{-1, -1}));
+    sm::set_saved_map_vars_for_test({}, true);
+}
+
 SH_TEST(saved_map_vars_new_game_save_and_load) {
     sm::SavedMapVar zones{"test:sv_zones", sm::MapVarType::U8, 0, 1, 4, 2};
     sm::SavedMapVar score{"test:sv_score", sm::MapVarType::S16, 0, 2, 1, -1};
