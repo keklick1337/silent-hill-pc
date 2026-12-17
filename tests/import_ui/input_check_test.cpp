@@ -183,8 +183,9 @@ SH_TEST(import_ui_check_cue_target_in_another_case) {
     const fs::path cue = write_text(dir / "game.cue", "FILE \"SILENT HILL.BIN\" BINARY\nTRACK 01 MODE2/2352\n");
     const ImageCheck check = check_image(cue.string());
     SH_CHECK(check.ok());
-    SH_CHECK(check.bin == bin);
-    SH_CHECK(check.path == bin);
+    // Windows opens the cue's spelling as it is, so the paths are compared as files, not as text.
+    SH_CHECK(fs::equivalent(check.bin, bin));
+    SH_CHECK(fs::equivalent(check.path, bin));
 }
 
 SH_TEST(import_ui_check_lone_bin_and_lone_cue) {
