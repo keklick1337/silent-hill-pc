@@ -38,7 +38,7 @@ local chosen     -- the room of the browser the room dialog shows
 local room_message, connect_message, create_message, settings_message
 
 -- Create's choices, kept while the screen is open (and across the load screen that picks a save).
-local create = { name = "", public = true, password = "", max = 4, relay = "auto", story = "", difficulty = 0 }
+local create = { name = "", public = true, password = "", max = 4, relay = "all", story = "", difficulty = 0 }
 -- Connect: by invitation code (through the master server) or by the host's address (directly, no code).
 local connect = { by = "code", code = "", address = "", password = "", asks_password = false }
 
@@ -125,6 +125,19 @@ end
 
 local rebuild, define_room, define_create, define_connect, define_settings, define_pause
 
+-- A round trip in its colour, wherever one is shown: green under 100 ms, yellow under 250, red above; "-" unknown.
+local function ping_cell(ms, suffix)
+    if ms == nil or ms < 0 then return "-" end
+    local tone = ms < 100 and "@good:" or ms < 250 and "@accent:" or "@warning:"
+    return tone .. ms .. (suffix or "")
+end
+
+-- The same colour as a row's value tone.
+local function ping_tone(ms)
+    if ms == nil or ms < 0 then return "normal" end
+    return ms < 100 and "good" or ms < 250 and "accent" or "warning"
+end
+
 -- Whether a master server is set (the build's own, or one in Settings; "off" is none).
 local function has_master()
     local url = sh.coop.setting("master_url")
@@ -180,7 +193,7 @@ local function where_text(g)
 end
 
 local function room_cells(g)
-    local ping = (g.ping_ms or -1) >= 0 and tostring(g.ping_ms) or "-"
+    local ping = ping_cell(g.ping_ms or -1)
     local version = g.version ~= "" and g.version or "-"
     if other_version(g) then version = "@dim:" .. version end
     return { g.locked and "@lock" or "", g.players .. "/" .. g.max_players, where_text(g),
@@ -433,7 +446,8 @@ define_room = function()
         line("path", "ui.coop.room.path", "ui.coop.browser.lan")
     else
         local relay = g.relay_name ~= "" and g.relay_name or
-            ((g.relay == "auto" or g.relay == "") and "ui.coop.relay.auto" or g.relay)
+            (g.relay == "all" and "ui.coop.relay.all" or
+             ((g.relay == "auto" or g.relay == "") and "ui.coop.relay.auto" or g.relay))
         line("relay", "ui.coop.relay", relay)
     end
     -- The password is asked only when the room has one: after what the room is, just above Join.
@@ -540,7 +554,12 @@ end
 
 local function relay_choices()
     -- Every session gets the relays' TURN for players behind a strict NAT; the choice only says which one first.
-    local choices = { { value = "auto", label = "ui.coop.relay.auto" } }
+    -- All: each joiner the relay with the shortest way to the host (and another during the game when it gets
+    -- clearly shorter); Automatic: the host's nearest, chosen now.
+    local choices = {
+        { value = "all", label = "ui.coop.relay.all" },
+        { value = "auto", label = "ui.coop.relay.auto" },
+    }
     for _, r in ipairs(sh.coop.relays()) do
         local ping = r.ping_ms >= 0 and (r.ping_ms .. " ms") or (r.measuring and "..." or "-")
         choices[#choices + 1] = { value = r.id, label = r.name .. " (" .. ping .. ")" }
@@ -624,6 +643,13 @@ define_create = function()
         rows[#rows + 1] = {
             kind = "choice", id = "relay", label = "ui.coop.relay", help = "ui.coop.relay.help",
             list = relay_choices,
+            -- A relay's round trip in its colour.
+            value_tone = function()
+                for _, r in ipairs(sh.coop.relays()) do
+                    if r.id == create.relay then return ping_tone(r.ping_ms) end
+                end
+                return "normal"
+            end,
             get = function() return create.relay end,
             set = function(v) create.relay = v end,
         }
@@ -782,65 +808,16 @@ define_settings = function()
     }
 end
 
--- ---- the chat window ---------------------------------------------------------------------------------------------
+-- ---- the chat ------------------------------------------------------------------------------------------------------
 
--- The chat window (the lobby's Chat button, the session's pause menu): the longest line (net::kChatMax).
-local CHAT = ID .. ".chat"
-local CHAT_MAX = 120
-local chat_seen = 0  -- the lines of sh.coop.chat() the player saw in the chat window
-local chat_shown     -- what the window showed when it was last defined
-local chat_message
+-- The lobby's Chat button opens the game's chat line over the page (src/features/coop/coop_chat.cpp): the whole
+-- history above it while it is open, each new line shown for a while at the left as in the game.
+local chat_seen = 0  -- the lines of sh.coop.chat() there were when the line was last opened
 
-local function chat_key()
-    local lines = sh.coop.chat()
-    return #lines .. "/" .. (lines[#lines] and lines[#lines].text or "") .. "/" ..
-        (chat_message and chat_message[1] or "")
-end
-
--- Whether lines came since the window was last open: the Chat button blinks until it is opened.
+-- Whether lines came since the line was last open: the Chat button blinks until it is opened.
 local function chat_unread()
+    if sh.coop.chat_open() then chat_seen = #sh.coop.chat() end
     return #sh.coop.chat() > chat_seen
-end
-
-local define_chat
-define_chat = function()
-    chat_shown = chat_key()
-    local lines = sh.coop.chat()
-    chat_seen = #lines
-    local rows = {}
-    if #lines == 0 then rows[#rows + 1] = note("ui.coop.chat.empty") end
-    -- Every line kept, the newest last; the list scrolls and the line to type stays the last row.
-    for i, l in ipairs(lines) do
-        rows[#rows + 1] = { kind = "info", id = "line." .. i, label = l.name .. ": " .. l.text, cut = "wrap" }
-    end
-    message_rows(rows, chat_message)
-    rows[#rows + 1] = {
-        kind = "text", id = "say", label = "ui.coop.lobby.say", help = "ui.coop.lobby.say.help",
-        placeholder = "ui.coop.lobby.say.placeholder", max_length = CHAT_MAX,
-        get = function() return "" end,
-        set = function(v)
-            if v ~= "" then
-                chat_message = answer_of(sh.coop.say(v))
-                define_chat()
-                sh.menu.focus(CHAT, "say")
-            end
-        end,
-    }
-    sh.menu.define{
-        id = CHAT, title = "ui.coop.lobby.chat", dialog = true, rows = rows,
-        buttons = { { id = "close", label = "ui.coop.chat.close", help = "ui.coop.chat.close.help", back = true } },
-        on_open = function()
-            chat_message = nil
-            define_chat()
-            sh.menu.focus(CHAT, "say")
-        end,
-        on_update = function()
-            if chat_key() ~= chat_shown then
-                define_chat()
-                sh.menu.focus(CHAT, "say")
-            end
-        end,
-    }
 end
 
 -- ---- the session's pause menu -------------------------------------------------------------------------------------
@@ -878,11 +855,10 @@ define_pause = function()
         -- The reference shows keys and pad buttons: a phone or tablet plays with its on-screen controls.
         { id = "controls", label = "ui.pause.controls", native = "coop.pause.controls", mobile = false },
     }
-    if sh.coop.status().host then
-        rows[#rows + 1] = {
-            kind = "submenu", id = "lobby", label = "ui.coop.pause.lobby_settings", submenu = ID .. ".lobby_settings",
-        }
-    end
+    -- Every player's: the host changes the room there, the others read what he chose.
+    rows[#rows + 1] = {
+        kind = "submenu", id = "lobby", label = "ui.coop.pause.lobby_settings", submenu = ID .. ".lobby_settings",
+    }
     rows[#rows + 1] = { id = "option", label = "ui.pause.option", native = "coop.pause.option" }
     rows[#rows + 1] = {
         id = "leave", label = "ui.coop.pause.leave", confirm = "ui.coop.pause.leave_confirm",
@@ -1112,7 +1088,7 @@ local function player_cells(st, p)
     else
         ready = p.ready and "@check" or "@dim:ui.coop.lobby.not_ready"
     end
-    local ping = (p.ping_ms or -1) >= 0 and (p.ping_ms .. " ms") or "-"
+    local ping = ping_cell(p.ping_ms or -1, " ms")
     local path = p["local"] and "-" or path_text(p.path)
     if not st.host and p.index == 0 then path = path_text(st.path) end
     return { character_label(p.character), ready, ping, path }
@@ -1148,6 +1124,96 @@ local function players_table(st, rows, for_host_actions)
     end
 end
 
+-- A setting's row as another player sees it: its label and its value as a line to read, never to change.
+local function read_only(r)
+    if r.kind ~= "toggle" and r.kind ~= "choice" and r.kind ~= "text" then return r end
+    local get, choices = r.get, r.choices
+    return {
+        kind = "info", id = r.id, label = r.label, args = r.args, visible = r.visible, cut = "end",
+        text = function()
+            local v = get and get()
+            if r.kind == "toggle" then return v and "ui.menu.on" or "ui.menu.off" end
+            for _, c in ipairs(choices or {}) do
+                if c.value == v then return c.label end
+            end
+            return v ~= nil and tostring(v) or ""
+        end,
+    }
+end
+
+-- The room's game settings, the same rows for every player: the host changes them here (and, during the game, some
+-- of them in Lobby Settings), every other player sees each of them read only (read_only). A setting added to the
+-- room is one row more in this list.
+local function game_setting_rows(st)
+    local rows = {}
+    if st.save == "" then
+        rows[#rows + 1] = {
+            kind = "choice", id = "difficulty", label = "ui.coop.difficulty", choices = difficulty_choices(),
+            get = function() return tostring(sh.coop.status().difficulty) end,
+            set = function(v) message = answer_of(sh.coop.difficulty(tonumber(v))) end,
+        }
+    else
+        rows[#rows + 1] = note("ui.coop.begin.picked", { number = st.save })
+    end
+    rows[#rows + 1] = {
+        kind = "toggle", id = "cheats", label = "ui.coop.cheats", help = "ui.coop.cheats.help",
+        get = function() return sh.coop.status().cheats end,
+        set = function(on) message = answer_of(sh.coop.cheats(on)) end,
+    }
+    rows[#rows + 1] = {
+        kind = "choice", id = "skip_mode", label = "ui.coop.skip_mode", help = "ui.coop.skip_mode.help",
+        choices = {
+            { value = "host", label = "ui.coop.skip_mode.host" },
+            { value = "anyone", label = "ui.coop.skip_mode.anyone" },
+        },
+        get = function() return sh.coop.status().skip_mode end,
+        set = function(v) message = answer_of(sh.coop.set_skip_mode(v)) end,
+    }
+    rows[#rows + 1] = {
+        kind = "toggle", id = "friendly_fire", label = "ui.coop.friendly_fire",
+        help = "ui.coop.friendly_fire.help",
+        get = function() return sh.coop.status().friendly_fire end,
+        set = function(on) message = answer_of(sh.coop.set_friendly_fire(on)) end,
+    }
+    -- The room's percents, among the steps of coop.json.
+    local function percents(steps)
+        local choices = {}
+        for _, v in ipairs(steps) do
+            choices[#choices + 1] = { value = tostring(v), label = v .. "%" }
+        end
+        return choices
+    end
+    rows[#rows + 1] = {
+        kind = "choice", id = "friendly_fire_percent", label = "ui.coop.friendly_fire_percent",
+        help = "ui.coop.friendly_fire_percent.help", choices = percents(st.friendly_fire_steps),
+        args = { default = tostring(st.friendly_fire_default) },
+        visible = function() return sh.coop.status().friendly_fire end,
+        get = function() return tostring(sh.coop.status().friendly_fire_percent) end,
+        set = function(v) message = answer_of(sh.coop.set_friendly_fire_percent(tonumber(v))) end,
+    }
+    rows[#rows + 1] = {
+        kind = "choice", id = "monster_health", label = "ui.coop.monster_health",
+        help = "ui.coop.monster_health.help", choices = percents(st.monster_health_steps),
+        args = { default = tostring(st.monster_health_default) },
+        get = function() return tostring(sh.coop.status().monster_health_percent) end,
+        set = function(v) message = answer_of(sh.coop.set_monster_health(tonumber(v))) end,
+    }
+    rows[#rows + 1] = {
+        kind = "choice", id = "revive_health", label = "ui.coop.revive_health",
+        help = "ui.coop.revive_health.help", choices = percents(st.revive_health_steps),
+        args = { default = tostring(st.revive_health_default) },
+        get = function() return tostring(sh.coop.status().revive_health_percent) end,
+        set = function(v) message = answer_of(sh.coop.set_revive_health(tonumber(v))) end,
+    }
+    rows[#rows + 1] = {
+        kind = "toggle", id = "keep_inventory", label = "ui.coop.keep_inventory",
+        help = "ui.coop.keep_inventory.help",
+        get = function() return sh.coop.status().keep_inventory end,
+        set = function(on) message = answer_of(sh.coop.set_keep_inventory(on)) end,
+    }
+    return rows
+end
+
 local function session_rows(st, rows)
     local connecting = st.state == "connecting"
     if connecting then
@@ -1159,13 +1225,29 @@ local function session_rows(st, rows)
             activate = function() sh.coop.copy(st.code) end,
         }
     end
-    -- Connect by address needs no code: the address is worth showing to whoever can reach it.
+    -- Connect by address needs no code: the address is worth showing to whoever can reach it. One row: the address
+    -- the internet reaches (once the master server could connect to it) at the left, the local network's at the
+    -- right; a click on either copies it, the row's own confirm the first.
     if st.host and st.address ~= "" then
-        rows[#rows + 1] = {
-            kind = "action", id = "address", label = "ui.coop.address", help = "ui.coop.address.help",
-            args = { address = st.address },
-            activate = function() sh.coop.copy(st.address) end,
-        }
+        local external = st.external_address or ""
+        if external ~= "" then
+            rows[#rows + 1] = {
+                kind = "action", id = "address", label = "ui.coop.address.internet", help = "ui.coop.address.both.help",
+                args = { address = external, lan = st.address }, cut = "end",
+                cells = { "ui.coop.address.lan" }, cell_widths = { 150 },
+                on_cell = function(column)
+                    sh.coop.copy(column == 1 and st.address or external)
+                    return true
+                end,
+                activate = function() sh.coop.copy(external) end,
+            }
+        else
+            rows[#rows + 1] = {
+                kind = "action", id = "address", label = "ui.coop.address", help = "ui.coop.address.help",
+                args = { address = st.address },
+                activate = function() sh.coop.copy(st.address) end,
+            }
+        end
     end
     if st.host and st.closed then
         rows[#rows + 1] = note("ui.coop.pause.lobby_closed", nil, { id = "closed", value_tone = "accent" })
@@ -1196,79 +1278,8 @@ local function session_rows(st, rows)
             rebuild()
         end,
     }
-    if st.host then
-        if st.save == "" then
-            rows[#rows + 1] = {
-                kind = "choice", id = "difficulty", label = "ui.coop.difficulty", choices = difficulty_choices(),
-                get = function() return tostring(sh.coop.status().difficulty) end,
-                set = function(v) message = answer_of(sh.coop.difficulty(tonumber(v))) end,
-            }
-        else
-            rows[#rows + 1] = note("ui.coop.begin.picked", { number = st.save })
-        end
-        rows[#rows + 1] = {
-            kind = "toggle", id = "cheats", label = "ui.coop.cheats", help = "ui.coop.cheats.help",
-            get = function() return sh.coop.status().cheats end,
-            set = function(on) message = answer_of(sh.coop.cheats(on)) end,
-        }
-        rows[#rows + 1] = {
-            kind = "choice", id = "skip_mode", label = "ui.coop.skip_mode", help = "ui.coop.skip_mode.help",
-            choices = {
-                { value = "host", label = "ui.coop.skip_mode.host" },
-                { value = "anyone", label = "ui.coop.skip_mode.anyone" },
-            },
-            get = function() return sh.coop.status().skip_mode end,
-            set = function(v) message = answer_of(sh.coop.set_skip_mode(v)) end,
-        }
-        rows[#rows + 1] = {
-            kind = "toggle", id = "friendly_fire", label = "ui.coop.friendly_fire",
-            help = "ui.coop.friendly_fire.help",
-            get = function() return sh.coop.status().friendly_fire end,
-            set = function(on) message = answer_of(sh.coop.set_friendly_fire(on)) end,
-        }
-        -- The room's percents, among the steps of coop.json.
-        local function percents(steps)
-            local choices = {}
-            for _, v in ipairs(steps) do
-                choices[#choices + 1] = { value = tostring(v), label = v .. "%" }
-            end
-            return choices
-        end
-        rows[#rows + 1] = {
-            kind = "choice", id = "friendly_fire_percent", label = "ui.coop.friendly_fire_percent",
-            help = "ui.coop.friendly_fire_percent.help", choices = percents(st.friendly_fire_steps),
-            args = { default = tostring(st.friendly_fire_default) },
-            visible = function() return sh.coop.status().friendly_fire end,
-            get = function() return tostring(sh.coop.status().friendly_fire_percent) end,
-            set = function(v) message = answer_of(sh.coop.set_friendly_fire_percent(tonumber(v))) end,
-        }
-        rows[#rows + 1] = {
-            kind = "choice", id = "monster_health", label = "ui.coop.monster_health",
-            help = "ui.coop.monster_health.help", choices = percents(st.monster_health_steps),
-            args = { default = tostring(st.monster_health_default) },
-            get = function() return tostring(sh.coop.status().monster_health_percent) end,
-            set = function(v) message = answer_of(sh.coop.set_monster_health(tonumber(v))) end,
-        }
-        rows[#rows + 1] = {
-            kind = "choice", id = "revive_health", label = "ui.coop.revive_health",
-            help = "ui.coop.revive_health.help", choices = percents(st.revive_health_steps),
-            args = { default = tostring(st.revive_health_default) },
-            get = function() return tostring(sh.coop.status().revive_health_percent) end,
-            set = function(v) message = answer_of(sh.coop.set_revive_health(tonumber(v))) end,
-        }
-    else
-        local level = ({ [-1] = "easy", [0] = "normal", [1] = "hard" })[st.difficulty] or "normal"
-        rows[#rows + 1] = note("ui.coop.difficulty_is." .. level)
-        rows[#rows + 1] = note(st.cheats and "ui.coop.cheats_on_note" or "ui.coop.cheats_off_note")
-        rows[#rows + 1] = note(st.skip_mode == "anyone" and "ui.coop.skip_mode.anyone_note" or
-                               "ui.coop.skip_mode.host_note")
-        rows[#rows + 1] = note(st.friendly_fire and "ui.coop.friendly_fire.on_note" or
-                               "ui.coop.friendly_fire.off_note")
-        if st.friendly_fire then
-            rows[#rows + 1] = note("ui.coop.friendly_fire_percent.note", { percent = st.friendly_fire_percent })
-        end
-        rows[#rows + 1] = note("ui.coop.monster_health.note", { percent = st.monster_health_percent })
-        rows[#rows + 1] = note("ui.coop.revive_health.note", { percent = st.revive_health_percent })
+    for _, r in ipairs(game_setting_rows(st)) do
+        rows[#rows + 1] = st.host and r or read_only(r)
     end
 end
 
@@ -1290,22 +1301,24 @@ local function session_buttons(st)
     }
     if st.state == "connecting" then return buttons end
     buttons[#buttons + 1] = SETTINGS_BUTTON
-    -- The chat of the waiting lobby, in a window of its own (the voice chat runs here as in the game).
+    -- The chat of the waiting lobby: the game's chat line over the page (the voice chat runs here as in the game).
     buttons[#buttons + 1] = {
         id = "chat", label = "ui.coop.lobby.chat", help = "ui.coop.chat.help", blink = chat_unread,
         activate = function()
-            define_chat()
-            sh.menu.enter(CHAT)
+            chat_seen = #sh.coop.chat()
+            message = answer_of(sh.coop.open_chat())
+        end,
+    }
+    -- The host's to change; every other player's to read.
+    buttons[#buttons + 1] = {
+        id = "lobby_settings", label = "ui.coop.lobby.settings",
+        help = st.host and "ui.coop.lobby.settings.help" or "ui.coop.lobby.settings.view_help",
+        activate = function()
+            define_lobby_settings()
+            sh.menu.enter(ID .. ".lobby_settings")
         end,
     }
     if st.host then
-        buttons[#buttons + 1] = {
-            id = "lobby_settings", label = "ui.coop.lobby.settings", help = "ui.coop.lobby.settings.help",
-            activate = function()
-                define_lobby_settings()
-                sh.menu.enter(ID .. ".lobby_settings")
-            end,
-        }
         buttons[#buttons + 1] = {
             -- The lobby stays open until the game starts (the start closes it for every player): a refused start
             -- leaves the host here, not on the title.
@@ -1360,19 +1373,65 @@ local function lobby_key()
     local parts = { tostring(st.closed), st.room_name, tostring(st.host), st.state,
                     lobby_message and lobby_message[1] or "" }
     for _, p in ipairs(st.players) do
-        parts[#parts + 1] = p.index .. "/" .. p.name .. "/" .. p.character
+        parts[#parts + 1] = p.index .. "/" .. p.name .. "/" .. p.character .. "/" .. tostring(p.ready)
     end
     for _, b in ipairs(st.banned) do
         parts[#parts + 1] = "ban/" .. b
+    end
+    -- What the settings' rows show changes with them (the friendly fire's damage shows only while it is on).
+    for _, r in ipairs(game_setting_rows(st)) do
+        if r.get then parts[#parts + 1] = tostring(r.get()) end
     end
     return table.concat(parts, "|")
 end
 local lobby_shown
 
+-- Another player's Lobby Settings: what the host chose, to read. The room, then every game setting (the lobby's
+-- own list) and the players.
+local function lobby_view_rows(st, rows)
+    rows[#rows + 1] = { kind = "header", id = "group.room", label = "ui.coop.lobby.room_header" }
+    rows[#rows + 1] = { kind = "info", id = "name", label = "ui.coop.lobby.name", text = st.room_name, cut = "end" }
+    if st.max_players > 0 then
+        rows[#rows + 1] = {
+            kind = "info", id = "max_players", label = "ui.coop.lobby.players_of",
+            text = #st.players .. " / " .. st.max_players,
+        }
+    end
+    rows[#rows + 1] = {
+        kind = "info", id = "password", label = "ui.coop.lobby.password",
+        text = st.locked and "ui.menu.on" or "ui.menu.off",
+    }
+    rows[#rows + 1] = { kind = "header", id = "group.game", label = "ui.coop.game_header" }
+    for _, r in ipairs(game_setting_rows(st)) do
+        rows[#rows + 1] = read_only(r)
+    end
+    rows[#rows + 1] = { kind = "header", id = "group.players", label = "ui.coop.players" }
+    for _, p in ipairs(st.players) do
+        rows[#rows + 1] = {
+            kind = "info", id = "player." .. p.index, label = p["local"] and "ui.coop.lobby.you" or p.name,
+            args = p["local"] and { name = p.name } or nil, cut = "end", cell_widths = PLAYER_WIDTHS,
+            cells = player_cells(st, p),
+        }
+    end
+end
+
 define_lobby_settings = function()
     lobby_shown = lobby_key()
     local st = sh.coop.status()
     local rows = {}
+    if not st.host then
+        lobby_view_rows(st, rows)
+        sh.menu.define{
+            id = LOBBY_SETTINGS, title = "ui.coop.lobby.settings", buttons = { BACK },
+            background = st.state ~= "playing" and SETTINGS_BACKGROUND or nil,
+            rows = rows,
+            on_open = function() define_lobby_settings() end,
+            on_update = function()
+                if lobby_key() ~= lobby_shown then define_lobby_settings() end
+            end,
+        }
+        return
+    end
     rows[#rows + 1] = {
         kind = "toggle", id = "open", label = "ui.coop.lobby.open", help = "ui.coop.lobby.open.help",
         get = function() return not sh.coop.lobby_closed() end,
@@ -1557,7 +1616,13 @@ local function key_of(st)
                     tostring(st.session_mods), st.save, sort.column, tostring(sort.down), st.room_name,
                     tostring(st.closed), tostring(#st.banned), st.skip_mode, tostring(st.friendly_fire),
                     tostring(st.friendly_fire_percent), tostring(st.monster_health_percent),
-                    tostring(st.revive_health_percent) }
+                    tostring(st.revive_health_percent), st.external_address or "" }
+    -- Every game setting's value, a setting added to the list included.
+    if st.state ~= "off" and st.state ~= "failed" then
+        for _, r in ipairs(game_setting_rows(st)) do
+            if r.get then parts[#parts + 1] = tostring(r.get()) end
+        end
+    end
     for _, p in ipairs(st.players) do
         parts[#parts + 1] = p.name .. "/" .. p.character .. "/" .. tostring(p.ready) .. "/" .. (p.ping_ms // 50) ..
             "/" .. p.path

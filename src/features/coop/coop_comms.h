@@ -66,6 +66,12 @@ void chat_clear();
 bool chat_take_input();
 // The menus' on-screen keyboard of a line opened from the pad, in the menus' layer (draw_screens).
 void chat_keyboard_draw();
+// The lobby's chat over the Multiplayer screen (sh::coop::Comms' menu hooks): the input step, true while the line
+// takes the keys, and the drawing of the lines and the line being typed.
+bool chat_menu_take_input();
+void chat_menu_overlay();
+void chat_menu_canvas();
+bool chat_menu_typing();
 
 // The pause menu (coop_pause.cpp).
 void pause_attach();

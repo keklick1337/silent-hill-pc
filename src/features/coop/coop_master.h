@@ -74,6 +74,17 @@ public:
     void set_closed(bool closed);
     // The host renamed the room (a master older than the rename keeps the old name in its list).
     void set_name(const std::string& name);
+    // The host's round trip to each relay ("all" rooms): every joiner adds his own and takes the shortest sum.
+    void set_pings(const std::vector<std::pair<std::string, int>>& pings);
+    // A joiner: the room as the master described it with `found` or `joined` (its relay, the host's pings).
+    const std::optional<sh::coop::FoundGame>& room() const { return room_; }
+    // The STUN servers and the TURN server of the relay `relay` alone (a link moved to that relay).
+    void add_one_relay(sh::net::IceSettings& ice, const std::string& relay) const;
+    // The host's direct port seen from the internet: the master connects back to the address it sees this game at.
+    void probe(int port);
+    // "ip:port" when that connection went through (others on the internet can join by it); empty before the answer
+    // and when it did not.
+    const std::string& external_address() const { return external_address_; }
     // The joiners who came through the master, each a signaling route of its own.
     std::unique_ptr<sh::net::RouteSource> host_routes();
 
@@ -146,6 +157,8 @@ private:
     };
     std::vector<Turn> turn_;
     std::vector<sh::coop::Api::Region> regions_;
+    std::string external_address_;
+    std::optional<sh::coop::FoundGame> room_;
     bool ice_known_ = false;
     bool joined_ = false;
     std::string url_, version_;

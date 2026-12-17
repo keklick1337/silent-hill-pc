@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <climits>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -27,12 +28,14 @@
 #include "engine/coop/coop_link.h"
 #include "engine/coop/monster_sync.h"
 #include "engine/entities/character_record.h"
+#include "engine/entities/game/remains_host.h"
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/game_state_world.h"
 #include "engine/ids/game_numbers.h"
 #include "engine/log/sh_log.h"
 #include "engine/player/harry_states.h"
 #include "engine/player/player.h"
+#include "engine/world/game/character_world.h"
 #include "features/coop/coop_data.h"
 #include "features/coop/coop_session.h"
 #include "net/session/net_session.h"
@@ -63,6 +66,17 @@ constexpr int kReleaseReports = 3;
 constexpr int kGroups = 32;
 // A copy its own game's scripts took away as soon as it came is not spawned again this soon.
 constexpr std::uint64_t kShowBackOffMs = 8000;
+// A game that takes its owner's clip sets it forward by the report's age, at most this far.
+constexpr int kClipLeadMs = 2000;
+// A copy whose correction a wall has stopped this long is put where its owner's report says (a place the monster
+// stands at in the owner's game): its own AI found no way round.
+constexpr std::uint64_t kWalledMs = 1000;
+// The rays that stop a correction at a wall go this high over the monster's feet (Q12 metres, +Y down): over a kerb
+// or a step, under a low ceiling.
+constexpr std::int32_t kWallRayHeight = 2048;
+// A copy of a monster that lives in the host's game and whose owner's reports have not come for this long is stuck:
+// the host's roster sets it right.
+constexpr std::uint64_t kStaleReportMs = 3000;
 
 std::uint64_t now_ms() {
     return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -309,6 +323,7 @@ net::EnemyState Session::own_report(int key, SharedEnemy& e, std::uint64_t now) 
     s.ai = static_cast<std::uint8_t>(info.console ? std::clamp(info.ai, 0, 3) : 0);
     gs::chara_motion(e.slot, &s.speed, &s.heading);
     s.random = e.random;
+    s.strikes = e.strikes;
     return s;
 }
 
@@ -316,6 +331,8 @@ void Session::enemies_frame(std::uint64_t now) {
     enemy_map_frame();
     const std::string& map = enemies_map_;
     const sh::coop::Rules& r = rules();
+    remains_frame();
+    if (hosting_) roster_frame();
     // This game's copies, bound to their entries; an entry whose copy is gone here has none any more.
     for (int slot = 1; slot <= gs::kNpcSlots; ++slot) {
         if (gs::chara_id(slot) > 0) bind_enemy(slot, now);
@@ -325,8 +342,9 @@ void Session::enemies_frame(std::uint64_t now) {
         // A copy this game spawned from a report that its own scripts took away at once (a mod that clears the
         // monsters of its maps) is not spawned again for a while.
         if (e.owner != local_index_ && now - e.since_ms < kShowRetryMs * 4) e.shown_ms = now + kShowBackOffMs;
-        // This game freed it (its player went away, a corpse left behind): one it ran goes to another game.
-        if (e.owner == local_index_) {
+        // This game freed it (its player went away, a corpse left behind): one it ran goes to another game. A dead one
+        // stays dead: handed on, a partner's report sent before its death reached him would make it live again.
+        if (e.owner == local_index_ && !(e.lived && e.state.health <= 0)) {
             SH_LOG_INFO(NET, "[COOP] %s (key %d) is gone from this game: another player's game takes it",
                         e.chara.c_str(), key);
             e.release_left = kReleaseReports;
@@ -506,7 +524,7 @@ void Session::show_reported(int key, SharedEnemy& e, std::uint64_t now) {
     if (now < e.shown_ms + kShowRetryMs) return;
     e.shown_ms = now;
     const sh::coop::Rules& r = rules();
-    const sh::coop::MonsterSpot at = sh::coop::predicted_spot(report_of(e.state), report_age(e, now), r.enemy_lead_ms);
+    const sh::coop::MonsterSpot at = predicted_now(e, e.state, now);
     const ent::Vec3 me = gs::chara_position(0);
     if (!within(at.x, at.z, me.x, me.z, r.enemy_show_distance)) {
         give_up("its player is far from it");
@@ -538,7 +556,7 @@ void Session::show_reported(int key, SharedEnemy& e, std::uint64_t now) {
                 mine ? ": this game runs it" : "");
     if (mine && e.lived) {
         // It takes the owner's place in its story at once: its state, its generator, its health.
-        gs::set_chara_behaviour(slot, e.state.control, e.state.step, e.state.anim_status);
+        take_behaviour(slot, e.state, report_age(e, now));
         e.random = e.state.random;
     }
 }
@@ -564,10 +582,33 @@ void Session::correct_copy(SharedEnemy& e, std::uint64_t now) {
     if (gs::chara_health(e.slot) <= 0) return;
     const ent::Vec3 pos = gs::chara_position(e.slot);
     const sh::coop::MonsterSpot here{pos.x, pos.y, pos.z, static_cast<std::int16_t>(gs::chara_rotation(e.slot).y)};
-    const sh::coop::MonsterSpot target =
-        sh::coop::predicted_spot(report_of(e.state), report_age(e, now), r.enemy_lead_ms);
-    const sh::coop::CopyStep step = sh::coop::copy_step(here, target, elapsed, r);
-    if (!step.moved) return;
+    const sh::coop::MonsterSpot target = predicted_now(e, e.state, now);
+    sh::coop::CopyStep step = sh::coop::copy_step(here, target, elapsed, r);
+    if (!step.moved) {
+        e.walled_ms = 0;
+        return;
+    }
+    if (!step.snapped) {
+        // A blended step goes no further than a wall on its way: never into it, not even for a frame. One that a wall
+        // keeps from its owner's place for long is put there (a place the monster stands at in the owner's game).
+        const sh::coop::MonsterSpot stopped = walled(here, step.at);
+        if (stopped.x != step.at.x || stopped.z != step.at.z) {
+            if (e.walled_ms == 0) e.walled_ms = now;
+            if (now - e.walled_ms >= kWalledMs) {
+                step.at = target;
+                step.snapped = true;
+                SH_LOG_DEBUG(NET, "[COOP] %s (key %d) here was walled off from its owner's place: put there",
+                             e.chara.c_str(), e.state.key);
+            } else {
+                const std::int16_t yaw = step.at.yaw;
+                step.at = stopped;
+                step.at.yaw = yaw;
+            }
+        } else {
+            e.walled_ms = 0;
+        }
+    }
+    if (step.snapped) e.walled_ms = 0;
     gs::set_chara_position(e.slot, ent::Vec3{step.at.x, step.at.y, step.at.z});
     gs::set_chara_rotation_y(e.slot, step.at.yaw);
     if (step.snapped) {
@@ -575,6 +616,42 @@ void Session::correct_copy(SharedEnemy& e, std::uint64_t now) {
                      e.state.key,
                      std::sqrt(static_cast<double>(dist2(here.x, here.z, target.x, target.z))) / 4096.0);
     }
+}
+
+sh::coop::MonsterSpot Session::walled(const sh::coop::MonsterSpot& from, const sh::coop::MonsterSpot& to) {
+    const std::int64_t dx = static_cast<std::int64_t>(to.x) - from.x;
+    const std::int64_t dz = static_cast<std::int64_t>(to.z) - from.z;
+    if (dx * dx + dz * dz < 16) return to;
+    const sh::world::Vec3 eye{from.x, from.y - kWallRayHeight, from.z};
+    const sh::world::Vec3 way{static_cast<std::int32_t>(dx), to.y - from.y, static_cast<std::int32_t>(dz)};
+    const std::int32_t wall = sh::world::game::peek_wall(eye, way);
+    return sh::coop::short_of_wall(from, to, wall, rules().enemy_wall_margin);
+}
+
+sh::coop::MonsterSpot Session::predicted_now(const SharedEnemy& e, const net::EnemyState& s,
+                                             std::uint64_t now) const {
+    const sh::coop::MonsterReport report = report_of(s);
+    const sh::coop::MonsterSpot ahead = sh::coop::predicted_spot(report, report_age(e, now), rules().enemy_lead_ms);
+    // The report's own place is one the monster stood at; its motion set forward may run into a wall it was about to
+    // turn at.
+    return walled(report.at, ahead);
+}
+
+// The owner's behaviour at the time of report `s`, set forward by the report's age: the copy does not start the clip
+// over (a blend into it and its first keyframe), it plays on where the owner's monster is in it now.
+void Session::take_behaviour(int slot, const net::EnemyState& s, int age_ms) {
+    gs::set_chara_behaviour(slot, s.control, s.step, s.anim_status);
+    if ((s.anim_status & 1) == 0) return;  // the owner's is blending into its clip: this one blends from its own pose
+    int kind = 0;
+    sh::coop::ClipSpan clip;
+    if (!gs::chara_clip_span(slot, s.anim_status, &kind, &clip.start_keyframe, &clip.end_keyframe, &clip.speed)) {
+        return;
+    }
+    clip.kind = kind == 1 ? sh::coop::ClipSpan::Kind::Once
+                          : kind == 2 ? sh::coop::ClipSpan::Kind::Loop : sh::coop::ClipSpan::Kind::Other;
+    if (clip.kind == sh::coop::ClipSpan::Kind::Other) return;
+    gs::set_chara_clip(slot, s.anim_status,
+                       sh::coop::clip_time_after(clip, s.anim_time, std::clamp(age_ms, 0, kClipLeadMs)));
 }
 
 // ---- the hooks of the running game ----------------------------------------------------------------------------------
@@ -652,6 +729,8 @@ bool Session::behaviour_news() const {
             return true;
         }
         if (e->owner != local_index_ || e->at_ms == 0) continue;
+        // A blow that landed: the host may give the monster to a partner near him at once.
+        if (e->strikes != e->state.strikes) return true;
         int control = 0, step = 0, status = 0;
         std::int32_t time = 0;
         gs::chara_control(slot, &control, &step);
@@ -681,7 +760,7 @@ void Session::follow_owner(int slot, SharedEnemy& e, std::uint64_t now) {
         e.changed_ms != 0 && now - e.changed_ms >= static_cast<std::uint64_t>(r.monster_target.copy_catch_ms);
     const bool drifted = now - e.apart_ms >= static_cast<std::uint64_t>(r.monster_target.copy_follow_ms);
     if (!missed && !drifted) return;
-    gs::set_chara_behaviour(slot, e.state.control, e.state.step, e.state.anim_status);
+    take_behaviour(slot, e.state, report_age(e, now));
     // Its generator goes with it: from here the copy rolls what the owner's rolled after that report.
     e.random = e.state.random;
     e.apart_ms = 0;
@@ -702,11 +781,10 @@ void Session::take_over(SharedEnemy& e, const net::EnemyState& last, std::uint64
         gs::chara_anim(e.slot, &status, &time);
         const ent::Vec3 pos = gs::chara_position(e.slot);
         const sh::coop::MonsterSpot here{pos.x, pos.y, pos.z, static_cast<std::int16_t>(gs::chara_rotation(e.slot).y)};
-        const sh::coop::MonsterSpot target =
-            sh::coop::predicted_spot(report_of(last), report_age(e, now), r.enemy_lead_ms);
+        const sh::coop::MonsterSpot target = predicted_now(e, last, now);
         const sh::coop::Handover h =
             sh::coop::handover(control, status >> 1, last.control, last.anim_status >> 1, here, target, r);
-        if (h.behaviour) gs::set_chara_behaviour(e.slot, last.control, last.step, last.anim_status);
+        if (h.behaviour) take_behaviour(e.slot, last, report_age(e, now));
         if (h.random) e.random = last.random;
         if (h.place) {
             gs::set_chara_position(e.slot, ent::Vec3{target.x, target.y, target.z});
@@ -776,7 +854,16 @@ bool Session::host_takes(int peer, const std::string& map, EnemyTable& table, co
         pick_owner(e, pos, map, now);
         return e.owner >= 0;
     }
+    // Its blow landed on the player it goes for, in his game (his own count: not across a change of hands).
+    if (e.owner == peer && e.at_ms != 0 && s.strikes != e.state.strikes) {
+        e.struck_ms = now;
+        SH_LOG_INFO(NET, "[COOP] %s (key %d) struck player %d", s.chara.c_str(), s.key, peer);
+    }
     if (e.owner != peer) {
+        // A report of it alive from a game that did not run it when it died left before the death reached that game
+        // (a slow network): the monster stays dead.
+        const std::uint64_t late_ms = kForgetMs + static_cast<std::uint64_t>(std::max(ping_of(peer), 0));
+        if (e.lived && e.state.health <= 0 && s.health > 0 && e.at_ms != 0 && now - e.at_ms < late_ms) return false;
         if (e.owner >= 0 && on_map(e.owner, map)) {
             // A joiner reports only what it runs, or a copy that died in his game before the owner's: his now.
             if (s.target != peer || !sh::coop::copy_died_first(s.health, e.state.health, e.lived)) return false;
@@ -789,6 +876,7 @@ bool Session::host_takes(int peer, const std::string& map, EnemyTable& table, co
         if (e.owner == local_index_ && e.slot != 0) e.release_left = 0;
         e.owner = peer;
         e.owner_since_ms = now;
+        e.struck_ms = 0;
     }
     if (s.health > e.state.health) e.health_rose = true;
     if (s.health > 0) e.lived = true;
@@ -981,19 +1069,329 @@ bool Session::pick_owner(SharedEnemy& e, const ent::Vec3& pos, const std::string
         return false;
     }
     const int current = e.owner >= 0 && on_map(e.owner, map) ? e.owner : -1;
-    const int owner = sh::coop::pick_target(rule, pos.x, pos.z, players, current, now - e.owner_since_ms, held);
+    // A blow of it that just landed on its target lets it turn to a partner near him sooner, by the difficulty.
+    const int struck_ago = current >= 0 && e.struck_ms != 0
+                               ? static_cast<int>(std::min<std::uint64_t>(now - e.struck_ms, INT_MAX))
+                               : -1;
+    const sh::coop::StrikeSwitch& after_strike = rule.strike_switch(e.chara, gs::save_difficulty());
+    const int owner = sh::coop::pick_target(rule, pos.x, pos.z, players, current, now - e.owner_since_ms, held,
+                                            struck_ago, &after_strike);
     if (owner < 0 || owner == e.owner) return false;
-    SH_LOG_INFO(NET, "[COOP] %s (key %d) goes for player %d now (was %d)%s%s", e.chara.c_str(), e.state.key, owner,
-                e.owner, owner == e.hurt_by && hurt_lately ? ", who hurt it" : "", e.state.alert ? ", hunting" : "");
+    const bool after_blow = struck_ago >= 0 && struck_ago < rule.strike_window_ms;
+    SH_LOG_INFO(NET, "[COOP] %s (key %d) goes for player %d now (was %d)%s%s%s", e.chara.c_str(), e.state.key, owner,
+                e.owner, owner == e.hurt_by && hurt_lately ? ", who hurt it" : "", e.state.alert ? ", hunting" : "",
+                after_blow ? ", after its blow on the other" : "");
     const int before = e.owner;
     e.owner = owner;
     e.owner_since_ms = now;
+    e.struck_ms = 0;
     // The last report of the old owner says where it was and whether it hunted; one that is older says nothing.
     if (owner == local_index_ && before != local_index_ && e.at_ms != 0 &&
         now - e.at_ms < static_cast<std::uint64_t>(rule.hunt_ms)) {
         take_over(e, e.state, now);
     }
     return true;
+}
+
+// A blow of the monster in `slot` landed on this game's player: its next report says so at once (behaviour_news), and
+// the host lets it turn to a partner near him sooner (coop.json monster_target after_strike).
+void Session::note_strike(int slot) {
+    SharedEnemy* e = enemy_in(slot);
+    if (e == nullptr || e->owner != local_index_) return;
+    ++e->strikes;
+    if (hosting_) {
+        e->struck_ms = now_ms();
+        SH_LOG_INFO(NET, "[COOP] %s (key %d) struck this player", e->chara.c_str(), e->state.key);
+    }
+}
+
+// ---- the consistency check of the monsters ----------------------------------------------------------------------------
+
+void Session::roster_frame() {
+    const std::uint32_t t = tick();
+    const std::uint32_t every = static_cast<std::uint32_t>(rules().checksum_every_ticks);
+    if (t - last_roster_tick_ < every && t >= last_roster_tick_) return;
+    last_roster_tick_ = t;
+    for (const auto& [index, p] : partners_) {
+        if (p.map.empty() || !p.body.known()) continue;
+        const EnemyTable* table = nullptr;
+        if (p.map == enemies_map_) {
+            table = &enemies_;
+        } else if (const auto far = far_enemies_.find(p.map); far != far_enemies_.end()) {
+            table = &far->second;
+        }
+        net::EnemyRoster roster;
+        roster.map = p.map;
+        if (table != nullptr) {
+            for (const auto& [key, e] : *table) {
+                if (e.at_ms == 0 || e.chara.empty()) continue;
+                if (static_cast<int>(roster.enemies.size()) >= net::kMaxRosterEnemies) break;
+                net::RosterEnemy r;
+                r.state = e.state;
+                r.state.key = static_cast<std::uint16_t>(key);
+                r.state.chara = e.chara;
+                r.state.target = static_cast<std::uint8_t>(std::max(e.owner, 0));
+                r.state.released = false;
+                r.owner = static_cast<std::int8_t>(std::clamp(e.owner, -1, net::kMaxPlayers - 1));
+                r.lived = e.lived || e.state.health > 0;
+                roster.enemies.push_back(std::move(r));
+            }
+        }
+        net_->send(index, roster, t);
+    }
+}
+
+void Session::take_roster(int peer, const net::EnemyRoster& roster, std::uint64_t now) {
+    if (hosting_ || peer != 0) return;
+    enemy_map_frame();
+    // Another map's (this player moved on since it left the host), or a game not yet in its world: nothing to compare.
+    if (roster.map != enemies_map_ || !kit_given_ || dead_ || copy_held() != nullptr) return;
+    ++roster_checks_;
+    std::vector<sh::coop::RosterLine> host_lines, own_lines;
+    for (const net::RosterEnemy& h : roster.enemies) {
+        host_lines.push_back({h.state.key, h.state.chara, h.owner, h.lived && h.state.health <= 0});
+    }
+    for (const auto& [key, e] : enemies_) {
+        if (e.at_ms == 0 && e.slot == 0) continue;
+        const bool dead = e.slot != 0 ? gs::chara_health(e.slot) <= 0 && e.lived : e.lived && e.state.health <= 0;
+        own_lines.push_back({key, e.chara, e.owner, dead});
+    }
+    const std::uint32_t host_sum = sh::coop::roster_sum(host_lines);
+    const std::uint32_t own_sum = sh::coop::roster_sum(own_lines);
+    int apart = 0, repaired = 0;
+    // One difference: said when first seen, set right when the next roster shows the same (one roster may cross a
+    // change still on its way: a monster that just changed hands, one that died a moment ago).
+    const auto differ = [&](SharedEnemy& e, int key, std::uint32_t code, const char* what) {
+        ++apart;
+        if (e.roster_apart != code) {
+            e.roster_apart = code;
+            SH_LOG_INFO(NET, "[CHECKSUM] monster %s (key %d) on %s differs from the host's: %s", e.chara.c_str(), key,
+                        roster.map.c_str(), what);
+            return false;
+        }
+        e.roster_apart = 0;
+        ++repaired;
+        ++roster_repairs_;
+        return true;
+    };
+    std::vector<int> listed;
+    for (const net::RosterEnemy& h : roster.enemies) {
+        const int key = h.state.key;
+        listed.push_back(key);
+        const bool host_dead = h.lived && h.state.health <= 0;
+        auto it = enemies_.find(key);
+        if (it != enemies_.end() && it->second.chara != h.state.chara) {
+            if (it->second.slot != 0) continue;  // this game's live monster of that group is another one
+            enemies_.erase(it);
+            it = enemies_.end();
+        }
+        if (it == enemies_.end()) {
+            // The host has this game run it, and this game knows nothing of it: nobody runs it.
+            if (h.owner != local_index_ || host_dead) continue;
+            SharedEnemy fresh;
+            fresh.chara = h.state.chara;
+            fresh.since_ms = now;
+            it = enemies_.emplace(key, std::move(fresh)).first;
+        }
+        SharedEnemy& e = it->second;
+        const bool live_here = e.slot != 0 && gs::chara_health(e.slot) > 0;
+        const std::uint32_t tag = static_cast<std::uint32_t>(h.owner + 2) << 8;
+        if (h.owner == local_index_ && e.owner != local_index_ && !host_dead) {
+            if (!differ(e, key, tag | 1u, "the host has this game run it, this game does not")) continue;
+            SH_LOG_INFO(NET, "[CHECKSUM] monster %s (key %d) set right: this game runs it, from the host's state",
+                        e.chara.c_str(), key);
+            const int before = e.owner;
+            e.owner = local_index_;
+            if (e.slot == 0 || e.at_ms == 0) {
+                e.state = h.state;
+                e.at_ms = now;
+                e.lived = e.lived || h.lived;
+            }
+            if (before != local_index_) take_over(e, h.state, now);
+        } else if (h.owner != local_index_ && e.owner != h.owner && !host_dead) {
+            if (!differ(e, key, tag | 2u, "another player runs it as the host has it")) continue;
+            SH_LOG_INFO(NET, "[CHECKSUM] monster %s (key %d) set right: player %d runs it", e.chara.c_str(), key,
+                        h.owner);
+            e.owner = h.owner;
+            e.release_left = 0;
+            if (h.owner >= 0) {
+                e.state = h.state;
+                e.at_ms = now;
+            }
+        } else if (host_dead && live_here && e.owner != local_index_) {
+            if (!differ(e, key, tag | 3u, "dead in the host's game, alive here")) continue;
+            SH_LOG_INFO(NET, "[CHECKSUM] monster %s (key %d) set right: it dies here too", e.chara.c_str(), key);
+            e.state = h.state;
+            e.lived = true;
+            e.at_ms = now;
+            if (e.owner < 0) e.owner = h.owner;
+        } else if (!host_dead && live_here && h.owner >= 0 && h.owner != local_index_ && e.owner == h.owner &&
+                   now - e.at_ms > kStaleReportMs) {
+            if (!differ(e, key, tag | 4u, "no report of its owner came for long")) continue;
+            SH_LOG_INFO(NET, "[CHECKSUM] monster %s (key %d) set right: it follows the host's last report of it",
+                        e.chara.c_str(), key);
+            e.state = h.state;
+            e.at_ms = now;
+        } else {
+            e.roster_apart = 0;
+        }
+    }
+    // A copy here of a monster the host does not know: its owner's reports never reached him. This game runs it from
+    // now on and reports it; one it already runs is reported anyway (the host takes it).
+    for (auto& [key, e] : enemies_) {
+        if (std::find(listed.begin(), listed.end(), key) != listed.end()) continue;
+        if (e.slot == 0 || !enemy_slot_live(e) || gs::chara_health(e.slot) <= 0 || e.owner == local_index_) {
+            e.roster_apart = 0;
+            continue;
+        }
+        if (!differ(e, key, 5u, "the host does not know it")) continue;
+        SH_LOG_INFO(NET, "[CHECKSUM] monster %s (key %d) set right: nobody runs it, this game claims it",
+                    e.chara.c_str(), key);
+        e.owner = -1;
+        e.since_ms = now - static_cast<std::uint64_t>(rules().enemy_claim_ms);
+    }
+    if (apart == 0) {
+        ++roster_matched_;
+        if (host_sum != own_sum) {
+            SH_LOG_DEBUG(NET, "[CHECKSUM] monsters on %s: host %08x, here %08x (changes on their way)",
+                         roster.map.c_str(), host_sum, own_sum);
+        }
+        return;
+    }
+    SH_LOG_INFO(NET,
+                "[CHECKSUM] monsters on %s differ from the host's (host %08x, here %08x; %d apart, %d set right; %d of "
+                "%d rosters matched)",
+                roster.map.c_str(), host_sum, own_sum, apart, repaired, roster_matched_, roster_checks_);
+}
+
+// ---- the bodies kept for good ---------------------------------------------------------------------------------------
+
+namespace {
+
+net::RemainsBody wire_body(const ent::CorpseRemains& c) {
+    net::RemainsBody b;
+    b.chara = c.chara;
+    b.room = c.room;
+    b.x = c.position.x;
+    b.y = c.position.y;
+    b.z = c.position.z;
+    b.rx = c.rotation.x;
+    b.ry = c.rotation.y;
+    b.rz = c.rotation.z;
+    b.clip_status = c.clip_status;
+    b.clip_time = c.clip_time;
+    b.keyframe = c.keyframe;
+    b.palette = c.palette;
+    b.timer = c.timer;
+    b.variant = c.variant;
+    return b;
+}
+
+ent::CorpseRemains game_body(const net::RemainsBody& b) {
+    ent::CorpseRemains c;
+    c.chara = b.chara;
+    c.room = b.room;
+    c.position = {b.x, b.y, b.z};
+    c.rotation = {b.rx, b.ry, b.rz};
+    c.clip_status = b.clip_status;
+    c.clip_time = b.clip_time;
+    c.keyframe = b.keyframe;
+    c.palette = b.palette;
+    c.timer = b.timer;
+    c.variant = b.variant;
+    return c;
+}
+
+net::RemainsStain wire_stain(const ent::BloodStain& s) {
+    return {s.room, s.position.x, s.position.y, s.position.z, s.size, s.color, s.shape};
+}
+
+ent::BloodStain game_stain(const net::RemainsStain& s) {
+    ent::BloodStain b;
+    b.room = s.room;
+    b.position = {s.x, s.y, s.z};
+    b.size = s.size;
+    b.color = s.color;
+    b.shape = s.shape;
+    return b;
+}
+
+}  // namespace
+
+void Session::remains_frame() {
+    namespace remains = sh::entities::game::remains;
+    for (const remains::SharedBody& kept : remains::take_kept()) {
+        net::Remains m;
+        m.map = kept.map;
+        m.owned = kept.owned;
+        m.bodies.push_back(wire_body(kept.corpse));
+        for (const ent::BloodStain& st : kept.stains) {
+            if (static_cast<int>(m.stains.size()) < net::kMaxRemainsStains) m.stains.push_back(wire_stain(st));
+        }
+        SH_LOG_INFO(NET, "[REMAINS] player %d (this game) killed %s on %s at (%.2f, %.2f)%s: its body goes to everyone",
+                    local_index_, kept.corpse.chara.c_str(), kept.map.c_str(), kept.corpse.position.x / 4096.0,
+                    kept.corpse.position.z / 4096.0, kept.owned ? "" : " (a copy here)");
+        if (hosting_) {
+            net_->broadcast(m, tick());
+        } else {
+            net_->send(0, m, tick());
+        }
+    }
+    if (!hosting_) return;
+    // A player whose game is in the world now (a new start, a late join, a save) gets every body the host keeps.
+    for (auto& [index, p] : partners_) {
+        if (p.remains_sent || p.map.empty() || !p.body.known()) continue;
+        p.remains_sent = true;
+        send_remains(index);
+    }
+}
+
+void Session::send_remains(int peer) {
+    for (const auto& [map, here] : sh::entities::game::remains::store().maps()) {
+        if (here.corpses.empty() && here.stains.empty()) continue;
+        net::Remains m;
+        m.map = map;
+        m.owned = true;
+        m.whole = true;
+        for (const ent::CorpseRemains& c : here.corpses) {
+            if (static_cast<int>(m.bodies.size()) < net::kMaxRemainsBodies) m.bodies.push_back(wire_body(c));
+        }
+        for (const ent::BloodStain& st : here.stains) {
+            if (static_cast<int>(m.stains.size()) < net::kMaxRemainsStains) m.stains.push_back(wire_stain(st));
+        }
+        net_->send(peer, m, tick());
+        SH_LOG_INFO(NET, "[REMAINS] player %d gets the %d body(ies) and %d pool(s) kept on %s", peer,
+                    static_cast<int>(m.bodies.size()), static_cast<int>(m.stains.size()), map.c_str());
+    }
+}
+
+void Session::take_remains(int peer, const net::Remains& m) {
+    namespace remains = sh::entities::game::remains;
+    if (!hosting_ && peer != 0) return;
+    // The host keeps every player's bodies (his save) and passes them on to the others.
+    if (hosting_ && !m.whole) net_->broadcast(m, tick(), peer);
+    remains::SharedBody body;
+    body.map = m.map;
+    body.owned = m.owned;
+    for (const net::RemainsStain& st : m.stains) body.stains.push_back(game_stain(st));
+    if (m.whole) {
+        // The bodies first, then every pool of the map.
+        for (const net::RemainsBody& b : m.bodies) remains::add_shared({m.map, game_body(b), {}, true});
+        body.corpse = {};
+        remains::add_shared(body);
+        return;
+    }
+    for (const net::RemainsBody& b : m.bodies) {
+        body.corpse = game_body(b);
+        const bool kept = remains::add_shared(body);
+        if (hosting_) {
+            SH_LOG_INFO(NET, "[REMAINS] player %d killed %s on %s at (%.2f, %.2f)%s", peer, b.chara.c_str(),
+                        m.map.c_str(), b.x / 4096.0, b.z / 4096.0, kept ? "" : ": the body kept here stays");
+        } else {
+            SH_LOG_INFO(NET, "[REMAINS] a partner killed %s on %s at (%.2f, %.2f)%s", b.chara.c_str(), m.map.c_str(),
+                        b.x / 4096.0, b.z / 4096.0, kept ? "" : ": the body kept here stays");
+        }
+    }
 }
 
 }  // namespace sh::features::coop

@@ -10,6 +10,7 @@
 #include "engine/game_state/game_state_old_calls.h"
 #include "engine/chara/runtime/chara_spawn.h"
 #include "engine/entities/game/entity_host.h"
+#include "engine/entities/game/model_runtime.h"
 #include "engine/entities/game/remains_host.h"
 #include "engine/game_state/session.h"
 
@@ -21,6 +22,11 @@
 extern "C" void Vc_CameraFollowTeleport(const sh::camera::Vec3* chr_pos, std::int16_t chr_ang_y);
 extern "C" int Vc_CameraScriptHeld(void);
 extern "C" void Game_NpcRoomSpawnAround();
+extern "C" void Anim_PlaybackOnce(sh::entities::ModelRecord* model, void* anm_header, sh::entities::BoneCoord* bones,
+                                  sh::entities::ClipInfoRecord* clip);
+extern "C" void Anim_PlaybackLoop(sh::entities::ModelRecord* model, void* anm_header, sh::entities::BoneCoord* bones,
+                                  sh::entities::ClipInfoRecord* clip);
+extern "C" std::int32_t Anim_DurationGet(sh::entities::ModelRecord* model, sh::entities::ClipInfoRecord* clip);
 extern "C" void Game_MapRoomIdxUpdate(void);
 extern "C" std::uint8_t g_npcSpawnStep[];
 extern "C" std::uint32_t g_npcSpawnSerial[];
@@ -132,6 +138,30 @@ void set_chara_behaviour(int slot, int state, int step, int status) {
     r->model.control_state = static_cast<std::uint8_t>(state);
     r->model.control_step = static_cast<std::uint8_t>(step);
     r->model.anim.status = static_cast<std::uint8_t>(status & ~1);
+}
+
+bool chara_clip_span(int slot, int status, int* kind, std::int32_t* start, std::int32_t* end, std::int32_t* speed) {
+    ent::CharacterRecord* r = record(slot);
+    if (r == nullptr || r->model.chara_id == 0 || r->model.anim.clip_table == nullptr || status < 0 || status > 255) {
+        return false;
+    }
+    auto* clip = static_cast<ent::ClipInfoRecord*>(const_cast<void*>(r->model.anim.clip_table)) + status;
+    if (clip->status != status || clip->playback == nullptr) return false;
+    *kind = clip->playback == &Anim_PlaybackOnce ? 1 : clip->playback == &Anim_PlaybackLoop ? 2 : 0;
+    *start = clip->start_keyframe;
+    *end = clip->end_keyframe;
+    *speed = Anim_DurationGet(&r->model, clip);
+    return true;
+}
+
+void set_chara_clip(int slot, int status, std::int32_t time) {
+    ent::CharacterRecord* r = record(slot);
+    if (r == nullptr || r->model.chara_id == 0) {
+        return;
+    }
+    r->model.anim.status = static_cast<std::uint8_t>(status);
+    r->model.anim.time = time;
+    r->model.anim.keyframe = static_cast<std::int16_t>(time >> 12);
 }
 
 PlayerAnimDebug player_anim_debug() {

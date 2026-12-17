@@ -6,6 +6,7 @@
 // other what they see. Nothing here touches the running game; features/coop applies it.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -61,6 +62,15 @@ struct EventRule {
 // Whom a monster goes for (coop.json "monster_target"): each living player on its map who plays gets a score, the
 // lowest wins. The score is the distance times distance_weight, less wounded_bonus in proportion to the health he
 // lost (all of it at no health left) and less attacker_bonus when he hurt the monster in the last attacker_ms.
+// How soon a monster whose blow landed on its target turns to another player near it (coop.json monster_target
+// after_strike, by the room's difficulty): for the rule's window after the blow its target counts `away` farther, and
+// it may change hands `switch_ms` after the blow instead of hold_ms after its last change.
+struct StrikeSwitch {
+    int switch_ms = 1500;
+    std::int32_t away = 3 * 4096;  // Q12 metres
+    bool operator==(const StrikeSwitch&) const = default;
+};
+
 struct TargetRule {
     double distance_weight = 1.0;
     std::int32_t wounded_bonus = 2 * 4096;   // Q12 metres
@@ -81,6 +91,14 @@ struct TargetRule {
     // A copy that has not taken its owner's new behaviour state by itself this long after the report that changed it
     // takes it then, so it attacks when the owner's does instead of on its own AI's later schedule. 0: at once.
     int copy_catch_ms = 0;
+    // After a blow of the monster landed on its target (StrikeSwitch): how long the blow counts, and the rule of each
+    // difficulty (easy, normal, hard), with the rules of single monster types by their chara/ name.
+    int strike_window_ms = 4000;
+    std::array<StrikeSwitch, 3> after_strike{StrikeSwitch{3000, 3 * 4096}, StrikeSwitch{1500, 4 * 4096},
+                                             StrikeSwitch{600, 5 * 4096}};
+    std::map<std::string, std::array<StrikeSwitch, 3>, std::less<>> after_strike_by_chara;
+    // The rule of monster type `chara` at `difficulty` (-1 easy, 0 normal, 1 hard: the save's action difficulty).
+    const StrikeSwitch& strike_switch(std::string_view chara, int difficulty) const;
 };
 
 struct TargetCandidate {
@@ -96,9 +114,11 @@ double target_score(const TargetRule& rule, std::int32_t x, std::int32_t z, cons
 
 // The player a monster at `x`, `z` goes for now, `current` its target until now (-1 none), `ms_held` how long it has
 // had him. A target who is no longer among `players` gives it up at once; one it holds (`current_held`: a grab, a
-// reaction to its blow) keeps it. -1 when there is nobody and it had nobody.
+// reaction to its blow) keeps it. -1 when there is nobody and it had nobody. `struck_ms_ago`: how long ago its blow
+// last landed on `current` (-1 never); within the rule's strike window `after_strike` applies (null: none).
 int pick_target(const TargetRule& rule, std::int32_t x, std::int32_t z, const std::vector<TargetCandidate>& players,
-                int current, std::uint64_t ms_held, bool current_held);
+                int current, std::uint64_t ms_held, bool current_held, int struck_ms_ago = -1,
+                const StrikeSwitch* after_strike = nullptr);
 
 // The health a monster's copy takes from its owner's newest report: the lower of the two, as the hits on the copy
 // land here ahead of the owner's report, unless the owner's health rose since his report before (a script that sets
@@ -179,6 +199,9 @@ struct Rules {
     // says so (the host gives it to the first who does).
     std::int32_t enemy_show_distance = 22 * 4096;
     int enemy_claim_ms = 800;
+    // A copy's correction and a report set forward by its age stop this far short of a wall (Q12 metres): the
+    // monster's body, so a correction never puts it into a wall, even for a frame.
+    std::int32_t enemy_wall_margin = 1228;  // 0.3 m
     // A joiner who hears nothing from the host this long says the connection is lost and holds his world; after
     // host_wait_ms of silence he goes back to the title. A joiner's game that stopped without leaving (killed, crashed)
     // and starts again within rejoin_ms takes its place in the session again.

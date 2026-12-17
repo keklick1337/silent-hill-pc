@@ -41,6 +41,9 @@ struct Status {
     bool host = false;
     std::string code;     // the room code (the host and a joiner who used one)
     std::string address;  // where others join a host directly ("192.168.1.5:37017")
+    // The host's port as the internet reaches it ("203.0.113.7:37017"): the master server connected to it there.
+    // Empty until then, and when it could not.
+    std::string external_address;
     std::string path;     // "direct", "relay <address>", "" before the link
     std::string error;    // why the last session ended or failed: a text key and a detail
     int ping_ms = 0;
@@ -77,6 +80,7 @@ struct Status {
     int friendly_fire_percent = 10;
     int monster_health_percent = 100;
     int revive_health_percent = 50;  // of the most a player has, the health a revived player gets up with
+    bool keep_inventory = false;     // a fallen player keeps everything he carries (off: rules.md, section 2)
     std::vector<int> friendly_fire_steps, monster_health_steps, revive_health_steps;
     // What a new room starts with (coop.json), so the lobby can mark it among the steps.
     int friendly_fire_default = 10, monster_health_default = 100, revive_health_default = 50;
@@ -122,6 +126,8 @@ struct FoundGame {
     // unknown.
     int ping_ms = -1;
     int host_ping_ms = -1;  // the host's round trip to the room's relay as it reported it; -1 unknown
+    // A room on every relay ("all"): the host's round trip to each, by relay id, as it reported them.
+    std::vector<std::pair<std::string, int>> host_pings;
     std::vector<Player> roster;
     std::vector<Mod> mods;
 };
@@ -289,6 +295,8 @@ public:
     virtual Result<void> set_monster_health(int percent) = 0;
     // The health a revived player gets up with, in percent of the most a player has (in the lobby only).
     virtual Result<void> set_revive_health(int percent) = 0;
+    // Whether a fallen player keeps his whole inventory (at any time; off by default).
+    virtual Result<void> set_keep_inventory(bool on) = 0;
     // The story's gates (docs/coop/rules.md): whether every living player stands on this map within `radius` (Q12
     // metres) of this player; gather() also tells this player, now and then, that the others are awaited (`message`,
     // a text key; "" the rules' own).
@@ -304,6 +312,9 @@ public:
         std::string name, character, text;
     };
     virtual Result<void> say(const std::string& text) = 0;
+    // The chat line opened as the chat key opens it (the lobby's Chat button), and whether it is open.
+    virtual Result<void> open_chat() = 0;
+    virtual bool chat_open() const = 0;
     virtual std::vector<ChatRow> chat_lines() const = 0;
     // Multiplayer > Settings' microphone test (also in a game): reading it keeps the microphone open for a moment,
     // in or out of a session. `level_db` is its loudness now (dB of full scale), `open` whether voice activation

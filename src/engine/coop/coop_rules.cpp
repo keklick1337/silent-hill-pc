@@ -278,7 +278,7 @@ Result<Rules> parse_rules(std::string_view text) {
     if (const Value* mt = root.find("monster_target")) {
         r.keys(*mt,
                {"distance_weight", "wounded_m", "attacker_m", "attacker_s", "switch_margin_m", "hold_s", "hunt_s",
-                "hunt_m", "copy_follow_s", "copy_catch_s"},
+                "hunt_m", "copy_follow_s", "copy_catch_s", "after_strike"},
                "monster_target");
         TargetRule& t = rules.monster_target;
         if (const Value* w = mt->find("distance_weight")) {
@@ -298,6 +298,33 @@ Result<Rules> parse_rules(std::string_view text) {
         t.hunt_radius = r.metres(*mt, "hunt_m", t.hunt_radius);
         t.copy_follow_ms = r.milliseconds(*mt, "copy_follow_s", t.copy_follow_ms);
         t.copy_catch_ms = r.milliseconds(*mt, "copy_catch_s", t.copy_catch_ms);
+        if (const Value* as = mt->find("after_strike")) {
+            r.keys(*as, {"window_s", "easy", "normal", "hard", "by_chara"}, "after_strike");
+            t.strike_window_ms = r.milliseconds(*as, "window_s", t.strike_window_ms);
+            const auto table = [&](const Value& v, std::array<StrikeSwitch, 3> out) {
+                static constexpr const char* kLevels[] = {"easy", "normal", "hard"};
+                for (std::size_t i = 0; i < 3; ++i) {
+                    const Value* level = v.find(kLevels[i]);
+                    if (level == nullptr) continue;
+                    r.keys(*level, {"switch_s", "away_m"}, kLevels[i]);
+                    out[i].switch_ms = r.milliseconds(*level, "switch_s", out[i].switch_ms);
+                    out[i].away = r.metres(*level, "away_m", out[i].away);
+                }
+                return out;
+            };
+            t.after_strike = table(*as, t.after_strike);
+            if (const Value* by = as->find("by_chara")) {
+                if (!by->is_object()) {
+                    r.fail(*by, "\"by_chara\" maps monster types to their own easy, normal, hard");
+                } else {
+                    for (const Value::Member& m : by->members()) {
+                        if (m.first == "description") continue;
+                        r.keys(m.second, {"easy", "normal", "hard"}, "after_strike.by_chara entry");
+                        t.after_strike_by_chara[m.first] = table(m.second, t.after_strike);
+                    }
+                }
+            }
+        }
     }
     if (const Value* ev = root.find("events")) {
         r.keys(*ev, {"by_shape", "by_handler", "map_door", "hide_partners_in_scenes", "wait_message"}, "events");
@@ -347,7 +374,8 @@ Result<Rules> parse_rules(std::string_view text) {
     if (const Value* net = root.find("network")) {
         r.keys(*net,
                {"pose_every_ticks", "enemies_every_ticks", "checksum_every_ticks", "interpolation_ms", "enemy_blend",
-                "enemy_dead_zone_m", "enemy_snap_m", "enemy_lead_s", "enemy_show_m", "enemy_claim_s", "host_silent_s",
+                "enemy_dead_zone_m", "enemy_snap_m", "enemy_lead_s", "enemy_show_m", "enemy_claim_s", "enemy_wall_margin_m",
+                "host_silent_s",
                 "host_wait_s", "rejoin_s", "auto_rejoin_s"},
                "network");
         rules.pose_every_ticks = r.integer(*net, "pose_every_ticks", rules.pose_every_ticks, 1, 30);
@@ -366,6 +394,7 @@ Result<Rules> parse_rules(std::string_view text) {
         rules.enemy_lead_ms = r.milliseconds(*net, "enemy_lead_s", rules.enemy_lead_ms);
         rules.enemy_show_distance = r.metres(*net, "enemy_show_m", rules.enemy_show_distance);
         rules.enemy_claim_ms = r.milliseconds(*net, "enemy_claim_s", rules.enemy_claim_ms);
+        rules.enemy_wall_margin = r.metres(*net, "enemy_wall_margin_m", rules.enemy_wall_margin);
         if (rules.enemy_snap_distance <= rules.enemy_dead_zone)
             r.fail(*net, "\"enemy_snap_m\" must be longer than \"enemy_dead_zone_m\"");
         rules.host_silent_ms = r.milliseconds(*net, "host_silent_s", rules.host_silent_ms);
@@ -468,8 +497,17 @@ int nearest_step(const std::vector<int>& steps, int percent) {
     return best;
 }
 
+const StrikeSwitch& TargetRule::strike_switch(std::string_view chara, int difficulty) const {
+    const std::size_t at = static_cast<std::size_t>(std::clamp(difficulty, -1, 1) + 1);
+    const auto own = after_strike_by_chara.find(chara);
+    return own != after_strike_by_chara.end() ? own->second[at] : after_strike[at];
+}
+
 int pick_target(const TargetRule& rule, std::int32_t x, std::int32_t z, const std::vector<TargetCandidate>& players,
-                int current, std::uint64_t ms_held, bool current_held) {
+                int current, std::uint64_t ms_held, bool current_held, int struck_ms_ago,
+                const StrikeSwitch* after_strike) {
+    // A blow that just landed on its target makes him count farther for a while: a partner beside him is next.
+    const bool struck = after_strike != nullptr && struck_ms_ago >= 0 && struck_ms_ago < rule.strike_window_ms;
     // Those in a scene count only when nobody else plays: a scene has no world running under its player.
     for (const bool busy_too : {false, true}) {
         double best = 0, now = 0;
@@ -477,8 +515,9 @@ int pick_target(const TargetRule& rule, std::int32_t x, std::int32_t z, const st
         bool current_here = false;
         for (const TargetCandidate& p : players) {
             if (p.busy && !busy_too) continue;
-            const double s = target_score(rule, x, z, p);
+            double s = target_score(rule, x, z, p);
             if (p.player == current) {
+                if (struck) s += after_strike->away;
                 current_here = true;
                 now = s;
             }
@@ -491,7 +530,9 @@ int pick_target(const TargetRule& rule, std::int32_t x, std::int32_t z, const st
         if (!current_here) return chosen;
         if (current_held || chosen == current) return current;
         const bool clearly = best + rule.switch_margin < now;
-        return clearly && ms_held >= static_cast<std::uint64_t>(rule.hold_ms) ? chosen : current;
+        const bool waited = struck ? struck_ms_ago >= after_strike->switch_ms
+                                   : ms_held >= static_cast<std::uint64_t>(rule.hold_ms);
+        return clearly && waited ? chosen : current;
     }
     return current;
 }

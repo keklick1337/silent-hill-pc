@@ -66,6 +66,21 @@ SH_TEST(partner_start_finds_the_joiner_by_name) {
     SH_CHECK(bob.game.health == sh::save::kPartnerFullHealth);  // a new player starts whole
 }
 
+SH_TEST(partner_start_finds_the_joiner_by_his_id_and_never_the_hosts_share) {
+    SaveGame host = host_save();
+    host.partners[0].id = "00c1";
+    sh::coop::SavedPartner own;
+    own.name = "Bob";
+    own.host = true;
+    own.items = {{"KitchenKnife", 1}};
+    host.partners.push_back(own);
+    // Ann renamed herself: her game's id still finds her things.
+    const PartnerStart renamed = sh::save::partner_start(host, "Annie", "00c1");
+    SH_CHECK(renamed.saved.has_value() && renamed.saved->name == "Ann");
+    // A joiner named as the host gets nothing of the host's share.
+    SH_CHECK(!sh::save::partner_start(host, "Bob", "00c9").saved.has_value());
+}
+
 SH_TEST(partner_start_places_every_joiner_on_the_host) {
     SaveGame host = host_save();
     host.rotation_y = 1024;

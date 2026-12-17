@@ -143,6 +143,7 @@ SH_TEST(net_every_message_reads_back) {
     lobby.difficulty = 1;
     lobby.story = "cybil_story:main";
     lobby.room_name = "Toluca Lake";
+    lobby.relay_pings = {{"r-frankfurt", 31}, {"r-tokyo", 240}};
     SH_CHECK(std::get<net::Lobby>(round_trip(lobby).body) == lobby);
     // The host sends a player away: kicked or banned, and a banned one is refused on his way back.
     SH_CHECK(std::get<net::Leave>(round_trip(net::Leave{net::LeaveReason::Banned}).body).reason ==
@@ -282,6 +283,7 @@ SH_TEST(net_every_message_reads_back) {
     ff_lobby.friendly_fire_percent = 250;
     ff_lobby.monster_health_percent = 200;
     ff_lobby.revive_health_percent = 25;
+    ff_lobby.keep_inventory = true;
     ff_lobby.pace = {{"cutscene_line_gap_ms", "800"}, {"cd_speed_ps1", "1"}};
     SH_CHECK(std::get<net::Lobby>(round_trip(ff_lobby).body) == ff_lobby);
     // The health after a revive stays within 1 to 100.
@@ -366,6 +368,44 @@ SH_TEST(net_every_message_reads_back) {
         std::vector<std::uint8_t> bytes = net::encode(cut);
         bytes.resize(bytes.size() - 8);
         SH_CHECK(!net::decode(bytes));
+    }
+    {
+        // A monster's blows that landed on its target travel with its state (protocol 22).
+        net::EnemyStates struck;
+        struck.map = "map2_s00";
+        net::EnemyState hit = es.enemies[0];
+        hit.strikes = 201;
+        struck.enemies.push_back(hit);
+        SH_CHECK(std::get<net::EnemyStates>(round_trip(struck).body).enemies[0].strikes == 201);
+        // The host's roster of a joiner's map: each monster with who runs it (-1 nobody) and whether it lived.
+        net::EnemyRoster roster;
+        roster.map = "map2_s00";
+        roster.enemies.push_back({es.enemies[0], 1, true});
+        roster.enemies.push_back({es.enemies[3], -1, false});
+        SH_CHECK(std::get<net::EnemyRoster>(round_trip(roster).body) == roster);
+        net::EnemyRoster bad_owner = roster;
+        bad_owner.enemies[0].owner = static_cast<std::int8_t>(net::kMaxPlayers);
+        net::Message bad;
+        bad.body = bad_owner;
+        SH_CHECK(!net::decode(net::encode(bad)));
+        SH_CHECK(!net::unreliable(net::MessageType::EnemyRoster));
+        // A body a player's game kept for good, with its pools; a map's whole store for a player who just started.
+        net::Remains body;
+        body.map = "map1_s02";
+        body.owned = true;
+        body.bodies.push_back({"silenthill:Groaner", 3, 1, -2, 3, 0, 1024, 0, 17, 40960, 10, 2, -5, 1});
+        body.stains.push_back({3, 1, -2, 3, 9000, 2, 3});
+        SH_CHECK(std::get<net::Remains>(round_trip(body).body) == body);
+        net::Remains whole = body;
+        whole.owned = false;
+        whole.whole = true;
+        whole.bodies.clear();
+        SH_CHECK(std::get<net::Remains>(round_trip(whole).body) == whole);
+        net::Remains bad_shape = body;
+        bad_shape.stains[0].shape = 4;
+        bad.body = bad_shape;
+        SH_CHECK(!net::decode(net::encode(bad)));
+        SH_CHECK(!net::unreliable(net::MessageType::Remains));
     }
     SH_CHECK(std::get<net::Revive>(round_trip(net::Revive{2, 10, 20, 30}).body) == (net::Revive{2, 10, 20, 30}));
     net::Checksum ck;
@@ -581,6 +621,21 @@ SH_TEST(net_netem_delays_jitters_and_drops) {
     for (int i = 0; i < 1000; ++i) kept += loss.push(i, false, 0) ? 1 : 0;
     SH_CHECK(kept > 400 && kept < 600);
     for (int i = 0; i < 100; ++i) SH_CHECK(loss.push(i, true, 0));  // reliable messages are never dropped
+
+    // A lag spike of 300 ms at the end of every second: what arrives within it waits for its end, the rest flows.
+    net::NetemSettings spiky;
+    spiky.spike_ms = 300;
+    spiky.spike_every_ms = 1000;
+    net::Netem<int> spike(spiky);
+    spike.push(1, false, 1000);  // the first arrival starts the count: 0 ms into the first second
+    spike.push(2, false, 1500);
+    spike.push(3, true, 1800);  // within the spike
+    spike.push(4, false, 1950);
+    SH_CHECK(spike.take(1500) == (std::vector<int>{1, 2}));
+    SH_CHECK(spike.take(1999).empty());
+    SH_CHECK(spike.take(2000) == (std::vector<int>{3, 4}));
+    spike.push(5, false, 2100);
+    SH_CHECK(spike.take(2100) == std::vector<int>{5});
 }
 
 SH_TEST(net_lan_beacon_reads_back) {

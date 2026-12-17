@@ -140,4 +140,52 @@ Handover handover(int copy_control, int copy_clip, int report_control, int repor
     return h;
 }
 
+std::int32_t clip_time_after(const ClipSpan& clip, std::int32_t time, int ms) {
+    constexpr std::int64_t kOne = 4096;
+    if (clip.kind == ClipSpan::Kind::Other || ms <= 0 || clip.speed == 0) return time;
+    const std::int64_t moved = static_cast<std::int64_t>(clip.speed) * ms / 1000;
+    if (clip.kind == ClipSpan::Kind::Once) {
+        const std::int64_t lo = std::min(clip.start_keyframe, clip.end_keyframe) * kOne;
+        const std::int64_t hi = std::max(clip.start_keyframe, clip.end_keyframe) * kOne;
+        return static_cast<std::int32_t>(std::clamp(static_cast<std::int64_t>(time) + moved, lo, hi));
+    }
+    // A loop without a start of its own continues from wherever the model is: nothing to set.
+    if (clip.start_keyframe < 0 || clip.end_keyframe < clip.start_keyframe) return time;
+    const std::int64_t start = clip.start_keyframe * kOne;
+    const std::int64_t length = (static_cast<std::int64_t>(clip.end_keyframe) + 1 - clip.start_keyframe) * kOne;
+    std::int64_t t = static_cast<std::int64_t>(time) + moved - start;
+    t %= length;
+    if (t < 0) t += length;
+    return static_cast<std::int32_t>(start + t);
+}
+
+MonsterSpot short_of_wall(const MonsterSpot& from, const MonsterSpot& to, std::int32_t wall, std::int32_t margin) {
+    if (wall < 0) return to;
+    const double dx = static_cast<double>(to.x) - from.x;
+    const double dz = static_cast<double>(to.z) - from.z;
+    const double way = std::sqrt(dx * dx + dz * dz);
+    const double reach = static_cast<double>(wall) - std::max(margin, 0);
+    if (way < 1.0 || reach >= way) return to;
+    const double share = std::max(reach, 0.0) / way;
+    MonsterSpot out = to;
+    out.x = from.x + static_cast<std::int32_t>(std::lround(dx * share));
+    out.z = from.z + static_cast<std::int32_t>(std::lround(dz * share));
+    out.y = from.y + static_cast<std::int32_t>(std::lround((static_cast<double>(to.y) - from.y) * share));
+    return out;
+}
+
+std::uint32_t roster_sum(std::vector<RosterLine> lines) {
+    std::sort(lines.begin(), lines.end(), [](const RosterLine& a, const RosterLine& b) {
+        return a.key != b.key ? a.key < b.key : a.chara < b.chara;
+    });
+    std::uint32_t h = 2166136261u;
+    for (const RosterLine& l : lines) {
+        h = fnv_word(h, static_cast<std::uint32_t>(l.key));
+        h = fnv(h, l.chara);
+        h = fnv_word(h, static_cast<std::uint32_t>(l.owner));
+        h = fnv_word(h, l.dead ? 1u : 0u);
+    }
+    return h;
+}
+
 }  // namespace sh::coop

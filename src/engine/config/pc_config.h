@@ -184,6 +184,8 @@ struct Settings {
     int coopDebugDelayMs;
     int coopDebugJitterMs;
     int coopDebugLossPercent;
+    int coopDebugSpikeMs;       // test: everything that arrives is held this long ...
+    int coopDebugSpikeEveryS;   // ... once every this many seconds (0: never)
     int coopVoice;              // the microphone in a session: 0 off, 1 voice activation, 2 push to talk
     char coopVoiceDevice[128];  // the recording device by its name; empty: the system's default
     int coopVoiceThreshold;     // voice activation: the level in dB of full scale that opens the microphone

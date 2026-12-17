@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // A simulated bad network for tests of the multiplayer mode: what arrives is held back by a delay and a random
-// jitter, and messages of the unreliable channel are dropped at a rate (config coop_debug_delay_ms,
-// coop_debug_jitter_ms, coop_debug_loss_percent; all 0 by default, and then nothing is held). The reliable channel
+// jitter, messages of the unreliable channel are dropped at a rate, and a lag spike now and then holds everything that
+// arrives until it ends (config coop_debug_delay_ms, coop_debug_jitter_ms, coop_debug_loss_percent,
+// coop_debug_spike_ms, coop_debug_spike_every_s; all 0 by default, and then nothing is held). The reliable channel
 // keeps its order: its messages never overtake each other, as the real channel guarantees.
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <deque>
 #include <random>
@@ -17,7 +19,11 @@ struct NetemSettings {
     int delay_ms = 0;
     int jitter_ms = 0;
     int loss_percent = 0;
-    bool active() const { return delay_ms > 0 || jitter_ms > 0 || loss_percent > 0; }
+    int spike_ms = 0;        // a stall: what arrives within it is held to its end
+    int spike_every_ms = 0;  // one stall at the start of each such stretch (0: none)
+    bool active() const {
+        return delay_ms > 0 || jitter_ms > 0 || loss_percent > 0 || (spike_ms > 0 && spike_every_ms > 0);
+    }
 };
 
 template <typename Item>
@@ -36,6 +42,15 @@ public:
         std::uint64_t due = now_ms + static_cast<std::uint64_t>(settings_.delay_ms > 0 ? settings_.delay_ms : 0);
         if (settings_.jitter_ms > 0) {
             due += rng_() % static_cast<std::uint32_t>(settings_.jitter_ms + 1);
+        }
+        if (settings_.spike_ms > 0 && settings_.spike_every_ms > 0) {
+            if (first_ms_ == 0) first_ms_ = now_ms + 1;
+            const std::uint64_t every = static_cast<std::uint64_t>(settings_.spike_every_ms);
+            const std::uint64_t phase = (now_ms - (first_ms_ - 1)) % every;
+            const std::uint64_t spike = static_cast<std::uint64_t>(std::min(settings_.spike_ms, settings_.spike_every_ms));
+            // The first stretch starts after its stall (the link opens free), each later one with it.
+            const std::uint64_t start = every - spike;
+            if (phase >= start) due = std::max(due, now_ms - phase + every + static_cast<std::uint64_t>(settings_.delay_ms));
         }
         if (reliable && due < last_reliable_due_) {
             due = last_reliable_due_;
@@ -72,6 +87,7 @@ private:
     std::mt19937 rng_;
     std::deque<Held> held_;
     std::uint64_t last_reliable_due_ = 0;
+    std::uint64_t first_ms_ = 0;  // the first arrival + 1 (0: none yet): the spikes count from it
 };
 
 }  // namespace sh::net

@@ -721,6 +721,8 @@ std::string to_json(const SaveGame& g) {
         for (const coop::SavedPartner& p : g.partners) {
             w.begin_object();
             w.member("name", p.name);
+            if (!p.id.empty()) w.member("id", p.id);
+            if (p.host) w.member("host", true);
             w.member("character", p.character);
             w.member("health", p.health);
             w.key("items").begin_array();
@@ -930,6 +932,9 @@ Result<SaveGame> from_json(std::string_view text) {
                 coop::SavedPartner p;
                 p.name = name->string();
                 p.character = character->string();
+                if (const json::Value* id = e.find("id"); id != nullptr && id->is_string()) p.id = id->string();
+                if (const json::Value* host = e.find("host"); host != nullptr && host->is_bool())
+                    p.host = host->boolean();
                 r.integer(e, "health", p.health);
                 for (const json::Value& it : items->array()) {
                     const json::Value* item = it.is_object() ? it.find("item") : nullptr;

@@ -223,6 +223,11 @@ void chara_anim(int slot, int* status, std::int32_t* time);
 // Its behaviour put into another state, step and clip (`status` started as a new clip: its blend from the pose
 // now, then the clip from its first keyframe).
 void set_chara_behaviour(int slot, int state, int step, int status);
+// The clip packed status `status` plays on the NPC in `slot`: `kind` 1 a one-shot, 2 a loop, 0 anything else (a blend,
+// nothing), its keyframes and its speed now (Q12 keyframes a second). False: no such clip here.
+bool chara_clip_span(int slot, int status, int* kind, std::int32_t* start, std::int32_t* end, std::int32_t* speed);
+// Its clip set as it is somewhere else: `status` (with its playing bit) at `time` (Q12 keyframes), no blend into it.
+void set_chara_clip(int slot, int status, std::int32_t time);
 
 // The ground under (x, z) through the world's ground query (Q12 height, +Y down).
 std::int32_t ground_height(std::int32_t x, std::int32_t z);

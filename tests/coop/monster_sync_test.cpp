@@ -268,3 +268,52 @@ SH_TEST(coop_monster_copy_under_latency) {
     std::printf("coop_monster_copy_under_latency: mean %.2f m, worst %.2f m (old correction worst %.2f m)\n", mean,
                 worst, worst_old);
 }
+
+SH_TEST(coop_monster_takes_its_owners_clip_where_it_is_now) {
+    // A loop over keyframes 10..19 at 20 keyframes a second: half a second on is 10 keyframes on, round once.
+    const coop::ClipSpan loop{coop::ClipSpan::Kind::Loop, 10, 19, 20 * kMetre};
+    SH_CHECK(coop::clip_time_after(loop, 12 * kMetre, 0) == 12 * kMetre);
+    SH_CHECK(coop::clip_time_after(loop, 12 * kMetre, 250) == 17 * kMetre);
+    SH_CHECK(coop::clip_time_after(loop, 12 * kMetre, 500) == 12 * kMetre);
+    SH_CHECK(coop::clip_time_after(loop, 18 * kMetre, 150) == 11 * kMetre);
+    // A one-shot stops at its last keyframe (its end hands over to the next clip in the game's own step).
+    const coop::ClipSpan once{coop::ClipSpan::Kind::Once, 30, 40, 20 * kMetre};
+    SH_CHECK(coop::clip_time_after(once, 32 * kMetre, 250) == 37 * kMetre);
+    SH_CHECK(coop::clip_time_after(once, 32 * kMetre, 2000) == 40 * kMetre);
+    // Played backwards it stops at its first.
+    const coop::ClipSpan back{coop::ClipSpan::Kind::Once, 40, 30, -20 * kMetre};
+    SH_CHECK(coop::clip_time_after(back, 32 * kMetre, 1000) == 30 * kMetre);
+    // A blend, a loop with no start of its own and a still clip keep the time as it is.
+    SH_CHECK(coop::clip_time_after({coop::ClipSpan::Kind::Other, 0, 9, kMetre}, 3 * kMetre, 500) == 3 * kMetre);
+    SH_CHECK(coop::clip_time_after({coop::ClipSpan::Kind::Loop, -1, 9, kMetre}, 3 * kMetre, 500) == 3 * kMetre);
+    SH_CHECK(coop::clip_time_after({coop::ClipSpan::Kind::Loop, 0, 9, 0}, 3 * kMetre, 500) == 3 * kMetre);
+}
+
+SH_TEST(coop_monster_correction_stops_short_of_a_wall) {
+    const coop::MonsterSpot from{0, -kMetre, 0, 100};
+    const coop::MonsterSpot to{4 * kMetre, -3 * kMetre, 0, 900};
+    // No wall, or one beyond the way and the body: the whole move.
+    SH_CHECK(coop::short_of_wall(from, to, -1, 1228) == to);
+    SH_CHECK(coop::short_of_wall(from, to, 6 * kMetre, 1228) == to);
+    // A wall 2 m ahead: the body stops 0.3 m before it, the height by the share of the way, facing as asked.
+    const coop::MonsterSpot stopped = coop::short_of_wall(from, to, 2 * kMetre, 1228);
+    SH_CHECK(stopped.x == 2 * kMetre - 1228 && stopped.z == 0);
+    SH_CHECK(stopped.y == -kMetre - (2 * kMetre - 1228) / 2);
+    SH_CHECK(stopped.yaw == 900);
+    // Against the wall already: it does not move into it, nor back.
+    const coop::MonsterSpot held = coop::short_of_wall(from, to, 1000, 1228);
+    SH_CHECK(held.x == 0 && held.z == 0 && held.y == from.y);
+}
+
+SH_TEST(coop_monster_roster_sum_ignores_order) {
+    const std::vector<coop::RosterLine> a{{1, "Groaner", 0, false}, {17, "Stalker", 1, true}};
+    const std::vector<coop::RosterLine> b{{17, "Stalker", 1, true}, {1, "Groaner", 0, false}};
+    SH_CHECK(coop::roster_sum(a) == coop::roster_sum(b));
+    std::vector<coop::RosterLine> other = a;
+    other[0].owner = 1;  // another owner
+    SH_CHECK(coop::roster_sum(other) != coop::roster_sum(a));
+    other = a;
+    other[1].dead = false;  // alive in one game, dead in the other
+    SH_CHECK(coop::roster_sum(other) != coop::roster_sum(a));
+    SH_CHECK(coop::roster_sum({}) != coop::roster_sum(a));
+}

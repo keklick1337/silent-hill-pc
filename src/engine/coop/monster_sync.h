@@ -6,7 +6,9 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 #include <string_view>
+#include <vector>
 
 #include "engine/coop/coop_rules.h"
 
@@ -26,6 +28,7 @@ int engine_spawn_key(std::string_view chara, std::int32_t x, std::int32_t z, int
 struct MonsterSpot {
     std::int32_t x = 0, y = 0, z = 0;
     std::int16_t yaw = 0;
+    bool operator==(const MonsterSpot&) const = default;
 };
 
 // What the owner reported: the monster's place and facing, and its motion (speed in Q12 metres a second along
@@ -69,5 +72,33 @@ struct Handover {
 };
 Handover handover(int copy_control, int copy_clip, int report_control, int report_clip, const MonsterSpot& copy,
                   const MonsterSpot& predicted, const Rules& rules);
+
+// A clip of a monster's clip table as the game plays it (engine/entities/anim_player.h): a one-shot or a loop over
+// keyframes [start, end] at `speed` Q12 keyframes a second; anything else (a blend, nothing) has no time to set.
+struct ClipSpan {
+    enum class Kind : std::uint8_t { Other, Once, Loop };
+    Kind kind = Kind::Other;
+    std::int32_t start_keyframe = 0;
+    std::int32_t end_keyframe = 0;
+    std::int32_t speed = 0;
+};
+// The time (Q12 keyframes) of `clip` `ms` after the owner's report showed it at `time`: a game that takes its owner's
+// clip goes on from where the owner's monster is in it now, not from its start (the copy would play it late by the
+// report's age and a blend). A loop wraps, a one-shot stops at its last keyframe; a blend keeps `time`.
+std::int32_t clip_time_after(const ClipSpan& clip, std::int32_t time, int ms);
+
+// Where a move from `from` to `to` ends when a wall stands `wall` (Q12, horizontal; negative: none) along it: `margin`
+// short of the wall (the monster's body), never behind `from`. Height follows the share of the way; facing is `to`'s.
+MonsterSpot short_of_wall(const MonsterSpot& from, const MonsterSpot& to, std::int32_t wall, std::int32_t margin);
+
+// A monster as the host's table and a joiner's agree on it (EnemyRoster): its key, type, who runs it (-1 nobody) and
+// whether it is dead. roster_sum: one number for a whole map's list in any order, for the log line of a difference.
+struct RosterLine {
+    int key = 0;
+    std::string chara;
+    int owner = -1;
+    bool dead = false;
+};
+std::uint32_t roster_sum(std::vector<RosterLine> lines);
 
 }  // namespace sh::coop

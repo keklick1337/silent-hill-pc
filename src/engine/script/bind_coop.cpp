@@ -59,6 +59,7 @@ int l_status(lua_State* L) {
     set_bool(L, "host", s.host);
     set_string(L, "code", s.code);
     set_string(L, "address", s.address);
+    set_string(L, "external_address", s.external_address);
     set_string(L, "path", s.path);
     set_string(L, "error", s.error);
     set_int(L, "ping_ms", s.ping_ms);
@@ -114,6 +115,7 @@ int l_status(lua_State* L) {
     set_int(L, "friendly_fire_percent", s.friendly_fire_percent);
     set_int(L, "monster_health_percent", s.monster_health_percent);
     set_int(L, "revive_health_percent", s.revive_health_percent);
+    set_bool(L, "keep_inventory", s.keep_inventory);
     set_int(L, "friendly_fire_default", s.friendly_fire_default);
     set_int(L, "monster_health_default", s.monster_health_default);
     set_int(L, "revive_health_default", s.revive_health_default);
@@ -495,6 +497,18 @@ int l_say(lua_State* L) {
     return answer(L, api->say(luaL_checkstring(L, 1)));
 }
 
+int l_open_chat(lua_State* L) {
+    Api* api = sh::coop::api();
+    if (api == nullptr) return no_session(L);
+    return answer(L, api->open_chat());
+}
+
+int l_chat_open(lua_State* L) {
+    const Api* api = sh::coop::api();
+    lua_pushboolean(L, api != nullptr && api->chat_open() ? 1 : 0);
+    return 1;
+}
+
 int l_chat(lua_State* L) {
     const Api* api = sh::coop::api();
     const std::vector<Api::ChatRow> list = api != nullptr ? api->chat_lines() : std::vector<Api::ChatRow>{};
@@ -641,6 +655,12 @@ int l_set_monster_health(lua_State* L) {
     return api != nullptr ? answer(L, api->set_monster_health(percent)) : no_session(L);
 }
 
+int l_set_keep_inventory(lua_State* L) {
+    Api* api = sh::coop::api();
+    const bool on = lua_toboolean(L, 1) != 0;
+    return api != nullptr ? answer(L, api->set_keep_inventory(on)) : no_session(L);
+}
+
 int l_set_revive_health(lua_State* L) {
     Api* api = sh::coop::api();
     const int percent = static_cast<int>(luaL_checkinteger(L, 1));
@@ -697,7 +717,7 @@ void open_coop_api(lua_State* L) {
                                    {"nickname", l_nickname},     {"setting", l_setting},
                                    {"set_setting", l_set_setting},
                                    {"voices", l_voices},         {"set_voice", l_set_voice},
-                                   {"say", l_say},               {"chat", l_chat},
+                                   {"say", l_say},               {"chat", l_chat}, {"open_chat", l_open_chat}, {"chat_open", l_chat_open},
                                    {"mic_level", l_mic_level},
                                    {"lobby_closed", l_lobby_closed}, {"set_lobby_closed", l_set_lobby_closed},
                                    {"playing", l_playing},       {"local_player", l_local_player},
@@ -707,6 +727,7 @@ void open_coop_api(lua_State* L) {
                                    {"set_friendly_fire_percent", l_set_friendly_fire_percent},
                                    {"set_monster_health", l_set_monster_health},
                                    {"set_revive_health", l_set_revive_health},
+                                   {"set_keep_inventory", l_set_keep_inventory},
                                    {"all_players_near", l_all_players_near}, {"gather", l_gather},
                                    {"partners_long_gun_ammo", l_partners_long_gun_ammo},
                                    {"rename_room", l_rename_room}, {"kick", l_kick},

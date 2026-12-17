@@ -108,6 +108,36 @@ bool RemainsStore::add_stain(std::string_view map, const BloodStain& stain) {
     return true;
 }
 
+const CorpseRemains* RemainsStore::corpse_near(std::string_view map, std::string_view chara, const Vec3& position,
+                                               std::int32_t reach) const {
+    const MapRemains* m = find(map);
+    if (m == nullptr) {
+        return nullptr;
+    }
+    for (const CorpseRemains& c : m->corpses) {
+        if (c.chara == chara && remains_within(c.position.x, c.position.z, position.x, position.z, reach)) {
+            return &c;
+        }
+    }
+    return nullptr;
+}
+
+bool RemainsStore::remove_corpse(std::string_view map, const CorpseRemains& corpse) {
+    const auto it = maps_.find(map);
+    if (it == maps_.end()) {
+        return false;
+    }
+    std::vector<CorpseRemains>& list = it->second.corpses;
+    for (auto c = list.begin(); c != list.end(); ++c) {
+        if (*c == corpse) {
+            list.erase(c);
+            ++revision_;
+            return true;
+        }
+    }
+    return false;
+}
+
 const MapRemains* RemainsStore::find(std::string_view map) const {
     const auto it = maps_.find(map);
     return it != maps_.end() ? &it->second : nullptr;

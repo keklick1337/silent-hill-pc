@@ -270,10 +270,10 @@ public:
             hit(target, attack, p, damage, s);
         }
     }
-    void player_struck(int attack, const cb::Vec3& point) override {
+    void player_struck(int attacker, int attack, const cb::Vec3& point) override {
         if (const auto struck = sh::coop::link().player_struck; struck != nullptr) {
             const std::int32_t p[3] = {point.x, point.y, point.z};
-            struck(attack, p);
+            struck(attacker, attack, p);
         }
     }
     void count_attack(cb::AttackStat stat, bool hit, std::int32_t aim_time) override {

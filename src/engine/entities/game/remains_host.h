@@ -7,6 +7,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "engine/entities/remains.h"
 
@@ -29,6 +30,21 @@ void room_left();
 void room_entered();
 // A new game: nothing lies anywhere.
 void session_reset();
+
+// A body kept in a multiplayer game, to go to the partners (coop): its map, the body, its pools, and whether this
+// game ran the monster (`owned`: its record wins over a copy's at the same spot).
+struct SharedBody {
+    std::string map;
+    CorpseRemains corpse;
+    std::vector<BloodStain> stains;
+    bool owned = false;
+};
+// The bodies this game kept since the last call, while a multiplayer session runs (none alone).
+std::vector<SharedBody> take_kept();
+// A partner's body: kept as this game's own would be (a copy's record gives way to the owner's at the same spot,
+// and an owner's takes a copy's place), its pools laid when they are in the room the player is in (a body without a
+// character brings pools alone). Returns false when a body already lies there that it gives way to.
+bool add_shared(const SharedBody& body);
 
 // The save's RMNS chunk: empty when nothing is stored.
 std::string save_text();

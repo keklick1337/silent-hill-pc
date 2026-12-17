@@ -4625,6 +4625,14 @@
       "signature": "sh.coop.chat() -> {table}",
       "description": "The last lines of the session's text chat, oldest first (player, name, character, text); the waiting lobby's carry on into the game."
     },
+    "sh.coop.open_chat": {
+      "signature": "sh.coop.open_chat() -> ok, why",
+      "description": "Opens the chat line over the waiting lobby's menus, as T does in the game: Enter sends, Esc closes, Page Up and Page Down scroll the whole history shown while it is open."
+    },
+    "sh.coop.chat_open": {
+      "signature": "sh.coop.chat_open() -> bool",
+      "description": "Whether the chat line is open."
+    },
     "sh.coop.mic_level": {
       "signature": "sh.coop.mic_level() -> {table}",
       "description": "The microphone test of Multiplayer > Settings: state (\"ok\", \"off\", \"waiting\" while the permission is asked, \"failed\"), level_db (its loudness now), threshold_db (coop_voice_threshold) and open (voice activation would send now, with its 500 ms release). Reading it keeps the microphone open for a moment, in a session or not."

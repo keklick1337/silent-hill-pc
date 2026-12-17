@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "net/discovery/stun_ping.h"
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <random>
@@ -27,7 +29,8 @@ namespace sh::net {
 namespace {
 
 constexpr std::uint32_t kMagicCookie = 0x2112A442;
-constexpr int kTries = 3;
+constexpr int kTries = 3;          // binding requests a relay; the lowest round trip counts
+constexpr std::size_t kAtOnce = 5;  // relays measured at the same time (the rest wait for a free thread)
 constexpr int kWaitMs = 1500;
 
 bool sockets_ready() {
@@ -161,11 +164,14 @@ void StunPinger::start(const std::vector<Target>& targets) {
     join_all();
     shared_ = std::make_shared<Shared>();
     for (const Target& t : targets) shared_->results.push_back({t.id, -1, false});
-    for (std::size_t i = 0; i < targets.size(); ++i) {
+    // At most kAtOnce threads, each taking the next relay not yet measured.
+    auto next = std::make_shared<std::atomic<std::size_t>>(0);
+    const std::size_t threads = std::min(kAtOnce, targets.size());
+    for (std::size_t k = 0; k < threads; ++k) {
         ++running_count_;
-        threads_.emplace_back([shared = shared_, i, address = targets[i].address, this] {
-            const int ms = measure(address);
-            {
+        threads_.emplace_back([shared = shared_, next, targets, this] {
+            for (std::size_t i = (*next)++; i < targets.size(); i = (*next)++) {
+                const int ms = measure(targets[i].address);
                 std::lock_guard<std::mutex> lock(shared->mutex);
                 shared->results[i].ms = ms;
                 shared->results[i].done = true;

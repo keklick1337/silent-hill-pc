@@ -58,7 +58,8 @@ local STORY_GATES = {
     map4_s01 = {MapEvent_PushCabinet = 10,            -- the cabinet in the antique shop: Cybil, then the hole
                 M4S01_HoleRoomEntered = 10,           -- the room of the hole: the way down
                 Cutscene_CybilFindsHarry = 10},       -- to the hospital dream
-    map4_s03 = {Cutscene_TwinfeelerAttack = 10},      -- the Twinfeeler's fight
+    map4_s03 = {M4S03_FenceSteppedOn = 10,            -- the fence that falls into the Twinfeeler's arena
+                Cutscene_TwinfeelerAttack = 10},      -- the Twinfeeler's fight
     map4_s04 = {M4S04_LisaRoomEntered = 10},          -- Lisa in the dream, then back to the shop
     map4_s05 = {M4S05_StairwellEntered = 10},         -- into the stairwell: Cybil, then the Floatstinger
     map5_s00 = {Cutscene_DrainKeyAmbush = 10},        -- the key in the drain: three Hanged Scratchers attack
@@ -100,7 +101,9 @@ local STORY_SCENES = {
     map2_s00 = {MapEvent_CherylsSketchbook = true,        -- Cheryl's sketchbook: to school
                 MapEvent_AtWaterWorks = true},            -- at the water works
     map3_s05 = {Cutscene_AlessaConfrontation = true},     -- Alessa in the other hospital
-    map4_s03 = {Cutscene_TvWallAwakens = true,            -- the wall of televisions
+    map4_s01 = {MapEvent_PushCabinet = true},             -- the cabinet before the hidden room: Cybil comes in
+    map4_s03 = {M4S03_FenceSteppedOn = true,              -- the fence falls: every player is put on it and falls
+                Cutscene_TvWallAwakens = true,            -- the wall of televisions
                 Cutscene_TwinfeelerTvMessage = true,      -- the message on the screens
                 Cutscene_TwinfeelerAttack = true,         -- the Twinfeeler bursts out
                 Cutscene_TwinfeelerDive = true},          -- and falls
@@ -114,6 +117,11 @@ local STORY_SCENES = {
     map7_s02 = {Cutscene_GhostAlessaCorridor = true},     -- Alessa's ghost in the corridor
     map7_s03 = {Cutscene_EndingGood = true},              -- the good ending
 }
+
+-- A scene every player is put into that a player's own step or button starts (not the story's flags alone) waits,
+-- as a gate does, until every living player stands within this radius: nobody is pulled across the map into a boss
+-- or a scene he did not walk up to. The tables above may name another radius.
+local SCENE_RADIUS = 10
 
 -- The name an event goes by in the tables: its handler, else the flag it sets (the base
 -- game's without its namespace).
@@ -132,6 +140,9 @@ sh.hooks.on("coop.event", function(ev)
     end
     local gates = STORY_GATES[ev.map]
     local radius = gates and gates[key]
+    if not radius and ev.play == "gather" and ev.trigger ~= "always" then
+        radius = SCENE_RADIUS
+    end
     if radius and not sh.coop.gather(radius) then
         ev:cancel()
         return

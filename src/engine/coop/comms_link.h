@@ -21,6 +21,14 @@ struct Comms {
     // A window of the session over a screen of the game (the inventory's Give window) reads the input first while
     // it is open, the same way.
     bool (*take_window_input)() = nullptr;
+    // The Multiplayer screen over the title while a session waits in its lobby: the chat line open over it reads the
+    // input first (true: the screen's menu gets none this frame); its lines are drawn in the frame's overlay, and a
+    // line typed on the on-screen keyboard over the menu's own drawing (menu_canvas).
+    bool (*menu_take_input)() = nullptr;
+    void (*menu_overlay)() = nullptr;
+    void (*menu_canvas)() = nullptr;
+    // The chat line is open over the menu: the menu leaves out its description line, which the line takes.
+    bool (*menu_typing)() = nullptr;
 };
 
 Comms& comms();

@@ -192,6 +192,7 @@ std::optional<sh::menu::ValueTone> value_tone_from(std::string_view name) {
     if (name == "dim") return sh::menu::ValueTone::Dim;
     if (name == "accent") return sh::menu::ValueTone::Accent;
     if (name == "warning") return sh::menu::ValueTone::Warning;
+    if (name == "good") return sh::menu::ValueTone::Good;
     return std::nullopt;
 }
 

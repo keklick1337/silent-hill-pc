@@ -3,7 +3,8 @@
 // The text chat of a multiplayer session (docs/coop/api.md, section 4): the chat key opens a
 // line over the running game (the system's keyboard on a phone), Enter sends it, Escape lets it go. The lines of
 // everyone show a few seconds in the lower left corner, each with its sender's name in his character's colour, and
-// the last ones again while typing. A line is plain text: what a partner sends is cleaned of control characters and
+// the last ones again while typing. The lobby has the same line and lines over the Multiplayer screen (its Chat
+// button or the chat key), with the whole history above the line while it is open. A line is plain text: what a partner sends is cleaned of control characters and
 // drawn as it is.
 #include <SDL3/SDL_clipboard.h>
 #include <SDL3/SDL_gamepad.h>
@@ -39,6 +40,7 @@
 #include "render/overlay/overlay.h"
 #include "ui/menu/menu_view.h"
 #include "ui/menu/nm_draw.h"
+#include "ui/menu/pc_debug_menu.h"
 #include "ui/menu/screen_keyboard_host.h"
 
 namespace sh::features::coop {
@@ -49,9 +51,10 @@ namespace gs = sh::game_state;
 
 constexpr std::uint64_t kShownMs = 9000;  // a line stays this long
 constexpr std::uint64_t kFadeMs = 1500;   // and fades over its last part
-constexpr std::size_t kKept = 40;         // lines kept to show again while typing
+constexpr std::size_t kKept = 100;        // lines kept to show again while typing (the lobby shows them all)
 constexpr std::size_t kShown = 6;         // lines on screen at most
 constexpr std::size_t kShownTyping = 10;
+constexpr std::size_t kLobbyFeedRows = 3;  // the lobby's newest rows, in the band above its buttons
 constexpr std::size_t kShownOverKeyboard = 5;  // rows above a phone's keyboard, which takes half the screen
 
 struct Line {
@@ -91,6 +94,8 @@ struct State {
     std::uint64_t opened_ms = 0;
     std::optional<sh::menu::ScreenKeyboard> keyboard;  // a line opened from the pad is typed on the menus' keyboard
     sh::menu::PadKeyReader pad_keys;
+    std::size_t scrolled = 0;  // the lobby's history: rows scrolled back from the newest (Page Up, Page Down)
+    std::uint32_t page_up = 0, page_down = 0;
 };
 
 State& st() {
@@ -237,6 +242,9 @@ void open_line() {
     s.pointer_was_down = true;  // the tap that opened the line is not a press of its Paste button
     s.paste_x0 = s.paste_x1 = 0.f;
     s.opened_ms = now_ms();
+    s.scrolled = 0;
+    s.page_up = sh::input::key_presses(SDL_SCANCODE_PAGEUP);
+    s.page_down = sh::input::key_presses(SDL_SCANCODE_PAGEDOWN);
     s.enter_presses = sh::input::key_presses(SDL_SCANCODE_RETURN) + sh::input::key_presses(SDL_SCANCODE_KP_ENTER);
     s.escape_presses = sh::input::key_presses(SDL_SCANCODE_ESCAPE) + sh::input::key_presses(SDL_SCANCODE_AC_BACK);
     SH_LOG_INFO(NET, "[COOP] chat: the line opened");
@@ -267,6 +275,11 @@ void close_line() {
 
 bool can_open() {
     return gs::game_state() == gs::GameState::InGame && gs::sys_state() == gs::SysState::Gameplay && !pause_open();
+}
+
+// The lobby's chat: a session waits in its lobby, over the title (no game is played, nothing is attached).
+bool lobby_chat() {
+    return !st().attached && session().in_lobby() && gs::game_state() == gs::GameState::MainMenu;
 }
 
 }  // namespace
@@ -345,12 +358,14 @@ void chat_keyboard_draw() {
     canvas.set_full_scale(4096);
 }
 
-bool chat_take_input() {
+namespace {
+
+// The input step of an open line (or one the chat key opens when `may_open`): true while it takes the keys.
+bool line_input(bool may_open) {
     State& s = st();
-    if (!s.attached) return false;
     if (!s.typing) {
         s.pad_keys.read();
-        if (chat_pressed() && can_open()) {
+        if (chat_pressed() && may_open) {
             open_line();
             return true;
         }
@@ -381,6 +396,41 @@ bool chat_take_input() {
     return true;
 }
 
+}  // namespace
+
+bool chat_take_input() {
+    if (!st().attached) return false;
+    return line_input(can_open());
+}
+
+bool chat_menu_take_input() {
+    State& s = st();
+    if (!lobby_chat()) {
+        // The lobby went (the game started, the session ended) with the line open.
+        if (!s.attached && s.typing) close_line();
+        if (!s.attached && s.keys_held && !closing_keys_down()) {
+            s.keys_held = false;
+            sh::input::set_keyboard_taken(false);
+        }
+        return false;
+    }
+    if (s.keys_held && !closing_keys_down()) {
+        s.keys_held = false;
+        if (!s.typing) sh::input::set_keyboard_taken(false);
+    }
+    if (s.typing) {
+        // Page Up and Page Down scroll the history back and forth.
+        const std::uint32_t up = sh::input::key_presses(SDL_SCANCODE_PAGEUP);
+        const std::uint32_t down = sh::input::key_presses(SDL_SCANCODE_PAGEDOWN);
+        s.scrolled += 5 * (up - s.page_up);
+        const std::size_t back = 5 * (down - s.page_down);
+        s.scrolled = s.scrolled > back ? s.scrolled - back : 0;
+        s.page_up = up;
+        s.page_down = down;
+    }
+    return line_input(true);
+}
+
 void chat_show(int player, const std::string& text) {
     State& s = st();
     Line l;
@@ -396,10 +446,12 @@ void chat_show(int player, const std::string& text) {
     while (s.lines.size() > kKept) s.lines.pop_front();
 }
 
-void chat_draw() {
+namespace {
+
+// The lines and the line being typed; `lobby`: over the Multiplayer screen, where an open line shows the whole
+// history above it (as many rows as the screen has, scrolled back by Page Up) over a dimmed page.
+void draw_lines(bool lobby) {
     State& s = st();
-    // The on-screen keyboard shows the line itself, in the middle of the screen (chat_keyboard_draw).
-    if (!s.attached || s.keyboard) return;
     sh::overlay::Overlay& o = sh::overlay::overlay();
     const float w = o.width(), h = o.height();
     if (w <= 0.f || h <= 0.f) return;
@@ -422,7 +474,20 @@ void chat_draw() {
     };
     std::vector<Row> rows;
     const bool keyboard = s.typing && g_window != nullptr && SDL_ScreenKeyboardShown(g_window);
-    const std::size_t limit = keyboard ? kShownOverKeyboard : s.typing ? kShownTyping : kShown;
+    const std::size_t limit = keyboard ? kShownOverKeyboard : s.typing ? (lobby ? kKept : kShownTyping) : kShown;
+    // Above the game's own messages and the partners' notices; while a phone's keyboard covers the lower half, at
+    // the top under the list of partners, so the line being typed stays in sight. In the lobby the free band between
+    // the menu's description line and its buttons: the newest lines there cover none of the page, and the line being
+    // typed sits there under its history.
+    const float lowest = !lobby ? h * 0.74f : s.typing && !keyboard ? h * 0.83f : h * 0.90f;
+    // The lobby's history fills the screen from its top; the rest is scrolled to.
+    std::size_t room_rows = 9999;
+    if (lobby && s.typing && !keyboard) {
+        room_rows = static_cast<std::size_t>(std::max(1.f, (lowest - h * 0.06f) / pitch));
+    } else if (lobby && !s.typing) {
+        room_rows = kLobbyFeedRows;
+        s.scrolled = 0;
+    }
     std::size_t taken = 0;
     for (auto it = s.lines.rbegin(); it != s.lines.rend() && taken < limit; ++it, ++taken) {
         const std::uint64_t age = now - it->at_ms;
@@ -442,11 +507,27 @@ void chat_draw() {
         }
         rows.insert(rows.begin(), line_rows.begin(), line_rows.end());
     }
+    if (rows.size() > room_rows) {
+        // The newest rows that fit, `scrolled` rows back (never past the oldest).
+        s.scrolled = std::min(s.scrolled, rows.size() - room_rows);
+        const std::size_t end = rows.size() - s.scrolled;
+        rows = std::vector<Row>(rows.begin() + static_cast<std::ptrdiff_t>(end - room_rows),
+                                rows.begin() + static_cast<std::ptrdiff_t>(end));
+    } else {
+        s.scrolled = 0;
+    }
+    if (lobby && s.typing) {
+        // The page under the history steps back, so the lines read as the one thing in front.
+        o.rect(sh::overlay::Space::Picture, {0.f, 0.f, w, h}, {0.f, 0.f, 0.f, 0.85f});
+    }
 
-    // Above the game's own messages and the partners' notices; while a phone's keyboard covers the lower half, at
-    // the top under the list of partners, so the line being typed stays in sight.
-    const float bottom = keyboard ? h * 0.12f + pitch * static_cast<float>(rows.size()) : h * 0.74f;
+    const float bottom = keyboard ? h * 0.12f + pitch * static_cast<float>(rows.size()) : lowest;
     float y = bottom - pitch * static_cast<float>(rows.size());
+    if (lobby && s.typing && !keyboard) {
+        // A band the width of the screen behind the history and the line: the page's description under them is hidden.
+        const float top = std::min(y, bottom) + cap.top - pad;
+        o.rect(sh::overlay::Space::Picture, {0.f, top, w, h * 0.905f - top}, {0.f, 0.f, 0.f, 0.8f});
+    }
     if (!rows.empty()) {
         float widest = 0.f;
         for (const Row& r : rows) {
@@ -457,7 +538,7 @@ void chat_draw() {
         for (const Row& r : rows) alpha = std::max(alpha, r.alpha);
         const float ink = pitch * static_cast<float>(rows.size() - 1) + cap.height;
         o.rect(sh::overlay::Space::Picture, {left - pad, y + cap.top - pad, widest + 2.f * pad, ink + 2.f * pad},
-               {0.f, 0.f, 0.f, 0.45f * alpha});
+               {0.f, 0.f, 0.f, (lobby ? 0.7f : 0.45f) * alpha});
     }
     float name_w = 0.f;
     for (const Row& r : rows) {
@@ -538,8 +619,37 @@ void chat_draw() {
                {x + width(s.view_from, caret_at) + 1.f, field_top + pad * 0.5f, std::max(1.f, px * 0.1f), field_h - pad},
                {1.f, 1.f, 1.f, 0.9f});
     }
-    const std::string hint = sh::i18n::ui_text("ui.coop.chat.hint");
+    const std::string hint =
+        sh::i18n::ui_text(lobby && !s.lines.empty() ? "ui.coop.chat.hint_lobby" : "ui.coop.chat.hint");
     text.draw(hint, px * 0.75f, left, field_top + field_h + pad * 0.5f, {0.75f, 0.75f, 0.75f, 0.85f});
+}
+
+}  // namespace
+
+void chat_draw() {
+    // The on-screen keyboard shows the line itself, in the middle of the screen (chat_keyboard_draw).
+    if (!st().attached || st().keyboard) return;
+    draw_lines(false);
+}
+
+void chat_menu_overlay() {
+    if (!lobby_chat() || st().keyboard || Pc_DebugMenu_IsOpen() == 0) return;
+    draw_lines(true);
+}
+
+bool chat_menu_typing() { return lobby_chat() && st().typing; }
+
+void chat_menu_canvas() {
+    State& s = st();
+    if (!lobby_chat()) return;
+    if (s.typing && s.keyboard) {
+        sh::ui::nm::keep_text_unfiltered(true);
+        sh::menu::MenuCanvas& canvas = sh::menu::nm_canvas();
+        canvas.veil();
+        sh::menu::draw_screen_keyboard(canvas, *s.keyboard, "ui.coop.lobby.chat", s.line.text(), false,
+                                       sh::menu::Span{0, 320});
+        canvas.set_full_scale(4096);
+    }
 }
 
 // ---- the session's side -------------------------------------------------------------------------------------------
@@ -561,6 +671,18 @@ Result<void> Session::say(const std::string& text) {
     chat_show(local_index_, c.text);
     return Result<void>::ok();
 }
+
+Result<void> Session::open_chat() {
+    State& s = st();
+    if (s.typing) return Result<void>::ok();
+    if (s.attached ? !can_open() : !lobby_chat()) return Result<void>::fail("the chat opens in the lobby or the game");
+    open_line();
+    // The click or the key that opened it is no press of the line's own keys.
+    s.chat_key_was = true;
+    return Result<void>::ok();
+}
+
+bool Session::chat_open() const { return st().typing; }
 
 std::vector<sh::coop::Api::ChatRow> Session::chat_lines() const {
     std::vector<ChatRow> out;

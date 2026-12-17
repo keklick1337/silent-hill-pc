@@ -210,9 +210,11 @@ public:
         (void)strength;
         (void)kind;
     }
-    // A monster's attack `attack` struck the player at `point`: only a multiplayer game looks at it (the partners
-    // show the blood and the impact where his body is drawn).
-    virtual void player_struck(int attack, const Vec3& point) {
+    // The attack `attack` of the monster `attacker` (its slot, as monster_copy has it) struck the player at `point`:
+    // only a multiplayer game looks at it (the partners show the blood and the impact where his body is drawn, and
+    // the host lets that monster turn to another player sooner).
+    virtual void player_struck(int attacker, int attack, const Vec3& point) {
+        (void)attacker;
         (void)attack;
         (void)point;
     }

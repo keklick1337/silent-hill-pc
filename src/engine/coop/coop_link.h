@@ -8,6 +8,10 @@
 #include <string>
 #include <vector>
 
+namespace sh::game {
+struct SaveRecord;
+}
+
 namespace sh::coop {
 
 // A player as the map screens show him: where he stands and the turn of his arrow's hue (coop.json map_hue).
@@ -39,9 +43,13 @@ struct SavedPartner {
         bool operator==(const Item&) const = default;
     };
     std::string name;
+    std::string id;         // his game's coop_player_id ("" unknown: he is found by his name)
     std::string character;  // coop.json playable id
     std::int32_t health = 0;  // Q12; 0 unknown (he takes the game's own), kDown: he was down
     std::vector<Item> items;
+    // The host's own share of the save's inventory, which holds every player's things together: what the host gives
+    // back to each player who joins again is taken out of it (docs/coop/rules.md, section 4).
+    bool host = false;
     static constexpr std::int32_t kDown = -1;
     bool operator==(const SavedPartner&) const = default;
 };
@@ -103,6 +111,9 @@ struct Link {
     // The host's save writes the partners of the session; a loaded save hands them back (empty: a game alone).
     std::vector<SavedPartner> (*save_partners)() = nullptr;
     void (*load_partners)(const std::vector<SavedPartner>& partners) = nullptr;
+    // The host's save is written from a copy of the game's record: the session adds every partner's things to the
+    // copy's inventory, so the save holds them all (save_partners keeps whose they are).
+    void (*save_inventory)(sh::game::SaveRecord& record) = nullptr;
     // The same for what fallen players left lying (empty: nothing, or a game alone).
     std::vector<SavedDrop> (*save_drops)() = nullptr;
     void (*load_drops)(const std::vector<SavedDrop>& drops) = nullptr;
@@ -139,8 +150,9 @@ struct Link {
     // knock-back `push`: the other games land the same hit on their copy of the monster.
     void (*player_hit)(int slot, int attack, const std::int32_t* point, std::int32_t damage,
                        const std::int32_t* push) = nullptr;
-    // A monster's attack `attack` struck this player at `point` (Q12 world): the partners show its blood and impact.
-    void (*player_struck)(int attack, const std::int32_t* point) = nullptr;
+    // The attack `attack` of the monster in NPC slot `slot` struck this player at `point` (Q12 world): the partners
+    // show its blood and impact, and the host lets that monster turn to a partner near it sooner (after_strike).
+    void (*player_struck)(int slot, int attack, const std::int32_t* point) = nullptr;
     // Harry's damage script asks whether the hit it takes is a multiplayer partner's blow (friendly fire): the
     // partner's facing (Q12 angle, 0..4095), taken once, or -1.
     int (*partner_blow)() = nullptr;

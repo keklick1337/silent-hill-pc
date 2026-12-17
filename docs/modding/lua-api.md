@@ -6,7 +6,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 
 **Units.** Positions and lengths are Q12 integers (4096 = 1 m, Y grows downwards), angles Q12 (4096 = a full turn), times Q12 seconds, health Q12 (409600 = 100), unless a line says otherwise. A character is its slot number: 0 the player, 1 and up the others. Items, flags, characters, sounds and messages are given by name.
 
-**Coverage.** 1186 functions are listed, 1186 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
+**Coverage.** 1188 functions are listed, 1188 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
 
 ## Contents
 
@@ -21,7 +21,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 - [`sh.combat`](#shcombat) — 1 of 1 described
 - [`sh.config`](#shconfig) — 7 of 7 described
 - [`sh.console`](#shconsole) — 4 of 4 described
-- [`sh.coop`](#shcoop) — 66 of 66 described
+- [`sh.coop`](#shcoop) — 68 of 68 described
 - [`sh.credits`](#shcredits) — 4 of 4 described
 - [`sh.cutscene`](#shcutscene) — 14 of 14 described
 - [`sh.effects`](#sheffects) — 23 of 23 described
@@ -430,6 +430,7 @@ Multiplayer: hosting, joining, the lobby, handing items over ([../coop/api.md](.
 | `sh.coop.character(id) -> true \| nil, error` | Picks a character of gamedata/config/coop.json in the lobby. |
 | `sh.coop.characters() -> {table}` | The characters of coop.json: id, label (a text key), taken. |
 | `sh.coop.chat() -> {table}` | The last lines of the session's text chat, oldest first (player, name, character, text); the waiting lobby's carry on into the game. |
+| `sh.coop.chat_open() -> bool` | Whether the chat line is open. |
 | `sh.coop.cheats(on) -> true \| nil, error` | The host allows or forbids the console's cheats and the debug tools in the session. |
 | `sh.coop.clear_error()` | Forgets why the last session ended or failed (status().error), so the room browser shows it only once. |
 | `sh.coop.clear_picked_save()` | Forgets the picked save: the room begins from a new game. |
@@ -457,6 +458,7 @@ Multiplayer: hosting, joining, the lobby, handing items over ([../coop/api.md](.
 | `sh.coop.measure_relays()` | Measures the round trip to every relay of the master again (STUN, in the background). |
 | `sh.coop.mic_level() -> {table}` | The microphone test of Multiplayer > Settings: state ("ok", "off", "waiting" while the permission is asked, "failed"), level_db (its loudness now), threshold_db (coop_voice_threshold) and open (voice activation would send now, with its 500 ms release). Reading it keeps the microphone open for a moment, in a session or not. |
 | `sh.coop.nickname() -> string` | The name the others see now: the nickname setting, else the character's name. |
+| `sh.coop.open_chat() -> ok, why` | Opens the chat line over the waiting lobby's menus, as T does in the game: Enter sends, Esc closes, Page Up and Page Down scroll the whole history shown while it is open. |
 | `sh.coop.partners_long_gun_ammo() -> integer` | How many living partners on this map carry a gun with ammunition for it (the handgun counts, as Harry's own test does), by the inventories they last sent (0 alone and outside a shared game): the final boss's fight tires only while nobody can fight it with a gun. |
 | `sh.coop.pick_save() -> ok, why` | Opens the game's own load screen to pick the save a room begins from; the menu comes back to multiplayer.create. |
 | `sh.coop.picked_save() -> string` | The number of the save picked on the load screen, empty for none. |

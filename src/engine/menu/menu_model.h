@@ -83,8 +83,9 @@ enum class Cut {
 };
 
 // The colour of a row's value against its label: Dim (grey: a thing that is off), Accent (waits for something, as a
-// restart), Warning (broken). It shows only while the row is enabled; a disabled row is dimmed whole.
-enum class ValueTone { Normal, Dim, Accent, Warning };
+// restart), Warning (broken), Good (green: a short round trip). It shows only while the row is enabled; a disabled
+// row is dimmed whole.
+enum class ValueTone { Normal, Dim, Accent, Warning, Good };
 
 // A Setting's bar as a level meter: a mark on the bar (0..1, < 0 none) and whether the level is at or over it.
 struct BarMeter {

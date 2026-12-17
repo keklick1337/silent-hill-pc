@@ -253,6 +253,7 @@ TriggerResult EventTriggers::update(const TriggerFrame& frame, std::span<const E
         }
 
         if (ev.state == static_cast<std::uint8_t>(GameState::EventSetFlag)) {
+            if (!host.may_set_flag(index)) break;
             host.set_flag(ev.blocking_flag);
             out.flag_set = ev.blocking_flag;
             break;

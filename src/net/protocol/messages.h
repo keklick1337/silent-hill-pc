@@ -21,7 +21,7 @@
 namespace sh::net {
 
 // Raised on any change of the wire format; peers with another number refuse each other.
-inline constexpr std::uint16_t kProtocolVersion = 21;
+inline constexpr std::uint16_t kProtocolVersion = 22;
 inline constexpr std::array<std::uint8_t, 4> kMagic = {'S', 'H', 'M', 'P'};
 
 // Hard limits of the format. The game's own limit of players (gamedata/config/coop.json max_players) is below
@@ -37,6 +37,9 @@ inline constexpr std::size_t kTextMax = 240;
 inline constexpr std::size_t kFingerprintMax = 128;
 inline constexpr int kPoseBones = 18;
 inline constexpr int kMaxEnemies = 24;  // per message: the sender splits a longer list
+inline constexpr int kMaxRosterEnemies = 128;  // EnemyRoster: a map's whole table in one message
+inline constexpr int kMaxRemainsBodies = 128;  // Remains: a map's bodies
+inline constexpr int kMaxRemainsStains = 320;  // Remains: a map's blood pools
 inline constexpr int kMaxMods = 64;
 inline constexpr std::size_t kChatMax = 120;   // bytes of UTF-8 in one chat line
 inline constexpr std::size_t kVoiceMax = 400;  // bytes of one Opus packet (20 ms at most 24 kbit/s is about 60)
@@ -88,6 +91,8 @@ enum class MessageType : std::uint8_t {
     CameraCut = 41,
     Cheat = 42,
     Drops = 43,
+    EnemyRoster = 44,
+    Remains = 45,
 };
 
 // Why a host refuses a joiner (Refuse::reason); each has a text key of its own (ui.coop.error.*).
@@ -185,6 +190,13 @@ struct PaceSetting {
 };
 inline constexpr std::size_t kMaxPaceSettings = 16;
 inline constexpr std::size_t kPaceTextMax = 32;
+// The host's round trip to one of the master's relays (its id), as it last measured it.
+struct RelayPing {
+    std::string relay;
+    std::uint16_t ms = 0;
+    bool operator==(const RelayPing&) const = default;
+};
+inline constexpr std::size_t kMaxRelayPings = 32;
 struct Lobby {
     std::vector<LobbyPlayer> players;
     std::int8_t difficulty = 0;  // -1 easy, 0 normal, 1 hard
@@ -199,8 +211,12 @@ struct Lobby {
     std::uint16_t friendly_fire_percent = 10;
     std::uint16_t monster_health_percent = 100;
     std::uint8_t revive_health_percent = 50;  // the health a revived player gets up with, 1 to 100 (since protocol 16)
+    bool keep_inventory = false;  // a fallen player keeps everything he carries (since protocol 22)
     // The host's pace: every player's scenes run as long as the host's (since protocol 15).
     std::vector<PaceSetting> pace;
+    // The host's round trips to the relays (since protocol 22): a joiner adds his own to each and moves his link to
+    // the relay with the shortest way to the host (docs/coop/architecture.md, section 3).
+    std::vector<RelayPing> relay_pings;
     bool operator==(const Lobby&) const = default;
 };
 
@@ -453,12 +469,64 @@ struct EnemyState {
     std::uint32_t random = 0;
     // The owner's game let it go (its player went away and the game freed it): another player's game takes it.
     bool released = false;
+    // How many of its blows landed on the player it goes for, in its owner's game (counting on, wrapping): the host
+    // lets it turn to another player near it sooner after one (coop.json monster_target after_strike; protocol 22).
+    std::uint8_t strikes = 0;
     bool operator==(const EnemyState&) const = default;
 };
 struct EnemyStates {
     std::string map;
     std::vector<EnemyState> enemies;
     bool operator==(const EnemyStates&) const = default;
+};
+
+// (host to a joiner, reliable, every checksum_every_ticks) The monsters of the joiner's map as the host's table has
+// them: the joiner compares them with his own and sets right what stayed apart (docs/coop/architecture.md, section 4,
+// Monsters). `owner` -1: nobody runs it; `lived`: a report gave it health (one with none since is dead).
+struct RosterEnemy {
+    EnemyState state;
+    std::int8_t owner = -1;
+    bool lived = false;
+    bool operator==(const RosterEnemy&) const = default;
+};
+struct EnemyRoster {
+    std::string map;
+    std::vector<RosterEnemy> enemies;
+    bool operator==(const EnemyRoster&) const = default;
+};
+
+// Bodies of monsters a player's game kept for good (config persistent_remains) and the blood pools under them, on
+// `map`: every game adds them to its own store, so each player who has the option on finds them where they fell,
+// and the host's save keeps them. `owned`: the game that sent them ran the monster (its record wins over another at
+// the same spot); `whole`: the host's whole store of that map, for a player whose game just started.
+struct RemainsBody {
+    std::string chara;
+    std::int32_t room = 0;
+    std::int32_t x = 0, y = 0, z = 0;
+    std::int16_t rx = 0, ry = 0, rz = 0;
+    std::uint8_t clip_status = 0;
+    std::int32_t clip_time = 0;
+    std::int16_t keyframe = 0;
+    std::uint8_t palette = 0;
+    std::int16_t timer = 0;
+    std::uint8_t variant = 0;
+    bool operator==(const RemainsBody&) const = default;
+};
+struct RemainsStain {
+    std::int32_t room = 0;
+    std::int32_t x = 0, y = 0, z = 0;
+    std::int32_t size = 0;
+    std::uint8_t color = 0;
+    std::uint8_t shape = 0;
+    bool operator==(const RemainsStain&) const = default;
+};
+struct Remains {
+    std::string map;
+    bool owned = false;
+    bool whole = false;
+    std::vector<RemainsBody> bodies;
+    std::vector<RemainsStain> stains;
+    bool operator==(const Remains&) const = default;
 };
 
 // A player's hit on a monster as his game landed it: every other game lands it on its own copy (the owner's is the
@@ -668,7 +736,7 @@ using Body = std::variant<HostChallenge, Hello, Welcome, Refuse, Lobby, Ready, P
                           Start, PlayerState, Flags, Give, MapChange, EventStart, EventEnd, EnemyStates, EnemyHit,
                           PlayerHit, PlayerDown, Revive, Checksum, RepairRequest, Ping, Pong, Leave, ModRequest, Pickup,
                           Voice, Chat, Inventory, ModList, MeshPeers, MeshLinks, SceneSkip, Effects, Rename,
-                          Spectate, Watchers, CameraView, CameraCut, Cheat, Drops>;
+                          Spectate, Watchers, CameraView, CameraCut, Cheat, Drops, EnemyRoster, Remains>;
 
 struct Message {
     std::uint16_t sequence = 0;

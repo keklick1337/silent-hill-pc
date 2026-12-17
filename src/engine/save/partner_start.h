@@ -23,7 +23,8 @@ struct PartnerStart {
 // The joiner `name`'s start from the host's save `host`. His health is his saved one (else full) and his inventory
 // is empty: the caller hands him what he carried or the starting kit. He stands where the host stands, facing as he
 // does (the session draws the players placed together as ghosts until they step apart). The host's options and
-// partners stay out.
-PartnerStart partner_start(const SaveGame& host, std::string_view name);
+// partners stay out. He is found by his game's id `id` first (when both have one), then by his name; the entry of
+// the host's own share never.
+PartnerStart partner_start(const SaveGame& host, std::string_view name, std::string_view id = {});
 
 }  // namespace sh::save

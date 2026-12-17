@@ -89,6 +89,9 @@ public:
     virtual ~EventHost() = default;
     virtual bool flag(std::int16_t flag) const = 0;
     virtual void set_flag(std::int16_t flag) = 0;
+    // Whether the set-flag event `event` may set its flag now (a shared game holds the story's moments until every
+    // player is near); held, the scan ends as after a set flag, with nothing set.
+    virtual bool may_set_flag(int event) { return event >= 0; }
     // The map point an event refers to (the host owns the point list; indices are not range-checked
     // by the event data).
     virtual TriggerPoint point(std::uint8_t index) const = 0;

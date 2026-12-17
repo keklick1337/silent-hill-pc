@@ -42,6 +42,10 @@ class GameEventHost final : public gf::EventHost {
 public:
     bool flag(std::int16_t flag) const override { return sh::game_state::event_flag(flag); }
     void set_flag(std::int16_t flag) override { sh::game_state::set_event_flag(flag, true); }
+    bool may_set_flag(int event) override {
+        const auto gate = sh::coop::link().event_gate;
+        return gate == nullptr || gate(event, static_cast<int>(sh::game_state::SysState::EventSetFlag), 0);
+    }
     gf::TriggerPoint point(std::uint8_t index) const override {
         const gf::MapPointRecord p = link::map_point(index);
         gf::TriggerPoint out;

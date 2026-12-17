@@ -24,6 +24,8 @@
 #include "engine/coop/coop_link.h"
 #include "engine/coop/coop_pace.h"
 #include "engine/coop/coop_rules.h"
+#include "engine/coop/inventory_union.h"
+#include "engine/coop/monster_sync.h"
 #include "engine/coop/remote_body.h"
 #include "engine/coop/shared_view.h"
 #include "engine/entities/character_record.h"
@@ -72,6 +74,7 @@ struct Partner {
     sh::coop::RemoteBody body;
     std::uint64_t last_state_ms = 0;
     bool drops_sent = false;  // (host) what fallen players left was told to him since his game started
+    bool remains_sent = false;  // (host) the bodies kept for good (Remains) were told to him since his game started
     std::vector<sh::net::KitEntry> items;  // his inventory as he last sent it (the host's save keeps it)
     std::string held;                      // the item in his hands as he last sent it ("" none)
     int paper_map = -1;                    // the paper map page he is on, -1 none
@@ -119,10 +122,15 @@ struct SharedEnemy {
     std::uint64_t changed_ms = 0;     // (copy) when the owner's reports last changed its behaviour state
     std::uint64_t died_here_ms = 0;   // (copy) since when it is dead here while the owner's still lives
     std::uint64_t corrected_ms = 0;   // (copy) its last step towards the owner's report
+    std::uint64_t walled_ms = 0;      // (copy) since when a wall stops its correction
     std::uint64_t shown_ms = 0;       // the last try to spawn a copy of it here
     const char* not_shown = "";     // why it has no copy here (coop_enemy_info)
     std::uint32_t random = 0;         // its own random generator here (sh::coop::Link::monster_random)
     int release_left = 0;             // (owner) reports still to say that this game let it go
+    std::uint8_t strikes = 0;         // (owner) its blows that landed on this game's player (EnemyState::strikes)
+    std::uint64_t struck_ms = 0;      // (host) when its blow last landed on the player it goes for
+    // (joiner) The difference the host's last roster showed for it (0 none): the same one twice is set right.
+    std::uint32_t roster_apart = 0;
 };
 using EnemyTable = std::map<int, SharedEnemy>;  // by key (net::EnemyState::key)
 
@@ -188,6 +196,8 @@ public:
     void set_next_code(const std::string& canonical) { next_code_ = canonical; }
     bool active() const { return phase_ != Phase::Off && phase_ != Phase::Failed; }
     bool playing() const override { return phase_ == Phase::Playing; }
+    // Waiting in the room's lobby (the host's or a joiner's), where the chat talks too.
+    bool in_lobby() const { return phase_ == Phase::Hosting || phase_ == Phase::Lobby; }
     int local_player() const override { return local_index_; }
     bool scene_shared() const override;
     Result<void> skip_scene() override;
@@ -197,6 +207,7 @@ public:
     Result<void> set_friendly_fire_percent(int percent) override;
     Result<void> set_monster_health(int percent) override;
     Result<void> set_revive_health(int percent) override;
+    Result<void> set_keep_inventory(bool on) override;
     bool all_players_near(std::int32_t radius) const override;
     int partners_long_gun_ammo() const override;
     mutable int long_gun_partners_ = -1;  // the count last logged
@@ -235,6 +246,8 @@ public:
     void take_chat(int peer, const sh::net::Chat& c);
     void send_voice(const sh::net::Voice& v);
     Result<void> say(const std::string& text) override;
+    Result<void> open_chat() override;
+    bool chat_open() const override;
     std::vector<ChatRow> chat_lines() const override;
     MicLevel mic_level() override;
     bool lobby_closed() const override { return lobby_closed_; }
@@ -271,6 +284,16 @@ public:
     Result<void> open_give_window(const std::string& item);
     static std::vector<sh::coop::SavedPartner> save_partners_hook();
     static void load_partners_hook(const std::vector<sh::coop::SavedPartner>& partners);
+    static void save_inventory_hook(sh::game::SaveRecord& record);
+    // The live inventory by item names; whether two of an item add up (consumables and story items) or are one each.
+    static sh::coop::ItemList live_items();
+    bool adds_up(const std::string& item) const;
+    // The share of the loaded save's players who have not joined again yet, which the host's inventory holds for them.
+    sh::coop::ItemList held_for_absent() const;
+    // The saved entry of a partner: by his game's id, else by his name; nullptr when the save has none.
+    const sh::coop::SavedPartner* saved_entry(const Partner& p) const;
+    // A player of the loaded save is back: what the host held for him leaves the host's inventory.
+    void give_back_share(const std::string& name);
     static std::vector<sh::coop::SavedDrop> save_drops_hook();
     static void load_drops_hook(const std::vector<sh::coop::SavedDrop>& drops);
     static void new_game_flags_hook();
@@ -288,7 +311,7 @@ public:
                                         const std::int32_t* origin);
     static void player_strike_hook(const std::int32_t* from, const std::int32_t* offset, std::int32_t damage,
                                    int attack);
-    static void player_struck_hook(int attack, const std::int32_t* point);
+    static void player_struck_hook(int slot, int attack, const std::int32_t* point);
     static void player_hit_hook(int slot, int attack, const std::int32_t* point, std::int32_t damage,
                                 const std::int32_t* push);
     static int partner_blow_hook();
@@ -333,6 +356,24 @@ public:
     bool behaviour_news() const;
     // The monster passes to this game from an owner whose report says it hunted: it goes on hunting here.
     void take_over(SharedEnemy& e, const sh::net::EnemyState& last, std::uint64_t now);
+    // The owner's behaviour state, clip and the time in it taken from report `s`, set forward by `age_ms`.
+    void take_behaviour(int slot, const sh::net::EnemyState& s, int age_ms);
+    // A move from `from` to `to` stopped short of a wall on the way, so a correction never puts a copy into a wall.
+    static sh::coop::MonsterSpot walled(const sh::coop::MonsterSpot& from, const sh::coop::MonsterSpot& to);
+    // The owner's report set forward by its age, stopped short of a wall its motion would run into.
+    sh::coop::MonsterSpot predicted_now(const SharedEnemy& e, const sh::net::EnemyState& s, std::uint64_t now) const;
+    // A blow of the monster in `slot` landed on this game's player.
+    void note_strike(int slot);
+    // (host) Every checksum_every_ticks: each joiner gets the monsters of his map as the host has them (EnemyRoster).
+    void roster_frame();
+    // (joiner) The host's roster against this game's table: a log line for each difference, and a repair of one
+    // that stayed over two rosters.
+    void take_roster(int peer, const sh::net::EnemyRoster& roster, std::uint64_t now);
+    // Bodies kept for good (config persistent_remains): this game's new ones go out, a partner's come in; the host
+    // keeps every one (his save) and tells a player whose game started all of them.
+    void remains_frame();
+    void take_remains(int peer, const sh::net::Remains& m);
+    void send_remains(int peer);
     static float pickup_ghost_hook(const char* flag);
     static int pickup_clearance_hook(int flag);
     static bool scene_text_skipped_hook();
@@ -381,6 +422,17 @@ private:
     // The nickname was changed in the settings: the lobby and the partners' screens show the new one at once.
     void rename_self();
     void report_host_ping();
+    // The relays of a session (coop_relays.cpp): the host measures its round trips to every relay now and then and
+    // tells the master and the joiners; a joiner of a room on every relay ("all") takes the relay with the shortest
+    // way to the host (his round trip and the host's) and moves his link to a clearly better one during the game.
+    void relay_frame(std::uint64_t now);
+    void fill_lobby_relays(sh::net::Lobby& lobby);
+    void take_lobby_relays(const sh::net::Lobby& lobby);
+    // (Joiner) the relay his link is made over at first: the room's, or for "all" the shortest sum known now.
+    std::string join_relay() const;
+    // This game's measured round trips, by relay id.
+    std::vector<std::pair<std::string, int>> own_pings() const;
+    void relay_switch_check(std::uint64_t now);
     // The host's lobby without a master: an 8-symbol code anyone typing it can use, no password.
     void become_direct();
     // A master's refusal while joining as a text key and detail.
@@ -592,10 +644,23 @@ private:
     std::string error_;
     std::uint16_t port_ = 0;
     bool listed_ = false;
-    std::string relay_ = "auto";
+    std::string relay_ = "all";
     std::string room_relay_;    // the relay the host's room named on the master ("auto": the lowest ping)
     int sent_host_ping_ = -1;   // the host's ping to it as last told to the master
     bool host_pinged_ = false;  // the host measured its relays once
+    // Relays (coop_relays.cpp). The host's round trips to the relays (his own, or a joiner's copy of the host's).
+    std::vector<std::pair<std::string, int>> host_relay_pings_;
+    std::uint64_t relays_measured_ms_ = 0;   // when this game last started measuring the relays
+    bool relays_measuring_ = false;
+    std::uint64_t relay_pings_sent_ms_ = 0;  // (host) when the joiners last got the round trips
+    bool relay_pings_changed_ = false;
+    std::string link_relay_;                 // (joiner) the relay id his link to the host is made over
+    int switch_votes_ = 0;                   // measurements in a row that found a clearly better relay
+    std::uint64_t last_switch_ms_ = 0;       // a move began (or the link came up): the next waits
+    int switch_gen_ = 0;                     // the link generation a running move makes, 0 none
+    std::string switch_to_;
+    int switch_old_ms_ = -1, switch_estimate_ms_ = -1;
+    std::uint64_t switch_done_ms_ = 0;       // a move succeeded: its new round trip is logged a little later
     int checks_ = 0, checks_matched_ = 0, repairs_ = 0;  // the host's checksums a joiner compared
     // The flags' checksums as last heard (coop_status): the host's (a joiner), each joiner's answer (the host).
     std::optional<std::uint32_t> host_flags_crc_;
@@ -659,6 +724,7 @@ private:
     int friendly_fire_percent_ = 10;    // the room's, from coop.json until the host picks another
     int monster_health_percent_ = 100;  // the room's: every monster of the game is set up with it
     int revive_health_percent_ = 50;    // the room's: the health a revived player gets up with
+    bool keep_inventory_ = false;       // the room's: a fallen player keeps what he carries
     std::map<int, Partner> partners_;
     // (Host) Players whose old link gave its place up to the same game come back (admit): their links' Left events,
     // still to come, are no news.
@@ -806,6 +872,9 @@ private:
     std::map<int, std::pair<std::uint32_t, int>> engine_keys_;
     // The session's seed of the monsters' random generators (the host's; Start::rng_seed).
     std::uint32_t monster_seed_ = 1;
+    // The monster rosters: when the host last sent them, and (joiner) how the comparisons went (coop_status).
+    std::uint32_t last_roster_tick_ = 0;
+    int roster_checks_ = 0, roster_matched_ = 0, roster_repairs_ = 0;
     // A partner's blow this player takes now (friendly fire): his facing and when, until Harry's script reacts.
     int blow_yaw_ = -1;
     std::uint64_t blow_ms_ = 0;
@@ -862,6 +931,10 @@ private:
     std::int32_t sent_health_ = -1;
     std::uint64_t last_inventory_ms_ = 0;
     std::map<std::string, sh::coop::SavedPartner, std::less<>> restore_;
+    // (Host) A loaded save that holds every player's things together: the host's own share of it (none: an older save,
+    // or a game not begun from such a save), and the names of the players whose share went back to them since.
+    std::optional<sh::coop::ItemList> host_own_;
+    std::set<std::string, std::less<>> given_back_;
     std::optional<std::vector<sh::net::KitEntry>> restore_items_;
     bool lobby_closed_ = false;  // the host closed the lobby (Lobby Settings): no new players
     // The players the host banned for the room's life (docs/coop/security.md): by the id each game keeps in its

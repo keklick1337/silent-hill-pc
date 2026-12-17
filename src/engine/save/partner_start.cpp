@@ -4,13 +4,18 @@
 
 namespace sh::save {
 
-PartnerStart partner_start(const SaveGame& host, std::string_view name) {
+PartnerStart partner_start(const SaveGame& host, std::string_view name, std::string_view id) {
     PartnerStart out;
-    for (const coop::SavedPartner& p : host.partners) {
-        if (p.name == name) {
-            out.saved = p;
-            break;
+    // His game's id first (a nickname may have changed), then his name; the host's own share is never a joiner's.
+    for (const bool by_id : {true, false}) {
+        if (by_id && id.empty()) continue;
+        for (const coop::SavedPartner& p : host.partners) {
+            if (!p.host && (by_id ? p.id == id : p.name == name)) {
+                out.saved = p;
+                break;
+            }
         }
+        if (out.saved) break;
     }
     SaveGame& g = out.game;
     g = host;

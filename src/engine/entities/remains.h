@@ -65,6 +65,11 @@ public:
     // Returns false when the entry replaced one already standing at that spot.
     bool add_corpse(std::string_view map, const CorpseRemains& corpse);
     bool add_stain(std::string_view map, const BloodStain& stain);
+    // The body of `chara` on `map` lying within `reach` (Q12 metres on the ground plane) of `position`, or nullptr.
+    const CorpseRemains* corpse_near(std::string_view map, std::string_view chara, const Vec3& position,
+                                     std::int32_t reach) const;
+    // Takes body `corpse` (an equal one) off `map`; false when there is none.
+    bool remove_corpse(std::string_view map, const CorpseRemains& corpse);
 
     const MapRemains* find(std::string_view map) const;
     const std::map<std::string, MapRemains, std::less<>>& maps() const { return maps_; }

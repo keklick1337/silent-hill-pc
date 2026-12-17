@@ -318,6 +318,22 @@ std::int32_t tidy(SaveRecord& save)
     return summary.shown_slots;
 }
 
+bool add_to(SaveRecord& save, int item, int count)
+{
+    const int slot = save.slot_count;
+    if (slot >= SaveRecord::kItemSlots)
+        return false;
+    Slots slots = load(save);
+    Inventory(slots, item_rules()).place(slot, item, count);
+    store(save, slots);
+    // tidy() counts the live save's slots; this one counts its own.
+    tidy(save);
+    Slots tidied = load(save);
+    const int used = Inventory(tidied, item_rules()).used_slots();
+    save.slot_count = static_cast<std::uint8_t>(std::clamp(used, kMinShownSlots, SaveRecord::kItemSlots));
+    return true;
+}
+
 void tidy_live()
 {
     save_record().slot_count = static_cast<std::uint8_t>(tidy(save_record()));

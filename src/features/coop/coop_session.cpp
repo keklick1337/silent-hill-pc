@@ -19,6 +19,7 @@
 #include "engine/entities/game/entity_host.h"
 #include "engine/config/config_access.h"
 #include "engine/config/pc_config.h"
+#include "engine/coop/comms_link.h"
 #include "engine/coop/coop_link.h"
 #include "engine/debug/commands/command_kit.h"
 #include "engine/debug/overlay/debug_overlay.h"
@@ -71,7 +72,7 @@ constexpr bool is_play_message =
     std::is_same_v<T, net::RepairRequest> || std::is_same_v<T, net::Pickup> || std::is_same_v<T, net::Inventory> ||
     std::is_same_v<T, net::SceneSkip> || std::is_same_v<T, net::Effects> || std::is_same_v<T, net::Spectate> ||
     std::is_same_v<T, net::Watchers> || std::is_same_v<T, net::CameraView> || std::is_same_v<T, net::CameraCut> ||
-    std::is_same_v<T, net::Drops>;
+    std::is_same_v<T, net::Drops> || std::is_same_v<T, net::EnemyRoster> || std::is_same_v<T, net::Remains>;
 
 std::uint64_t now_ms() {
     return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -176,7 +177,8 @@ std::string address_host(const std::string& address) {
 
 net::NetemSettings netem() {
     const sh::config::Settings& c = sh::config::settings();
-    return {c.coopDebugDelayMs, c.coopDebugJitterMs, c.coopDebugLossPercent};
+    return {c.coopDebugDelayMs, c.coopDebugJitterMs, c.coopDebugLossPercent, c.coopDebugSpikeMs,
+            c.coopDebugSpikeEveryS * 1000};
 }
 
 // "host[:port]" -> address and port ("[v6]:port" for IPv6).
@@ -262,6 +264,11 @@ void install() {
 
 void frame() {
     Session& s = session();
+    // The lobby's chat over the Multiplayer screen; each answers nothing while no lobby waits.
+    sh::coop::comms().menu_take_input = &chat_menu_take_input;
+    sh::coop::comms().menu_overlay = &chat_menu_overlay;
+    sh::coop::comms().menu_canvas = &chat_menu_canvas;
+    sh::coop::comms().menu_typing = &chat_menu_typing;
     s.rejoin_frame();
     s.own_mods_frame();
     s.retry_frame();
@@ -308,7 +315,7 @@ net::IceSettings Session::ice() const {
     const char* block = SDL_getenv("SH_COOP_TEST_BLOCK_DIRECT");
     ice.block_direct = block != nullptr && std::strcmp(block, "1") == 0;
     if (const char* bind = SDL_getenv("SH_COOP_TEST_BIND"); bind != nullptr) ice.bind_address = bind;
-    if (master_) master_->add_ice(ice, chosen_relay());
+    if (master_) master_->add_ice(ice, hosting_ ? chosen_relay() : join_relay());
     // Without a master, or a master without relays, the configured public STUN server still finds the address a NAT
     // shows outside.
     if (ice.stun.empty()) {
@@ -397,6 +404,7 @@ Result<void> Session::host_room(const sh::coop::HostOptions& o) {
     friendly_fire_percent_ = rules().friendly_fire_percent;
     monster_health_percent_ = rules().monster_health_percent;
     revive_health_percent_ = rules().revive_health_percent;
+    keep_inventory_ = false;
     host_save_ = o.save;
     browser_.reset();
     std::uint16_t bound = 0;
@@ -429,7 +437,8 @@ Result<void> Session::host_room(const sh::coop::HostOptions& o) {
     }
     room.story = story_;
     room.difficulty = difficulty_;
-    room.relay = chosen_relay();
+    // A room on every relay stays "all" on the master: each joiner picks his own.
+    room.relay = relay_ == "all" ? "all" : chosen_relay();
     room_relay_ = room.relay;
     sent_host_ping_ = -1;
     host_pinged_ = false;
@@ -541,6 +550,8 @@ Result<void> Session::open_host(std::unique_ptr<net::RouteSource> source, const 
     phase_ = Phase::Hosting;
     error_.clear();
     address_ = port_ != 0 ? net::lan_address() + ":" + std::to_string(port_) : std::string();
+    // The lobby shows the address the internet reaches this port at, once the master could connect to it.
+    if (port_ != 0 && master_) master_->probe(port_);
     if (port_ != 0) {
         announcer_ = std::make_unique<net::LanAnnouncer>();
         net::LanGame g;
@@ -824,6 +835,8 @@ void Session::clear_game() {
     last_inventory_ms_ = 0;
     sent_health_ = -1;
     restore_.clear();
+    host_own_.reset();
+    given_back_.clear();
     restore_items_.reset();
     restore_health_.reset();
     dropped_.clear();
@@ -873,6 +886,7 @@ void Session::close_all(const std::string& why_key, const std::string& detail) {
     friendly_fire_percent_ = rules().friendly_fire_percent;
     monster_health_percent_ = rules().monster_health_percent;
     revive_health_percent_ = rules().revive_health_percent;
+    keep_inventory_ = false;
     allow_cheats_ = false;
     password_key_.reset();
     host_save_.clear();
@@ -880,6 +894,11 @@ void Session::close_all(const std::string& why_key, const std::string& detail) {
     room_name_.clear();
     lobby_closed_ = false;
     bans_.clear();
+    host_relay_pings_.clear();
+    relays_measured_ms_ = relay_pings_sent_ms_ = last_switch_ms_ = switch_done_ms_ = 0;
+    relays_measuring_ = relay_pings_changed_ = false;
+    link_relay_.clear();
+    switch_votes_ = switch_gen_ = 0;
     skip_mode_ = net::SkipMode::Host;
     checkpoint_.clear();
     clear_game();
@@ -1005,6 +1024,7 @@ void Session::back_to_lobby() {
     for (auto& [i, p] : partners_) {
         p.alive = true;
         p.drops_sent = false;
+        p.remains_sent = false;
         p.map.clear();
         p.body = {};
     }
@@ -1103,6 +1123,7 @@ void Session::broadcast_lobby(bool changed) {
     lobby.friendly_fire_percent = static_cast<std::uint16_t>(friendly_fire_percent_);
     lobby.monster_health_percent = static_cast<std::uint16_t>(monster_health_percent_);
     lobby.revive_health_percent = static_cast<std::uint8_t>(revive_health_percent_);
+    lobby.keep_inventory = keep_inventory_;
     for (auto& [key, value] : sh::coop::pace_of(config_pace())) {
         lobby.pace.push_back({std::move(key), std::move(value)});
     }
@@ -1113,6 +1134,7 @@ void Session::broadcast_lobby(bool changed) {
         lobby.players.push_back({static_cast<std::uint8_t>(i), shown.at(i), p.character, p.ready,
                                  static_cast<std::uint16_t>(ping < 0 ? net::kUnknownPing : std::min(ping, 65534))});
     }
+    fill_lobby_relays(lobby);
     net_->broadcast(lobby, static_cast<std::uint32_t>(gs::tick_count()));
     if (!changed) return;
     if (announcer_) announcer_->update(static_cast<int>(partners_.size()) + 1, phase_ == Phase::Playing);
@@ -1417,6 +1439,7 @@ void Session::on_event_left(int peer, const std::string& why, net::LeaveReason l
     if (hosting_ && phase_ == Phase::Playing && (!it->second.items.empty() || !it->second.alive)) {
         sh::coop::SavedPartner kept;
         kept.name = it->second.name;
+        kept.id = it->second.player_id;
         kept.character = it->second.character;
         // A player who left while down comes back down (his last health is from before he fell).
         kept.health = it->second.alive && it->second.health > 0 ? it->second.health : sh::coop::SavedPartner::kDown;
@@ -1465,6 +1488,7 @@ void Session::on_message(int peer, const net::Message& m) {
             }
             if constexpr (std::is_same_v<T, net::Lobby>) {
                 if (hosting_ || peer != 0) return;
+                take_lobby_relays(body);
                 std::map<int, Partner> next;
                 for (const net::LobbyPlayer& p : body.players) {
                     if (p.index == local_index_) {
@@ -1493,6 +1517,7 @@ void Session::on_message(int peer, const net::Message& m) {
                 friendly_fire_percent_ = body.friendly_fire_percent;
                 monster_health_percent_ = body.monster_health_percent;
                 revive_health_percent_ = body.revive_health_percent;
+                keep_inventory_ = body.keep_inventory;
                 sh::coop::PaceValues pace;
                 for (const net::PaceSetting& p : body.pace) pace.emplace_back(p.key, p.value);
                 for (const sh::coop::PaceChange& c : pace_.apply(pace, config_pace())) {
@@ -1574,6 +1599,10 @@ void Session::on_message(int peer, const net::Message& m) {
                 take_enemies(peer, body, now);
             } else if constexpr (std::is_same_v<T, net::EnemyHit>) {
                 take_enemy_hit(peer, body);
+            } else if constexpr (std::is_same_v<T, net::EnemyRoster>) {
+                take_roster(peer, body, now);
+            } else if constexpr (std::is_same_v<T, net::Remains>) {
+                take_remains(peer, body);
             } else if constexpr (std::is_same_v<T, net::PlayerDown>) {
                 take_down(peer, body);
             } else if constexpr (std::is_same_v<T, net::Drops>) {
@@ -1860,6 +1889,7 @@ void Session::frame() {
     }
     lobby_menu_frame(now);
     if (hosting_ && listed_) report_host_ping();
+    relay_frame(now);
     // The pings each player shows beside the others' names come with the lobby.
     if (net_ && hosting_ && !partners_.empty() && now - lobby_sent_ms_ > kLobbyPingsMs) broadcast_lobby(false);
     if (net_ && (!mod_serves_.empty() || fetch_)) mods_frame();
@@ -1885,7 +1915,8 @@ void Session::report_host_ping() {
     int ms = -1;
     for (const sh::coop::RelayRow& r : relays()) {
         if (r.ping_ms < 0) continue;
-        if (r.id == room_relay_ || (room_relay_ == "auto" && (ms < 0 || r.ping_ms < ms))) ms = r.ping_ms;
+        const bool lowest = room_relay_ == "auto" || room_relay_ == "all";
+        if (r.id == room_relay_ || (lowest && (ms < 0 || r.ping_ms < ms))) ms = r.ping_ms;
     }
     if (ms < 0 || (sent_host_ping_ >= 0 && std::abs(ms - sent_host_ping_) < 10)) return;
     sent_host_ping_ = ms;
@@ -2222,7 +2253,7 @@ void Session::rename_self() {
 std::string Session::nickname() const { return player_name(character_.empty() ? rules().host_character : character_); }
 
 std::string Session::chosen_relay() const {
-    if (relay_ != "auto") return relay_;
+    if (relay_ != "auto" && relay_ != "all") return relay_;
     int best = -1;
     std::string id = "auto";
     for (const sh::coop::RelayRow& r : relays()) {
@@ -2407,6 +2438,17 @@ std::vector<sh::coop::FoundGame> Session::games() const {
             // A room that asked for no particular relay goes through the one nearest to whoever joins.
             if (g.relay == "auto" || g.relay.empty() || relay_ms < 0) relay_ms = best;
             if (relay_ms >= 0) g.ping_ms = relay_ms + std::max(0, g.host_ping_ms);
+            // A room on every relay: the shortest way through any of them, the host's part as it reported it.
+            if (g.relay == "all" && !g.host_pings.empty()) {
+                g.ping_ms = -1;
+                for (const auto& [id, host_ms] : g.host_pings) {
+                    for (const sh::coop::RelayRow& r : pings) {
+                        if (r.id == id && r.ping_ms >= 0 && (g.ping_ms < 0 || r.ping_ms + host_ms < g.ping_ms)) {
+                            g.ping_ms = r.ping_ms + host_ms;
+                        }
+                    }
+                }
+            }
             for (sh::coop::FoundGame::Mod& m : g.mods) {
                 for (const net::ModInfo& o : own) m.have = m.have || (o.id == m.id && net::room::hex(o.hash) == m.hash);
             }
@@ -2491,6 +2533,7 @@ sh::coop::Status Session::status() const {
     s.lost = lost_;
     s.checkpoint = hosting_ ? checkpoint_ : std::string();
     s.address = address_;
+    s.external_address = hosting_ && master_ ? master_->external_address() : std::string();
     s.error = error_;
     s.difficulty = difficulty_;
     s.story = story_;
@@ -2508,6 +2551,7 @@ sh::coop::Status Session::status() const {
     s.friendly_fire_steps = rules().friendly_fire_steps;
     s.monster_health_steps = rules().monster_health_steps;
     s.revive_health_percent = revive_health_percent_;
+    s.keep_inventory = keep_inventory_;
     s.revive_health_steps = rules().revive_health_steps;
     s.friendly_fire_default = rules().friendly_fire_percent;
     s.monster_health_default = rules().monster_health_percent;
@@ -2574,15 +2618,20 @@ std::string Session::describe() const {
     for (const std::string& b : s.banned) out += ", banned " + b;
     char line[224];
     std::snprintf(line, sizeof(line),
-                  ", difficulty %d, friendly fire %s %d%%, monster health %d%%, revive health %d%%, sent %llu B, "
-                  "received %llu B",
+                  ", difficulty %d, friendly fire %s %d%%, monster health %d%%, revive health %d%%, keep inventory "
+                  "%s, sent %llu B, received %llu B",
                   s.difficulty, s.friendly_fire ? "on" : "off", s.friendly_fire_percent, s.monster_health_percent,
-                  s.revive_health_percent,
+                  s.revive_health_percent, s.keep_inventory ? "on" : "off",
                   static_cast<unsigned long long>(s.bytes_sent), static_cast<unsigned long long>(s.bytes_received));
     out += line;
     if (checks_ > 0) {
         std::snprintf(line, sizeof(line), ", checksums %d (%d matched, %d repairs)", checks_, checks_matched_,
                       repairs_);
+        out += line;
+    }
+    if (roster_checks_ > 0) {
+        std::snprintf(line, sizeof(line), ", monster rosters %d (%d matched, %d repairs)", roster_checks_,
+                      roster_matched_, roster_repairs_);
         out += line;
     }
     if (net_ && hosting_ && net_->relayed() + net_->relays_spared() > 0) {
@@ -2762,6 +2811,13 @@ void register_commands(sh::console::Registry& registry) {
         [](Context& ctx, const Args& args) -> Result<void> {
             const Result<void> r = session().set_revive_health(static_cast<int>(args.integer(0)));
             if (!r) ctx.out.error("coop_revive_health: " + r.error());
+            return r;
+        });
+    add(registry, "coop_keep_inventory", "coop", "the host lets a fallen player keep his whole inventory (or not)",
+        {arg("on", ArgType::Bool, false, "1 keeps it, 0 the usual rules")},
+        [](Context& ctx, const Args& args) -> Result<void> {
+            const Result<void> r = session().set_keep_inventory(args.boolean(0, false));
+            if (!r) ctx.out.error("coop_keep_inventory: " + r.error());
             return r;
         });
     add(registry, "coop_start", "coop", "the host starts the game when every player is ready",

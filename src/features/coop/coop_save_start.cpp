@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 
+#include "engine/config/pc_config.h"
 #include "engine/game_state/game_state.h"
 #include "engine/log/sh_log.h"
 #include "engine/save/partner_start.h"
@@ -207,7 +208,7 @@ std::string Session::joiner_save_file(std::uint32_t blob) {
         fail("ui.coop.error.snapshot", host.error());
         return {};
     }
-    sv::PartnerStart own = sv::partner_start(host.value(), name_);
+    sv::PartnerStart own = sv::partner_start(host.value(), name_, sh::config::settings().coopPlayerId);
     restore_items_.reset();
     if (own.saved) {
         std::vector<net::KitEntry> items;

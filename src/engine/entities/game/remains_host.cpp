@@ -19,6 +19,7 @@
 #include "engine/chara/runtime/chara_data.h"
 #include "engine/chara/runtime/chara_spawn.h"
 #include "engine/config/pc_config.h"
+#include "engine/coop/coop_link.h"
 #include "engine/effects/combat_effects.h"
 #include "engine/effects/map_effect_view.h"
 #include "engine/entities/entity_world.h"
@@ -48,6 +49,13 @@ constexpr int kStandPerPass = 2;
 // the drawer never finds the owner gone and note_lying() never takes the pool for a lying body's.
 constexpr std::uint32_t kPoolGrown = 20480;
 constexpr std::uint8_t kPoolFollowsNobody = 255;
+// In a multiplayer game the same death is kept by several games, each where its copy fell: bodies of one type nearer
+// than this are one body, and the record of the game that ran the monster is the one kept.
+constexpr std::int32_t kSharedSpot = 6144;  // 1.5 m
+constexpr std::size_t kMaxKept = 64;
+// A copy's body may lie metres from where the owner's game put the same death: a partner's record that near is not
+// stood up while this game's own body still lies there.
+constexpr std::int32_t kCopyBodyReach = 4 * 4096;
 
 struct Lying {
     CorpseRemains corpse;
@@ -63,6 +71,7 @@ struct State {
     int ticks = 0;
     // Between a load or a new game and the next room: the world on screen is not the store's.
     bool waiting_for_room = true;
+    std::vector<SharedBody> kept;  // a multiplayer game's new bodies, for the partners
 };
 
 State& state() {
@@ -126,11 +135,51 @@ void place_stain(State& s, const BloodStain& stain) {
     s.placed.push_back(stain.position);
 }
 
+bool in_session() { return sh::coop::link().monster_copy != nullptr; }
+// In a multiplayer game: the body in NPC slot `slot` is this game's copy of a monster another game ran.
+bool copy_here(int slot) { return in_session() && sh::coop::link().monster_copy(slot + 1); }
+void remove_statue(State& s, int slot);
+
+// A body kept where another game's record of the same death may lie (multiplayer): an owned record takes the place of
+// one near it, another gives way to one there. Its statue, if one stands, goes with the record it replaces.
+bool add_body(State& s, const std::string& map, const CorpseRemains& corpse, bool owned) {
+    const CorpseRemains* near = s.store.corpse_near(map, corpse.chara, corpse.position, kSharedSpot);
+    if (near != nullptr && !same_body(*near, corpse)) {
+        if (!owned) {
+            return false;
+        }
+        const CorpseRemains old = *near;
+        if (map == s.map) {
+            for (int slot = 0; slot < kSlotCount; ++slot) {
+                const std::optional<CorpseRemains>& statue = s.statues[static_cast<std::size_t>(slot)];
+                if (statue && same_body(*statue, old)) {
+                    remove_statue(s, slot);
+                }
+            }
+        }
+        s.store.remove_corpse(map, old);
+    }
+    s.store.add_corpse(map, corpse);
+    return true;
+}
+
 void keep(State& s, int slot, bool place_pools) {
     std::optional<Lying>& lying = s.lying[static_cast<std::size_t>(slot)];
     if (!lying || s.map.empty()) {
         lying.reset();
         return;
+    }
+    if (in_session()) {
+        // Another game ran this monster: its record of the death (where its own copy fell, which may be metres from
+        // this copy) is the one every game keeps, and it comes from there.
+        if (copy_here(slot)) {
+            lying.reset();
+            return;
+        }
+        add_body(s, s.map, lying->corpse, true);
+        if (s.kept.size() < kMaxKept) {
+            s.kept.push_back(SharedBody{s.map, lying->corpse, lying->stains, true});
+        }
     }
     s.store.add_corpse(s.map, lying->corpse);
     for (const BloodStain& stain : lying->stains) {
@@ -230,6 +279,21 @@ bool stand(State& s, const CorpseRemains& c) {
     return true;
 }
 
+// A partner's record of a death this game's own copy still lies at (multiplayer): only one body shows.
+bool lies_here(const State& s, const CorpseRemains& c) {
+    if (!in_session()) {
+        return false;
+    }
+    for (const std::optional<Lying>& lying : s.lying) {
+        if (lying && lying->corpse.chara == c.chara &&
+            remains_within(lying->corpse.position.x, lying->corpse.position.z, c.position.x, c.position.z,
+                           kCopyBodyReach)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void stream(State& s) {
     const RemainsReach reach;
     std::int32_t px = 0, pz = 0;
@@ -256,7 +320,7 @@ void stream(State& s) {
             break;
         }
         if (room_matches(c.room) && remains_within(c.position.x, c.position.z, px, pz, reach.show) &&
-            !standing(s, c) && stand(s, c)) {
+            !standing(s, c) && !lies_here(s, c) && stand(s, c)) {
             ++stood;
         }
     }
@@ -367,6 +431,7 @@ void room_entered() {
 void session_reset() {
     State& s = state();
     s.store.clear();
+    s.kept.clear();
     for (int slot = 0; slot < kSlotCount; ++slot) {
         s.lying[static_cast<std::size_t>(slot)].reset();
     }
@@ -378,8 +443,9 @@ std::string save_text() {
     // The bodies the game still holds lie there as well: a load must find them.
     RemainsStore st = s.store;
     if (enabled() && !s.waiting_for_room && !s.map.empty()) {
-        for (const std::optional<Lying>& lying : s.lying) {
-            if (!lying) {
+        for (int slot = 0; slot < kSlotCount; ++slot) {
+            const std::optional<Lying>& lying = s.lying[static_cast<std::size_t>(slot)];
+            if (!lying || copy_here(slot)) {
                 continue;
             }
             st.add_corpse(s.map, lying->corpse);
@@ -394,6 +460,28 @@ std::string save_text() {
         }
     }
     return {};
+}
+
+std::vector<SharedBody> take_kept() {
+    std::vector<SharedBody> out;
+    out.swap(state().kept);
+    return out;
+}
+
+bool add_shared(const SharedBody& body) {
+    State& s = state();
+    // A body without a character carries pools alone (a map's whole store).
+    if (body.map.empty() || (!body.corpse.chara.empty() && !add_body(s, body.map, body.corpse, body.owned))) {
+        return false;
+    }
+    const bool here = enabled() && !s.waiting_for_room && body.map == s.map;
+    for (const BloodStain& stain : body.stains) {
+        s.store.add_stain(body.map, stain);
+        if (here && room_matches(stain.room)) {
+            place_stain(s, stain);
+        }
+    }
+    return true;
 }
 
 void load_text(std::string_view text) {

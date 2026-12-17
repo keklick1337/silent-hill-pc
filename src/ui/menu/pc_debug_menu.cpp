@@ -8,6 +8,7 @@
 #include <string>
 
 #include "engine/audio/sound_api.h"
+#include "engine/coop/comms_link.h"
 #include "engine/coop/coop_link.h"
 #include "engine/game_state/game_state.h"
 #include "engine/log/sh_log.h"
@@ -320,6 +321,7 @@ extern "C" int Pc_DebugMenu_ResumeOnClose(void) { return s_resume_on_close ? 1 :
 extern "C" void Pc_DebugMenu_Draw(void) {
     if (!controller().is_open()) return;
     view().draw(controller());
+    if (const auto chat = sh::coop::comms().menu_canvas; chat != nullptr) chat();
     const sh::menu::MenuDef* page = controller().current();
     Pc_SpawnTurntable_SetPage(page != nullptr && page->id == "debug.spawn" ? 1 : 0);
     Pc_SpawnTurntable_Draw();
@@ -337,6 +339,12 @@ extern "C" void Pc_DebugMenu_Update(void) {
         return;
     }
     view().fit(c);
+    // A session's chat line open over the lobby takes the keys; the page stays drawn under it.
+    if (const auto chat = sh::coop::comms().menu_take_input; chat != nullptr && !c.editing() && chat()) {
+        Pc_DebugMenu_Draw();
+        sh::input::mouse_pointer().show();
+        return;
+    }
     typing(c.editing());
     static std::string keyboard_language;
     if (!c.editing() && keyboard_language != sh::i18n::language().code) {

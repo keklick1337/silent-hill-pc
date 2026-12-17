@@ -116,6 +116,11 @@ sh::coop::FoundGame room_of(const json::Value& i) {
     g.relay = text_of(i, "relay");
     g.relay_name = text_of(i, "relay_name");
     g.host_ping_ms = int_of(i, "ping", -1);
+    if (const json::Value* pings = i.find("pings"); pings != nullptr && pings->is_object()) {
+        for (const auto& [id, ms] : pings->members()) {
+            if (ms.is_number() && ms.number() >= 0) g.host_pings.emplace_back(id, static_cast<int>(ms.number()));
+        }
+    }
     if (const json::Value* r = i.find("roster"); r != nullptr && r->is_array()) {
         for (const json::Value& p : r->array()) {
             if (p.is_object()) g.roster.push_back({text_of(p, "name"), text_of(p, "character")});
@@ -461,10 +466,15 @@ void MasterClient::on_text(const std::string& text) {
         }
     } else if (op == "welcome") {
         welcomed_ = true;
+    } else if (op == "probed") {
+        external_address_ = bool_of(m, "open") ? text_of(m, "address") : std::string();
+        SH_LOG_INFO(NET, "[COOP] master server: the direct port is %s from the internet",
+                    external_address_.empty() ? "not reachable" : "reachable");
     } else if (op == "created") {
         lobby_ = text_of(m, "lobby");
     } else if (op == "found") {
         found_ = text_of(m, "lobby");
+        if (const json::Value* room = m.find("room"); room != nullptr && room->is_object()) room_ = room_of(*room);
     } else if (op == "joined" && rejoining_) {
         rejoining_ = false;
         seat_ = text_of(m, "seat");
@@ -482,6 +492,7 @@ void MasterClient::on_text(const std::string& text) {
     } else if (op == "joined") {
         found_ = text_of(m, "lobby");
         joined_ = true;
+        if (const json::Value* room = m.find("room"); room != nullptr && room->is_object()) room_ = room_of(*room);
         seat_ = text_of(m, "seat");
         if (const std::string code = text_of(m, "code"); !code.empty()) public_code_ = code;
     } else if (op == "lobbies") {
@@ -645,6 +656,28 @@ void MasterClient::request_list(const std::string& query) {
     json::Value v = object({{"op", str("list")}});
     if (!query.empty()) v.set("q", str(query));
     send(json::write(v));
+}
+
+void MasterClient::set_pings(const std::vector<std::pair<std::string, int>>& pings) {
+    json::Value list = json::Value::empty_object();
+    for (const auto& [id, ms] : pings) list.set(id, json::Value::from_integer(std::clamp(ms, 0, 9999)));
+    send(json::write(object({{"op", str("update")}, {"pings", list}})));
+}
+
+void MasterClient::add_one_relay(net::IceSettings& ice, const std::string& relay) const {
+    for (const std::string& s : stun_) {
+        if (std::find(ice.stun.begin(), ice.stun.end(), s) == ice.stun.end()) ice.stun.push_back(s);
+    }
+    for (const Turn& t : turn_) {
+        if (t.relay == relay) {
+            ice.turn.push_back(t.server);
+            return;
+        }
+    }
+}
+
+void MasterClient::probe(int port) {
+    send(json::write(object({{"op", str("probe")}, {"port", json::Value::from_integer(port)}})));
 }
 
 void MasterClient::request_relays() { send(R"({"op":"relays"})"); }

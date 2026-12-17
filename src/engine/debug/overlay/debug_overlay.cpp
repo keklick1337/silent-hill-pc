@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright 2026 Vladislav Tislenko (keklick1337)
 
+#include "engine/coop/comms_link.h"
 #include "engine/coop/coop_link.h"
 #include "engine/debug/overlay/debug_overlay.h"
 
@@ -491,6 +492,7 @@ void DebugOverlay::draw() {
     sh::screens::draw_slideshow();
     sh::screens::draw_drawn_map();
     if (const auto coop = sh::coop::link().draw_overlay) coop();
+    if (const auto chat = sh::coop::comms().menu_overlay) chat();
     for (void (*drawer)() : overlay_drawers()) drawer();
     if (sh::dump::overlay_hidden_for_shot()) return;
     sh::freecam::draw_fly_panel();

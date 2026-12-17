@@ -217,6 +217,26 @@ SH_TEST(coop_monster_target_rule_reads_and_validates) {
     SH_CHECK(!coop::parse_rules(base + R"({"hunt_m": "far"}})"));
     SH_CHECK(!coop::parse_rules(base + R"({"hold_ms": 1500}})"));  // a typo is refused
     SH_CHECK(!coop::parse_rules(base + R"(4})"));
+
+    // After its blow lands a monster turns sooner the harder the game: easy 3 s, normal 1.5 s, hard 0.6 s, its target
+    // counting 3, 4 and 5 m farther for 4 s; a monster type may have its own.
+    SH_CHECK(t.strike_window_ms == 4000);
+    SH_CHECK(t.strike_switch("Groaner", -1) == (coop::StrikeSwitch{3000, 3 * 4096}));
+    SH_CHECK(t.strike_switch("Groaner", 0) == (coop::StrikeSwitch{1500, 4 * 4096}));
+    SH_CHECK(t.strike_switch("Groaner", 1) == (coop::StrikeSwitch{600, 5 * 4096}));
+    const sh::Result<coop::Rules> own = coop::parse_rules(
+        base + R"({"after_strike": {"window_s": 2, "hard": {"switch_s": 0.2}, "by_chara": {"Romper": {"normal": )"
+               R"({"switch_s": 5, "away_m": 0}}}}}})");
+    SH_CHECK(own);
+    if (own) {
+        const coop::TargetRule& o = own.value().monster_target;
+        SH_CHECK(o.strike_window_ms == 2000);
+        SH_CHECK(o.strike_switch("Groaner", 1) == (coop::StrikeSwitch{200, 5 * 4096}));
+        SH_CHECK(o.strike_switch("Romper", 0) == (coop::StrikeSwitch{5000, 0}));
+        SH_CHECK(o.strike_switch("Romper", 1) == (coop::StrikeSwitch{200, 5 * 4096}));  // the rest from the table
+    }
+    SH_CHECK(!coop::parse_rules(base + R"({"after_strike": {"nightmare": {"switch_s": 0}}}})"));
+    SH_CHECK(!coop::parse_rules(base + R"({"after_strike": {"hard": {"switch_s": -1}}}})"));
 }
 
 SH_TEST(coop_monster_copy_takes_the_lower_health_unless_the_owners_rose) {
@@ -323,6 +343,37 @@ SH_TEST(coop_monster_goes_for_the_best_scored_player) {
     eager.distance_weight = 2.0;
     SH_CHECK(coop::pick_target(eager, 0, 0, {at(0, 2), at(1, 2.9, 0)}, 0, 0, false) == 1);
     SH_CHECK(coop::target_score(eager, 0, 0, at(1, 2.9, 0)) < coop::target_score(eager, 0, 0, at(0, 2)));
+}
+
+SH_TEST(coop_monster_turns_to_a_partner_after_its_blow) {
+    const coop::TargetRule rule;
+    const auto at = [](int player, double metres) {
+        coop::TargetCandidate c;
+        c.player = player;
+        c.x = static_cast<std::int32_t>(metres * 4096);
+        c.health = kFullHealth;
+        return c;
+    };
+    const coop::StrikeSwitch& easy = rule.strike_switch("Groaner", -1);
+    const coop::StrikeSwitch& normal = rule.strike_switch("Groaner", 0);
+    const coop::StrikeSwitch& hard = rule.strike_switch("Groaner", 1);
+    // Two players side by side, the struck one a little nearer: without a blow it keeps him.
+    const std::vector<coop::TargetCandidate> side_by_side{at(0, 1.0), at(1, 1.5)};
+    SH_CHECK(coop::pick_target(rule, 0, 0, side_by_side, 0, 100, false) == 0);
+    SH_CHECK(coop::pick_target(rule, 0, 0, side_by_side, 0, 100000, false) == 0);
+    // After its blow it turns to the partner beside him: at once on hard, later on normal, later still on easy.
+    SH_CHECK(coop::pick_target(rule, 0, 0, side_by_side, 0, 100, false, 700, &hard) == 1);
+    SH_CHECK(coop::pick_target(rule, 0, 0, side_by_side, 0, 100, false, 700, &normal) == 0);
+    SH_CHECK(coop::pick_target(rule, 0, 0, side_by_side, 0, 100, false, 1600, &normal) == 1);
+    SH_CHECK(coop::pick_target(rule, 0, 0, side_by_side, 0, 100, false, 1600, &easy) == 0);
+    SH_CHECK(coop::pick_target(rule, 0, 0, side_by_side, 0, 100, false, 3100, &easy) == 1);
+    // While its blow holds him (his reaction, a grab) it stays; long after the blow the old rule is back.
+    SH_CHECK(coop::pick_target(rule, 0, 0, side_by_side, 0, 100, true, 1600, &hard) == 0);
+    SH_CHECK(coop::pick_target(rule, 0, 0, side_by_side, 0, 100, false, 5000, &hard) == 0);
+    // A partner far off is not drawn in: the struck player counts only so much farther.
+    SH_CHECK(coop::pick_target(rule, 0, 0, {at(0, 1.0), at(1, 6.0)}, 0, 100, false, 1600, &hard) == 0);
+    // Nothing for the single game's rules: without a struck time nothing changes.
+    SH_CHECK(coop::pick_target(rule, 0, 0, side_by_side, 0, 100, false, -1, &hard) == 0);
 }
 
 SH_TEST(coop_everyone_near_counts_the_living) {

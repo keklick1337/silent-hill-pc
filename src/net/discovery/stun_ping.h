@@ -2,7 +2,8 @@
 //
 // The round trip to a relay as the game measures it (docs/coop/protocol.md section 5.1): one STUN binding request
 // (RFC 5389) to the relay's `stun` address and the time until its answer. The relays' list in the Create screen and
-// the choice of Automatic (the lowest) use it. Each measurement runs on a thread of its own and is read when done.
+// the choice of Automatic (the lowest) use it. Three requests a relay, the lowest counting; at most five relays are
+// measured at once, each on a thread of the pinger's own, read when done.
 #pragma once
 
 #include <atomic>

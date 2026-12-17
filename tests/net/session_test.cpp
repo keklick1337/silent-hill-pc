@@ -5,7 +5,9 @@
 // another, a broken link is made again and the host relays a pair whose mesh link is down. A joiner whose signaling
 // socket broke too connects again and keeps his place.
 
+#include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <deque>
 #include <map>
 #include <set>
@@ -332,6 +334,80 @@ SH_TEST(net_session_loopback_signaling_made_again_keeps_the_joiner) {
         }
     }
     SH_CHECK(state);
+}
+
+// A joiner moves his link to another path while the old one still works (a relay switch): the new link proves the
+// key, the old one is read until what was on its way came, and the reliable messages of both sides arrive every one,
+// once and in the order they were sent, across the switch.
+SH_TEST(net_session_loopback_renewed_link_keeps_reliable_order) {
+    if (!net::transport_available()) SH_SKIP("no transport");
+    const std::string code = *net::room::normalize_code(net::room::new_code());
+    Pair p;
+    std::uint16_t port = 0;
+    auto source = net::direct_route_source(0, &port);
+    SH_CHECK(p.host.host(std::move(source), net::room::room_key(code, "direct"), "direct", info("Host"), {}));
+    SH_CHECK(p.join.join(net::direct_route("127.0.0.1", port), net::room::room_key(code, "direct"), info("Joiner"), {}));
+    for (int i = 0; i < 100 && !p.joined(); ++i) p.pump(100);
+    SH_CHECK(p.joined());
+    p.pump(300);
+    p.join_events.clear();
+    p.host_events.clear();
+    const auto chat = [](int n) {
+        net::Chat c;
+        c.player = 0;
+        c.text = std::to_string(n);
+        return c;
+    };
+    int sent = 0;
+    const auto burst = [&](int count) {
+        for (int i = 0; i < count; ++i, ++sent) {
+            p.host.send(1, chat(sent), 1);
+            p.join.send(0, chat(sent), 1);
+        }
+    };
+    burst(20);
+    const int gen = p.join.renew_link(0, {});
+    SH_CHECK(gen > 0);
+    SH_CHECK(p.join.renew_link(0, {}) == -1);  // one at a time
+    const auto numbers = [](const std::vector<net::NetEvent>& events) {
+        std::vector<int> out;
+        for (const auto& e : events) {
+            if (e.kind == net::NetEvent::Kind::Message && std::holds_alternative<net::Chat>(e.message.body)) {
+                out.push_back(std::stoi(std::get<net::Chat>(e.message.body).text));
+            }
+        }
+        return out;
+    };
+    // The longest wait between two deliveries while the link moves: a switch must not be felt.
+    using Clock = std::chrono::steady_clock;
+    Clock::time_point last_join = Clock::now(), last_host = last_join;
+    std::size_t seen_join = numbers(p.join_events).size(), seen_host = numbers(p.host_events).size();
+    long long gap_ms = 0;
+    bool again = false;
+    for (int i = 0; i < 100 && (!again || p.join.renewing(0)); ++i) {
+        burst(3);
+        p.pump(50);
+        for (const auto& e : p.join_events) again = again || e.text.find("link: made again") != std::string::npos;
+        const Clock::time_point now = Clock::now();
+        const std::size_t join_now = numbers(p.join_events).size(), host_now = numbers(p.host_events).size();
+        if (join_now > seen_join) last_join = now;
+        if (host_now > seen_host) last_host = now;
+        seen_join = join_now;
+        seen_host = host_now;
+        gap_ms = std::max<long long>(
+            gap_ms, std::chrono::duration_cast<std::chrono::milliseconds>(now - std::min(last_join, last_host)).count());
+    }
+    SH_CHECK(again);
+    SH_CHECK(p.join.link_generation(0) == gen);
+    std::printf("renewal: longest wait between deliveries %lld ms\n", gap_ms);
+    SH_CHECK(gap_ms < 500);
+    burst(20);
+    p.pump(1000);
+    std::vector<int> want(static_cast<std::size_t>(sent));
+    for (int i = 0; i < sent; ++i) want[static_cast<std::size_t>(i)] = i;
+    SH_CHECK(numbers(p.join_events) == want);
+    SH_CHECK(numbers(p.host_events) == want);
+    SH_CHECK(p.first(p.host_events, net::NetEvent::Kind::Left) == nullptr);
 }
 
 SH_TEST(net_session_loopback_wrong_code_is_refused) {

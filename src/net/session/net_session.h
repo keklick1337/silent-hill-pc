@@ -200,6 +200,15 @@ public:
     int local_index() const;
     // The players (guests are not among them); a joiner's mesh links have `mesh` set.
     std::vector<PeerInfo> peers() const;
+    // (Joiner) the link to `peer` made again over `ice` (another relay) while the old one still works: the new one
+    // carries everything from its handshake on, the old one is read until what was on its way over it came, and the
+    // reliable messages keep their order across the two (make before break). The new link's generation, or -1 when
+    // it cannot start now (a renewal already runs, the link is down or the signaling gone); a new link that fails
+    // leaves the old one.
+    int renew_link(int peer, const IceSettings& ice);
+    bool renewing(int peer) const;
+    // The generation of the link to `peer` now (0 the first, one more for each link made again); -1 no such peer.
+    int link_generation(int peer) const;
     // Tests: the link to `peer` breaks as if its network had gone (the renewal follows).
     void break_link(int peer, bool mesh = false);
     // Tests: the signaling connection to `peer` breaks as well (a joiner's own network went away).

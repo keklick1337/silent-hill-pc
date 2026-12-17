@@ -139,10 +139,16 @@ void put(Writer& w, const Lobby& m) {
     w.u16(m.friendly_fire_percent);
     w.u16(m.monster_health_percent);
     w.u8(m.revive_health_percent);
+    w.u8(m.keep_inventory ? 1 : 0);
     w.varint(m.pace.size());
     for (const PaceSetting& p : m.pace) {
         w.str(p.key);
         w.str(p.value);
+    }
+    w.varint(m.relay_pings.size());
+    for (const RelayPing& p : m.relay_pings) {
+        w.str(p.relay);
+        w.u16(p.ms);
     }
 }
 Lobby get_lobby(Reader& r) {
@@ -179,6 +185,9 @@ Lobby get_lobby(Reader& r) {
     }
     m.revive_health_percent = r.u8();
     if (m.revive_health_percent < 1 || m.revive_health_percent > 100) r.fail();
+    const std::uint8_t keep = r.u8();
+    if (keep > 1) r.fail();
+    m.keep_inventory = keep != 0;
     const std::size_t paces = r.count(kMaxPaceSettings, 2);
     for (std::size_t i = 0; i < paces && !r.failed(); ++i) {
         PaceSetting p;
@@ -186,6 +195,14 @@ Lobby get_lobby(Reader& r) {
         p.value = r.str(kPaceTextMax);
         if (p.key.empty()) r.fail();
         m.pace.push_back(std::move(p));
+    }
+    const std::size_t relays = r.count(kMaxRelayPings, 3);
+    for (std::size_t i = 0; i < relays && !r.failed(); ++i) {
+        RelayPing p;
+        p.relay = r.str(kIdMax);
+        p.ms = r.u16();
+        if (p.relay.empty()) r.fail();
+        m.relay_pings.push_back(std::move(p));
     }
     return m;
 }
@@ -506,60 +523,165 @@ EventEnd get_event_end(Reader& r) {
     return m;
 }
 
+void put_enemy(Writer& w, const EnemyState& e) {
+    w.u16(e.key);
+    w.str(e.chara);
+    w.i32(e.x);
+    w.i32(e.y);
+    w.i32(e.z);
+    w.i16(e.yaw);
+    w.i32(e.health);
+    w.u8(e.control);
+    w.u8(e.step);
+    w.u8(e.anim_status);
+    w.i32(e.anim_time);
+    w.u8(e.target);
+    w.u8(static_cast<std::uint8_t>((e.alert ? 1 : 0) | (e.released ? 2 : 0)));
+    w.u8(e.spawn_step);
+    w.u8(e.ai);
+    w.i32(e.speed);
+    w.i16(e.heading);
+    w.u32(e.random);
+    w.u8(e.strikes);
+}
+EnemyState get_enemy(Reader& r) {
+    EnemyState e;
+    e.key = r.u16();
+    e.chara = r.str(kIdMax);
+    e.x = r.i32();
+    e.y = r.i32();
+    e.z = r.i32();
+    e.yaw = r.i16();
+    e.health = r.i32();
+    e.control = r.u8();
+    e.step = r.u8();
+    e.anim_status = r.u8();
+    e.anim_time = r.i32();
+    e.target = r.u8();
+    const std::uint8_t bits = r.u8();
+    e.alert = (bits & 1) != 0;
+    e.released = (bits & 2) != 0;
+    if (bits > 3) r.fail();
+    e.spawn_step = r.u8();
+    e.ai = r.u8();
+    e.speed = r.i32();
+    e.heading = r.i16();
+    e.random = r.u32();
+    e.strikes = r.u8();
+    if (e.ai > 3 || e.chara.empty() || e.target >= kMaxPlayers) r.fail();
+    return e;
+}
+
 void put(Writer& w, const EnemyStates& m) {
     w.str(m.map);
     w.varint(m.enemies.size());
-    for (const EnemyState& e : m.enemies) {
-        w.u16(e.key);
-        w.str(e.chara);
-        w.i32(e.x);
-        w.i32(e.y);
-        w.i32(e.z);
-        w.i16(e.yaw);
-        w.i32(e.health);
-        w.u8(e.control);
-        w.u8(e.step);
-        w.u8(e.anim_status);
-        w.i32(e.anim_time);
-        w.u8(e.target);
-        w.u8(static_cast<std::uint8_t>((e.alert ? 1 : 0) | (e.released ? 2 : 0)));
-        w.u8(e.spawn_step);
-        w.u8(e.ai);
-        w.i32(e.speed);
-        w.i16(e.heading);
-        w.u32(e.random);
-    }
+    for (const EnemyState& e : m.enemies) put_enemy(w, e);
 }
 EnemyStates get_enemy_states(Reader& r) {
     EnemyStates m;
     m.map = r.str(kNameMax);
     const std::size_t n = r.count(kMaxEnemies, 40);
+    for (std::size_t i = 0; i < n && !r.failed(); ++i) m.enemies.push_back(get_enemy(r));
+    return m;
+}
+
+void put(Writer& w, const EnemyRoster& m) {
+    w.str(m.map);
+    w.varint(m.enemies.size());
+    for (const RosterEnemy& e : m.enemies) {
+        put_enemy(w, e.state);
+        w.u8(static_cast<std::uint8_t>(e.owner));
+        w.u8(e.lived ? 1 : 0);
+    }
+}
+EnemyRoster get_enemy_roster(Reader& r) {
+    EnemyRoster m;
+    m.map = r.str(kNameMax);
+    const std::size_t n = r.count(kMaxRosterEnemies, 42);
     for (std::size_t i = 0; i < n && !r.failed(); ++i) {
-        EnemyState e;
-        e.key = r.u16();
-        e.chara = r.str(kIdMax);
-        e.x = r.i32();
-        e.y = r.i32();
-        e.z = r.i32();
-        e.yaw = r.i16();
-        e.health = r.i32();
-        e.control = r.u8();
-        e.step = r.u8();
-        e.anim_status = r.u8();
-        e.anim_time = r.i32();
-        e.target = r.u8();
-        const std::uint8_t bits = r.u8();
-        e.alert = (bits & 1) != 0;
-        e.released = (bits & 2) != 0;
-        if (bits > 3) r.fail();
-        e.spawn_step = r.u8();
-        e.ai = r.u8();
-        e.speed = r.i32();
-        e.heading = r.i16();
-        e.random = r.u32();
-        if (e.ai > 3 || e.chara.empty() || e.target >= kMaxPlayers) r.fail();
+        RosterEnemy e;
+        e.state = get_enemy(r);
+        e.owner = static_cast<std::int8_t>(r.u8());
+        e.lived = get_bool(r);
+        if (e.owner < -1 || e.owner >= kMaxPlayers) r.fail();
         m.enemies.push_back(std::move(e));
     }
+    if (m.map.empty()) r.fail();
+    return m;
+}
+
+void put(Writer& w, const Remains& m) {
+    w.str(m.map);
+    w.u8(static_cast<std::uint8_t>((m.owned ? 1 : 0) | (m.whole ? 2 : 0)));
+    w.varint(m.bodies.size());
+    for (const RemainsBody& b : m.bodies) {
+        w.str(b.chara);
+        w.i32(b.room);
+        w.i32(b.x);
+        w.i32(b.y);
+        w.i32(b.z);
+        w.i16(b.rx);
+        w.i16(b.ry);
+        w.i16(b.rz);
+        w.u8(b.clip_status);
+        w.i32(b.clip_time);
+        w.i16(b.keyframe);
+        w.u8(b.palette);
+        w.i16(b.timer);
+        w.u8(b.variant);
+    }
+    w.varint(m.stains.size());
+    for (const RemainsStain& s : m.stains) {
+        w.i32(s.room);
+        w.i32(s.x);
+        w.i32(s.y);
+        w.i32(s.z);
+        w.i32(s.size);
+        w.u8(s.color);
+        w.u8(s.shape);
+    }
+}
+Remains get_remains(Reader& r) {
+    Remains m;
+    m.map = r.str(kNameMax);
+    const std::uint8_t bits = r.u8();
+    m.owned = (bits & 1) != 0;
+    m.whole = (bits & 2) != 0;
+    if (bits > 3) r.fail();
+    const std::size_t bodies = r.count(kMaxRemainsBodies, 37);
+    for (std::size_t i = 0; i < bodies && !r.failed(); ++i) {
+        RemainsBody b;
+        b.chara = r.str(kIdMax);
+        b.room = r.i32();
+        b.x = r.i32();
+        b.y = r.i32();
+        b.z = r.i32();
+        b.rx = r.i16();
+        b.ry = r.i16();
+        b.rz = r.i16();
+        b.clip_status = r.u8();
+        b.clip_time = r.i32();
+        b.keyframe = r.i16();
+        b.palette = r.u8();
+        b.timer = r.i16();
+        b.variant = r.u8();
+        if (b.chara.empty()) r.fail();
+        m.bodies.push_back(std::move(b));
+    }
+    const std::size_t stains = r.count(kMaxRemainsStains, 22);
+    for (std::size_t i = 0; i < stains && !r.failed(); ++i) {
+        RemainsStain s;
+        s.room = r.i32();
+        s.x = r.i32();
+        s.y = r.i32();
+        s.z = r.i32();
+        s.size = r.i32();
+        s.color = r.u8();
+        s.shape = r.u8();
+        if (s.shape > 3) r.fail();
+        m.stains.push_back(s);
+    }
+    if (m.map.empty()) r.fail();
     return m;
 }
 
@@ -1038,6 +1160,8 @@ Body read_body(MessageType type, Reader& r) {
         case MessageType::CameraCut: return get_camera_cut(r);
         case MessageType::Cheat: return get_cheat(r);
         case MessageType::Drops: return get_drops(r);
+        case MessageType::EnemyRoster: return get_enemy_roster(r);
+        case MessageType::Remains: return get_remains(r);
     }
     r.fail();
     return Ping{};
@@ -1091,7 +1215,9 @@ MessageType type_of(const Body& body) {
             else if constexpr (std::is_same_v<T, CameraView>) return MessageType::CameraView;
             else if constexpr (std::is_same_v<T, CameraCut>) return MessageType::CameraCut;
             else if constexpr (std::is_same_v<T, Cheat>) return MessageType::Cheat;
-            else return MessageType::Drops;
+            else if constexpr (std::is_same_v<T, Drops>) return MessageType::Drops;
+            else if constexpr (std::is_same_v<T, EnemyRoster>) return MessageType::EnemyRoster;
+            else return MessageType::Remains;
         },
         body);
 }
@@ -1146,6 +1272,8 @@ const char* type_name(MessageType type) {
         case MessageType::CameraCut: return "camera_cut";
         case MessageType::Cheat: return "cheat";
         case MessageType::Drops: return "drops";
+        case MessageType::EnemyRoster: return "enemy_roster";
+        case MessageType::Remains: return "remains";
     }
     return "unknown";
 }
@@ -1170,7 +1298,7 @@ Result<Message> decode(std::span<const std::uint8_t> bytes, std::size_t channel_
     Reader r(bytes);
     const std::uint8_t raw_type = r.u8();
     if (raw_type < static_cast<std::uint8_t>(MessageType::HostChallenge) ||
-        raw_type > static_cast<std::uint8_t>(MessageType::Drops)) {
+        raw_type > static_cast<std::uint8_t>(MessageType::Remains)) {
         return R::fail("unknown message type " + std::to_string(raw_type));
     }
     const auto type = static_cast<MessageType>(raw_type);

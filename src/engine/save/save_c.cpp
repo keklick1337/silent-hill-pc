@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <optional>
 #include <memory>
 #include <string>
 
@@ -103,7 +104,13 @@ bool record_of(const ShSaveSummary* summary, const sh::game::SaveRecord* state, 
     if (summary == nullptr || state == nullptr) {
         return false;
     }
-    SaveGame game = from_live_state(*state, store().names());
+    // A shared game's host saves every player's things together (sh::coop::Link::save_inventory).
+    std::optional<sh::game::SaveRecord> merged;
+    if (const auto inventory = sh::coop::link().save_inventory) {
+        merged = *state;
+        inventory(*merged);
+    }
+    SaveGame game = from_live_state(merged ? *merged : *state, store().names());
     if (options != nullptr) {
         game.options = from_live_options(*options);
     }

@@ -11,6 +11,7 @@
 #include <optional>
 
 #include "engine/config/pc_config.h"
+#include "engine/coop/comms_link.h"
 #include "engine/debug/overlay/debug_overlay.h"
 #include "engine/debug/overlay/toast_queue.h"
 #include "engine/log/sh_log.h"
@@ -565,6 +566,7 @@ Tone value_tone_of(const RowView& r, Tone label) {
     case ValueTone::Dim: return Tone::Info;  // the dark grey of a disabled row is lost over the backdrop
     case ValueTone::Accent: return Tone::Group;
     case ValueTone::Warning: return Tone::Warning;
+    case ValueTone::Good: return Tone::Good;
     case ValueTone::Normal: break;
     }
     return label;
@@ -2068,6 +2070,7 @@ void MenuView::draw_options(const Controller& c, const Metrics& m) {
         help = b < buttons.size() && buttons[b].def != nullptr ? buttons[b].def->help : std::string();
         args = nullptr;
     }
+    if (const auto typing = sh::coop::comms().menu_typing; typing != nullptr && typing()) help.clear();
     draw_help(help_lines(help, args), m);
 }
 
@@ -2264,6 +2267,9 @@ CellText cell_text(std::string_view raw) {
     } else if (raw.starts_with("@warning:")) {
         c.tone = Tone::Warning;
         raw.remove_prefix(9);
+    } else if (raw.starts_with("@good:")) {
+        c.tone = Tone::Good;
+        raw.remove_prefix(6);
     }
     if (raw.ends_with("@up")) {
         c.sort = 1;
@@ -2344,7 +2350,16 @@ int MenuView::draw_cells_row(const RowView& r, int y, bool selected) {
             canvas_->sort_mark(x + width / 2, y + glyph / 2 - zoomed(14), cell.text == "@move_up", zoom_ * 2);
         } else if (!cell.text.empty()) {
             const RowView view{nullptr, cell.text, looks_like_key(cell.text)};
-            const Label shown = value_label(view);
+            // A cell's text key takes the row's data text as its label does ("LAN: {lan}").
+            Label shown;
+            if (!d.args.empty() && looks_like_key(cell.text)) {
+                RowDef keyed;
+                keyed.label = cell.text;
+                keyed.args = d.args;
+                shown = row_label(keyed);
+            } else {
+                shown = value_label(view);
+            }
             const int mark = cell.sort != 0 ? zoomed(10) : 0;
             int cx = x;
             int room = width - mark;

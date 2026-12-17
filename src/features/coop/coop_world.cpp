@@ -19,6 +19,7 @@
 #include "engine/chara/runtime/chara_data.h"
 #include "engine/chara/runtime/chara_models.h"
 #include "engine/config/gameplay_config.h"
+#include "engine/config/pc_config.h"
 #include "engine/coop/comms_link.h"
 #include "engine/coop/coop_link.h"
 #include "engine/effects/map_lights.h"
@@ -287,6 +288,7 @@ void Session::attach_world() {
     l.give_open = &Session::give_open_hook;
     l.save_partners = &Session::save_partners_hook;
     l.load_partners = &Session::load_partners_hook;
+    l.save_inventory = &Session::save_inventory_hook;
     l.save_drops = &Session::save_drops_hook;
     l.load_drops = &Session::load_drops_hook;
     l.scene_skip = &Session::scene_skip_hook;
@@ -383,6 +385,7 @@ void Session::detach_world() {
     give_item_.clear();
     l.save_partners = nullptr;
     l.load_partners = nullptr;
+    l.save_inventory = nullptr;
     l.save_drops = nullptr;
     l.load_drops = nullptr;
     l.scene_skip = nullptr;
@@ -838,9 +841,11 @@ void Session::send_restore(int peer) {
     // host's loaded save kept under his name.
     const auto back = dropped_of(p->second);
     const bool returned = back != dropped_.end();
-    const auto from_save = restore_.find(p->second.name);
-    if (!returned && from_save == restore_.end()) return;
-    const sh::coop::SavedPartner kept = returned ? back->second : from_save->second;
+    const sh::coop::SavedPartner* from_save = saved_entry(p->second);
+    if (!returned && from_save == nullptr) return;
+    const sh::coop::SavedPartner kept = returned ? back->second : *from_save;
+    // His share of a loaded save leaves the host's inventory as he gets it.
+    if (!returned) give_back_share(from_save->name);
     if (returned) {
         dropped_.erase(back);
         SH_LOG_INFO(NET, "[COOP] player %d (%s) is back: his inventory (%d items) and health %d given back", peer,
@@ -869,28 +874,147 @@ Session::Dropped::iterator Session::dropped_of(const Partner& p) {
     return back;
 }
 
+// ---- the host's save: every player's things together, each player's share by his name ---------------------------
+
+sh::coop::ItemList Session::live_items() {
+    sh::coop::ItemList out;
+    const sh::game::SaveRecord& save = sh::game::save_record();
+    for (int i = 0; i < save.slot_count && i < sh::game::SaveRecord::kItemSlots; ++i) {
+        const sh::game::SaveItem& it = save.items[i];
+        const char* name = it.item > 0 && it.item != 0xFF && it.count > 0 ? sh::ids::item_name(it.item) : nullptr;
+        if (name != nullptr) out.push_back({name, it.count});
+    }
+    return out;
+}
+
+bool Session::adds_up(const std::string& item) const {
+    const ItemRole role = item_role(item);
+    return role == ItemRole::Consumable || role == ItemRole::Story;
+}
+
+sh::coop::ItemList Session::held_for_absent() const {
+    if (!host_own_) return {};
+    const sh::coop::ItemAddsUp sums = [this](const std::string& item) { return adds_up(item); };
+    std::vector<sh::coop::ItemList> lists{*host_own_};
+    for (const auto& [name, p] : restore_) {
+        if (given_back_.count(name) == 0) lists.push_back(p.items);
+    }
+    return sh::coop::beyond(sh::coop::union_of(lists, sums), *host_own_, sums);
+}
+
+const sh::coop::SavedPartner* Session::saved_entry(const Partner& p) const {
+    if (!p.player_id.empty()) {
+        for (const auto& [name, sp] : restore_) {
+            if (sp.id == p.player_id) return &sp;
+        }
+    }
+    const auto it = restore_.find(p.name);
+    return it != restore_.end() ? &it->second : nullptr;
+}
+
+void Session::give_back_share(const std::string& name) {
+    if (!host_own_ || given_back_.count(name) != 0 || restore_.count(name) == 0) return;
+    const sh::coop::ItemAddsUp sums = [this](const std::string& item) { return adds_up(item); };
+    const sh::coop::ItemList before = held_for_absent();
+    given_back_.insert(name);
+    const sh::game::SaveRecord& save = sh::game::save_record();
+    int taken = 0;
+    for (const sh::coop::SavedPartner::Item& it : sh::coop::beyond(before, held_for_absent(), sums)) {
+        const int id = sh::ids::item_number(it.item.c_str());
+        // The weapon in the host's hand stays there: a weapon is each player's own anyway.
+        if (id < 0 || (!adds_up(it.item) && save.equipped_weapon == id)) continue;
+        for (int k = 0; k < it.count; ++k) {
+            if (!sh::inventory::game::take(id, 1)) break;
+            ++taken;
+        }
+    }
+    sh::inventory::game::tidy_live();
+    hand_from_slots();
+    screen_refresh_ = !sh::inventory::game::refresh_open_screen();
+    SH_LOG_INFO(NET, "[COOP] %s is back: the %d things the host held for him left the host's inventory", name.c_str(),
+                taken);
+}
+
 std::vector<sh::coop::SavedPartner> Session::save_partners_hook() {
     std::vector<sh::coop::SavedPartner> out;
     const Session& s = session();
     if (!s.hosting_ || !s.playing()) return out;
+    std::set<std::string, std::less<>> named;
     for (const auto& [i, p] : s.partners_) {
         sh::coop::SavedPartner sp;
         sp.name = p.name;
+        sp.id = p.player_id;
         sp.character = p.character;
         sp.health = p.health;
         for (const net::KitEntry& k : p.items) sp.items.push_back({k.item, k.count});
+        named.insert(sp.name);
         out.push_back(std::move(sp));
     }
+    // Who is away keeps his share: a player who dropped out (what the host kept for him), and a player of the loaded
+    // save who has not joined again (what the host holds for him).
+    for (const auto& [key, d] : s.dropped_) {
+        if (named.insert(d.name).second) out.push_back(d);
+    }
+    for (const auto& [name, p] : s.restore_) {
+        if (s.given_back_.count(name) == 0 && !p.host && named.insert(name).second) out.push_back(p);
+    }
+    // The host's own share: what he carries but what he holds for those away.
+    sh::coop::SavedPartner own;
+    own.name = s.name_;
+    own.id = sh::config::settings().coopPlayerId;
+    own.character = s.character_;
+    own.health = gs::chara_health(0);
+    own.host = true;
+    const sh::coop::ItemAddsUp sums = [&s](const std::string& item) { return s.adds_up(item); };
+    own.items = sh::coop::beyond(live_items(), s.held_for_absent(), sums);
+    out.push_back(std::move(own));
     return out;
+}
+
+void Session::save_inventory_hook(sh::game::SaveRecord& record) {
+    const Session& s = session();
+    if (!s.hosting_ || !s.playing()) return;
+    // The partners here and those who dropped out; what the host holds for the players of a loaded save who have not
+    // come back is in his inventory already.
+    const sh::coop::ItemAddsUp sums = [&s](const std::string& item) { return s.adds_up(item); };
+    const sh::coop::ItemList mine = live_items();
+    std::vector<sh::coop::ItemList> lists{mine};
+    for (const auto& [i, p] : s.partners_) {
+        sh::coop::ItemList theirs;
+        for (const net::KitEntry& k : p.items) theirs.push_back({k.item, k.count});
+        lists.push_back(std::move(theirs));
+    }
+    for (const auto& [key, d] : s.dropped_) lists.push_back(d.items);
+    int added = 0;
+    for (const sh::coop::SavedPartner::Item& it : sh::coop::beyond(sh::coop::union_of(lists, sums), mine, sums)) {
+        const int id = sh::ids::item_number(it.item.c_str());
+        if (id < 0) continue;
+        if (!sh::inventory::game::add_to(record, id, it.count)) {
+            SH_LOG_WARN(NET, "[COOP] the save's inventory is full: %d x %s stay in their owner's share only", it.count,
+                        it.item.c_str());
+            continue;
+        }
+        ++added;
+    }
+    if (added > 0) SH_LOG_INFO(NET, "[COOP] the save holds %d more kinds of the partners' things", added);
 }
 
 void Session::load_partners_hook(const std::vector<sh::coop::SavedPartner>& partners) {
     Session& s = session();
     if (!s.hosting_ || !s.playing()) return;
     s.restore_.clear();
-    for (const sh::coop::SavedPartner& p : partners) s.restore_[p.name] = p;
+    s.host_own_.reset();
+    s.given_back_.clear();
+    for (const sh::coop::SavedPartner& p : partners) {
+        if (p.host) {
+            s.host_own_ = p.items;
+        } else {
+            s.restore_[p.name] = p;
+        }
+    }
     for (const auto& [i, p] : s.partners_) s.send_restore(i);
-    SH_LOG_INFO(NET, "[COOP] the save holds %d partners", static_cast<int>(partners.size()));
+    SH_LOG_INFO(NET, "[COOP] the save holds %d partners%s", static_cast<int>(s.restore_.size()),
+                s.host_own_ ? " and their things in the host's inventory" : "");
 }
 
 // A gun's slot holds at least `rounds`; true when it had fewer.
@@ -2112,6 +2236,14 @@ bool Session::gate(int event, int sys_state, int param) {
         const char* to = loads_map && event >= 0 && event < gs::map_event_count()
                              ? gs::map_name(gs::map_event(event).map)
                              : nullptr;
+        // What starts it: the story's flags alone ("always"), the player's action button or an item he uses
+        // ("button"), or his step into its place ("touch"). Only the last two are a player's own moment.
+        const char* trigger = "always";
+        if (event >= 0 && event < gs::map_event_count() && gs::map_event(event).trigger_type != 0) {
+            constexpr int kActivationButton = 2, kActivationItem = 3;
+            const int activation = gs::map_event(event).activation_type;
+            trigger = activation == kActivationButton || activation == kActivationItem ? "button" : "touch";
+        }
         sh::hooks::Event ev("coop.event", true);
         ev.set("map", map, true)
             .set("handler", handler, true)
@@ -2119,6 +2251,7 @@ bool Session::gate(int event, int sys_state, int param) {
             .set("to", std::string(to != nullptr ? to : ""), true)
             .set("event", std::int64_t{event}, true)
             .set("kind", std::string(loads_map ? "door" : shape == "cutscene" ? "scene" : "event"), true)
+            .set("trigger", std::string(trigger), true)
             .set("play", std::string(plays[static_cast<int>(rule.play)]))
             .set("radius", std::int64_t{rule.radius});
         if (!sh::hooks::bus().emit(ev)) return false;
@@ -2166,7 +2299,9 @@ bool Session::gate(int event, int sys_state, int param) {
             queue_started_event(map, event, local_index_);
             return false;
         }
-        if (rule.play == sh::coop::EventPlay::Gather) scene_ = SharedScene{map, event, false};
+        if (rule.play == sh::coop::EventPlay::Gather && sys_state == static_cast<int>(gs::SysState::EventCallback)) {
+            scene_ = SharedScene{map, event, false};
+        }
         SH_LOG_INFO(NET, "[COOP] %s event %d (%s) for everyone", map.c_str(), event,
                     handler.empty() ? (loads_map ? "map door" : "-") : handler.c_str());
         return true;
@@ -2331,10 +2466,13 @@ void Session::run_pending_events() {
     // A scene another player's trigger started: this player is pulled in where that player stands, facing as he
     // does, so the scene (its walks, its camera about the player, its placings) plays for him as for the one who
     // started it; the two are ghosts to each other until they step apart.
+    // A gathered step onto a place that only sets a flag (the mall's fence that falls under the one on it) pulls the
+    // players onto that place as a scene does, so its flag's consequence takes each of them where it took the starter.
+    const bool pulls = ev.sys_state == static_cast<int>(gs::SysState::EventCallback) ||
+                       (ev.sys_state == static_cast<int>(gs::SysState::EventSetFlag) && ev.trigger_type != 0);
     const auto starter = partners_.find(e.by);
-    const bool pull = ev.sys_state == static_cast<int>(gs::SysState::EventCallback) && !dead_ &&
-                      starter != partners_.end() && starter->second.alive && starter->second.body.known() &&
-                      starter->second.body.newest().map == e.map;
+    const bool pull = pulls && !dead_ && starter != partners_.end() && starter->second.alive &&
+                      starter->second.body.known() && starter->second.body.newest().map == e.map;
     const sh::coop::BodyState* after = nullptr;
     bool warp = false;
     if (pull) {
@@ -2370,8 +2508,7 @@ void Session::run_pending_events() {
         watch_overlap(now_ms(), e.by);
         SH_LOG_INFO(NET, "[COOP] pulled into %s event %d where player %d stands (%.3f, %.3f)", e.map.c_str(), e.event,
                     e.by, b.x / 4096.0, b.z / 4096.0);
-    } else if (ev.sys_state == static_cast<int>(gs::SysState::EventCallback) && !dead_ && e.by != local_index_ &&
-               ev.trigger_type != 0 && ev.point != 0) {
+    } else if (pulls && !dead_ && e.by != local_index_ && ev.trigger_type != 0 && ev.point != 0) {
         // Its starter is not where this game can find him any more (he went on to another map, or is out): the
         // event's own place stands in for his, or its script would move this player wherever he stands (a lift
         // that sinks him through the floor of another room).
@@ -2474,6 +2611,14 @@ Result<void> Session::set_revive_health(int percent) {
     revive_health_percent_ = sh::coop::nearest_step(rules().revive_health_steps, percent);
     broadcast_lobby();
     SH_LOG_INFO(NET, "[COOP] a revived player gets up with %d%% of his health", revive_health_percent_);
+    return Result<void>::ok();
+}
+
+Result<void> Session::set_keep_inventory(bool on) {
+    if (!hosting_) return Result<void>::fail("only the host chooses what a fallen player keeps");
+    keep_inventory_ = on;
+    broadcast_lobby();
+    SH_LOG_INFO(NET, "[COOP] a fallen player keeps %s", on ? "his whole inventory" : "his weapons and tools");
     return Result<void>::ok();
 }
 
@@ -2685,6 +2830,17 @@ void Session::on_death() {
     }
     (void)sh::input::touch::take_free_taps();  // taps of the play before do not switch whom he watches
     SH_LOG_INFO(NET, "[COOP] this player is down");
+    // The room may let him keep everything (the host's Keep inventory): nothing is left or handed on.
+    if (keep_inventory_) {
+        const net::PlayerDown kept{static_cast<std::uint8_t>(local_index_)};
+        if (hosting_) {
+            net_->broadcast(kept, tick());
+        } else {
+            net_->send(0, kept, tick());
+        }
+        notice("ui.coop.down");
+        return;
+    }
     // Consumables lie where he fell for anyone to take (death_drops), weapons are kept with their rounds; story items
     // go to the nearest living player in this room, else the host.
     sh::game::SaveRecord& save = sh::game::save_record();
@@ -3499,8 +3655,12 @@ void Session::overlay() {
             const std::string ms = i == 0      ? host_mark
                                    : ping >= 0 ? with_ms("ui.coop.ping.short", ping)
                                                : std::string("-");
-            const sh::overlay::Color ms_colour =
-                i == 0 ? sh::overlay::Color{0.45f, 0.9f, 0.45f, 0.9f} : sh::overlay::Color{0.7f, 0.7f, 0.7f, 0.75f};
+            // A round trip green under 100 ms, yellow under 250, red above (as the menus show it).
+            const sh::overlay::Color ms_colour = i == 0 ? sh::overlay::Color{0.45f, 0.9f, 0.45f, 0.9f}
+                                                 : ping < 0 ? sh::overlay::Color{0.7f, 0.7f, 0.7f, 0.75f}
+                                                 : ping < 100 ? sh::overlay::Color{0.45f, 0.9f, 0.45f, 0.9f}
+                                                 : ping < 250 ? sh::overlay::Color{0.95f, 0.85f, 0.35f, 0.9f}
+                                                              : sh::overlay::Color{0.95f, 0.4f, 0.35f, 0.9f};
             sh::hud::overlay_text().draw(ms, px * 0.65f, after, row + px * 0.1f, ms_colour);
             after += sh::hud::overlay_text().measure(ms, px * 0.65f).width + px * 0.3f;
             const bool talking = self ? voice_transmitting() : voice_talking(i);
@@ -3865,9 +4025,10 @@ void Session::take_player_hit(int peer, const net::PlayerHit& h) {
 
 // A monster struck this player: the partners show the blood and the impact of its attack where his body is drawn (a
 // PlayerHit of no damage that names him; the host passes it on to the others).
-void Session::player_struck_hook(int attack, const std::int32_t* point) {
+void Session::player_struck_hook(int slot, int attack, const std::int32_t* point) {
     Session& s = session();
     if (!s.playing() || s.dead_ || s.partners_.empty()) return;
+    s.note_strike(slot);
     net::PlayerHit h{static_cast<std::uint8_t>(s.local_index_), 0, attack, 0};
     h.point = {point[0], point[1], point[2]};
     if (s.hosting_) {
