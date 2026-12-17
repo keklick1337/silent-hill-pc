@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import ipaddress
 import json
@@ -71,7 +72,51 @@ class BlockRequest(BaseModel):
     why: str = Field(default="", max_length=200)
 
 
-def create_app(settings: Settings | None = None, clock=time.time) -> FastAPI:
+PROBE_TIMEOUT_S = 3.0
+
+
+def client_address(host: str | None, headers, proxies, header: str) -> str:
+    """The client's address: the peer's, or a proxy's header when the peer is a trusted proxy. Cloudflare's
+    CF-Connecting-IP wins (the nginx in front sets it from Cloudflare's own, docs/coop/deployment.md); without it the
+    configured header (X-Real-IP, or the last entry of X-Forwarded-For), and without either the peer itself."""
+    ip = host or "?"
+    try:
+        peer = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    if not any(peer in n for n in proxies):
+        return ip
+    for name in ("cf-connecting-ip", header):
+        value = headers.get(name) or ""
+        if name == "x-forwarded-for":
+            value = value.split(",")[-1]
+        try:
+            return str(ipaddress.ip_address(value.strip()))
+        except ValueError:
+            continue
+    return ip
+
+
+async def tcp_probe(ip: str, port: int, timeout: float = PROBE_TIMEOUT_S) -> bool:
+    """Whether something accepts a TCP connection at ip:port (the host's direct port): connected, then closed at
+    once without a byte sent."""
+    try:
+        _, writer = await asyncio.wait_for(asyncio.open_connection(ip, port), timeout)
+    except (OSError, asyncio.TimeoutError):
+        return False
+    writer.close()
+    try:
+        await writer.wait_closed()
+    except OSError:
+        pass
+    return True
+
+
+def joinable_address(ip: str, port: int) -> str:
+    return f"[{ip}]:{port}" if ":" in ip else f"{ip}:{port}"
+
+
+def create_app(settings: Settings | None = None, clock=time.time, probe=tcp_probe) -> FastAPI:
     cfg = settings or Settings()
     store = Store(cfg.database)
     lobbies = Lobbies(cfg.max_lobbies, cfg.max_players)
@@ -99,22 +144,21 @@ def create_app(settings: Settings | None = None, clock=time.time) -> FastAPI:
     app.state.settings = cfg
     app.state.lockout = lockout
 
+    probe_limit = RateLimiter(cfg.probes_per_minute, 60.0, clock=clock)
+    probing: set = set()  # the probes running, kept until they finish
+
     def client_ip(host: str | None, headers) -> str:
-        """The client's address: the peer's, or the proxy's header when the peer is a trusted proxy."""
-        ip = host or "?"
+        return client_address(host, headers, proxies, cfg.client_ip_header)
+
+    def probe_target(ip: str) -> bool:
+        """Only the asker's own public address is probed: the master never knocks on anyone else's door."""
         try:
-            peer = ipaddress.ip_address(ip)
+            a = ipaddress.ip_address(ip)
         except ValueError:
-            return ip
-        if not any(peer in n for n in proxies):
-            return ip
-        value = headers.get(cfg.client_ip_header) or ""
-        if cfg.client_ip_header == "x-forwarded-for":
-            value = value.split(",")[-1]
-        try:
-            return str(ipaddress.ip_address(value.strip()))
-        except ValueError:
-            return ip
+            return False
+        if cfg.allow_private_relays:
+            return True
+        return a.is_global
 
     def http_guard(request: Request) -> str:
         ip = client_ip(request.client.host if request.client else None, request.headers)
@@ -451,6 +495,30 @@ def create_app(settings: Settings | None = None, clock=time.time) -> FastAPI:
         elif op == "leave":
             for target, msg in lobbies.leave(peer):
                 await send(target, msg)
+        elif op == "probe":
+            # The host's direct port seen from the internet: the address the master sees and whether a connection
+            # to it there goes through (docs/coop/protocol.md, section 5.1).
+            # A refused probe is a "probed" too, never an "error": the room it is asked for goes on as it is.
+            port = m.get("port")
+            ip = peer.ip
+            if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
+                await ws.send_text(dump({"op": "probed", "ip": ip, "port": 0, "open": False, "error": "bad_port"}))
+                return
+            if not probe_limit.allow(peer.key):
+                await ws.send_text(dump({"op": "probed", "ip": ip, "port": port, "open": False,
+                                         "error": "rate_limited"}))
+                return
+
+            async def run() -> None:
+                ok = probe_target(ip) and await probe(ip, port)
+                answer = {"op": "probed", "ip": ip, "port": port, "open": ok}
+                if ok:
+                    answer["address"] = joinable_address(ip, port)
+                await send(peer.id, answer)
+
+            task = asyncio.create_task(run())
+            probing.add(task)
+            task.add_done_callback(probing.discard)
         elif op == "ping":
             await ws.send_text('{"op":"pong"}')
         else:

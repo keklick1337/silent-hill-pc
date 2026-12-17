@@ -56,6 +56,9 @@ FORBIDDEN_PATHS = ("gamedata/raw", "gamedata/convert", "gamedata/tables", "gamed
 FORBIDDEN_SUFFIXES = (".cue", ".iso", ".img", ".str", ".xa", ".tim", ".glb", ".vab", ".dmo", ".bin")
 # The upscaler's network weights are ncnn .bin files (tools/ncnn/build.sh), not a disc's.
 MODEL_DIR = "upscale-models/"
+# The multiplayer servers are never in a game package: the master server is never built or shipped at all, the relay
+# has its own archives (server/README.md).
+SERVER_PATH = re.compile(r"(^|/)(server|shmaster|shpc-master|shpc-relay[^/]*)(/|$)", re.IGNORECASE)
 
 REQUIRED = {
     "common": ["config.default.cfg", "gamecontrollerdb.txt", "LICENSE.txt", "COPYRIGHT.md", "README.md", "gamedata/game.json",
@@ -276,6 +279,8 @@ def check(target, platform, run):
                 if rel in FORBIDDEN_PATHS or (name.lower().endswith(FORBIDDEN_SUFFIXES) and
                                               not rel.startswith(MODEL_DIR)):
                     errors.append(f"disc-derived or run-time content in the package: {rel}")
+                if SERVER_PATH.search(rel):
+                    errors.append(f"a multiplayer server in the package: {rel}")
 
         found = binaries(root, platform)
         for name, importer in missing_imports(root, platform):

@@ -54,6 +54,8 @@ shpc-relay: TURN on 0.0.0.0 port 3478 (udp+tcp), relay ports 49160-49360 announc
 | `SH_RELAY_MEMORY_MB` | `--memory-mb` | 48 | a soft memory limit of the Go runtime |
 | `SH_RELAY_ALLOW_PEERS` | `--allow-peers` | | private networks peers may be in, for a test on a LAN only (`192.168.8.0/24`); loopback, link-local and multicast stay refused |
 
+`SH_RELAY_TEST_DELAY_FILE=<file>` (environment only, for tests): every packet the relay sends waits the number of milliseconds written in that file (read again every half second; a missing file or 0 means none), so a test on one machine can make one relay slower than another mid-session and watch a game move its link ([architecture.md](architecture.md) section 3, Relays). Never set it on a real relay.
+
 Two relays on one host need different ports (`--turn-port`, `--min-port`/`--max-port`) and state files. TLS (`turns:`) is not offered by the binary; use the coturn variant for that (section 5).
 
 **Measured** (x86_64 build on a desktop Ryzen 9 9950X3D, Linux; a small VPS core is several times slower): idle, 8–9 MB of RSS and 0.03 s of CPU in 11 minutes (0.005 % of a core). 4000 allocations created and released in 3.7 s took 0.36 s of CPU; RSS rose to 14 MB and stayed there over 24 000 more (no growth), and 200 allocations left behind by clients that vanished expired after their 10-minute lifetime, which closed their sockets (207 descriptors back to 9). Relayed traffic shaped like a session with voice (each player 50 voice packets of 80 bytes and 20 state packets of 300 bytes a second, echoed back by a peer, about 10 KB/s each way): 8 players 1.0 % of a core, 40 players 3.3 %, RSS 15–16 MB, no packet lost.

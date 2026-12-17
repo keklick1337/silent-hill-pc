@@ -76,6 +76,24 @@ jobs:
           path: dist
           merge-multiple: true
 
+      # The master server is never built or released: only the game packages, the example mods and the relay.
+      - name: No master server in the release
+        run: |
+          set -eu
+          bad=0
+          for f in dist/*; do
+            case "$f" in
+              *.tar.gz) list=$(tar -tzf "$f") ;;
+              *.zip|*.apk) list=$(unzip -Z1 "$f") ;;
+              *) list= ;;
+            esac
+            if printf '%s\n%s\n' "$f" "$list" | grep -Eiq '(^|/)(shmaster|shpc-master[^/]*|server/master)(/|$)|master\.py$'; then
+              echo "::error::$f holds the master server"
+              bad=1
+            fi
+          done
+          exit $bad
+
       - name: Create the release
         uses: softprops/action-gh-release@v2
         with:

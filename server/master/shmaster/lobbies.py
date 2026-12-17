@@ -106,12 +106,30 @@ def _roster(value, limit: int) -> list[dict]:
     return out
 
 
+MAX_PINGS = 32  # relays a host reports its round trips to
+
+
 def _relay(value) -> str:
-    if value is None or value == "" or value == "auto":
+    if value is None or value in ("", "auto", "all"):
         return value or ""
     if not isinstance(value, str) or not RELAY_ID.match(value):
-        raise RoomError("bad_room", "relay is '', 'auto' or a relay id")
+        raise RoomError("bad_room", "relay is '', 'all', 'auto' or a relay id")
     return value
+
+
+def _pings(value) -> dict[str, int]:
+    """The host's round trip to each relay: {relay id: ms}. Each joiner adds his own and takes the relay with the
+    shortest way (docs/coop/protocol.md, section 5.1)."""
+    if not isinstance(value, dict) or len(value) > MAX_PINGS:
+        raise RoomError("bad_room", f"pings is {{relay id: ms}} of at most {MAX_PINGS} relays")
+    out = {}
+    for k, v in value.items():
+        if not isinstance(k, str) or not RELAY_ID.match(k):
+            raise RoomError("bad_room", "pings: a key is a relay id")
+        if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= MAX_PING_MS:
+            raise RoomError("bad_room", f"pings: a value is 0..{MAX_PING_MS} ms")
+        out[k] = v
+    return out
 
 
 def _ping(value) -> int:
@@ -156,6 +174,7 @@ class Lobby:
     mods: list[dict] = field(default_factory=list)
     relay: str = ""
     ping: int = -1  # the host's round trip to its relay in ms, as it measured it; -1 unknown
+    pings: dict[str, int] = field(default_factory=dict)  # the host's round trip to each relay ("all" rooms)
     roster: list[dict] = field(default_factory=list)
     members: list[str] = field(default_factory=list)  # joiners' peer ids
     # Each joiner's seat: a secret handed to him with `joined`. A join that shows it takes his place at once, so a
@@ -191,6 +210,7 @@ class Lobby:
             "relay": self.relay,
             "relay_name": (relay_names or {}).get(self.relay, ""),
             "ping": self.ping,
+            "pings": self.pings,
             "roster": self.roster,
         }
         if self.locked:
@@ -220,6 +240,8 @@ class Lobby:
             changes["roster"] = _roster(m["roster"], max_cap)
         if "ping" in m:
             changes["ping"] = _ping(m["ping"])
+        if "pings" in m:
+            changes["pings"] = _pings(m["pings"])
         for k, v in changes.items():
             setattr(self, k, v)
         if "roster" in changes:

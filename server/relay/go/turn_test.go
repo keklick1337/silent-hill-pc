@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"net"
+	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -245,5 +247,47 @@ func TestRelaysDataWithinTheBandwidthLimit(t *testing.T) {
 	}
 	if r.lim.Dropped() == 0 {
 		t.Error("nothing counted as dropped")
+	}
+}
+
+func TestTestDelayOnlyWhenAsked(t *testing.T) {
+	conn, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if got := testDelay(conn, func(string) string { return "" }); got != conn {
+		t.Fatal("a relay without the test variable must keep its own conn")
+	}
+	file := filepath.Join(t.TempDir(), "delay")
+	if err := os.WriteFile(file, []byte("120\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wrapped := testDelay(conn, func(k string) string {
+		if k == "SH_RELAY_TEST_DELAY_FILE" {
+			return file
+		}
+		return ""
+	})
+	d, ok := wrapped.(*delayedConn)
+	if !ok || d.ms.Load() != 120 {
+		t.Fatalf("the delay file was not read: %#v", wrapped)
+	}
+	peer, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
+	start := time.Now()
+	if _, err := wrapped.WriteTo([]byte("x"), peer.LocalAddr()); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 8)
+	_ = peer.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, _, err := peer.ReadFrom(buf); err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(start) < 100*time.Millisecond {
+		t.Fatalf("the packet came after %v, not held back", time.Since(start))
 	}
 }

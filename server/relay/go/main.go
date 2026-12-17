@@ -108,7 +108,8 @@ func startTURN(cfg Config, relayIP net.IP, creds *Credentials, lim *Limits) (*tu
 			return nil, err
 		}
 		sc.PacketConnConfigs = append(sc.PacketConnConfigs,
-			turn.PacketConnConfig{PacketConn: udp, RelayAddressGenerator: gen, PermissionHandler: permit})
+			turn.PacketConnConfig{PacketConn: testDelay(udp, os.Getenv), RelayAddressGenerator: gen,
+				PermissionHandler: permit})
 		if cfg["tcp"] != "0" {
 			tcp, err := net.Listen("tcp4", addr)
 			if err != nil {

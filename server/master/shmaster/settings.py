@@ -68,6 +68,8 @@ class Settings:
     creates_per_minute: int = field(default_factory=lambda: _int("SH_MASTER_CREATES_PER_MIN", 6))
     finds_per_minute: int = field(default_factory=lambda: _int("SH_MASTER_FINDS_PER_MIN", 20))
     http_per_minute: int = field(default_factory=lambda: _int("SH_MASTER_HTTP_PER_MIN", 120))
+    # Probes of a host's direct port (op "probe") an address may ask for a minute.
+    probes_per_minute: int = field(default_factory=lambda: _int("SH_MASTER_PROBES_PER_MIN", 4))
     # Guessing protection of the short invitation codes and room passwords (docs/coop/security.md): an address with
     # this many failed code lookups or wrong passwords within the window is locked out of both for lockout_s.
     fail_limit: int = field(default_factory=lambda: _int("SH_MASTER_FAIL_LIMIT", 10))

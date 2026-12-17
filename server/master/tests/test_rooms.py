@@ -85,7 +85,12 @@ def test_room_fields_listed_and_updated(client):
         sync(host)
         item = client.get("/api/v1/lobbies").json()["items"][0]
         assert item["state"] == "in_game" and item["players"] == 2 and item["map"] == "silenthill:School"
-        assert item["ping"] == 38
+        assert item["ping"] == 38 and item["pings"] == {}
+        # A room on every relay: the host's round trip to each, for the joiners' own sums.
+        ws_send(host, op="update", relay="all", pings={"r-0123456789ab": 31, "r-ba9876543210": 120})
+        sync(host)
+        item = client.get("/api/v1/lobbies").json()["items"][0]
+        assert item["relay"] == "all" and item["pings"] == {"r-0123456789ab": 31, "r-ba9876543210": 120}
         # A bad update changes nothing and says why.
         ws_send(host, op="update", map="../etc", started=False)
         assert ws_recv(host)["code"] == "bad_room"
@@ -103,7 +108,8 @@ def test_room_fields_listed_and_updated(client):
 @pytest.mark.parametrize("field,value", [
     ("mods", [{"id": "../x", "hash": ""}]), ("mods", [{"id": "a"}] * 65), ("difficulty", 5),
     ("roster", [{"name": "x"}] * 17), ("relay", "somewhere"), ("story", "a b"), ("ping", 10000), ("ping", "5"),
-    ("ping", True),
+    ("ping", True), ("pings", {"r-0123456789ab": 10000}), ("pings", {"../x": 5}), ("pings", [5]),
+    ("pings", {f"r-{i:012x}": 1 for i in range(33)}), ("pings", {"r-0123456789ab": True}),
 ])
 def test_bad_room_fields(client, field, value):
     with client.websocket_connect("/api/v1/ws") as host:

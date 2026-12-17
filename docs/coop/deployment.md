@@ -33,7 +33,7 @@ docker compose exec master python -m shmaster secrets
 | `SH_MASTER_OPEN_ENROLL` | `1` | relays with no key (or a wrong one) may register too and wait for your approval; `0` refuses them |
 | `SH_MASTER_MAX_PENDING` | 100 | relays waiting for approval at most; more registrations are refused (429) until you approve, revoke or delete some |
 | `SH_MASTER_STUN` | none | STUN URLs handed to the players, comma-separated (the example has Google's and Cloudflare's) |
-| `SH_MASTER_CLIENT_IP_HEADER` | `X-Real-IP` | the header that names the client (`X-Forwarded-For`: its last entry) |
+| `SH_MASTER_CLIENT_IP_HEADER` | `X-Real-IP` | the header that names the client when `CF-Connecting-IP` is absent (`X-Forwarded-For`: its last entry); `CF-Connecting-IP` from a trusted proxy always wins |
 | `SH_MASTER_TRUSTED_PROXIES` | `127.0.0.1,::1` | addresses or networks whose header is believed; from anyone else it is ignored |
 | `SH_MASTER_MAX_LOBBIES` | 2000 | rooms at once |
 | `SH_MASTER_MAX_PLAYERS` | 16 | the most players a room may have (2–16) |
@@ -43,7 +43,8 @@ docker compose exec master python -m shmaster secrets
 | `SH_MASTER_MAX_CONN_PER_IP`, `SH_MASTER_CONNECTS_PER_MIN`, `SH_MASTER_MSG_PER_S`, `SH_MASTER_CREATES_PER_MIN`, `SH_MASTER_HTTP_PER_MIN` | 8, 30, 40, 6, 120 | other limits per address |
 | `SH_MASTER_TURN_TTL` | 21600 | seconds TURN credentials stay valid |
 | `SH_MASTER_RELAY_OFFLINE` | 90 | seconds without a heartbeat before a relay is offline |
-| `SH_MASTER_ALLOW_PRIVATE` | off | `1` accepts relays with private addresses (tests, a LAN) |
+| `SH_MASTER_PROBES_PER_MIN` | 4 | reachability probes of a host's direct port (op `probe`, [protocol.md](protocol.md) section 4) an address may ask for a minute; a probe is one TCP connect with a 3 s limit, only to the asking client's own address |
+| `SH_MASTER_ALLOW_PRIVATE` | off | `1` accepts relays with private addresses and probes of private addresses (tests, a LAN) |
 
 Every limit "per address" counts an IPv6 /64 as one address. After editing `.env`: `docker compose up -d`.
 
@@ -76,7 +77,7 @@ curl https://master.yourdomain.org/api/v1/whoami     # must show your own addres
 What it does:
 
 - `set_real_ip_from` with Cloudflare's address ranges and `real_ip_header CF-Connecting-IP`: only a connection from Cloudflare may name the client; anyone reaching the server directly is taken by his own address. Cloudflare's list changes rarely; compare it with <https://www.cloudflare.com/ips/> now and then.
-- passes `X-Real-IP $remote_addr` (the real address after the step above) to the master, which believes it only from 127.0.0.1 (`SH_MASTER_TRUSTED_PROXIES`). It also overwrites `X-Forwarded-For`, so nothing the client sent reaches the master.
+- passes `CF-Connecting-IP $remote_addr` and `X-Real-IP $remote_addr` (the real address after the step above) to the master, which believes them only from 127.0.0.1 (`SH_MASTER_TRUSTED_PROXIES`), `CF-Connecting-IP` first. It overwrites both and `X-Forwarded-For`, so nothing the client sent reaches the master. The master takes the client's address from these headers only behind a trusted proxy; reached directly it takes the peer's address. That address is what the host's reachability probe connects to (the lobby's "Internet" address).
 - `/api/v1/ws`: HTTP/1.1 with `Upgrade` and `Connection: upgrade`, `proxy_read_timeout 3600s` and no buffering. The master pings every socket every 20 s, so a quiet signaling connection stays open through Cloudflare's 100-second idle limit and nginx.
 - everything else with `Cache-Control: no-store`; request bodies at most 64 KB.
 - the certificate: a Cloudflare Origin CA certificate (Cloudflare dashboard, SSL/TLS > Origin Server; 15 years, trusted only by Cloudflare) or Let's Encrypt.
@@ -122,4 +123,4 @@ Without Docker the same commands run as `python -m shmaster ...` in the master's
 | `GET /api/v1/lobbies?version=&q=` | the public rooms and the relays (the room browser's data, [protocol.md](protocol.md) section 5) |
 | `GET /api/v1/relays` | the online relays with their STUN endpoints |
 
-Tests: `python3 -m pytest server` with `server/master/requirements-test.txt` installed in a virtual environment (CI: `.github/workflows/servers.yml`, which also builds the images and checks the compose files, publishing nothing).
+Tests: `python3 -m pytest server` with `server/master/requirements-test.txt` installed in a virtual environment (CI: `.github/workflows/servers.yml`, which also builds the relay binary and the relay agent's image and checks the compose files, publishing nothing). The master server is never built by CI nor packaged in a release: its image is built only on the master host (section 1); `tools/ci/check_package.py` refuses a game package with a server inside, and the release workflow refuses to publish an archive that holds the master server.
