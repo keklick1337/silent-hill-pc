@@ -154,7 +154,6 @@
     "ui.coop.pause.partner.help": "Left and right: volume. Confirm: mute.",
     "ui.coop.pause.lobby.help": "Whether new players may join this game.",
     "ui.coop.pause.lobby_settings": "LOBBY SETTINGS",
-    "ui.coop.pause.chat": "CHAT",
     "ui.coop.pause.voices.help": "How loud every other player is for you, and your microphone.",
     "ui.coop.voice.mic_off": "Microphone off",
     "ui.coop.voice.mic_on": "Microphone on",

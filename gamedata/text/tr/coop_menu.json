@@ -154,7 +154,6 @@
     "ui.coop.pause.partner.help": "Sol ve sağ: ses düzeyi. Onayla: sustur.",
     "ui.coop.pause.lobby.help": "Yeni oyuncuların bu oyuna katılıp katılamayacağı.",
     "ui.coop.pause.lobby_settings": "LOBİ AYARLARI",
-    "ui.coop.pause.chat": "SOHBET",
     "ui.coop.pause.voices.help": "Diğer her oyuncunun sizin için ses düzeyi ve mikrofonunuz.",
     "ui.coop.voice.mic_off": "Mikrofon kapalı",
     "ui.coop.voice.mic_on": "Mikrofon açık",

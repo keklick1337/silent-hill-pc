@@ -154,7 +154,6 @@
     "ui.coop.pause.partner.help": "Sinistra e destra: volume. Conferma: muto.",
     "ui.coop.pause.lobby.help": "Se nuovi giocatori possono unirsi a questa partita.",
     "ui.coop.pause.lobby_settings": "IMPOSTAZIONI DELLA LOBBY",
-    "ui.coop.pause.chat": "CHAT",
     "ui.coop.pause.voices.help": "Il volume di ciascun altro giocatore per te, e il tuo microfono.",
     "ui.coop.voice.mic_off": "Microfono spento",
     "ui.coop.voice.mic_on": "Microfono acceso",

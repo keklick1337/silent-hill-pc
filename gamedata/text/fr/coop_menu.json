@@ -154,7 +154,6 @@
     "ui.coop.pause.partner.help": "Gauche et droite : volume. Valider : sourdine.",
     "ui.coop.pause.lobby.help": "Si de nouveaux joueurs peuvent rejoindre cette partie.",
     "ui.coop.pause.lobby_settings": "PARAMÈTRES DU SALON",
-    "ui.coop.pause.chat": "DISCUSSION",
     "ui.coop.pause.voices.help": "Le volume de chaque autre joueur pour vous, et votre micro.",
     "ui.coop.voice.mic_off": "Micro coupé",
     "ui.coop.voice.mic_on": "Micro activé",

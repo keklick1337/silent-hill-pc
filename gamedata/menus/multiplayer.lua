@@ -877,14 +877,6 @@ define_pause = function()
         { id = "continue", label = "ui.pause.continue", back = true },
         -- The reference shows keys and pad buttons: a phone or tablet plays with its on-screen controls.
         { id = "controls", label = "ui.pause.controls", native = "coop.pause.controls", mobile = false },
-        -- The chat window, so that a pad without a chat button (pad_coop_chat is unbound by default) can talk too.
-        {
-            id = "chat", label = "ui.coop.pause.chat",
-            activate = function()
-                define_chat()
-                sh.menu.enter(CHAT)
-            end,
-        },
     }
     if sh.coop.status().host then
         rows[#rows + 1] = {

@@ -154,7 +154,6 @@
     "ui.coop.pause.partner.help": "Влево и вправо: громкость. Подтвердить: заглушить.",
     "ui.coop.pause.lobby.help": "Могут ли новые игроки войти в эту игру.",
     "ui.coop.pause.lobby_settings": "НАСТРОЙКИ ЛОББИ",
-    "ui.coop.pause.chat": "ЧАТ",
     "ui.coop.pause.voices.help": "Громкость каждого из других игроков для вас и ваш микрофон.",
     "ui.coop.voice.mic_off": "Микрофон выключен",
     "ui.coop.voice.mic_on": "Микрофон включён",
