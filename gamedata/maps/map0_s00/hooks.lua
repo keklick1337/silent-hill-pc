@@ -8,9 +8,9 @@ local LAYER_FLAGS = { "M0S00_CherylFmvSeen", "M0S00_LastAlleyMusicStep1", "M0S00
 function bgm(init)
     local fade = 409
     local flags = 256
-    if sh.npc.health(0) > 0 and not (sh.flag_get("M0S00_LastAlleyMusicStep4") and not sh.flag_get("M0S00_LastAlleyMusicStep1")) then
+    if sh.npc.health(0) > 0 and not (sh.flag.heard("M0S00_LastAlleyMusicStep4") and not sh.flag.heard("M0S00_LastAlleyMusicStep1")) then
         for i = 1, 6 do
-            if sh.flag_get(LAYER_FLAGS[i]) then
+            if sh.flag.heard(LAYER_FLAGS[i]) then
                 flags = flags | (1 << i)
             end
         end

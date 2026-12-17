@@ -8,7 +8,9 @@
 
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/game_state_old_calls.h"
+#include "engine/chara/runtime/chara_spawn.h"
 #include "engine/entities/game/entity_host.h"
+#include "engine/entities/game/remains_host.h"
 #include "engine/game_state/session.h"
 
 #include "engine/entities/entity_world.h"
@@ -17,8 +19,16 @@
 #include <cstring>
 
 extern "C" void Vc_CameraFollowTeleport(const sh::camera::Vec3* chr_pos, std::int16_t chr_ang_y);
+extern "C" int Vc_CameraScriptHeld(void);
 extern "C" void Game_NpcRoomSpawnAround();
 extern "C" void Game_MapRoomIdxUpdate(void);
+extern "C" std::uint8_t g_npcSpawnStep[];
+extern "C" std::uint32_t g_npcSpawnSerial[];
+extern "C" std::int32_t g_npcSpawnX[];
+extern "C" std::int32_t g_npcSpawnZ[];
+extern "C" unsigned char g_PcNpcSpawnAi[];
+extern "C" std::int32_t Chara_Spawn(std::int32_t chara, std::int32_t flags, std::int32_t x, std::int32_t z,
+                                    std::int16_t yaw, std::uint32_t state_step);
 
 namespace sh::game_state {
 
@@ -162,10 +172,14 @@ void place_player(std::int32_t x, std::int32_t z, const std::int32_t* y) {
     Vc_CameraFollowTeleport(&at, p.rotation.y);
 }
 
-void snap_camera_to_player() {
+bool snap_camera_to_player() {
+    // An event's shot stays: the warp would drop the script's hold on the camera, and the rest of the scene (and the
+    // play after it) would be seen from behind the player instead.
+    if (Vc_CameraScriptHeld() != 0) return false;
     const ent::CharacterRecord& p = slots().player;
     const sh::camera::Vec3 at{p.position.x, p.position.y, p.position.z};
     Vc_CameraFollowTeleport(&at, p.rotation.y);
+    return true;
 }
 
 void spawn_room_npcs_around_player() { Game_NpcRoomSpawnAround(); }
@@ -188,6 +202,48 @@ bool despawn_npc(int slot) {
     mark_npc_slot(npc, false);
     g_spawnedFromConsole[npc] = 0;
     return true;
+}
+
+NpcSpawnInfo npc_spawn_info(int slot) {
+    NpcSpawnInfo out;
+    if (slot < 1 || slot > ent::kNpcSlotCount) return out;
+    const int npc = slot - 1;
+    out.group = slots().npcs[npc].partner;
+    out.state_step = g_npcSpawnStep[npc];
+    out.x = g_npcSpawnX[npc];
+    out.z = g_npcSpawnZ[npc];
+    out.serial = g_npcSpawnSerial[npc];
+    out.console = g_spawnedFromConsole[npc] != 0;
+    // What it runs (PcSpawnRun, 1 to 4) is what it asked for (PcSpawnAi, 0 to 3) one up.
+    out.ai = g_PcNpcSpawnAi[npc] > 0 ? g_PcNpcSpawnAi[npc] - 1 : PcSpawnAi_Auto;
+    out.statue = sh::entities::game::remains::is_statue(npc);
+    return out;
+}
+
+int spawn_npc_of_group(int chara_id, int group, int step, const ent::Vec3& position, std::int16_t yaw) {
+    constexpr int kGroups = 32;
+    if (group < 0 || group >= kGroups) return 0;
+    std::uint32_t before[kLegacyNpcSlots];
+    std::memcpy(before, g_npcSpawnSerial, sizeof(before));
+    const int npc = Chara_Spawn(chara_id, group, position.x, position.z, yaw, static_cast<std::uint32_t>(step));
+    // The spawn answers a slot also when the group was live already or nothing was spawned: only a fresh one counts.
+    if (npc < 0 || npc >= kLegacyNpcSlots || g_npcSpawnSerial[npc] == before[npc]) return 0;
+    ent::CharacterRecord& r = slots().npcs[npc];
+    if (position.y != 0) r.position.y = position.y;
+    return npc + 1;
+}
+
+int spawn_npc_engine(int chara_id, int step, int ai, const ent::Vec3& position, std::int16_t yaw) {
+    const int slot = Pc_Spawn_CharacterAi(chara_id, step, position.x, position.z, yaw, ai);
+    if (slot < 1 || slot > ent::kNpcSlotCount) return 0;
+    if (position.y != 0) slots().npcs[slot - 1].position.y = position.y;
+    return slot;
+}
+
+void chara_motion(int slot, std::int32_t* speed, std::int16_t* heading) {
+    const ent::CharacterRecord* r = record(slot);
+    *speed = r != nullptr ? r->move_speed : 0;
+    *heading = r != nullptr ? r->heading : 0;
 }
 
 // ---- the player's rig bones ----

@@ -83,6 +83,8 @@ int ShCharaPool_IsPoolModel(int charaId);
  * runs (PcSpawnRun; 0 = not chosen). Cleared with every map load. */
 extern unsigned char g_spawnedFromConsole[];
 extern unsigned char g_PcNpcSpawnAi[];
+/* A spawn into NPC slot `npc` (0..): its state step and where it was put (game_state.h npc_spawn_info). */
+void Pc_NpcSpawnNote(int npc, int state_step, int x, int z);
 void ShSpawn_ClearConsoleSpawns(void);
 
 #ifdef __cplusplus

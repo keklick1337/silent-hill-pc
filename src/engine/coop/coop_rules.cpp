@@ -347,7 +347,8 @@ Result<Rules> parse_rules(std::string_view text) {
     if (const Value* net = root.find("network")) {
         r.keys(*net,
                {"pose_every_ticks", "enemies_every_ticks", "checksum_every_ticks", "interpolation_ms", "enemy_blend",
-                "enemy_snap_m", "host_silent_s", "host_wait_s", "rejoin_s", "auto_rejoin_s"},
+                "enemy_dead_zone_m", "enemy_snap_m", "enemy_lead_s", "enemy_show_m", "enemy_claim_s", "host_silent_s",
+                "host_wait_s", "rejoin_s", "auto_rejoin_s"},
                "network");
         rules.pose_every_ticks = r.integer(*net, "pose_every_ticks", rules.pose_every_ticks, 1, 30);
         rules.enemies_every_ticks = r.integer(*net, "enemies_every_ticks", rules.enemies_every_ticks, 1, 30);
@@ -360,7 +361,13 @@ Result<Rules> parse_rules(std::string_view text) {
                 rules.enemy_blend = static_cast<std::int32_t>(b->number() * 4096.0);
             }
         }
+        rules.enemy_dead_zone = r.metres(*net, "enemy_dead_zone_m", rules.enemy_dead_zone);
         rules.enemy_snap_distance = r.metres(*net, "enemy_snap_m", rules.enemy_snap_distance);
+        rules.enemy_lead_ms = r.milliseconds(*net, "enemy_lead_s", rules.enemy_lead_ms);
+        rules.enemy_show_distance = r.metres(*net, "enemy_show_m", rules.enemy_show_distance);
+        rules.enemy_claim_ms = r.milliseconds(*net, "enemy_claim_s", rules.enemy_claim_ms);
+        if (rules.enemy_snap_distance <= rules.enemy_dead_zone)
+            r.fail(*net, "\"enemy_snap_m\" must be longer than \"enemy_dead_zone_m\"");
         rules.host_silent_ms = r.milliseconds(*net, "host_silent_s", rules.host_silent_ms);
         rules.host_wait_ms = r.milliseconds(*net, "host_wait_s", rules.host_wait_ms);
         rules.rejoin_ms = r.milliseconds(*net, "rejoin_s", rules.rejoin_ms);

@@ -64,6 +64,21 @@ extern std::int32_t g_TpsCamPitch;
 extern int g_animInspectOn;
 extern int g_animInspectSlot;
 extern std::uint8_t g_spawnedFromConsole[];
+// Per NPC slot: the state step its last spawn gave it and a count of the spawns into it (a new spawn is another
+// character, even of the same type): a multiplayer game that has no copy of a monster spawns one as its owner's game
+// did (game_state.h npc_spawn_info).
+std::uint8_t g_npcSpawnStep[120];
+std::uint32_t g_npcSpawnSerial[120];
+std::int32_t g_npcSpawnX[120];
+std::int32_t g_npcSpawnZ[120];
+// An engine spawn (entity_host.cpp: a script's or the console's) notes itself here too.
+void Pc_NpcSpawnNote(int npc, int state_step, int x, int z) {
+    if (npc < 0 || npc >= 120) return;
+    g_npcSpawnStep[npc] = static_cast<std::uint8_t>(state_step);
+    g_npcSpawnX[npc] = x;
+    g_npcSpawnZ[npc] = z;
+    ++g_npcSpawnSerial[npc];
+}
 
 // The camera and view (src/engine/camera).
 void vwGetViewPosition(sh::camera::Vec3* position);
@@ -365,6 +380,9 @@ bool hostile_npc_alive() {
     }
     return false;
 }
+void note_npc_spawn(int slot, int state_step) {
+    Pc_NpcSpawnNote(slot, state_step, npc(slot).position.x, npc(slot).position.z);
+}
 void* npc_record(int slot) { return &npc(slot); }
 int npc_slot_of(const void* p) { return static_cast<int>(record(p) - slots().npcs); }
 int npc_chara(int slot) { return npc(slot).model.chara_id; }
@@ -380,6 +398,7 @@ void npc_fill(int slot, const NpcSlotFill& fill) {
     c.model.control_state = 0;
     c.model.control_step = static_cast<std::uint8_t>(fill.state_step);
     c.position = {fill.x, fill.y, fill.z};
+    note_npc_spawn(slot, fill.state_step);
     c.rotation.y = fill.yaw;
     c.model.anim.flags |= kAnimVisible;
 }
@@ -394,6 +413,7 @@ void npc_spawn_at(int slot, int chara_id, int row, int state_step, std::int32_t 
     c.model.control_state = 0;
     c.model.control_step = static_cast<std::uint8_t>(state_step);
     c.position = {x, y, z};
+    note_npc_spawn(slot, state_step);
     c.rotation.y = yaw;
     c.model.anim.flags |= kAnimVisible;
 }

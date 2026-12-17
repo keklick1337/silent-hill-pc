@@ -202,7 +202,10 @@ function ElevatorPanel()
             if hit then
 
                 if i == 5 then -- the "check" button
-                    if sh.flag_get("MapMark_FogHospital2F_NearElevatorBroken") and sh.flag_get("MapMark_FogHospital3F_NearElevatorBroken") then
+                    -- Its flag loads map3_s02 in every game on this map (the story goes on there with every
+                    -- player): in a multiplayer game the button waits until every player rides along.
+                    if sh.flag_get("MapMark_FogHospital2F_NearElevatorBroken") and sh.flag_get("MapMark_FogHospital3F_NearElevatorBroken")
+                        and sh.coop.gather(5) then
                         sh.flag_set("M3S01_ElevatorExtraFloorChosen", true)
                         StepSet0(5)
                         sh.sd_call("elevator_button")

@@ -235,8 +235,9 @@ struct GroundSample {
 GroundSample ground_sample(std::int32_t x, std::int32_t z);
 // Puts the player at (x, z) on the ground there, or at height *y when `y` is given; the fall stops.
 void place_player(std::int32_t x, std::int32_t z, const std::int32_t* y);
-// The play camera put behind the player where he stands now, as after a map load: it does not travel there.
-void snap_camera_to_player();
+// The play camera put behind the player where he stands now, as after a map load: it does not travel there. A camera
+// an event's script holds (its own shot) is left as it is: false.
+bool snap_camera_to_player();
 // The room's spawn rows looked at again as on entering it, without its entry hooks: a player put down somewhere in
 // the room after it loaded (a late joiner on the host) gets the monsters standing about him, which a pass during play
 // leaves out on the ground he sees. A row whose monster is live already stays as it is.
@@ -397,6 +398,30 @@ int map_find(const char* name);              // -1 when unknown
 
 // Empties NPC slot `slot` (1..kNpcSlots). False when it was already empty.
 bool despawn_npc(int slot);
+// How the character in NPC slot `slot` (1..kNpcSlots) came there: its spawn group (the spawn row, or the group of a
+// script's spawn: one character of a group lives at a time), the state step its spawn gave it and where it was put, a
+// count of the spawns into the slot (a new one is another character), whether the engine spawned it (a mod's
+// sh.entity.spawn, the console: no group of the map's) with the AI it asked for (PcSpawnAi), and whether it is a
+// stored body put back where it fell (persistent remains: a statue of this game's own).
+struct NpcSpawnInfo {
+    int group = 0;
+    int state_step = 0;
+    std::int32_t x = 0, z = 0;
+    std::uint32_t serial = 0;
+    bool console = false;
+    int ai = 0;
+    bool statue = false;
+};
+NpcSpawnInfo npc_spawn_info(int slot);
+// Spawns character `chara_id` of spawn group `group` as a map's script does (sh.npc.spawn), with state step `step`,
+// at `position` (on the ground there when y is 0) facing `yaw`: its NPC slot (1..), or 0 when the group is live
+// already, the room is full or no slot is free.
+int spawn_npc_of_group(int chara_id, int group, int step, const sh::entities::Vec3& position, std::int16_t yaw);
+// Spawns character `chara_id` as a mod's sh.entity.spawn does (state step `step`, AI `ai` a PcSpawnAi, its model
+// loaded when the map has none) at `position` (its height kept when y is not 0) facing `yaw`: its NPC slot (1..) or 0.
+int spawn_npc_engine(int chara_id, int step, int ai, const sh::entities::Vec3& position, std::int16_t yaw);
+// The way a character moves now: its speed (Q12 metres a second) along its heading (Q12 turn).
+void chara_motion(int slot, std::int32_t* speed, std::int16_t* heading);
 // Game time of the last tick (Q12 seconds), scaled by slow motion.
 std::int32_t delta_time();
 // The player's radio is switched on.

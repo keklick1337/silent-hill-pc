@@ -166,10 +166,19 @@ struct Rules {
     int checksum_every_ticks = 150;
     // A remote body is shown this far behind the newest state, to have two states to blend between.
     int interpolation_ms = 100;
-    // Correction of a local enemy towards the host's: the share of the gap closed each tick (Q12), and the gap beyond
-    // which it is put there at once.
-    std::int32_t enemy_blend = 1024;
+    // Correction of a monster's copy towards its owner's report set forward by the report's age (at most
+    // enemy_lead_ms): the share of the gap closed each tick (Q12, 30 ticks a second), nothing within the dead zone
+    // (the copy's own AI moves it there), and the gap beyond which it is put there at once.
+    std::int32_t enemy_blend = 409;
+    std::int32_t enemy_dead_zone = 1228;  // 0.3 m
     std::int32_t enemy_snap_distance = 3 * 4096;
+    int enemy_lead_ms = 300;
+    // A game that has no copy of a monster another game reports spawns one when its player is within enemy_show
+    // (a monster an event spawned in one game, one that walked to him); a monster passes only to a player this near
+    // or to one whose game has it. A game that hears of no owner for a monster it has for enemy_claim_ms runs it and
+    // says so (the host gives it to the first who does).
+    std::int32_t enemy_show_distance = 22 * 4096;
+    int enemy_claim_ms = 800;
     // A joiner who hears nothing from the host this long says the connection is lost and holds his world; after
     // host_wait_ms of silence he goes back to the title. A joiner's game that stopped without leaving (killed, crashed)
     // and starts again within rejoin_ms takes its place in the session again.

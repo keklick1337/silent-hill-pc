@@ -2,5 +2,5 @@
 
 -- Music: layers 1..7 once M1S06_AfterBossFmvSeen is set, layer 0 before (the same on entry).
 function bgm(init)
-    map_music.mix(sh.flag_get("M1S06_AfterBossFmvSeen") and 0xFE or 1, 409, map_music.FULL)
+    map_music.mix(sh.flag.heard("M1S06_AfterBossFmvSeen") and 0xFE or 1, 409, map_music.FULL)
 end

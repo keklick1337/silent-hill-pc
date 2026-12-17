@@ -157,6 +157,7 @@ Result<void> Session::start_save(const std::string& slot_text) {
     from_save_ = true;
     checkpoint_ = slot->quick ? "q" + std::to_string(slot->number + 1) : std::to_string(slot->number);
     net::Start s;
+    s.rng_seed = monster_seed_;
     s.snapshot_blob = b.id;
     s.difficulty = static_cast<std::int8_t>(difficulty_);
     s.story = story_;

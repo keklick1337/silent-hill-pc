@@ -54,7 +54,8 @@ SH_TEST(coop_base_rules_read) {
     // Players go through doors alone; the story's own gates are in the game's Lua (sh.coop.gather).
     SH_CHECK(r.map_door.play == coop::EventPlay::Local);
     SH_CHECK(r.player_radius == 1228);  // 0.3 m truncated as Q12() is
-    SH_CHECK(r.enemy_blend == 1024);
+    SH_CHECK(r.enemy_blend == 409);  // 0.1 of the gap a tick of 1/30 s
+    SH_CHECK(r.enemy_dead_zone == 1228 && r.enemy_lead_ms == 300 && r.enemy_claim_ms == 800);
     // A shared new game starts at the cafe door on the town's streets, with the cafe's story done.
     SH_CHECK(r.start_map == "map2_s00");
     SH_CHECK(r.start_point == 1);
@@ -75,6 +76,12 @@ SH_TEST(coop_base_rules_read) {
     }
     // The stairwell passage's flag is cleared by whoever stands behind it: shared, the players would undo each other.
     SH_CHECK(std::find(r.own_flags.begin(), r.own_flags.end(), "TownStairwellEntryTriggered") != r.own_flags.end());
+    // A spot a player stands on that picks a floor's collision or lets a door work: a partner elsewhere (below the
+    // drawbridge's booth, in the other world) must not move the floor under him or lock him in. The same for a puzzle
+    // that checks which door its player is looking at.
+    for (const char* spot : {"M2S00_AtBridgeControlDoor", "M7S01_Door3x3AExamining", "M7S01_Door3x3BExamining"}) {
+        SH_CHECK(std::find(r.own_flags.begin(), r.own_flags.end(), spot) != r.own_flags.end());
+    }
     std::string flags;
     for (const auto& f : std::filesystem::directory_iterator(std::string(SH_PROJECT_ROOT) + "/gamedata/flags")) {
         flags += read_text(f.path().string());

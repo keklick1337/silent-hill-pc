@@ -109,6 +109,8 @@ int npc_slot_of(const void* record);  // index into the NPC slots (negative for 
 int npc_chara(int slot);
 int npc_group(int slot);
 void npc_fill(int slot, const NpcSlotFill& fill);
+// A spawn put a character into the slot with this state step (both spawns above note it).
+void note_npc_spawn(int slot, int state_step);
 void npc_spawn_at(int slot, int chara, int row, int state_step, std::int32_t x, std::int32_t y, std::int32_t z,
                   std::int16_t yaw);
 struct NpcRecordView {

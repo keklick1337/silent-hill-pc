@@ -1893,6 +1893,10 @@
       "signature": "sh.flag.clear(flag)",
       "description": "Clears an event flag."
     },
+    "sh.flag.heard": {
+      "signature": "sh.flag.heard(flag) -> bool",
+      "description": "The flag as the music of the player's room hears it (the maps' bgm hooks): in a multiplayer game a change a partner made while this player stays in his room is heard from the next room or map he enters, so a partner's event far away does not change the music around him; alone, the same as sh.flag.get."
+    },
     "sh.flag.get": {
       "signature": "sh.flag.get(\"M1S03_ShotgunShells0\")",
       "description": "Reads an event flag by name (gamedata/flags) or number."

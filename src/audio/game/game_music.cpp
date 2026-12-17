@@ -85,6 +85,16 @@ gf::MusicWobble& wobble() {
 // Set by Bgm_Update: the map's music logic mixed this frame, so Bgm_TrackUpdate does not add the default mix.
 bool g_mixedThisFrame = false;
 
+// A multiplayer session runs (the link's entries are set only then): what the music does goes to the network log,
+// where a partner's scene that changes this game's music shows beside the flags and scenes that caused it.
+bool in_session() {
+    const auto running = sh::coop::link().keep_world_running;
+    return running != nullptr;
+}
+
+// The layers the map's music asks for, logged when they change (once per change, never per frame).
+std::int32_t g_loggedLayers = -1;
+
 std::array<std::int16_t, gf::kMusicVolumes> load_volumes() {
     std::array<std::int16_t, gf::kMusicVolumes> v{};
     for (int i = 0; i < gf::kMusicVolumes; ++i) {
@@ -207,6 +217,13 @@ void Bgm_AllLayersMute(void) {
 }
 
 void Bgm_Update(std::int32_t bgmFlags, std::int32_t fadeSpeed, const std::uint8_t* layerLimits) {
+    if (bgmFlags != g_loggedLayers) {
+        if (in_session()) {
+            SH_LOG_INFO(NET, "[MUSIC] track %d layers 0x%x (were 0x%x), room %d", sa::music_track(),
+                        static_cast<unsigned>(bgmFlags), static_cast<unsigned>(g_loggedLayers), gs::save_room());
+        }
+        g_loggedLayers = bgmFlags;
+    }
     std::array<std::int16_t, gf::kMusicVolumes> vols = load_volumes();
     std::uint32_t status = sa::music_status();
     GameMusicDriver music;
@@ -260,6 +277,10 @@ void Bgm_TrackSet(std::int32_t bgmIdx) {
     const std::optional<std::uint16_t> cmd = t != nullptr ? t->bgm_load(bgmIdx) : std::nullopt;
     SH_LOG_INFO(AUDIO, "BGM track %d (was %d), sound command %d", static_cast<int>(bgmIdx), sa::music_track(),
                 cmd ? static_cast<int>(*cmd) : -1);
+    if (in_session()) {
+        SH_LOG_INFO(NET, "[MUSIC] track %d starts (was %d), room %d", static_cast<int>(bgmIdx), sa::music_track(),
+                    gs::save_room());
+    }
     sa::set_music_track(bgmIdx);
     if (cmd) {
         driver().call(*cmd);

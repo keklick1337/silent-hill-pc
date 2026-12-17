@@ -3,6 +3,7 @@
 
 #include "engine/script/bind_flags.h"
 
+#include "engine/coop/coop_link.h"
 #include "engine/script/caller_mod.h"
 #include "engine/script/host_interfaces.h"
 #include "engine/script/script_host.h"
@@ -68,6 +69,21 @@ int l_get(lua_State* L) {
     return 1;
 }
 
+// The flag as the music of the player's room hears it (the maps' bgm hooks): in a multiplayer game a change a partner
+// made while this player stays in his room is heard from the next room he enters; alone, the flag as it is.
+int l_heard(lua_State* L) {
+    GameApiFlags legacy(host_of(L)->game_api());
+    FlagsHost* h = nullptr;
+    available(L, h, legacy, [](const GameApi& a) { return a.flag_get != nullptr; }, "sh.flag.heard");
+    const int id = flag_id(L, 1);
+    int value = h->get(id);
+    if (const auto held = sh::coop::link().music_flag; held != nullptr) {
+        if (const int before = held(id); before >= 0) value = before;
+    }
+    lua_pushboolean(L, value);
+    return 1;
+}
+
 int l_set(lua_State* L) {
     GameApiFlags legacy(host_of(L)->game_api());
     FlagsHost* h = nullptr;
@@ -119,6 +135,7 @@ void install_flag_family(lua_State* L, Host* host) {
         {"flag_set", "set", l_set},
         {"flag_set_alt", "set_alt", l_set_alt},
         {nullptr, "clear", l_clear},
+        {nullptr, "heard", l_heard},
     };
     lua_newtable(L);  // sh.flag
     for (const Entry& e : entries) {

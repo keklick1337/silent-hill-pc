@@ -386,19 +386,23 @@ struct DebugCommands {
         if (Result<void> r = in_play(s); !r) return r;
         const auto me = gs::chara_position(0);
         int shown = 0;
-        for (const auto& [slot, e] : s.enemies_) {
-            const auto at = gs::chara_position(slot);
+        for (const auto& [key, e] : s.enemies_) {
+            const int slot = e.slot;
+            const auto at = slot != 0 ? gs::chara_position(slot) : sh::entities::Vec3{e.state.x, e.state.y, e.state.z};
             const double dx = static_cast<double>(at.x - me.x), dz = static_cast<double>(at.z - me.z);
             const double d = std::sqrt(dx * dx + dz * dz);
             if (d > static_cast<double>(kNearbyEnemies)) continue;
             const auto& slots = sh::game::session().system.characters;
             const bool down = slot >= 1 && slot <= sh::entities::kNpcSlotCount &&
                               (slots.npcs[slot - 1].flags & sh::entities::kFlagDowned) != 0;
-            char line[200];
+            const double health = (slot != 0 ? gs::chara_health(slot) : e.state.health) / kQ12;
+            const std::string none = slot == 0 ? std::string(" (no copy here: ") + e.not_shown + ")" : "";
+            char line[320];
             std::snprintf(line, sizeof(line),
-                          "slot %d %s, %.1f m, health %.1f%s, at %.2f %.2f, owner and target %d %s%s%s", slot,
-                          e.chara.c_str(), d / kQ12, gs::chara_health(slot) / kQ12, down ? ", down" : "", at.x / kQ12,
-                          at.z / kQ12, e.owner, s.name_of(e.owner).c_str(), e.hurt_by >= 0 ? ", hurt by " : "",
+                          "key %d %s, slot %d%s, %.1f m, health %.1f%s, at %.2f %.2f, owner and target %d %s%s%s",
+                          key, e.chara.c_str(), slot, none.c_str(), d / kQ12, health,
+                          down ? ", down" : "", at.x / kQ12, at.z / kQ12, e.owner,
+                          e.owner >= 0 ? s.name_of(e.owner).c_str() : "nobody", e.hurt_by >= 0 ? ", hurt by " : "",
                           e.hurt_by >= 0 ? s.name_of(e.hurt_by).c_str() : "");
             tell(ctx, line);
             ++shown;

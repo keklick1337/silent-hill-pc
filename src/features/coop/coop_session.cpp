@@ -6,6 +6,7 @@
 #include <SDL3/SDL_stdinc.h>
 
 #include <algorithm>
+#include <random>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -337,6 +338,15 @@ static net::LocalInfo local_info(const std::string& character) {
 }
 
 static void attach_link() {
+    // Every session keeps its own network log (log_net_session, on by default in every build): a desync or a bug a
+    // player reports is read from it, without a debug option he would have had to turn on before.
+    sh::log::Logger& logger = sh::log::Logger::instance();
+    const bool had_file = !logger.net_file_path().empty();
+    if (logger.start_session_net_file() && !had_file) {
+        SH_LOG_INFO(NET, "[COOP] session log %s: engine %s (build %d, commit %s) on %s", logger.net_file_path().c_str(),
+                    std::string(sh::version::kText).c_str(), sh::version::build_number(), sh::version::commit(),
+                    platform_name());
+    }
     sh::coop::Link& l = sh::coop::link();
     l.cheats_blocked = &Session::cheats_blocked;
     l.draw_overlay = &Session::draw_overlay;
@@ -526,6 +536,8 @@ Result<void> Session::open_host(std::unique_ptr<net::RouteSource> source, const 
     }
     hosting_ = true;
     local_index_ = 0;
+    // The monsters' random generators of this session start from it in every game (Start::rng_seed).
+    monster_seed_ = std::random_device{}() | 1u;
     phase_ = Phase::Hosting;
     error_.clear();
     address_ = port_ != 0 ? net::lan_address() + ":" + std::to_string(port_) : std::string();
@@ -759,6 +771,9 @@ Result<void> Session::open_join(std::shared_ptr<net::SignalRoute> route, const s
 // ends and when a game everyone lost goes back to the room's lobby.
 void Session::clear_game() {
     enemies_.clear();
+    far_enemies_.clear();
+    engine_keys_.clear();
+    enemies_map_.clear();
     pending_events_.clear();
     passed_doors_.clear();
     allowed_events_.clear();
@@ -835,6 +850,7 @@ void Session::close_all(const std::string& why_key, const std::string& detail) {
     drop_seat();
     host_lost_ms_ = 0;
     figures_ms_ = figures_sent_ = figures_received_ = 0;
+    summary_ms_ = summary_sent_ = summary_received_ = 0;
     figures_out_ = {};
     figures_in_ = {};
     figures_loss_.clear();
@@ -1257,6 +1273,7 @@ Result<void> Session::start_on(const std::string& map) {
     if (!map.empty() && gs::map_find(map.c_str()) < 0) return Result<void>::fail("no map " + map);
     if (const Result<void> ready = everyone_ready(); !ready) return ready;
     net::Start s;
+    s.rng_seed = monster_seed_;
     s.difficulty = static_cast<std::int8_t>(difficulty_);
     s.story = story_;
     s.allow_cheats = allow_cheats_;
@@ -1420,8 +1437,14 @@ void Session::on_event_left(int peer, const std::string& why, net::LeaveReason l
         c = c->second.player == peer ? pickup_claims_.erase(c) : std::next(c);
     }
     partners_.erase(it);
-    for (auto& [slot, e] : enemies_) {
-        if (e.owner == peer) e.owner = 0;
+    // The host gives his monsters to the others (pick_owner); a joiner hears of the new owners from him.
+    for (auto& [group, e] : enemies_) {
+        if (e.owner == peer) e.owner = -1;
+    }
+    for (auto& [map, table] : far_enemies_) {
+        for (auto& [group, e] : table) {
+            if (e.owner == peer) e.owner = -1;
+        }
     }
     if (hosting_) {
         watchers_sent_.erase(peer);
@@ -1503,6 +1526,7 @@ void Session::on_message(int peer, const net::Message& m) {
                 difficulty_ = body.difficulty;
                 story_ = body.story;
                 allow_cheats_ = body.allow_cheats;
+                monster_seed_ = body.rng_seed != 0 ? body.rng_seed : 1u;
                 start_map_ = body.allow_cheats || body.late ? body.map : std::string();
                 late_ = body.late;
                 late_kit_ = body.kit;
@@ -1943,6 +1967,38 @@ void Session::net_figures_frame(std::uint64_t now) {
                   (sent - figures_sent_) / 1024.0 / seconds, (received - figures_received_) / 1024.0 / seconds);
     figures_sent_ = sent;
     figures_received_ = received;
+    // Every 30 s a summary for the session log (the line below goes there only with log_net = 1): each link's round
+    // trip and losses so far, and how the flag checksums went.
+    constexpr std::uint64_t kSummaryMs = 30000;
+    if (summary_ms_ == 0) {
+        summary_ms_ = now;
+        summary_sent_ = sent;
+        summary_received_ = received;
+    } else if (now - summary_ms_ >= kSummaryMs) {
+        const double span = static_cast<double>(now - summary_ms_) / 1000.0;
+        std::string summary;
+        char part[192];
+        std::snprintf(part, sizeof(part), "[PING] the last %.0f s: out %.1f KB/s, in %.1f KB/s, map %s", span,
+                      (sent - summary_sent_) / 1024.0 / span, (received - summary_received_) / 1024.0 / span,
+                      local_map().c_str());
+        summary = part;
+        for (const net::PeerInfo& p : net_->peers()) {
+            std::snprintf(part, sizeof(part), "; player %d%s: %s, round trip %d ms, lost %llu of %llu so far",
+                          p.index, p.mesh ? " mesh" : "", p.path.empty() ? "no link" : p.path.c_str(), p.ping_ms,
+                          static_cast<unsigned long long>(p.unreliable_lost),
+                          static_cast<unsigned long long>(p.unreliable_got + p.unreliable_lost));
+            summary += part;
+        }
+        if (!hosting_) {
+            std::snprintf(part, sizeof(part), "; flag checks %d, matched %d, repairs %d", checks_, checks_matched_,
+                          repairs_);
+            summary += part;
+        }
+        SH_LOG_INFO(NET, "%s", summary.c_str());
+        summary_ms_ = now;
+        summary_sent_ = sent;
+        summary_received_ = received;
+    }
     std::string line = buf;
     for (const net::PeerInfo& p : net_->peers()) {
         auto& [got_before, lost_before] = figures_loss_[p.index * 2 + (p.mesh ? 1 : 0)];

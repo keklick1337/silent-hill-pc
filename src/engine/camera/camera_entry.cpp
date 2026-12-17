@@ -380,6 +380,11 @@ void Vc_CameraFollowTeleport(const cam::Vec3* chr_pos, std::int16_t chr_ang_y) {
     vcSetFirstCamWork(&cam_pos, chr_ang_y, 0);
 }
 
+// A script holds the camera's place or its look-at (an event's shot): a placing then leaves the camera to it.
+int Vc_CameraScriptHeld(void) {
+    return (camera_state().flags & (cam::camera_flags::user_camera | cam::camera_flags::user_watch)) != 0 ? 1 : 0;
+}
+
 void vcInitCamera(void* /*map_overlay_ptr: the zones are the running map's*/, const cam::Vec3* chr_pos) {
     sh::game::Session& s = session();
     s_driver.smooth_move = static_cast<std::uint8_t>(kMoveChase);

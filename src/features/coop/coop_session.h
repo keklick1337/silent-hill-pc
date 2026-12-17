@@ -27,6 +27,7 @@
 #include "engine/coop/remote_body.h"
 #include "engine/coop/shared_view.h"
 #include "engine/entities/character_record.h"
+#include "engine/game_state/game_state.h"
 #include "engine/game_state/progress_record.h"
 #include "engine/hooks/hook_bus.h"
 #include "engine/mods/session_mods.h"
@@ -92,25 +93,38 @@ struct Partner {
     } marker;
 };
 
-// One monster as the peers agree on it: its slot and type on the map, and who simulates it.
+// One monster as the peers agree on it: by its key on its map (its spawn group, or a script's spawn by its place: the
+// same monster in every game, whatever NPC slot each game gave it) and its type; which game runs it, and this game's
+// copy of it (features/coop/coop_monsters.cpp).
 struct SharedEnemy {
     std::string chara;
-    int owner = 0;
+    int slot = 0;                    // its NPC slot here; 0: this game has no copy of it
+    std::uint32_t spawn_serial = 0;  // the spawn into that slot it is (gs::npc_spawn_info)
+    int owner = -1;                  // the player whose game runs it; -1: nobody yet
     std::uint64_t owner_since_ms = 0;  // (host) when it last changed hands
     // (host) The player who hurt it last and when: it goes for him in preference to a nearer one for a while.
     int hurt_by = -1;
     std::uint64_t hurt_ms = 0;
-    sh::net::EnemyState state;  // the owner's newest report
+    // (host) The game that let it go (its player went away from it) and when: it does not pass back there at once.
+    int released_by = -1;
+    std::uint64_t released_ms = 0;
+    sh::net::EnemyState state;  // the owner's newest report (this game's own newest when it runs it)
     bool health_rose = false;   // the owner's health rose since his report before: the copy takes it as it is
     bool lived = false;         // a report gave it health: one with none since is dead, not one not yet set up
-    std::uint64_t at_ms = 0;
-    std::uint64_t since_ms = 0;       // when this game first had it
+    std::uint64_t at_ms = 0;          // when the newest report came (or this game made it)
+    std::uint64_t since_ms = 0;       // when this game's copy was spawned or first seen
     std::uint64_t sensed_ms = 0;      // (owner) its AI last saw or heard this game's player
     std::uint64_t hunt_until_ms = 0;  // (owner) taken over from a hunt: it finds this game's player until then
     std::uint64_t apart_ms = 0;       // (copy) since when its behaviour state differs from the owner's report
     std::uint64_t changed_ms = 0;     // (copy) when the owner's reports last changed its behaviour state
     std::uint64_t died_here_ms = 0;   // (copy) since when it is dead here while the owner's still lives
+    std::uint64_t corrected_ms = 0;   // (copy) its last step towards the owner's report
+    std::uint64_t shown_ms = 0;       // the last try to spawn a copy of it here
+    const char* not_shown = "";     // why it has no copy here (coop_enemy_info)
+    std::uint32_t random = 0;         // its own random generator here (sh::coop::Link::monster_random)
+    int release_left = 0;             // (owner) reports still to say that this game let it go
 };
+using EnemyTable = std::map<int, SharedEnemy>;  // by key (net::EnemyState::key)
 
 struct DebugCommands;
 
@@ -265,6 +279,8 @@ public:
     static void door_opened_hook(const char* sound);
     static void door_closed_hook(const char* sound);
     static void event_sound_hook(int sound, const std::int32_t* point);
+    static int music_flag_hook(int flag);
+    void note_unheard_flag(int bit, bool before);
     static void player_blood_hook(int slot, const std::int32_t* point, int strength, int kind);
     void door_sound_out(const char* sound);
     static void player_flash_hook(int attack, int yaw, int pitch);
@@ -280,6 +296,32 @@ public:
     static std::int32_t monster_health_hook(int slot, std::int32_t health);
     static bool monster_senses_hook(int slot, bool sensed);
     static bool monster_target_hook(int slot, sh::coop::StandIn* out);
+    static std::uint32_t* monster_random_hook(int slot);
+    // The shared entry of the monster in NPC slot `slot` of this game (bound to it as it is found), nullptr for none
+    // (no monster, the console's own spawn).
+    SharedEnemy* enemy_in(int slot);
+    const SharedEnemy* enemy_in(int slot) const;
+    // The key of the monster in `slot` (net::EnemyState::key), -1 for one that is not shared (a stored body).
+    int enemy_key(int slot, const sh::game_state::NpcSpawnInfo& info, const std::string& chara) const;
+    // The entry's copy is still in its slot (the same spawn).
+    bool enemy_slot_live(const SharedEnemy& e) const;
+    // The entry of the monster in `slot`, made or bound to the slot when it is a new spawn there.
+    SharedEnemy* bind_enemy(int slot, std::uint64_t now);
+    // The monster tables follow this game's map (the host keeps the others' maps it hears of).
+    void enemy_map_frame();
+    // A report of a monster this game runs.
+    sh::net::EnemyState own_report(int group, SharedEnemy& e, std::uint64_t now) const;
+    // A copy of a reported monster spawned here when this player is near it (or its game is to run it).
+    void show_reported(int group, SharedEnemy& e, std::uint64_t now);
+    // A copy brought towards where its owner's monster stands now (every frame).
+    void correct_copy(SharedEnemy& e, std::uint64_t now);
+    // A report's age as this game sees it (the owner's and this game's way to the host, and the time since it came).
+    int report_age(const SharedEnemy& e, std::uint64_t now) const;
+    // (host) Whether player `index` plays on map `map` now (this game's player too).
+    bool on_map(int index, const std::string& map) const;
+    // (host) Takes one report of player `peer` for map `map`: false when it is not his to report.
+    bool host_takes(int peer, const std::string& map, EnemyTable& table, const sh::net::EnemyState& s,
+                    std::uint64_t now);
     // The partner a copy of the monster in `slot` goes for, as he is drawn here; false: none (it is this game's own,
     // or he is not on this map).
     bool stand_in_of(int slot, sh::coop::StandIn* out) const;
@@ -453,8 +495,9 @@ private:
     void enemies_frame(std::uint64_t now_ms);
     void take_enemies(int peer, const sh::net::EnemyStates& e, std::uint64_t now_ms);
     void take_enemy_hit(int peer, const sh::net::EnemyHit& h);
-    void note_hurt(int slot, const std::string& chara, int player);
-    void pick_owner(SharedEnemy& e, const sh::entities::Vec3& pos, std::uint64_t now_ms);
+    void note_hurt(int group, const std::string& chara, int player);
+    // (host) Whom the monster at `pos` on `map` goes for, and so which game runs it: true when it changed hands.
+    bool pick_owner(SharedEnemy& e, const sh::entities::Vec3& pos, const std::string& map, std::uint64_t now_ms);
     void collide_with_partners();
     void pushed_by_partners(const sh::entities::Vec3& me, const std::string& map, std::uint64_t now);
     void overlap_frame(const sh::entities::Vec3& me, const std::string& map);
@@ -586,6 +629,10 @@ private:
     std::array<sh::net::NetSession::KindCount, sh::net::NetSession::kKindSlots> figures_out_{};
     std::array<sh::net::NetSession::KindCount, sh::net::NetSession::kKindSlots> figures_in_{};
     std::map<int, std::pair<std::uint64_t, std::uint64_t>> figures_loss_;  // per player: unreliable got, lost
+    // The summary the session log takes every 30 s (net_figures_frame): when and the bytes at the last one.
+    std::uint64_t summary_ms_ = 0;
+    std::uint64_t summary_sent_ = 0;
+    std::uint64_t summary_received_ = 0;
 
     // The lobby.
     std::string name_;
@@ -674,6 +721,10 @@ private:
     // A flag a partner's change set here comes back through the frame's flag compare; that echo is not sent again (two
     // changes crossing on the wire would otherwise bounce between the games for good). Bit -> value and when.
     std::map<int, std::pair<bool, std::uint64_t>> remote_flags_;
+    // The flags a partner changed since this player came into his room, with the value they had before: the music
+    // hears them from the next room (music_flag_hook). Cleared on each room or map he enters.
+    std::map<int, bool> unheard_flags_;
+    std::string unheard_room_;
     std::vector<sh::hooks::Token> hook_tokens_;
     std::uint32_t last_pose_tick_ = 0;
     std::uint32_t last_enemy_tick_ = 0;
@@ -748,7 +799,13 @@ private:
     std::vector<std::uint32_t> start_own_;
     bool start_story_flags_ = false;
     std::uint64_t wait_notice_ms_ = 0;
-    std::map<int, SharedEnemy> enemies_;  // by NPC slot
+    EnemyTable enemies_;  // the monsters of this game's map (enemies_map_)
+    // (host) The monsters of the maps the host is not on, as their games report them: he decides who runs them too.
+    std::map<std::string, EnemyTable> far_enemies_;
+    // The copies this game spawned of other games' spawns without a group: by NPC slot, the spawn there and its key.
+    std::map<int, std::pair<std::uint32_t, int>> engine_keys_;
+    // The session's seed of the monsters' random generators (the host's; Start::rng_seed).
+    std::uint32_t monster_seed_ = 1;
     // A partner's blow this player takes now (friendly fire): his facing and when, until Harry's script reacts.
     int blow_yaw_ = -1;
     std::uint64_t blow_ms_ = 0;

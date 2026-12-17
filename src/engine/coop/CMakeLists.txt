@@ -4,6 +4,7 @@
 # his game sends and the camera of a watched player (docs/coop/architecture.md). The host that applies them to the
 # running game is src/features/coop.
 add_library(sh_coop STATIC coop_api.cpp coop_link.cpp coop_rules.cpp coop_pace.cpp remote_body.cpp comms_link.cpp
+    monster_sync.cpp
     shared_view.cpp)
 target_compile_features(sh_coop PUBLIC cxx_std_20)
 target_include_directories(sh_coop PUBLIC ${PROJECT_SOURCE_DIR}/src)

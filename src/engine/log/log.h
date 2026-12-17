@@ -64,8 +64,11 @@ public:
     // The multiplayer file (log_net = 1, --debug-net): every net line down to debug, the warnings of the rest.
     bool net_file_wanted() const { return net_wanted_; }
     bool start_net_file(const std::filesystem::path& exe_dir);
+    // A multiplayer session opens: without log_net = 1 the net file starts now anyway (log_net_session = 1, the
+    // default in every build), with the net lines of info and the warnings of the rest; true when a file is open.
+    bool start_session_net_file();
     const std::string& net_file_path() const { return net_path_; }
-    // A line for the net ring and the net file only (the per-second link figures): never the terminal.
+    // A line for the net ring and, with log_net = 1, the net file (the per-second link figures): never the terminal.
     void net_note(std::string_view line);
     // The net ring (the last kNetRingLines net lines, kept whatever the levels say) to logs/silenthill-net-drop-
     // <time>.log, headed by `why`; the file's path, "" when there is no place to write it.
@@ -100,6 +103,7 @@ private:
     };
 
     void recompute_gates();
+    bool open_net_file();
     void deliver(int category, int level, std::string_view message, bool echo);
     std::string stamp() const;
 
@@ -117,6 +121,7 @@ private:
     std::FILE* file_     = nullptr;
     std::string file_path_;
     bool net_wanted_     = false;
+    bool session_wanted_ = true;
     std::FILE* net_file_ = nullptr;
     std::string net_path_;
     std::filesystem::path exe_dir_;

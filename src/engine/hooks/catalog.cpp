@@ -94,6 +94,7 @@ constexpr FieldInfo kCoopEvent[] = {
     {"map", "string", false, "map name"},
     {"handler", "string", false, "the handler's name (handlers.json, a mod's event), \"\" for a door"},
     {"flag", "string", false, "the id of the flag the event sets when it runs, \"\" when none"},
+    {"to", "string", false, "for a door to another map: the map it leads to, else \"\""},
     {"event", "int", false, "the event's index in the map's table"},
     {"kind", "string", false, "door (a way to another map), scene (a cutscene) or event (anything else)"},
     {"play", "string", true, "local, gather or door: how it plays, as the data said"},

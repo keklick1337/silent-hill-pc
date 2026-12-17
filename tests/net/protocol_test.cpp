@@ -348,11 +348,18 @@ SH_TEST(net_every_message_reads_back) {
     es.enemies.push_back({4, "Groaner", -5, 0, 7, -8, 1000, 0, 0, 0, 0, 2, true});
     // The owner's behaviour state a copy may take: a Romper pinning its target (control 10, its clip 34 starting).
     es.enemies.push_back({5, "Romper", 9, -1, 9, 2048, 2048000, 10, 255, 34, 81920, 3, true});
+    // A monster by its key (a script's spawn without a group), with its spawn step and AI, its motion and its own
+    // random generator; one its game let go.
+    es.enemies.push_back(
+        {40000, "HangedScratcher", 1, 2, 3, -4, 5, 6, 7, 8, 9, 1, false, 18, 1, 8192, -1024, 0xDEADBEEFu, true});
     SH_CHECK(std::get<net::EnemyStates>(round_trip(es).body) == es);
     {
         const net::EnemyStates back = std::get<net::EnemyStates>(round_trip(es).body);
         SH_CHECK(back.enemies[2].control == 10 && back.enemies[2].step == 255 && back.enemies[2].anim_status == 34 &&
                  back.enemies[2].anim_time == 81920);
+        SH_CHECK(back.enemies[3].key == 40000 && back.enemies[3].spawn_step == 18 && back.enemies[3].ai == 1 &&
+                 back.enemies[3].speed == 8192 && back.enemies[3].heading == -1024 &&
+                 back.enemies[3].random == 0xDEADBEEFu && back.enemies[3].released && !back.enemies[3].alert);
         // A state cut short (the step and the clip missing) does not decode.
         net::Message cut;
         cut.body = es;
@@ -443,8 +450,16 @@ SH_TEST(net_malformed_messages_are_refused) {
     SH_CHECK(!net::decode(net::encode(bad)));
     bad.body = net::Give{0, 1, "HealthDrink", 0};
     SH_CHECK(!net::decode(net::encode(bad)));
-    bad.body = net::EnemyHit{0, "Groaner", 10, 0};  // slot 0 is a player
+    bad.body = net::EnemyHit{3, "", 10, 0};  // no type
     SH_CHECK(!net::decode(net::encode(bad)));
+    {
+        net::EnemyStates no_such_ai;
+        no_such_ai.map = "map2_s00";
+        no_such_ai.enemies.push_back({32, "Groaner"});
+        no_such_ai.enemies.back().ai = 4;
+        bad.body = no_such_ai;
+        SH_CHECK(!net::decode(net::encode(bad)));
+    }
     bad.body = net::EventStart{"map7_s03", 8, "", net::kMaxPlayers};  // no such player, and not a scene's sequel
     SH_CHECK(!net::decode(net::encode(bad)));
     bad.body = net::EnemyHit{3, "Groaner", -10, 0};

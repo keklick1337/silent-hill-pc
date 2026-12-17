@@ -38,7 +38,7 @@ Unpack the new release over the old folder. Your settings (`config.cfg`; the pac
 | `--setup` | show the quick setup (language, renderer, graphics, display) before the game |
 | `--data-dir <dir>` | use another imported-data folder |
 | `--renderer gl\|vulkan\|sdlgpu` | override the renderer of the config for this run ([Renderers](#renderers)) |
-| `--debug-net` | write a detailed network log of this run to `logs/silenthill-net-<date>-<time>.log` beside the game (the newest 10 are kept); its path is printed at start. The same as `log_net = 1` in `config.cfg`; on Android, where there is no command line, set that key (or start the app with `adb shell am start ... --es args "--debug-net"`) |
+| `--debug-net` | write a detailed network log of this run to `logs/silenthill-net-<date>-<time>.log` beside the game (the newest 10 are kept); its path is printed at start. The same as `log_net = 1` in `config.cfg`; on Android, where there is no command line, set that key (or start the app with `adb shell am start ... --es args "--debug-net"`). Without it every multiplayer session still writes its own log there (`log_net_session = 1`, the default): the shared flags, scenes, placings, music and checksums a report of a desync needs, without the debug detail |
 | `--version` | print the engine version |
 
 ### Linux: menu entry and icon

@@ -42,14 +42,17 @@
 -- way into a room or a map the story does not let anyone leave or stay out of, a door or a scene
 -- whose end moves every player on the map (a room or a map load, a warp). The keys are a
 -- map and the name of its event's handler, or, for an event without a handler (a message, a
--- room's door), the flag the event sets; the values the radius in metres. Alone, or in a game
--- without a session, the hook never runs.
+-- room's door), the flag the event sets, or, for a door to another map that has neither, the
+-- map it leads to; the values the radius in metres. Alone, or in a game without a session, the
+-- hook never runs.
 local STORY_GATES = {
-    map1_s02 = {MapEvent_LiftPlatform = 10},          -- the lift up to Split Head, one way
+    map1_s02 = {CutsceneCourtyardIntro = 10,          -- the other school's courtyard, where the ladder comes out
+                MapEvent_LiftPlatform = 10},          -- the lift up to Split Head, one way
     map1_s05 = {Cutscene_CorridorLightFlash = 10},    -- Split Head's fight (the school's boss)
     map1_s06 = {M1S06_LeftBasement = 10},             -- out of the basement: the church bell and the map
     map2_s00 = {M2S00_DoorOfEclipsePassed = 10},      -- through the Door of Eclipse by the doghouse: darkness falls
-    map3_s00 = {M3S00_HospitalEntered = 10},          -- into the hospital: Kaufmann
+    map3_s00 = {M3S00_HospitalEntered = 4},           -- into the hospital: Kaufmann (the save point is 9 m off)
+    map3_s02 = {Cutscene_AlessaStairway = 10},        -- the floor the lift's extra button leads to: Alessa, darkness
     map3_s04 = {M3S04_ExaminationRoomEntered = 10},   -- the examination room: Lisa, then the other hospital
     map3_s05 = {M3S05_AlessaRoomEntered = 10},        -- the room where Alessa waits
     map4_s01 = {MapEvent_PushCabinet = 10,            -- the cabinet in the antique shop: Cybil, then the hole
@@ -59,7 +62,8 @@ local STORY_GATES = {
     map4_s04 = {M4S04_LisaRoomEntered = 10},          -- Lisa in the dream, then back to the shop
     map4_s05 = {M4S05_StairwellEntered = 10},         -- into the stairwell: Cybil, then the Floatstinger
     map5_s00 = {Cutscene_DrainKeyAmbush = 10},        -- the key in the drain: three Hanged Scratchers attack
-    map6_s00 = {M6S00_ManholeCoverRemovedSeen = 10},  -- the open manhole: down to the amusement park
+    map6_s00 = {Cutscene_OtherworldSpreads = 10,      -- out of the sewer into the resort: the other world spreads
+                M6S00_ManholeCoverRemovedSeen = 10},  -- the open manhole: down to the amusement park
     map6_s01 = {M6S01_BoatCabinEntered = 10},         -- the boat's cabin: Cybil and Dahlia
     map6_s02 = {Cutscene_UfoEnding = 10},             -- the UFO ending
     map6_s03 = {Cutscene_HatchClimbUp = 10},          -- up the ladder into the amusement park
@@ -71,6 +75,14 @@ local STORY_GATES = {
                 M7S02_AratronDoorFirstPassed = 10,    -- through the Aratron door: Dahlia and Kaufmann
                 M7S02_LastDoorFirstPassed = 10},      -- through the last door: Alessa and Dahlia
     map7_s03 = {Cutscene_FinalBossIntro = 10},        -- the last fight
+}
+
+-- The story's doors that take every player through together: the door waits, as a gate does,
+-- until every living player stands within the radius, then every player on the map goes
+-- through it (play "door"), wherever he stands. A one-way way on whose far side a scene starts
+-- at once belongs here: the others would be left behind and miss it.
+local STORY_DOORS = {
+    map1_s00 = {map1_s02 = 10},                       -- down the clock tower's ladder: the siren, the other school
 }
 
 -- The story's scenes whose handlers are scripts rather than cutscenes by their shape: every
@@ -107,7 +119,8 @@ local STORY_SCENES = {
 -- game's without its namespace).
 local function story_key(ev)
     if ev.handler ~= "" then return ev.handler end
-    return (ev.flag:gsub("^silenthill:", ""))
+    if ev.flag ~= "" then return (ev.flag:gsub("^silenthill:", "")) end
+    return ev.to or ""
 end
 
 sh.hooks.on("coop.event", function(ev)
@@ -121,5 +134,16 @@ sh.hooks.on("coop.event", function(ev)
     local radius = gates and gates[key]
     if radius and not sh.coop.gather(radius) then
         ev:cancel()
+        return
+    end
+    local doors = STORY_DOORS[ev.map]
+    local door = doors and doors[key]
+    if door then
+        if not sh.coop.gather(door) then
+            ev:cancel()
+            return
+        end
+        ev:set("play", "door")
+        ev:set("radius", 0)
     end
 end, {id = "story_gates"})

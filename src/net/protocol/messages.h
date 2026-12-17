@@ -21,7 +21,7 @@
 namespace sh::net {
 
 // Raised on any change of the wire format; peers with another number refuse each other.
-inline constexpr std::uint16_t kProtocolVersion = 20;
+inline constexpr std::uint16_t kProtocolVersion = 21;
 inline constexpr std::array<std::uint8_t, 4> kMagic = {'S', 'H', 'M', 'P'};
 
 // Hard limits of the format. The game's own limit of players (gamedata/config/coop.json max_players) is below
@@ -423,7 +423,11 @@ struct EventEnd {
 };
 
 struct EnemyState {
-    std::uint8_t slot = 0;  // NPC slot, the network id of the character on its map
+    // The monster in every game, whatever NPC slot each game put it in, with its type: below 32 its spawn group on the
+    // map (one character of a group lives at a time in a game: a spawn row, or a group a map's script spawns), from
+    // 32 a script's or the console's spawn without a group, by its type, place and state at its spawn (a mod's spawn
+    // at the same place in two games is one monster; since protocol 21).
+    std::uint16_t key = 0;
     std::string chara;
     std::int32_t x = 0, y = 0, z = 0;
     std::int16_t yaw = 0;
@@ -437,6 +441,18 @@ struct EnemyState {
     std::uint8_t target = 0;  // the player it goes for
     // The owner's monster saw or heard its player a moment ago: a game it passes to has it hunt that game's player.
     bool alert = false;
+    // The state step its spawn gave it, and for a spawn without a group the AI it asked for (sh.entity.spawn's ai:
+    // 0 auto, 1 full, 2 fallback, 3 none): a game that has no copy of it spawns one so (since protocol 21).
+    std::uint8_t spawn_step = 0;
+    std::uint8_t ai = 0;
+    // How it moves: its speed (Q12 metres a second) along its heading (Q12 turn), for a copy that sets the report
+    // forward by its age.
+    std::int32_t speed = 0;
+    std::int16_t heading = 0;
+    // Its own random generator after the reported tick (a copy that takes the owner's behaviour takes it too).
+    std::uint32_t random = 0;
+    // The owner's game let it go (its player went away and the game freed it): another player's game takes it.
+    bool released = false;
     bool operator==(const EnemyState&) const = default;
 };
 struct EnemyStates {
@@ -449,7 +465,7 @@ struct EnemyStates {
 // one that counts) with the impact sound, the blood and the monster's own reaction. The host relays it to everyone
 // but the player who hit (`player`).
 struct EnemyHit {
-    std::uint8_t slot = 0;  // on the map `map`
+    std::uint16_t key = 0;  // the monster on the map `map` (EnemyState::key)
     std::string chara;
     std::int32_t amount = 0;
     std::int32_t attack = 0;

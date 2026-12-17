@@ -9,8 +9,11 @@
 
 map_music = {}
 
+-- The music hears a flag as the player's room does (sh.flag.heard): in a multiplayer game a
+-- partner's event far away does not change the music around this player before he enters
+-- another room.
 local function flag(name)
-    return sh.flag_get(name)
+    return sh.flag.heard(name)
 end
 
 local function room()

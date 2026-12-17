@@ -355,6 +355,10 @@ bool Logger::config_key(std::string_view key, std::string_view value)
     {
         net_wanted_ = value == "1" || iequals(value, "on") || iequals(value, "true");
     }
+    else if (key == "log_net_session")
+    {
+        session_wanted_ = !(value == "0" || iequals(value, "off") || iequals(value, "false"));
+    }
     else if (key == "log_file_level")
     {
         const int lv = parse_level(value);
@@ -457,6 +461,30 @@ bool Logger::start_net_file(const std::filesystem::path& exe_dir)
     }
     if (!net_wanted_ || net_file_)
         return net_file_ != nullptr;
+    return open_net_file();
+}
+
+bool Logger::start_session_net_file()
+{
+    if (net_file_)
+        return true;
+    if (!session_wanted_)
+        return false;
+    {
+        std::lock_guard lock(mutex_);
+        if (exe_dir_.empty())
+            return false;
+    }
+    return open_net_file();
+}
+
+bool Logger::open_net_file()
+{
+    std::filesystem::path exe_dir;
+    {
+        std::lock_guard lock(mutex_);
+        exe_dir = exe_dir_;
+    }
     std::error_code ec;
     const std::filesystem::path dir = exe_dir / "logs";
     std::filesystem::create_directories(dir, ec);
@@ -481,7 +509,7 @@ void Logger::net_note(std::string_view line)
     if (net_ring_.size() >= kNetRingLines)
         net_ring_.pop_front();
     net_ring_.push_back(time_stamp + " - net      " + std::string(line));
-    if (net_file_)
+    if (net_file_ && net_wanted_)
         std::fprintf(net_file_, "%s\n", net_ring_.back().c_str());
 }
 

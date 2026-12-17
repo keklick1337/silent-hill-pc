@@ -510,7 +510,7 @@ void put(Writer& w, const EnemyStates& m) {
     w.str(m.map);
     w.varint(m.enemies.size());
     for (const EnemyState& e : m.enemies) {
-        w.u8(e.slot);
+        w.u16(e.key);
         w.str(e.chara);
         w.i32(e.x);
         w.i32(e.y);
@@ -522,16 +522,21 @@ void put(Writer& w, const EnemyStates& m) {
         w.u8(e.anim_status);
         w.i32(e.anim_time);
         w.u8(e.target);
-        w.u8(e.alert ? 1 : 0);
+        w.u8(static_cast<std::uint8_t>((e.alert ? 1 : 0) | (e.released ? 2 : 0)));
+        w.u8(e.spawn_step);
+        w.u8(e.ai);
+        w.i32(e.speed);
+        w.i16(e.heading);
+        w.u32(e.random);
     }
 }
 EnemyStates get_enemy_states(Reader& r) {
     EnemyStates m;
     m.map = r.str(kNameMax);
-    const std::size_t n = r.count(kMaxEnemies, 27);
+    const std::size_t n = r.count(kMaxEnemies, 40);
     for (std::size_t i = 0; i < n && !r.failed(); ++i) {
         EnemyState e;
-        e.slot = r.u8();
+        e.key = r.u16();
         e.chara = r.str(kIdMax);
         e.x = r.i32();
         e.y = r.i32();
@@ -543,17 +548,23 @@ EnemyStates get_enemy_states(Reader& r) {
         e.anim_status = r.u8();
         e.anim_time = r.i32();
         e.target = r.u8();
-        const std::uint8_t alert = r.u8();
-        e.alert = alert == 1;
-        if (alert > 1) r.fail();
-        if (e.slot < 1 || e.slot > 120 || e.chara.empty() || e.target >= kMaxPlayers) r.fail();
+        const std::uint8_t bits = r.u8();
+        e.alert = (bits & 1) != 0;
+        e.released = (bits & 2) != 0;
+        if (bits > 3) r.fail();
+        e.spawn_step = r.u8();
+        e.ai = r.u8();
+        e.speed = r.i32();
+        e.heading = r.i16();
+        e.random = r.u32();
+        if (e.ai > 3 || e.chara.empty() || e.target >= kMaxPlayers) r.fail();
         m.enemies.push_back(std::move(e));
     }
     return m;
 }
 
 void put(Writer& w, const EnemyHit& m) {
-    w.u8(m.slot);
+    w.u16(m.key);
     w.str(m.chara);
     w.i32(m.amount);
     w.i32(m.attack);
@@ -565,7 +576,7 @@ void put(Writer& w, const EnemyHit& m) {
 }
 EnemyHit get_enemy_hit(Reader& r) {
     EnemyHit m;
-    m.slot = r.u8();
+    m.key = r.u16();
     m.chara = r.str(kIdMax);
     m.amount = r.i32();
     m.attack = r.i32();
@@ -575,7 +586,7 @@ EnemyHit get_enemy_hit(Reader& r) {
     }
     m.map = r.str(kNameMax);
     // A hit is at most a few hundred points of health (Q12); anything more is not a hit of the game.
-    if (m.slot < 1 || m.slot > 120 || m.chara.empty() || m.amount < 0 || m.amount > 4096 * 4096 ||
+    if (m.chara.empty() || m.amount < 0 || m.amount > 4096 * 4096 ||
         m.player >= kMaxPlayers || m.attack < 0 || m.attack > 0xFFFF) {
         r.fail();
     }

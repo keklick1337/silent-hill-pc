@@ -12,6 +12,7 @@
 
 #include "engine/app/pc_paths.h"
 #include "engine/chara/chara_library.h"
+#include "engine/coop/coop_link.h"
 #include "engine/effects/effects_file.h"
 #include "engine/entities/character_record.h"
 #include "engine/entities/game/radio_state.h"
@@ -46,13 +47,39 @@ namespace gs = sh::game_state;
 using sh::game::PlayerVar;
 
 // While it lives, a multiplayer game's copy of a monster sees the partner it goes for in the player's place
-// (sh::coop::Link::monster_target); the player's record is whole again after.
+// (sh::coop::Link::monster_target), and a shared monster draws from its own random generator
+// (sh::coop::Link::monster_random); the player's record and the game's generator are as before after.
 class StandIn {
 public:
-    explicit StandIn(int slot) { PcCombat_StandInBegin(slot + 1); }
-    ~StandIn() { PcCombat_StandInEnd(); }
+    explicit StandIn(int slot) {
+        PcCombat_StandInBegin(slot + 1);
+        if (const auto random = sh::coop::link().monster_random; random != nullptr && !swapped()) {
+            own_ = random(slot + 1);
+        }
+        if (own_ != nullptr) {
+            swapped() = true;
+            kept_ = sh::loop::game_random().seed();
+            sh::loop::game_random().set_seed(*own_);
+        }
+    }
+    ~StandIn() {
+        if (own_ != nullptr) {
+            *own_ = sh::loop::game_random().seed();
+            sh::loop::game_random().set_seed(kept_);
+            swapped() = false;
+        }
+        PcCombat_StandInEnd();
+    }
     StandIn(const StandIn&) = delete;
     StandIn& operator=(const StandIn&) = delete;
+
+private:
+    static bool& swapped() {
+        static bool on = false;
+        return on;
+    }
+    std::uint32_t* own_ = nullptr;
+    std::uint32_t kept_ = 0;
 };
 
 constexpr int kNoChara = 0;

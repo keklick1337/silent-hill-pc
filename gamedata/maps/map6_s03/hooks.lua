@@ -20,9 +20,9 @@ function bgm(init)
     local r = map_music.room()
     local fade = 0x400
     local flags
-    if sh.flag_get("M6S03_SewerFloorChanged") then
+    if sh.flag.heard("M6S03_SewerFloorChanged") then
         flags = 1
-        if sh.flag_get("M6S03_HatchClimbUpStarted") then
+        if sh.flag.heard("M6S03_HatchClimbUpStarted") then
             fade = 0x547
         else
             flags = map_music.at(ROOM_FLAGS, r)
@@ -46,7 +46,7 @@ function bgm(init)
         end
     else
         flags = 2 | 4
-        if not sh.flag_get("M6S03_HatchDescendCutsceneDone") then
+        if not sh.flag.heard("M6S03_HatchDescendCutsceneDone") then
             fade = 0x547
             flags = 2
         end

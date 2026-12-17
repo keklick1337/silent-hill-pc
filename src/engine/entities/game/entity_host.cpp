@@ -218,6 +218,7 @@ public:
         }
         g_spawnedFromConsole[npc] = 1;
         g_PcNpcSpawnAi[npc] = 0;
+        Pc_NpcSpawnNote(npc, spawn_state, position.x, position.z);
         return npc + 1;
     }
 

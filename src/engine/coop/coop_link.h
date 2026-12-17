@@ -123,6 +123,10 @@ struct Link {
     void (*door_closed)(const char* sound) = nullptr;
     // The sound of an event this player ran with its message (a locked or jammed door), at `point` (Q12 world).
     void (*event_sound)(int sound, const std::int32_t* point) = nullptr;
+    // The music's view of flag `flag` (sh.flag.heard): a change a partner made while this player stays in his room is
+    // heard from the next room or map he enters, so a partner's event far away does not change the music around him:
+    // 0 or 1, the value it had before; -1 the flag as it is.
+    int (*music_flag)(int flag) = nullptr;
     // This player's attack made the NPC in slot `slot` bleed at `point` (Q12 world): the partners show that blood.
     void (*player_blood)(int slot, const std::int32_t* point, int strength, int kind) = nullptr;
     void (*player_bullet_mark)(const std::int32_t* point, const std::int32_t* direction,
@@ -154,6 +158,10 @@ struct Link {
     // A monster's sight or hearing found this game's player (`sensed`), or did not: the answer its AI gets. A
     // monster this game took over from a player it hunted a moment ago finds this player while it is near.
     bool (*monster_senses)(int slot, bool sensed) = nullptr;
+    // The random generator of the monster in NPC slot `slot` (its state), or nullptr: while its behaviour runs, the
+    // game's generator is that one, so every game draws the same numbers for it whatever else rolls dice there (its
+    // owner's reports carry the state; a copy that takes its owner's behaviour takes it too).
+    std::uint32_t* (*monster_random)(int slot) = nullptr;
     // A map item another player is taking now (its pickup flag's full id): the share of its pixels left out this
     // frame (0..1; its ghost shows where it lay, fading in and out, though its flag says it is taken), or below 0
     // when no ghost is drawn.

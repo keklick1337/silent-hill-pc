@@ -6,7 +6,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 
 **Units.** Positions and lengths are Q12 integers (4096 = 1 m, Y grows downwards), angles Q12 (4096 = a full turn), times Q12 seconds, health Q12 (409600 = 100), unless a line says otherwise. A character is its slot number: 0 the player, 1 and up the others. Items, flags, characters, sounds and messages are given by name.
 
-**Coverage.** 1185 functions are listed, 1185 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
+**Coverage.** 1186 functions are listed, 1186 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
 
 ## Contents
 
@@ -28,7 +28,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 - [`sh.engine`](#shengine) — 1 of 1 described
 - [`sh.entity`](#shentity) — 244 of 244 described
 - [`sh.event`](#shevent) — 34 of 34 described
-- [`sh.flag`](#shflag) — 4 of 4 described
+- [`sh.flag`](#shflag) — 5 of 5 described
 - [`sh.game`](#shgame) — 31 of 31 described
 - [`sh.hooks`](#shhooks) — 5 of 5 described
 - [`sh.input`](#shinput) — 15 of 15 described
@@ -857,6 +857,7 @@ Event flags by name ([data.md](data.md#flags)).
 | --- | --- |
 | `sh.flag.clear(flag)` | Clears an event flag. |
 | `sh.flag.get("M1S03_ShotgunShells0")` | Reads an event flag by name (gamedata/flags) or number. |
+| `sh.flag.heard(flag) -> bool` | The flag as the music of the player's room hears it (the maps' bgm hooks): in a multiplayer game a change a partner made while this player stays in his room is heard from the next room or map he enters, so a partner's event far away does not change the music around him; alone, the same as sh.flag.get. |
 | `sh.flag.set(name, v)` | Sets or clears an event flag. |
 | `sh.flag.set_alt(flag)` | Sets the flag the way an event writes its finishing flag. |
 
