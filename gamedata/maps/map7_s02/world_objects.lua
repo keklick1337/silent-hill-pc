@@ -68,7 +68,21 @@ local function scream(z)
     end
 end
 
+-- In a multiplayer game a partner switches the generator while this player may stand at the elevator: the elevator's
+-- power follows the switch at once rather than at the next room's spawn pass, so its doors never answer as the
+-- generator stood before. Alone the spawn pass below is the only writer, as in the original.
+local function elevator_power_follow()
+    if not sh.coop.playing() or sh.event.sys_state() ~= 0 then
+        return
+    end
+    local powered = not sh.flag_get("M7S02_GeneratorStopped")
+    if sh.flag_get("M7S02_ElevatorPowered") ~= powered then
+        sh.flag_set("M7S02_ElevatorPowered", powered)
+    end
+end
+
 function post_draw()
+    elevator_power_follow()
     local dt = sh.game.delta_time()
     local x, _, z = sh.player_pos()
     local cx, cz = cell(x), cell(z)

@@ -3,10 +3,29 @@
 -- sliding doors have opened (M7S01_SlidingDoorsOpened) their leaves stand at the far end. Afterwards events.lua moves these
 -- objects through the map variables time_stone, lisa_door and sliding_doors.
 
-if sh.flag_get("M7S01_StoneOfTimeReleased") then
+local function stone_in_water()
     sh.world_object.model_set("TimeStone", "STONE3_H")
     sh.world_object.position_set("TimeStone", -571392, -204, -573440) -- -139.5, -0.05, -140.0
     sh.world_object.rotation_set("TimeStone", 0, 1024, -1024)       -- 0, 90, -90 degrees
+end
+
+local stone_released = sh.flag_get("M7S01_StoneOfTimeReleased")
+if stone_released then
+    stone_in_water()
+end
+
+-- In a multiplayer game a partner solves the stone panels in his own game (the puzzle is each player's own): when
+-- its flag reaches this one the stone lies in the water here too, to be taken. The solver's own scene drops it
+-- there itself. Alone this never runs.
+local function stone_follow()
+    if stone_released or not sh.flag_get("M7S01_StoneOfTimeReleased") or not sh.coop.playing() then
+        return
+    end
+    if sh.event.sys_state() == 10 then
+        return
+    end
+    stone_released = true
+    stone_in_water()
 end
 
 if sh.flag_get("M7S01_SlidingDoorsOpened") then
@@ -146,6 +165,7 @@ local function wire(dt)
 end
 
 function post_draw()
+    stone_follow()
     local dt = sh.game.delta_time()
     local x, _, z = sh.player_pos()
     local cx, cz = cell(x), cell(z)

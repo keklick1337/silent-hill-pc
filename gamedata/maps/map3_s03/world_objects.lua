@@ -84,6 +84,7 @@ end
 -- Per-tick rules of the map.
 local SFX_NO_DIST_ATTEN = 2
 local blood_latch = false  -- the blood marks at the plate room are placed once per visit
+local blood_latch_plate = false -- the marks of the poured blood pack were placed this visit
 local sound_latch = false  -- the player is in the plate room (the two sounds stop when he leaves)
 
 -- The map's chunk test (PLAYER_IN_MAP_CHUNK): the index truncates toward zero; the offsets differ by sign.
@@ -108,9 +109,18 @@ local function map_rules()
         flags = flags | (plate and 4 or 2)
         if not blood_latch then
             blood_latch = true
+            blood_latch_plate = plate
             sh.math_point_from_angle(-579584, 0, 251494, 0x48, 15, 1)
             sh.math_point_from_angle(-579584, 0, 251289, 0x28, 15, 1)
             if plate then
+                sh.math_point_from_angle(-580403, 0, 246579, 0x6E, 15, 1)
+                sh.math_point_from_angle(-580403, 0, 246579, 0x64, 15, 1)
+            end
+        elseif plate and not blood_latch_plate then
+            -- In a multiplayer game a partner poured the blood pack in his own game while this player stands in the
+            -- room: its marks appear here at once. This player's own pouring scene draws them itself.
+            blood_latch_plate = true
+            if sh.coop.playing() and sh.event.sys_state() ~= 10 then
                 sh.math_point_from_angle(-580403, 0, 246579, 0x6E, 15, 1)
                 sh.math_point_from_angle(-580403, 0, 246579, 0x64, 15, 1)
             end

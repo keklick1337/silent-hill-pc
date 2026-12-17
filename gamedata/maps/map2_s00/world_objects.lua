@@ -74,8 +74,20 @@ local function bridge_follow(dt)
     sh.map.set("bridge_rot.z", z)
 end
 
+-- The padlock a partner broke in his own game (his attack, chara/Harry/scripted.lua): the door it held stands ajar here
+-- too, as from the map's load on. A door this player swung himself keeps its angle. Alone this never runs.
+local function swing_door_follow()
+    if not sh.coop.playing() or not sh.flag_get("M2S00_PadlockBroken") or sh.event.sys_state() == 10 then
+        return
+    end
+    if sh.map.get("swing_door_rot.y") == 0 then
+        sh.map.set("swing_door_rot.y", 91)
+    end
+end
+
 function update(dt)
     bridge_follow(dt)
+    swing_door_follow()
     apply()
 end
 

@@ -5,9 +5,27 @@
 
 local SAFE_DOOR_OPEN = -85 -- Q12_ANGLE(-7.5)
 
-if sh.flag_get("M5S02_UsedSafeKey") then
+local function safe_door_open()
     local rx, _, rz = sh.world_object.rotation_get("SafeDoor")
     sh.world_object.rotation_set("SafeDoor", rx, SAFE_DOOR_OPEN, rz)
+end
+
+local safe_opened = sh.flag_get("M5S02_UsedSafeKey")
+if safe_opened then
+    safe_door_open()
+end
+
+-- In a multiplayer game a partner opens the safe in his own game (its scenes are each player's own): when the flag
+-- reaches this one the door stands open here too. The opener's own scene turns it itself. Alone this never runs.
+local function safe_follow()
+    if safe_opened or not sh.flag_get("M5S02_UsedSafeKey") or not sh.coop.playing() then
+        return
+    end
+    if sh.event.sys_state() == 10 then
+        return
+    end
+    safe_opened = true
+    safe_door_open()
 end
 
 sh.world_object.visible_set("KaufmannBag", false)
@@ -31,6 +49,7 @@ local function in_chunk(p, off_pos, want_pos, off_neg, want_neg)
 end
 
 function update(dt)
+    safe_follow()
     sh.collision.flag_bits_clear(COLLISION_ALL)
     local x, _, z = sh.player_pos()
     if in_chunk(x, 1, 4, -1, 4) and in_chunk(z, 1, 2, -1, 2) and sh.flag_get("M5S02_BoxPushed") then

@@ -11,9 +11,29 @@ local CABINET_PUSHED_X = 250880 -- 61.25 m
 local DOORS = {"ElevatorDoor1Left", "ElevatorDoor1Right", "ElevatorDoor3Left", "ElevatorDoor3Right",
                "ElevatorDoor2Left", "ElevatorDoor2Right"}
 
-if sh.flag_get("M3S05_CabinetPushed") then
+local cabinet_pushed = sh.flag_get("M3S05_CabinetPushed")
+if cabinet_pushed then
     local _, y, z = sh.world_object.position_get("Cabinet")
     sh.world_object.position_set("Cabinet", CABINET_PUSHED_X, y, z)
+end
+
+-- In a multiplayer game a partner pushes the cabinet in his own game (the push is each player's own) and its flag
+-- reaches this one: here it slides aside at the push's pace, so the way its collision opens is seen. Alone this never
+-- runs.
+local function cabinet_follow(dt)
+    if cabinet_pushed or not sh.flag_get("M3S05_CabinetPushed") or not sh.coop.playing() then
+        return
+    end
+    if sh.event.sys_state() == 10 then
+        return
+    end
+    local x, y, z = sh.world_object.position_get("Cabinet")
+    x = x + (dt * 942) // 4096
+    if x >= CABINET_PUSHED_X then
+        x = CABINET_PUSHED_X
+        cabinet_pushed = true
+    end
+    sh.world_object.position_set("Cabinet", x, y, z)
 end
 
 -- The cell index the C code computes: integer division truncates toward zero.
@@ -34,6 +54,7 @@ local function shifted(p)
 end
 
 function update(dt)
+    cabinet_follow(dt)
     local x, _, z = sh.player_pos()
     if shifted(x) ~= 1 or shifted(z) ~= 2 or sh.event.sys_state() ~= 0 then
         return

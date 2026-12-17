@@ -3,14 +3,37 @@
 -- which is this object. The cube is drawn with one of its two models, chosen by the map variable
 -- cube_model_variant (events.lua sets it).
 
-if not sh.flag_get("M4S01_CabinetPushed") then
+local CABINET_SHUT_Z, CABINET_PUSHED_Z = 257010, 260839 -- Q12(62.7466), Q12(63.6814)
+
+local cabinet_pushed = sh.flag_get("M4S01_CabinetPushed")
+if not cabinet_pushed then
     local x, y = sh.world_object.position_get("Cabinet")
-    sh.world_object.position_set("Cabinet", x, y, 257010) -- Q12(62.7466)
+    sh.world_object.position_set("Cabinet", x, y, CABINET_SHUT_Z)
+end
+
+-- In a multiplayer game the flag may come from a partner's push while this player's cabinet still stands shut (he is
+-- out, or the push did not play here): it slides open at the push scene's 0.22 m/s, so the opening its collision
+-- already leaves is seen. This player's own push scene moves it itself. Alone this never runs.
+local function cabinet_follow(dt)
+    if cabinet_pushed or not sh.flag_get("M4S01_CabinetPushed") or not sh.coop.playing() then
+        return
+    end
+    if sh.event.sys_state() == 10 then
+        return
+    end
+    local x, y, z = sh.world_object.position_get("Cabinet")
+    z = z + (dt * 901) // 4096
+    if z >= CABINET_PUSHED_Z then
+        z = CABINET_PUSHED_Z
+        cabinet_pushed = true
+    end
+    sh.world_object.position_set("Cabinet", x, y, z)
 end
 
 local CUBES = {[0] = "Cube", [1] = "CubeTurned"}
 
 function update(dt)
+    cabinet_follow(dt)
     local variant = sh.map.get("cube_model_variant")
     for i, name in pairs(CUBES) do
         if i == variant then
