@@ -177,15 +177,19 @@ SH_TEST(import_ui_strings_duration) {
 }
 
 SH_TEST(import_ui_check_cue_target_in_another_case) {
-    // A cue written on Windows names the .bin in another case: found anyway, and the .bin itself is imported.
+    // A cue written on Windows names the .bin in another case: found anyway.
     const fs::path dir = work_dir("check_cue_case");
     const fs::path bin = write_file(dir / "silent hill.bin", 12 * kRaw, true);
     const fs::path cue = write_text(dir / "game.cue", "FILE \"SILENT HILL.BIN\" BINARY\nTRACK 01 MODE2/2352\n");
     const ImageCheck check = check_image(cue.string());
     SH_CHECK(check.ok());
-    // Windows opens the cue's spelling as it is, so the paths are compared as files, not as text.
+    // Windows and macOS open the cue's spelling as it is: there the cue itself is imported, elsewhere the .bin.
     SH_CHECK(fs::equivalent(check.bin, bin));
-    SH_CHECK(fs::equivalent(check.path, bin));
+    if (check.bin.filename() == fs::path("SILENT HILL.BIN")) {
+        SH_CHECK(fs::equivalent(check.path, cue));
+    } else {
+        SH_CHECK(fs::equivalent(check.path, bin));
+    }
 }
 
 SH_TEST(import_ui_check_lone_bin_and_lone_cue) {
