@@ -1,0 +1,105 @@
+name: Multiplayer bug
+description: Something went wrong in a multiplayer game (connecting, lobby, desync, monsters, items, disconnects).
+title: "[Multiplayer] "
+labels: ["bug", "multiplayer"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the report. A multiplayer bug can almost never be fixed without the logs of **every** player in the session, so please collect them first.
+
+        **The multiplayer log.** Every multiplayer session writes `logs/silenthill-net-<date>-<time>.log` by itself (`log_net_session = 1` in `config.cfg`, the default). If you find no such file, set `log_net = 1` in `config.cfg` (or start the game with `--debug-net`) and reproduce the problem. Take the file of the session where it happened (the date and time are in its name) from each player:
+        - Windows, Linux, macOS, Steam Deck: the `logs/` folder beside the game's executable.
+        - Android: `Android/data/io.github.keklick1337.silenthillpc/files/logs/` on the phone's shared storage (connect the phone to a computer, or use a file manager that can open `Android/data`).
+
+        Without `log_net = 1` a disconnect still writes `logs/silenthill-net-drop-<date>-<time>.log` in the same folder: attach that one too.
+
+        **Do not attach game files**: no disc images, no imported models, textures, sound or video. Logs, saves, screenshots and videos are fine.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: Describe what went wrong, as seen by each player if it differed.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Host a public room with relay Automatic
+        2. Second player joins, both pick Harry
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: players
+    attributes:
+      label: Number of players
+      placeholder: "3"
+    validations:
+      required: true
+  - type: textarea
+    id: platforms
+    attributes:
+      label: Each player's platform and game version
+      description: |
+        One line per player: name in the game, platform (Windows, Linux, macOS, Android, Steam Deck, ...) and the game version. The version is in the window's title and on the Credits screen ("Version x.y.z", or the build's git describe such as `v1.4.3-108-gee18fab`).
+      placeholder: |
+        Alice (host): Windows 11, Version 1.4.3
+        Bob: Android (Galaxy S21), Version 1.4.3
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: Who was the host
+      placeholder: Alice
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Connection kind
+      options:
+        - Direct (LAN or address)
+        - Relay
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: relay
+    attributes:
+      label: Relay region
+      description: Which relay the room used (Frankfurt, Tokyo, Dallas, Automatic, ...), if it went through a relay.
+  - type: input
+    id: ping
+    attributes:
+      label: Average ping shown in the game
+      description: A joiner sees his own ping at the lower left during play; the list of partners at the upper left shows each player's ping, and so does the lobby. The console command `coop_status` prints them too.
+      placeholder: "about 80 ms"
+  - type: input
+    id: place
+    attributes:
+      label: Map and place
+      description: The map or area where it happened (e.g. Midwich Elementary School, 2nd floor; Old Silent Hill streets).
+    validations:
+      required: true
+  - type: textarea
+    id: net-logs
+    attributes:
+      label: Multiplayer logs of every player
+      description: Drag the `silenthill-net-*.log` file of **each** player (and any `silenthill-net-drop-*.log`) into this field. Say whose file is whose.
+    validations:
+      required: true
+  - type: textarea
+    id: extras
+    attributes:
+      label: Save file, screenshots, video (optional)
+      description: A save from just before the problem helps a lot. Drag files into this field. No game files or disc images.

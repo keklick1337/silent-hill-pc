@@ -1,0 +1,67 @@
+name: Mod / map editor bug
+description: A problem with the map editor, the Lua API, loading mods or the data files.
+title: "[Modding] "
+labels: ["bug", "modding"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The modding documentation is in [docs/modding/](https://github.com/keklick1337/silent-hill-pc/tree/master/docs/modding).
+
+        **The log.** Set `log_file = 1` in `config.cfg`, reproduce the problem and attach the newest `logs/silenthill-<date>-<time>.log`. The `logs/` folder is beside the game's executable; on Android it is `Android/data/io.github.keklick1337.silenthillpc/files/logs/`.
+
+        **Do not attach game files**: no disc images and nothing imported from the disc (models, textures, sound, video). Attach only the mod's own files.
+  - type: dropdown
+    id: tool
+    attributes:
+      label: Which part
+      options:
+        - Map editor
+        - Lua API
+        - Mod loading
+        - Data files (JSON in gamedata/)
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: mod
+    attributes:
+      label: Mod name and link
+      description: The mod's id and where it can be downloaded, if it is published.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: lua-error
+    attributes:
+      label: Lua error text
+      description: The error exactly as the console or the log shows it, with its traceback.
+      render: text
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      placeholder: Windows 11 / Linux (distribution) / macOS / Android (device) / Steam Deck
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Game version
+      description: As shown in the window's title or on the Credits screen ("Version x.y.z", or the build's git describe).
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: Log, the mod's files or a minimal example
+      description: Drag the log and a zip of the mod (or the smallest mod that shows the problem) into this field. No game files or disc images.

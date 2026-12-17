@@ -78,7 +78,7 @@ Everything can be rebound in *Options > Controls*. The controller uses the PlayS
 
 Most settings are in the in-game *Options*. All of them, with explanations, are in `config.cfg` beside the executable (defaults: [assets/config.cfg](assets/config.cfg)). Renderers, differences from the original and troubleshooting: [docs/PLAYING.md](docs/PLAYING.md).
 
-**Something went wrong?** Set `log_file = 1` in `config.cfg`, reproduce the problem and attach the newest file of `logs/` to an [issue](https://github.com/keklick1337/silent-hill-pc/issues).
+**Something went wrong?** Set `log_file = 1` in `config.cfg`, reproduce the problem and attach the newest file of `logs/` to an [issue](https://github.com/keklick1337/silent-hill-pc/issues/new/choose); the forms there ask for what each kind of report needs (a multiplayer bug: every player's `logs/silenthill-net-*.log`).
 
 ## Mods
 

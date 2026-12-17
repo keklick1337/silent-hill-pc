@@ -1,0 +1,70 @@
+name: Game differs from the original
+description: The game behaves differently from Silent Hill on the PlayStation (controls, camera, story, enemies, items, puzzles, graphics).
+title: "[Original] "
+labels: ["bug", "original-difference"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The game should play like the original about 1:1. Before reporting, make sure every option marked `GAMEPLAY CHANGE` in `config.cfg` is off (they are off by default): those change the rules on purpose.
+
+        **The log.** Set `log_file = 1` in `config.cfg`, reproduce the problem and attach the newest `logs/silenthill-<date>-<time>.log`. A crash also writes `logs/crash.log`. The `logs/` folder is beside the game's executable; on Android it is `Android/data/io.github.keklick1337.silenthillpc/files/logs/` on the phone's shared storage.
+
+        **Do not attach game files**: no disc images, no imported models, textures, sound or video. Logs, saves, screenshots and videos are fine.
+  - type: textarea
+    id: original
+    attributes:
+      label: What the original game does
+      description: A video or a link to a playthrough of the original at that moment helps.
+    validations:
+      required: true
+  - type: textarea
+    id: this-game
+    attributes:
+      label: What this game does instead
+    validations:
+      required: true
+  - type: input
+    id: place
+    attributes:
+      label: Map and area
+      placeholder: Midwich Elementary School, boiler room
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      placeholder: Windows 11 / Linux (distribution) / macOS / Android (device) / Steam Deck
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Game version
+      description: As shown in the window's title or on the Credits screen ("Version x.y.z", or the build's git describe).
+    validations:
+      required: true
+  - type: input
+    id: graphics
+    attributes:
+      label: Graphics preset and renderer
+      description: The `graphics_preset` (original, enhanced, ...) and the renderer from the Options or `config.cfg`, if the problem is about the picture.
+  - type: checkboxes
+    id: gameplay-change
+    attributes:
+      label: Options
+      options:
+        - label: Every `GAMEPLAY CHANGE` option in config.cfg is off, and no mods are enabled (or the problem happens without them).
+          required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: Log, save file, screenshots, video
+      description: Drag the log (`silenthill-*.log`, `crash.log`), a save from just before the problem and any screenshots or video into this field. No game files or disc images.
