@@ -154,6 +154,7 @@
     "ui.coop.pause.partner.help": "左右:音量。确认:静音。",
     "ui.coop.pause.lobby.help": "新玩家能否加入本局游戏。",
     "ui.coop.pause.lobby_settings": "大厅设置",
+    "ui.coop.pause.report_bug": "报告错误",
     "ui.coop.pause.voices.help": "其他每位玩家的音量，以及你的麦克风。",
     "ui.coop.voice.mic_off": "麦克风已关闭",
     "ui.coop.voice.mic_on": "麦克风已开启",

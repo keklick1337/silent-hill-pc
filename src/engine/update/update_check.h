@@ -25,6 +25,8 @@ inline constexpr std::string_view kLatestReleaseUrl =
     "https://api.github.com/repos/keklick1337/silent-hill-pc/releases/latest";
 // The page a found release is opened at must be the project's own, whatever the answer says.
 inline constexpr std::string_view kReleasePagePrefix = "https://github.com/keklick1337/silent-hill-pc/releases/";
+// The project's choice of issue forms (.github/ISSUE_TEMPLATE/), opened by the multiplayer pause menu's Report Bug.
+inline constexpr const char* kNewIssueUrl = "https://github.com/keklick1337/silent-hill-pc/issues/new/choose";
 inline constexpr int kTimeoutMs = 15000;
 
 struct Version {

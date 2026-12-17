@@ -167,6 +167,8 @@ struct RowDef {
     // row draws the portrait of the chosen value before the value instead (a choice of characters).
     std::string portrait;
     bool portrait_value = false;
+    // A small mark drawn before a bar button's label: "bug", "lock" or "check".
+    std::string icon;
 };
 
 // A tab of a page's tab bar (MenuDef::tabs): its label and the page it shows. The pages of one bar are siblings: a

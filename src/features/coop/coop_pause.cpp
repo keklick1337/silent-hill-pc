@@ -21,6 +21,7 @@
 #include "engine/game_state/game_state.h"
 #include "engine/log/sh_log.h"
 #include "engine/menu/menu_model.h"
+#include "engine/update/update_check.h"
 #include "features/coop/coop_comms.h"
 #include "features/coop/coop_comms_parts.h"
 #include "features/coop/coop_master.h"
@@ -29,6 +30,7 @@
 #include "input/mouse_pointer.h"
 #include "input/pc_actions.h"
 #include "net/discovery/lan_discovery.h"
+#include "platform/sh_platform.h"
 #include "render/overlay/overlay.h"
 #include "ui/menu/menu_view.h"
 #include "ui/menu/nm_draw.h"
@@ -124,6 +126,11 @@ void register_rows() {
     sm::Registry& reg = sm::registry();
     reg.native_action("coop.pause.controls", [] { Pc_ControlsRef_Open(); });
     reg.native_action("coop.pause.option", [] { st().to_options = true; });
+    // The system's browser at the issue forms; the game goes on behind it, as it does under this menu.
+    reg.native_action("coop.pause.report_bug", [] {
+        if (Sh_OpenUrl(sh::update::kNewIssueUrl) == 0)
+            SH_LOG_WARN(GAME, "[COOP] could not open %s in the browser", sh::update::kNewIssueUrl);
+    });
 }
 
 // `sound`: off on the way back from Options, where the single player's pause is silent too.

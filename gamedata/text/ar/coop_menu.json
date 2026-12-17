@@ -154,6 +154,7 @@
     "ui.coop.pause.partner.help": "اليسار واليمين: مستوى الصوت. التأكيد: كتم.",
     "ui.coop.pause.lobby.help": "هل يمكن للاعبين الجدد الانضمام إلى هذه اللعبة.",
     "ui.coop.pause.lobby_settings": "إعدادات الردهة",
+    "ui.coop.pause.report_bug": "الإبلاغ عن خطأ",
     "ui.coop.pause.voices.help": "مستوى صوت كل لاعب آخر بالنسبة لك، وميكروفونك.",
     "ui.coop.voice.mic_off": "الميكروفون مغلق",
     "ui.coop.voice.mic_on": "الميكروفون يعمل",

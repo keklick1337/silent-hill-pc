@@ -421,6 +421,7 @@ bool parse_row(lua_State* L, int t, RowDef& row, std::string& err) {
     row.secret = lua_toboolean(L, -1) != 0;
     lua_pop(L, 1);
     field_text(L, t, "placeholder", row.placeholder);
+    field_text(L, t, "icon", row.icon);
     // A table row: cells (texts) and cell_widths (numbers), in the same order.
     lua_getfield(L, t, "cells");
     if (lua_type(L, -1) == LUA_TTABLE) {

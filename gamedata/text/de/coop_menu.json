@@ -154,6 +154,7 @@
     "ui.coop.pause.partner.help": "Links und rechts: Lautstärke. Bestätigen: stumm.",
     "ui.coop.pause.lobby.help": "Ob neue Spieler dieser Partie beitreten dürfen.",
     "ui.coop.pause.lobby_settings": "LOBBY-EINSTELLUNGEN",
+    "ui.coop.pause.report_bug": "FEHLER MELDEN",
     "ui.coop.pause.voices.help": "Wie laut du jeden anderen Spieler hörst, und dein Mikrofon.",
     "ui.coop.voice.mic_off": "Mikrofon aus",
     "ui.coop.voice.mic_on": "Mikrofon an",

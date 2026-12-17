@@ -154,6 +154,7 @@
     "ui.coop.pause.partner.help": "左右: 音量  決定: ミュート",
     "ui.coop.pause.lobby.help": "このゲームに新しいプレイヤーが参加できるかどうか。",
     "ui.coop.pause.lobby_settings": "ロビー設定",
+    "ui.coop.pause.report_bug": "バグを報告",
     "ui.coop.pause.voices.help": "ほかの各プレイヤーの声の大きさと、自分のマイク。",
     "ui.coop.voice.mic_off": "マイク オフ",
     "ui.coop.voice.mic_on": "マイク オン",

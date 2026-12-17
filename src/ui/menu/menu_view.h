@@ -78,6 +78,8 @@ public:
     virtual void check(int /*x*/, int /*y*/, int /*scale*/) {}
     // The mark of the column a table is sorted by, centred on cx.
     virtual void sort_mark(int /*cx*/, int /*y*/, bool /*up*/, int /*scale*/) {}
+    // A button's mark (RowDef::icon: "bug", "lock", "check") whose left edge is x, on the text line at y.
+    virtual void icon(const std::string& /*name*/, int /*x*/, int /*y*/, int /*scale*/) {}
     // A touch screen: the bar beside a list that scrolls, x by y0..y1; the thumb is the shown share of the rows
     // (`first` and `shown` in rows of `total`).
     virtual void scroll_bar(int /*x*/, int /*y0*/, int /*y1*/, int /*first*/, int /*shown*/, int /*total*/) {}
@@ -199,6 +201,11 @@ private:
     void mark_row(int y, int label_end, bool selected);
     void draw_tabs(const Controller& c);
     void draw_buttons(const Controller& c);
+    // The pause look's buttons (Report Bug): small bar buttons at the lower right, under the centred rows.
+    void draw_corner_buttons(const Controller& c);
+    // A bar button's label at y, x0..x1 wide, after its icon when it has one.
+    void button_face(int x0, int x1, int y, const RowDef& def, Tone tone);
+    int button_label_width(const RowDef& def);
     // The box of a dialog page for its number of rows; the rows, title and buttons go inside it.
     Box dialog_place(int rows) const;
     // A label centred on a bar button x0..x1 at y, cut to fit.

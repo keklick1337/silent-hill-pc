@@ -154,6 +154,7 @@
     "ui.coop.pause.partner.help": "Esquerda e direita: volume. Confirmar: silenciar.",
     "ui.coop.pause.lobby.help": "Se novos jogadores podem entrar nesta partida.",
     "ui.coop.pause.lobby_settings": "CONFIGURAÇÕES DA SALA",
+    "ui.coop.pause.report_bug": "RELATAR ERRO",
     "ui.coop.pause.voices.help": "O volume de cada um dos outros jogadores para você, e o seu microfone.",
     "ui.coop.voice.mic_off": "Microfone desligado",
     "ui.coop.voice.mic_on": "Microfone ligado",

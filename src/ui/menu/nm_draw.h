@@ -81,6 +81,8 @@ void press_band(int x0, int x1, int y_top, int y_bottom);
 void lock_icon(int x, int y, int scale = 4096);
 // A green check mark (a room with mods) whose left edge is x, on the text line at y; `scale` (Q12) its size.
 void check_icon(int x, int y, int scale = 4096);
+// A small beetle (a bug report) whose left edge is x, on the text line at y; `scale` (Q12) its size.
+void bug_icon(int x, int y, int scale = 4096);
 // A small grey triangle pointing up or down (the column a table is sorted by), centred on cx, on the line at y.
 void sort_mark(int cx, int y, bool up, int scale = 4096);
 void scroll_bar(int x, int y0, int y1, int first, int shown, int total);

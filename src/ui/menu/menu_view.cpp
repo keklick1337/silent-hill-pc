@@ -389,6 +389,12 @@ public:
     void sort_mark(int cx, int y, bool up, int scale) override {
         if (!clipped(y, kClipLine)) nm::sort_mark(cx, y, up, scale);
     }
+    void icon(const std::string& name, int x, int y, int scale) override {
+        if (clipped(y, kClipLine)) return;
+        if (name == "bug") nm::bug_icon(x, y, scale);
+        if (name == "lock") nm::lock_icon(x, y, scale);
+        if (name == "check") nm::check_icon(x, y, scale);
+    }
     void scroll_bar(int x, int y0, int y1, int first, int shown, int total) override {
         nm::scroll_bar(x, y0, y1, first, shown, total);
     }
@@ -758,6 +764,9 @@ constexpr int kBarMargin = 10;  // the bars keep this far from the window's side
 constexpr int kBarGap = 6;      // between two bar buttons
 constexpr int kBarPad = 10;     // a bar button's band reaches this far past its label on each side
 constexpr int kBarMinWidth = 72;
+constexpr int kIconWidth = 17;            // a button's mark and the gap after it, at the bar's scale
+constexpr int kCornerButtonY = 176;       // the pause look's buttons: under the rows, over the game's messages
+constexpr int kCornerButtonScale = 3072;  // three quarters of the rows' size
 constexpr double kTabPeek = 24.0;
 constexpr int kTabArrowRoom = 10;  // a bar that scrolls keeps this room at each end for its arrow
 constexpr int kTabFade = 24;       // and fades out over this much towards an end with more tabs past it       // a tab
@@ -1703,7 +1712,7 @@ void MenuView::draw_buttons(const Controller& c) {
         total = 0;
         for (int i = 0; i < n; ++i) {
             const RowView& b = buttons[static_cast<std::size_t>(i)];
-            const int w = canvas_->text_width(row_label(*b.def), TextSize::Full) + 2 * pad;
+            const int w = button_label_width(*b.def) + 2 * pad;
             widths[static_cast<std::size_t>(i)] = std::max(least, w);
             total += widths[static_cast<std::size_t>(i)];
         }
@@ -1738,11 +1747,53 @@ void MenuView::draw_buttons(const Controller& c) {
                                 .count();
             if ((ms / 600) % 2 == 0) tone = Tone::Good;
         }
-        bar_label(x, x + w, y, row_label(*b.def), tone);
+        button_face(x, x + w, y, *b.def, tone);
         button_boxes_.push_back({x - 2, y - 4, x + w + 2, y + ((20 * bar_zoom_) >> 12)});
         x += w + spare;
     }
     canvas_->set_full_scale(zoom_);
+}
+
+int MenuView::button_label_width(const RowDef& def) {
+    const int w = canvas_->text_width(row_label(def), TextSize::Full);
+    return def.icon.empty() ? w : w + scaled(kIconWidth, bar_zoom_);
+}
+
+void MenuView::button_face(int x0, int x1, int y, const RowDef& def, Tone tone) {
+    if (def.icon.empty()) {
+        bar_label(x0, x1, y, row_label(def), tone);
+        return;
+    }
+    // The mark and the label centred together; a label too long for the rest is cut after the mark.
+    const int icon_w = scaled(kIconWidth, bar_zoom_);
+    const int room = std::max(0, x1 - x0 - 4);
+    const int w = std::min(room, button_label_width(def));
+    const int left = (x0 + x1 - w) / 2;
+    canvas_->icon(def.icon, left, y, bar_zoom_);
+    canvas_->fitted(left + icon_w, y, TextSize::Full, tone, row_label(def), std::max(0, w - icon_w), false);
+}
+
+void MenuView::draw_corner_buttons(const Controller& c) {
+    button_boxes_.clear();
+    const std::vector<RowView> buttons = c.buttons();
+    if (buttons.empty()) return;
+    // A small bar at the lower right, the last button at the right edge.
+    bar_zoom_ = kCornerButtonScale;
+    canvas_->set_full_scale(bar_zoom_);
+    const int y = kCornerButtonY;
+    int x = span_.right - kBarMargin;
+    for (int i = static_cast<int>(buttons.size()) - 1; i >= 0; --i) {
+        const RowView& b = buttons[static_cast<std::size_t>(i)];
+        const int w = button_label_width(*b.def) + 2 * scaled(kBarPad, bar_zoom_);
+        const int x0 = x - w;
+        const bool selected = i == c.button_selection();
+        canvas_->bar_button(x0, x, y, !b.enabled ? 3 : selected ? 2 : 0, bar_zoom_);
+        button_face(x0, x, y, *b.def, b.enabled ? Tone::Normal : Tone::Dim);
+        // Kept in the bar's order: the pointer's index is the button's.
+        button_boxes_.insert(button_boxes_.begin(), {x0 - 2, y - 4, x + 2, y + scaled(20, bar_zoom_)});
+        x = x0 - kBarGap;
+    }
+    canvas_->set_full_scale(kScaleFull);
 }
 
 void MenuView::draw(const Controller& c) {
@@ -1791,6 +1842,7 @@ void MenuView::draw(const Controller& c) {
         draw_options(c, m);
         return;
     }
+    if (style_ == Style::Pause) button_boxes_.clear();
     if (c.confirm_open()) {
         draw_confirm(c);
         return;
@@ -1811,6 +1863,7 @@ void MenuView::draw(const Controller& c) {
     } else {
         draw_rows(c, m);
         draw_help(help_lines(c.help(), c.help_args()), m);
+        if (style_ == Style::Pause) draw_corner_buttons(c);
     }
 }
 

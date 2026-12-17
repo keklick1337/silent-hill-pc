@@ -890,6 +890,10 @@ define_pause = function()
     }
     sh.menu.define{
         id = PAUSE, title = "ui.coop.pause.title", rows = rows,
+        -- At the lower right: the project's issue forms in the system's browser.
+        buttons = {
+            { id = "report_bug", label = "ui.coop.pause.report_bug", icon = "bug", native = "coop.pause.report_bug" },
+        },
         on_open = function() define_pause() end,
         -- The host may change while it is open (the old one left): the rows of now.
         on_update = function()

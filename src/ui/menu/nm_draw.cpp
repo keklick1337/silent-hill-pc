@@ -349,6 +349,37 @@ void check_icon(int x, int y, int scale) {
     stroke(x + u(3), y + u(9), x + u(9), y + u(2), u(2));
 }
 
+void bug_icon(int x, int y, int scale) {
+    constexpr std::uint8_t kLight = 224;
+    constexpr std::uint8_t kDark = 48;
+    const auto u = [scale](int v) { return (v * scale + 2048) >> 12; };
+    const int one = std::max(u(1), 1);
+    const auto stroke = [](int ax, int ay, int bx, int by, int w) {
+        d2::Polygon poly;
+        poly.count = 4;
+        poly.color[0] = poly.color[1] = poly.color[2] = poly.color[3] = {kLight, kLight, kLight};
+        poly.xy[0] = {nm_px(ax), nm_py(ay)};
+        poly.xy[1] = {nm_px(ax + w), nm_py(ay)};
+        poly.xy[2] = {nm_px(bx), nm_py(by)};
+        poly.xy[3] = {nm_px(bx + w), nm_py(by)};
+        nm_draw_host().submit(kLayerShade, poly);
+        nm_draw_host().reset_texture_page(kLayerShade);
+    };
+    // Our own plain beetle: two feelers, a head, a rounded shell split down the middle and three legs a side.
+    const int top = y - u(1);
+    stroke(x + u(4), top + u(3), x + u(2), top, one);
+    stroke(x + u(7), top + u(3), x + u(9), top, one);
+    box(x + u(4), top + u(2), x + u(8), top + u(4), kLight, false);
+    box(x + u(3), top + u(4), x + u(9), top + u(13), kLight, false);
+    box(x + u(2), top + u(5), x + u(10), top + u(12), kLight, false);
+    box(x + u(6) - one / 2, top + u(5), x + u(6) - one / 2 + one, top + u(13), kDark, false);
+    for (int k = 0; k < 3; ++k) {
+        const int ly = top + u(6 + 2 * k);
+        box(x, ly, x + u(2), ly + one, kLight, false);
+        box(x + u(10), ly, x + u(12), ly + one, kLight, false);
+    }
+}
+
 void sort_mark(int cx, int y, bool up, int scale) {
     const auto u = [scale](int v) { return (v * scale + 2048) >> 12; };
     const int mid = y + u(7);
