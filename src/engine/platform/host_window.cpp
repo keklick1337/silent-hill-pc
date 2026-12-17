@@ -97,6 +97,18 @@ int SDLCALL shutdown_watchdog(void*)
     return 0;
 }
 
+// The teardown keeps the window until the device that renders into it is gone, and the exit handlers before it
+// (sound, network, the game's own) take their time too: a window that stays on screen through all of it looks
+// hung after its close button. Hidden first, it goes at once; the rest of the exit is unchanged.
+void hide_window_for_exit()
+{
+    if (!g_window)
+        return;
+    SDL_HideWindow(g_window);
+    // Wayland keeps the unmap in the client's buffer until the next flush, which pumping the events does.
+    SDL_PumpEvents();
+}
+
 } // namespace
 
 void mark_normal_exit()
@@ -290,6 +302,7 @@ void start(const char* title, int width, int height, WindowMode mode)
 
 void exit_game()
 {
+    hide_window_for_exit();
     mark_normal_exit();
     std::fprintf(stderr, "[host] normal game exit.\n");
     std::fflush(stderr);
@@ -313,6 +326,7 @@ void shutdown()
     if (!g_window)
         return;
 
+    hide_window_for_exit();
     sh::timing::stop_vblank();
     stage("vblank thread joined");
 

@@ -232,7 +232,7 @@ void show_keys(Context& ctx) {
 void register_system_commands(Registry& registry) {
     add(registry, "quit", "system", "exit the game", {}, [](Context&, const Args&) -> Result<void> {
         SH_LOG_INFO(CONSOLE, "quit from the console");
-        std::exit(0);
+        sh::platform::exit_game();
     });
 
     add(registry, "restart", "system", "exit and start the game again with the same command line (a new set of mods loads)",
