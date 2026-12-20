@@ -182,6 +182,8 @@ void PauseMenu::register_rows() {
         return sh::config::settings().debugOptions != 0 && sh::menu::registry().find("debug") != nullptr;
     });
     registry.native_enabled("pause.save", [] { return save_allowed(pause_menu().block_); });
+    // Saving from the pause is saving anywhere: without save_anywhere the game saves at its notebooks only.
+    registry.native_visible("pause.save", [] { return sh::config::settings().saveAnywhere != 0; });
 }
 
 void PauseMenu::open() {
@@ -311,6 +313,7 @@ void PauseMenu::update() {
     if (Pc_DebugMenu_Pending() != 0) {
         Pc_DebugMenu_TakePending();
     }
+    bool closed_back = false;
     if (Pc_DebugMenu_IsOpen() != 0) {
         Pc_DebugMenu_Update();
         if (Pc_DebugMenu_IsOpen() != 0) {
@@ -320,7 +323,9 @@ void PauseMenu::update() {
             resume(0);
             return;
         }
-        // Closed back to the pause menu, which draws on this tick.
+        // Closed back to the pause menu, which draws on this tick. The press that closed the page is not the
+        // menu's: read again, Back would close the pause menu too.
+        closed_back = true;
     }
 
     if (!open_) {
@@ -337,7 +342,7 @@ void PauseMenu::update() {
         return;
     }
 
-    const sh::menu::MenuInput input = read_input(first_frame_);
+    const sh::menu::MenuInput input = closed_back ? sh::menu::MenuInput{} : read_input(first_frame_);
     first_frame_ = false;
 
     request_ = Request::None;

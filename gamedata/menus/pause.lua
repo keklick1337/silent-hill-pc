@@ -1,6 +1,6 @@
 -- The ESC pause menu. Every `native` is registered by src/ui/pause/pause_menu.cpp: the action runs
 -- the row, and the visible / enabled predicate of the same name decides whether it shows and is selectable
--- (SAVE is greyed while a boss fight or the notebook-only rule blocks it).
+-- (SAVE shows only with save_anywhere, and is greyed during a boss fight).
 -- A mod adds a row with sh.menu.append_rows("pause", { ... }).
 
 sh.menu.define{
