@@ -330,6 +330,9 @@ void frame_end() {
         // 2D on top of the finished world: drawn into the single-sample picture, not multisampled.
         rhi::CommandList& cmd = r->host().frame();
         if (!overlay::overlay().list().empty()) {
+            // A phone copies the freeze frame from this picture at the start of the next frame: taken now, before
+            // the 2D lands on it, or a notice shown at the moment of pausing would stay on the frozen world.
+            r->feedback().settle_capture(cmd, true);
             record_overlay(*r, cmd, t.resolved(cmd), t.width(), t.height());
             t.wrote_resolved();
         }
