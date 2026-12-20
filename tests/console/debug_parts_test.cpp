@@ -86,10 +86,31 @@ SH_TEST(debug_toast_enters_holds_and_leaves) {
     SH_CHECK(ToastQueue::leave(t, 5000 + ToastQueue::kLifeMs) == 0.0f);
 }
 
+SH_TEST(debug_toast_with_a_picture_keeps_its_own_time) {
+    ToastQueue toast;
+    toast.push("Old Man's Hand", 1000);
+    Toast badge;
+    badge.text = "Old Man's Hand";
+    badge.heading = "Achievement unlocked";
+    badge.picture = "achievements/badges/OldMansHand.png";
+    badge.note = "5 pts";
+    badge.hold_ms = 4200;
+    toast.push(badge, 1100);
+    // Never merged with a plain toast of the same text, and born when pushed.
+    SH_CHECK(toast.toasts().size() == 2 && toast.toasts()[0].heading == "Achievement unlocked");
+    SH_CHECK(toast.toasts()[0].born_ms == 1100 && toast.toasts()[0].count == 1);
+    SH_CHECK(ToastQueue::life_ms(toast.toasts()[0]) == ToastQueue::kInMs + 4200 + ToastQueue::kOutMs);
+    toast.prune(1000 + ToastQueue::kLifeMs);
+    SH_CHECK(toast.toasts().size() == 1 && toast.toasts()[0].note == "5 pts");
+    SH_CHECK(ToastQueue::leave(toast.toasts()[0], 1100 + ToastQueue::kInMs + 4199) == 1.0f);
+    toast.prune(1100 + ToastQueue::life_ms(toast.toasts()[0]));
+    SH_CHECK(toast.toasts().empty());
+}
+
 SH_TEST(debug_toast_place_keeps_off_controls) {
     // Nothing to keep off: the top right.
     ToastPlace p = place_toasts(300, 60, 1200, 540, 10, {});
-    SH_CHECK(p.side == ToastSide::Right && p.x == 890 && p.y == 92);
+    SH_CHECK(p.side == ToastSide::Right && p.x == 890 && p.y == 10);
     // A row of buttons across the top: in the gap between two of them, as high as it goes.
     const std::vector<KeepOut> row = {{70, 57, 135, 122}, {740, 57, 815, 122}, {1013, 57, 1077, 122}};
     p = place_toasts(300, 60, 1200, 540, 10, row);

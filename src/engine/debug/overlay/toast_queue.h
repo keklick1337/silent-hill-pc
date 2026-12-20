@@ -3,8 +3,9 @@
 //
 // The notification toasts: short feedback (a cheat switched, a setting changed, a player joined, an error) shown for
 // a moment while the console is closed. Each toast lives on its own: it slides in, holds and fades out; a few stack,
-// the newest first, and the same text arriving again while shown counts up instead of stacking. Time comes from the
-// caller in milliseconds, so the queue runs in unit tests.
+// the newest first, and the same text arriving again while shown counts up instead of stacking. A toast may carry a
+// picture at its left, a heading line, a short note at the right of its first line and a thin bar (an earned
+// achievement, a counter's step). Time comes from the caller in milliseconds, so the queue runs in unit tests.
 
 #pragma once
 
@@ -23,6 +24,11 @@ struct Toast {
     ToastKind kind = ToastKind::Info;
     std::uint32_t born_ms = 0;
     int count = 1;
+    std::string picture;  // a picture file of the game's data, square at the left; empty: none
+    std::string heading;  // a first line above `text` in the accent's colour; empty: none
+    std::string note;     // small, at the right of the first line (points, "12 / 50")
+    float bar = -1.0f;    // 0..1: a thin bar under the text filled that far; below 0: none
+    std::uint32_t hold_ms = 3200;
 };
 
 class ToastQueue {
@@ -34,6 +40,10 @@ public:
     static constexpr std::uint32_t kLifeMs = kInMs + kHoldMs + kOutMs;
 
     void push(std::string_view text, std::uint32_t now_ms, ToastKind kind = ToastKind::Info);
+    // A toast with its own parts (born now); never merged with another.
+    void push(Toast toast, std::uint32_t now_ms);
+    // The time from a toast's entrance to its end.
+    static std::uint32_t life_ms(const Toast& toast) { return kInMs + toast.hold_ms + kOutMs; }
     // Drops the toasts whose time is over.
     void prune(std::uint32_t now_ms);
 

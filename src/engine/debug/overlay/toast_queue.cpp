@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace sh::debug {
 
@@ -22,19 +23,30 @@ void ToastQueue::push(std::string_view text, std::uint32_t now_ms, ToastKind kin
     while (!text.empty() && (text.back() == ' ' || text.back() == '\n')) text.remove_suffix(1);
     if (text.empty()) return;
     prune(now_ms);
-    if (!toasts_.empty() && toasts_.front().text == text && toasts_.front().kind == kind) {
+    if (!toasts_.empty() && toasts_.front().text == text && toasts_.front().kind == kind &&
+        toasts_.front().heading.empty() && toasts_.front().picture.empty()) {
         // Held again without a second entrance: the toast stays where it is and only counts.
         Toast& same = toasts_.front();
         same.born_ms = now_ms - std::min(kInMs, now_ms - same.born_ms);
         ++same.count;
         return;
     }
-    toasts_.insert(toasts_.begin(), Toast{std::string(text), kind, now_ms, 1});
+    Toast toast;
+    toast.text = std::string(text);
+    toast.kind = kind;
+    push(std::move(toast), now_ms);
+}
+
+void ToastQueue::push(Toast toast, std::uint32_t now_ms) {
+    prune(now_ms);
+    toast.born_ms = now_ms;
+    toast.count = 1;
+    toasts_.insert(toasts_.begin(), std::move(toast));
     if (toasts_.size() > kMaxToasts) toasts_.pop_back();
 }
 
 void ToastQueue::prune(std::uint32_t now_ms) {
-    std::erase_if(toasts_, [now_ms](const Toast& t) { return now_ms - t.born_ms >= kLifeMs; });
+    std::erase_if(toasts_, [now_ms](const Toast& t) { return now_ms - t.born_ms >= life_ms(t); });
 }
 
 float ToastQueue::enter(const Toast& toast, std::uint32_t now_ms) {
@@ -43,9 +55,9 @@ float ToastQueue::enter(const Toast& toast, std::uint32_t now_ms) {
 
 float ToastQueue::leave(const Toast& toast, std::uint32_t now_ms) {
     const std::uint32_t age = now_ms - toast.born_ms;
-    if (age >= kLifeMs) return 0.0f;
-    if (age < kInMs + kHoldMs) return 1.0f;
-    return 1.0f - ease_out(static_cast<float>(age - kInMs - kHoldMs) / static_cast<float>(kOutMs));
+    if (age >= life_ms(toast)) return 0.0f;
+    if (age < kInMs + toast.hold_ms) return 1.0f;
+    return 1.0f - ease_out(static_cast<float>(age - kInMs - toast.hold_ms) / static_cast<float>(kOutMs));
 }
 
 namespace {
@@ -89,7 +101,7 @@ const std::vector<KeepOut>& last_toast_keep_outs() { return last_keep_outs(); }
 
 ToastPlace place_toasts(float box_w, float box_h, float screen_w, float screen_h, float margin,
                         const std::vector<KeepOut>& keep_out) {
-    const float top = std::round(screen_h * 0.17f);
+    const float top = margin;
     const float centre_x = std::round((screen_w - box_w) * 0.5f);
     std::vector<ToastPlace> tries = {
         {screen_w - margin - box_w, top, ToastSide::Right},

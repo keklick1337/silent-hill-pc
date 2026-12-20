@@ -12,6 +12,7 @@
 #include <SDL3/SDL.h>
 
 #include "engine/config/pc_config.h"
+#include "engine/debug/overlay/toast_queue.h"
 #include "engine/log/sh_log.h"
 #include "features/dump/perf_log.h"
 #include "features/dump/perf_recorder.h"
@@ -322,6 +323,16 @@ void draw_fps_counter() {
     const float panel_x = on_right(corner) ? picture_width - margin - panel.box_width(padding) : margin;
     const float panel_y = at_bottom(corner) ? picture_height - margin - panel.box_height(padding) : margin;
     panel.draw({panel_x, panel_y}, padding);
+    // The notifications of the corner stand clear of the counter (and of its graph below or above it).
+    const sh::overlay::Frame& frame = overlay.frame();
+    const float keep_h = panel.box_height(padding) + (figures ? padding + 0.09f * picture_height : 0.0f);
+    const float keep_w = std::max(panel.box_width(padding), figures ? 0.22f * picture_width : 0.0f);
+    const float keep_x = on_right(corner) ? picture_width - margin - keep_w : margin;
+    const float keep_y = at_bottom(corner) ? picture_height - margin - keep_h : margin;
+    const float tw = static_cast<float>(frame.target_w), th = static_cast<float>(frame.target_h);
+    sh::debug::keep_toasts_off({(frame.picture.x + keep_x) / tw, (frame.picture.y + keep_y) / th,
+                                (frame.picture.x + keep_x + keep_w) / tw, (frame.picture.y + keep_y + keep_h) / th,
+                                sh::debug::kReadWeight});
     if (figures) {
         const float graph_w = std::max(panel.box_width(padding), 0.22f * picture_width);
         const float graph_h = 0.09f * picture_height;

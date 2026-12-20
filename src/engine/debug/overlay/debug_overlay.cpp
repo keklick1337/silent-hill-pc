@@ -18,10 +18,12 @@
 #include "engine/log/sh_log.h"
 #include "engine/screens/drawn_map_view.h"
 #include "engine/screens/screens_view.h"
+#include "engine/vfs/vfs_c.h"
 #include "features/dump/game_dump.h"
 #include "features/freecam/fly_panel.h"
 #include "features/hud/fps_counter.h"
 #include "features/hud/overlay_text.h"
+#include "formats/texture/picture.h"
 #include "input/bind/console_binds.h"
 #include "input/dev_bindings.h"
 #include "input/mouse_pointer.h"
@@ -47,7 +49,11 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
+#include <iterator>
+#include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 // engine/app/loop/main_loop.cpp: the animation inspector (the console's `anim`, the developer keys anim_*).
@@ -148,6 +154,30 @@ Color toast_accent(ToastKind kind) {
     return {0.42f, 0.70f, 1.0f, 1.0f};
 }
 
+// A toast's picture as a texture, read once per file; 0 when there is none.
+sh::overlay::TextureId toast_picture(const std::string& path) {
+    static std::map<std::string, sh::overlay::TextureId> cache;
+    if (const auto it = cache.find(path); it != cache.end()) return it->second;
+    sh::overlay::TextureId id = 0;
+    char host[1024];
+    std::vector<std::uint8_t> bytes;
+    if (ShVfs_FindDataFile(path.c_str(), host, sizeof(host)) != 0) {
+        std::ifstream in(host, std::ios::binary);
+        bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    if (!bytes.empty()) {
+        Result<sh::formats::texture::RgbaImage> image = sh::formats::texture::decode_picture(bytes);
+        if (image && image.value().width > 0 && image.value().height > 0) {
+            id = sh::overlay::overlay().textures().create(image.value().width, image.value().height,
+                                                          sh::overlay::Format::Rgba8, sh::overlay::Filter::Linear,
+                                                          image.value().pixels.data());
+        }
+    }
+    if (id == 0) SH_WARN("[TOAST] picture %s: none or unreadable", path.c_str());
+    cache[path] = id;
+    return id;
+}
+
 // Newest at the top, along the right edge below the tab strips and the screens' headers; each panel as wide as its
 // text, the same padding on every side, the text's capitals centred between the top and the bottom. Sizes follow the
 // picture's height so the panel reads the same on a monitor and on a phone.
@@ -167,6 +197,10 @@ void draw_toasts(const std::vector<Toast>& toasts, std::vector<KeepOut> keep_out
     const float margin = std::round(std::max(px, w * 0.02f));
     const float max_text = std::max(px * 6.0f, std::min(w * 0.38f, px * 24.0f));
     const sh::hud::InkBand cap = text.cap_band(px);
+    // A picture is a square as tall as the text beside it, never smaller than this; a bar takes this much under it.
+    const float picture_min = std::round(px * 3.0f);
+    const float bar_h = std::max(2.0f, std::round(px * 0.18f));
+    const float bar_room = std::round(px * 0.55f) + bar_h;
 
     struct Card {
         const Toast* toast;
@@ -189,14 +223,20 @@ void draw_toasts(const std::vector<Toast>& toasts, std::vector<KeepOut> keep_out
         for (const Toast& t : toasts) {
             Card c{&t, {}, {}, 0.0f, 0.0f, 0.0f, ToastQueue::enter(t, now_ms), ToastQueue::leave(t, now_ms)};
             if (std::min(c.in, c.out) <= 0.0f) continue;
-            c.count = t.count > 1 ? "x" + std::to_string(t.count) : std::string();
+            c.count = !t.note.empty() ? t.note : t.count > 1 ? "x" + std::to_string(t.count) : std::string();
             c.count_w = c.count.empty() ? 0.0f : text.measure(c.count, px * 0.85f).width + accent_gap;
-            c.lines = text.wrap(t.text, px, limit - c.count_w);
+            // The note stands at the right of the first line: of the heading when there is one.
+            const float heading_w = t.heading.empty() ? 0.0f : text.measure(t.heading, px).width + c.count_w;
+            c.lines = text.wrap(t.text, px, limit - (t.heading.empty() ? c.count_w : 0.0f));
             if (c.lines.empty()) c.lines.push_back(t.text);
-            float text_w = 0.0f;
+            float text_w = heading_w;
             for (const std::string& l : c.lines) text_w = std::max(text_w, text.measure(l, px).width);
-            c.panel_w = std::round(side * 2.0f + text_w + c.count_w);
-            c.panel_h = std::round(pad * 2.0f + line_h * static_cast<float>(c.lines.size() - 1) + cap.height);
+            if (t.heading.empty()) text_w += c.count_w;
+            const float rows = static_cast<float>(c.lines.size() - (t.heading.empty() ? 1 : 0));
+            const float text_h = line_h * rows + cap.height + (t.bar >= 0.0f ? bar_room : 0.0f);
+            const float lead = t.picture.empty() ? 0.0f : std::max(picture_min, text_h) - accent_w;
+            c.panel_w = std::round(side * 2.0f + lead + std::max(text_w, t.bar >= 0.0f ? px * 8.0f : 0.0f));
+            c.panel_h = std::round(pad * 2.0f + std::max(text_h, t.picture.empty() ? 0.0f : picture_min));
             box_w = std::max(box_w, c.panel_w);
             box_h += c.panel_h + gap;
             cards.push_back(std::move(c));
@@ -246,19 +286,50 @@ void draw_toasts(const std::vector<Toast>& toasts, std::vector<KeepOut> keep_out
         round_rect(x0 - 1.0f, y0 - 1.0f, panel_w + 2.0f, panel_h + 2.0f, radius + 1.0f,
                    {1.0f, 1.0f, 1.0f, 0.10f * alpha});
         round_rect(x0, y0, panel_w, panel_h, radius, {0.055f, 0.06f, 0.075f, 0.9f * alpha});
-        Color accent = toast_accent(c.toast->kind);
+        const Toast& t = *c.toast;
+        Color accent = toast_accent(t.kind);
         accent.a = alpha;
-        round_rect(x0 + pad, y0 + pad, accent_w, panel_h - 2.0f * pad, accent_w * 0.5f, accent);
-        float ty = std::round(y0 + pad - cap.top);
-        const float tx = x0 + side;
+        float tx = x0 + side;
+        if (t.picture.empty()) {
+            round_rect(x0 + pad, y0 + pad, accent_w, panel_h - 2.0f * pad, accent_w * 0.5f, accent);
+        } else {
+            // The picture takes the accent's place: a square of the panel's height inside the padding, on a lighter
+            // ground, the accent as a thin line under it.
+            const float size = panel_h - 2.0f * pad;
+            const float px0 = x0 + pad, py0 = y0 + pad;
+            o.rect(sh::overlay::Space::Picture, {px0, py0, size, size}, {1.0f, 1.0f, 1.0f, 0.08f * alpha});
+            if (const sh::overlay::TextureId tex = toast_picture(t.picture); tex != 0) {
+                o.quad(sh::overlay::Space::Picture, {px0, py0, size, size}, {1.0f, 1.0f, 1.0f, alpha}, tex);
+            }
+            o.rect(sh::overlay::Space::Picture, {px0, py0 + size - accent_w * 0.5f, size, accent_w * 0.5f}, accent);
+            tx = px0 + size + accent_gap;
+        }
+        const float rows = static_cast<float>(c.lines.size() - (t.heading.empty() ? 1 : 0));
+        const float text_h = line_h * rows + cap.height + (t.bar >= 0.0f ? bar_room : 0.0f);
+        float ty = std::round(y0 + (panel_h - text_h) * 0.5f - cap.top);
+        const float first_y = ty;
+        if (!t.heading.empty()) {
+            // Bold by a second pass a pixel aside: the overlay's font has one weight.
+            const float bold = std::max(1.0f, std::round(px / 18.0f));
+            text.draw(t.heading, px, tx, ty, accent);
+            text.draw(t.heading, px, tx + bold, ty, accent);
+            ty += line_h;
+        }
         for (const std::string& l : c.lines) {
             text.draw(l, px, tx, ty, {0.96f, 0.96f, 0.97f, alpha});
             ty += line_h;
         }
+        if (t.bar >= 0.0f) {
+            const float bx1 = x0 + panel_w - side;
+            const float by = std::round(ty - line_h + cap.top + cap.height + bar_room - bar_h);
+            o.rect(sh::overlay::Space::Picture, {tx, by, bx1 - tx, bar_h}, {1.0f, 1.0f, 1.0f, 0.14f * alpha});
+            o.rect(sh::overlay::Space::Picture, {tx, by, std::round((bx1 - tx) * std::clamp(t.bar, 0.0f, 1.0f)), bar_h},
+                   accent);
+        }
         if (!c.count.empty()) {
             const sh::hud::InkBand small = text.cap_band(px * 0.85f);
             text.draw(c.count, px * 0.85f, x0 + panel_w - side,
-                      std::round(y0 + pad + (cap.height - small.height) * 0.5f - small.top),
+                      std::round(first_y + cap.top + (cap.height - small.height) * 0.5f - small.top),
                       {accent.r, accent.g, accent.b, 0.9f * alpha}, sh::hud::TextAlign::Right);
         }
         y += (panel_h + gap) * alpha;
@@ -270,6 +341,7 @@ public:
     void update();
     void draw();
     void notice(const char* line, ToastKind kind = ToastKind::Info);
+    bool post(Toast toast);
     void flush_log();
 
 private:
@@ -314,6 +386,12 @@ void toast_from_log(const char* line) { instance().notice(line); }
 void DebugOverlay::notice(const char* line, ToastKind kind) {
     if (!toast_armed_ || ShConsole_IsOpen()) return;  // the open console already shows the line
     toast_.push(line, static_cast<std::uint32_t>(SDL_GetTicks()), kind);
+}
+
+bool DebugOverlay::post(Toast toast) {
+    if (!toast_armed_) return false;
+    toast_.push(std::move(toast), static_cast<std::uint32_t>(SDL_GetTicks()));
+    return true;
 }
 
 void DebugOverlay::flush_log() { ConsoleHost_DrainLog(toast_from_log); }
@@ -584,5 +662,7 @@ void console_notice(const char* line) {
 void show_toast(const char* text, ToastKind kind) {
     if (text != nullptr) instance().notice(text, kind);
 }
+
+bool show_toast(Toast toast) { return instance().post(std::move(toast)); }
 
 }  // namespace sh::debug

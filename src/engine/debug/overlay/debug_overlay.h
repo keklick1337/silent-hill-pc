@@ -28,6 +28,9 @@ void console_print(const char* line);
 void console_notice(const char* line);
 // A toast alone, not written to the console (a player joined, an error of a multiplayer session).
 void show_toast(const char* text, ToastKind kind);
+// A toast with its own parts (a picture, a heading, a note, a bar), shown also while the console is open (it shows
+// once the console closes). False before the main loop's first frame, when no toast is shown yet.
+bool show_toast(Toast toast);
 
 // One plain line of a console command's output into `out`. The lines the log queued (from any thread) are moved
 // into the console first, so the command's line never lands above what was logged before it. A command that runs inside
