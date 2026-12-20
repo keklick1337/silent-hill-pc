@@ -155,7 +155,9 @@ extern "C" void WorldGfx_CharaModelDraw(std::int32_t chara, void* bones, std::in
     sh::frame::state().chara_fade = static_cast<float>(timer) / 4096.0f;
     sh::frame::state().beam_holder = holds_light(bones);
     smooth_root(chara, bones);
+    sh::frame::state().chara = chara;
     Pc_GltfChara_Draw(skeleton, bones, nullptr, shift, g_firstPersonHidesBody);
+    sh::frame::state().chara = 0;
     g_firstPersonHidesBody = 0;
     sh::frame::state().no_shadow_cast = false;
     sh::frame::state().beam_holder = 0;

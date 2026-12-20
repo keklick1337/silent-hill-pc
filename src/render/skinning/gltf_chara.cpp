@@ -531,6 +531,7 @@ void submit(const Instance& in, const Model& m, bool hide_head, sh::frame::Order
         mesh.see_through = sh::frame::state().see_through;
         mesh.casts_shadow = !sh::frame::state().no_shadow_cast;
         mesh.beam_holder = sh::frame::state().beam_holder;
+        mesh.chara = sh::frame::state().chara;
         auto& prelit = sh::scene::current_frame().prelit;
         prelit.push_back(std::move(mesh));
         sh::frame::submit_keyed(sh::frame::Kind::Scene, static_cast<std::uint32_t>(prelit.size()), key);

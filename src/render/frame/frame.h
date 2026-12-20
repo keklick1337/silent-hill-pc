@@ -157,6 +157,7 @@ struct State {
     // The character being drawn holds a flashlight: 1 the game's (the light hangs on its bones), above 1 one a script
     // gave it (scene::FrameBeam::holder); 0 none.
     int beam_holder = 0;
+    int chara = 0;                     // the character type whose body is being drawn; 0 none
     std::uint32_t item_depth_max = 0;  // largest view depth submitted by a drawer this frame, for depth normalisation
 
     // Origin the game's draw environment puts on screen-space coordinates (the PS1 draw-env offset); zero while the

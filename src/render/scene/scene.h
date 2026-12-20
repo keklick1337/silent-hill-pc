@@ -183,6 +183,7 @@ struct PrelitMesh {
     float see_through = 0;                    // 0..1: the share of its pixels left out (a multiplayer ghost)
     bool casts_shadow = true;                 // into the flashlight shadow map
     int beam_holder = 0;                      // a flashlight holder's own body (frame::State::beam_holder, RENDER.md 7.3)
+    int chara = 0;                            // the character type it is the body of (frame::State::chara); 0 none
     // An isolated model (the item previews of the inventory and the pickup screen): its own projection (the item
     // camera, not the world's), and neither the world fog nor the flashlight reach it.
     bool isolated = false;

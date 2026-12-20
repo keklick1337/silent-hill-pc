@@ -633,7 +633,10 @@ void second_pass(const scene::Frame& drawn) {
     std::array<double, 3> t{};
     for (std::size_t i = 0; i < 3; ++i)
         t[i] = to.trans[i] - (m[i * 3] * from.trans[0] + m[i * 3 + 1] * from.trans[1] + m[i * 3 + 2] * from.trans[2]);
-    std::erase_if(f.prelit, [](const scene::PrelitMesh& mesh) { return mesh.isolated; });
+    // The game's own player in the editor's frame is its figure for scale (the Layers panel), wherever he stands:
+    // the preview has its own figure.
+    std::erase_if(f.prelit,
+                  [](const scene::PrelitMesh& mesh) { return mesh.isolated || mesh.chara == sh::chara::kPlayerChara; });
     // The editor draws the whole map; the game's camera sees what is near it. What is far from this camera is left
     // out before the draw: the cells whose geometry is farther than the game ever draws one, the objects past that
     // distance.
@@ -684,14 +687,15 @@ void second_pass(const scene::Frame& drawn) {
         if (def == nullptr) {
             s.pose_problem = "the game data has no player character";
         } else {
-            // The model the edited mod brings for the player (the game stopped under the editor may be in a scene
-            // that has taken it off him); else the one he wears now; else his own.
+            // The model he wears in the story shown (its scripts chose it when the map loaded); else the one the
+            // edited mod brings for the player (the game stopped under the editor may be in a scene that has taken it
+            // off him); else his own.
             std::vector<std::string> worn;
+            if (const std::string& now = sh::chara::CharaModels::model_override(sh::chara::kPlayerChara); !now.empty())
+                worn.push_back("models/" + now);
             for (const sh::chara::CharacterDef& other : lib->characters())
                 if (other.player_model.starts_with("models/" + state().mod_id + "/"))
                     worn.push_back(other.player_model);
-            if (const std::string& now = sh::chara::CharaModels::model_override(sh::chara::kPlayerChara); !now.empty())
-                worn.push_back("models/" + now);
             worn.emplace_back();
             const char* clip = s.speed > 0.2 ? "walk_forward" : "idle";
             for (const std::string& model : worn) {
