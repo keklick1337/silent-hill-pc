@@ -215,9 +215,11 @@ bool draw_world(int shift) {
     static std::vector<source::Cell> cells;
     cells.clear();
     source::drawable_cells(cells);
-    if (!cells.empty()) {
+    {
         // The world's fog ramp, its cull depth and the bucket depth scale for the frame's later prims and the
-        // scene's fog, as the PS1 mesh drawer left them.
+        // scene's fog, as the PS1 mesh drawer left them. Also with no cell drawn: in a place a mod builds of world
+        // objects where the area has no cell, the fog and the trees' leaves would otherwise keep what an earlier
+        // frame left, or nothing at all after a save loaded there.
         const world::AtmosphereState& a = world::atmosphere().state();
         source::set_bucket_depth_shift(shift + 2);
         render::set_world_fog(a.fog_ramp.data(), a.fog.depth_shift, a.fog.intensity, a.fog_enabled != 0,

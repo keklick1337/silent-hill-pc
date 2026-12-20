@@ -300,8 +300,9 @@ Result<WeatherParams> load_weather_params(const std::filesystem::path& gamedata_
     if (source != nullptr) {
         *source = where;
     }
-    std::error_code ec;
-    const bool exists = fs::is_regular_file(where, ec);
+    // A file merged from mods names its layers in `where`, not one path: whether there is a file at all is what the
+    // read says ("cannot read" when neither the game nor a mod has one).
+    const bool exists = text || !text.error().starts_with("cannot read ");
     if (found != nullptr) {
         *found = exists;
     }
