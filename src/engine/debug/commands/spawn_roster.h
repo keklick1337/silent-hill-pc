@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -25,7 +26,7 @@ struct SpawnEntry {
 
 class SpawnRoster {
 public:
-    // The list as the library has it now; rebuilt on every call (a mod set may have been loaded since).
+    // The list as the library has it now: read again after `mods reload`, each entry's state for the current map.
     const std::vector<SpawnEntry>& entries();
     // By folder name or full id, any case; null when unknown. Valid until the next entries() / find().
     const SpawnEntry* find(std::string_view name);
@@ -38,7 +39,7 @@ public:
     // What the entry runs on the current map with the menu's AI: "map", "own", "fallback" or "none".
     const char* ai_run(int index);
     // The categories in use (base ones, other, "Mods" last).
-    int category_count() const;
+    int category_count();
     const char* category_name(int index);
 
     // The AI the menu's spawns ask for (a PcSpawnAi; the console passes its own).
@@ -62,8 +63,18 @@ public:
     void preview_tick();
 
 private:
+    // The menu asks for every row each frame: the list, its categories and its AI words are kept until the data,
+    // the map or the menu's AI changes (building them reads the character and mod folders).
+    const std::vector<SpawnEntry>& list();
+
     std::vector<SpawnEntry> entries_;
-    std::string category_name_;
+    std::vector<std::string> categories_;
+    std::vector<const char*> ai_runs_;
+    const void* library_ = nullptr;
+    std::uint32_t epoch_ = 0xFFFFFFFFu;
+    std::string ai_map_;
+    int ai_menu_ = -1;
+    std::uint32_t ai_epoch_ = 0xFFFFFFFFu;
     int menu_ai_ = 0;
     int preview_slot_ = -1;
     int preview_chara_ = 0;

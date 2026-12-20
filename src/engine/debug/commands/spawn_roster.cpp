@@ -10,6 +10,9 @@
 #include "engine/debug/command_services.h"
 #include "engine/debug/commands/command_kit.h"
 #include "engine/game_state/game_state.h"
+#include "engine/game_state/game_state_ui.h"
+#include "engine/mods/data_reload.h"
+#include "engine/script/sh_script.h"
 #include "input/object_pick.h"
 
 #include <algorithm>
@@ -36,9 +39,15 @@ SpawnRoster& spawn_roster() {
     return roster;
 }
 
-const std::vector<SpawnEntry>& SpawnRoster::entries() {
-    entries_.clear();
+const std::vector<SpawnEntry>& SpawnRoster::list() {
     const sh::chara::CharaLibrary* library = Pc_CharaData_Library();
+    const std::uint32_t epoch = sh::mods::data_epoch();
+    if (library == library_ && epoch == epoch_) return entries_;
+    library_ = library;
+    epoch_ = epoch;
+    entries_.clear();
+    categories_.clear();
+    ai_runs_.clear();
     if (library == nullptr) return entries_;
     for (const sh::chara::CharacterDef& def : library->characters()) {
         if (def.number == 0 || def.is_player) continue;
@@ -52,6 +61,14 @@ const std::vector<SpawnEntry>& SpawnRoster::entries() {
         entry.has_ai = !library->script_file(def.number, "behavior.lua").empty();
         entries_.push_back(std::move(entry));
     }
+    categories_ = library->spawn_categories();
+    return entries_;
+}
+
+const std::vector<SpawnEntry>& SpawnRoster::entries() {
+    list();
+    // The first behaviour step may differ per map.
+    for (SpawnEntry& entry : entries_) entry.state = Pc_Chara_SpawnState(entry.chara);
     return entries_;
 }
 
@@ -62,41 +79,51 @@ const SpawnEntry* SpawnRoster::find(std::string_view name) {
     return nullptr;
 }
 
-int SpawnRoster::count() { return static_cast<int>(entries().size()); }
+int SpawnRoster::count() { return static_cast<int>(list().size()); }
 
 const char* SpawnRoster::name(int index) {
-    const auto& list = entries();
-    return in_list(list, index) ? list[static_cast<std::size_t>(index)].name.c_str() : "";
+    const auto& entries = list();
+    return in_list(entries, index) ? entries[static_cast<std::size_t>(index)].name.c_str() : "";
 }
 
 bool SpawnRoster::spawnable(int index) {
-    const auto& list = entries();
-    return in_list(list, index) && list[static_cast<std::size_t>(index)].spawnable;
+    const auto& entries = list();
+    return in_list(entries, index) && entries[static_cast<std::size_t>(index)].spawnable;
 }
 
 const char* SpawnRoster::category(int index) {
-    const auto& list = entries();
-    return in_list(list, index) ? list[static_cast<std::size_t>(index)].category.c_str() : "";
+    const auto& entries = list();
+    return in_list(entries, index) ? entries[static_cast<std::size_t>(index)].category.c_str() : "";
 }
 
 const char* SpawnRoster::ai_run(int index) {
-    const auto& list = entries();
-    if (!in_list(list, index) || !list[static_cast<std::size_t>(index)].spawnable) return Pc_Spawn_RunName(0);
-    return Pc_Spawn_RunName(Pc_Chara_AiResolve(list[static_cast<std::size_t>(index)].chara, menu_ai_));
+    const auto& entries = list();
+    if (!in_list(entries, index) || !entries[static_cast<std::size_t>(index)].spawnable) return Pc_Spawn_RunName(0);
+    // What runs depends on the map's own updates and on the mods' Lua files: kept per map, menu AI and data.
+    const char* map = gs::map_header_loaded() ? ShScript_MapName() : "";
+    if (ai_epoch_ != epoch_ || ai_menu_ != menu_ai_ || ai_map_ != (map != nullptr ? map : "") ||
+        ai_runs_.size() != entries.size()) {
+        ai_runs_.assign(entries.size(), nullptr);
+        ai_epoch_ = epoch_;
+        ai_menu_ = menu_ai_;
+        ai_map_ = map != nullptr ? map : "";
+    }
+    const char*& run = ai_runs_[static_cast<std::size_t>(index)];
+    if (run == nullptr) {
+        run = Pc_Spawn_RunName(Pc_Chara_AiResolve(entries[static_cast<std::size_t>(index)].chara, menu_ai_));
+    }
+    return run;
 }
 
-int SpawnRoster::category_count() const {
-    const sh::chara::CharaLibrary* library = Pc_CharaData_Library();
-    return library != nullptr ? static_cast<int>(library->spawn_categories().size()) : 0;
+int SpawnRoster::category_count() {
+    list();
+    return static_cast<int>(categories_.size());
 }
 
 const char* SpawnRoster::category_name(int index) {
-    const sh::chara::CharaLibrary* library = Pc_CharaData_Library();
-    if (library == nullptr) return "";
-    const std::vector<std::string> names = library->spawn_categories();
-    category_name_ = index >= 0 && index < static_cast<int>(names.size()) ? names[static_cast<std::size_t>(index)]
-                                                                            : std::string();
-    return category_name_.c_str();
+    list();
+    const bool known = index >= 0 && index < static_cast<int>(categories_.size());
+    return known ? categories_[static_cast<std::size_t>(index)].c_str() : "";
 }
 
 bool SpawnRoster::resident(const SpawnEntry& entry) const {
