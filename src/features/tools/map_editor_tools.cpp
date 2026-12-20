@@ -435,20 +435,24 @@ std::optional<ToolResult> t_place_model(const json::Value& args) {
 }
 
 std::optional<ToolResult> t_set_transform(const json::Value& args) {
-    const std::string key = text(args, "key");
+    // As the Inspector edits a selection: `key` (or the last of `keys`) takes the values, the other keys follow it.
+    std::vector<std::string> keys = keys_of(args);
+    std::string key = text(args, "key");
+    if (key.empty() && !keys.empty()) key = keys.back();
+    if (std::find(keys.begin(), keys.end(), key) == keys.end()) keys.push_back(key);
     me::Document& d = *doc();
     if (d.find(key) == nullptr) return fail("no " + key + " in the mod's things of this map");
     std::string failed;
-    d.begin("set transform");
+    d.begin_group("set transform");
     if (const auto p = vec3(args, "position"))
-        if (const Result<void> done = d.set_position(key, *p); !done) failed = done.error();
+        if (const Result<void> done = edit_selection_position(keys, key, *p); !done) failed = done.error();
     if (const auto r = vec3(args, "rotation"))
-        if (const Result<void> done = d.set_rotation(key, *r); !done) failed = done.error();
+        if (const Result<void> done = edit_selection_rotation(keys, key, *r); !done) failed = done.error();
     if (const auto scale = number(args, "scale"))
-        if (const Result<void> done = d.set_scale(key, *scale); !done) failed = done.error();
-    d.commit();
+        if (const Result<void> done = edit_selection_scale(keys, key, *scale); !done) failed = done.error();
+    d.end_group();
     if (!failed.empty()) return fail(failed);
-    return answer(item_json(*d.find(key)));
+    return keys.size() == 1 ? answer(item_json(*d.find(key))) : made(keys);
 }
 
 std::optional<ToolResult> t_translate(const json::Value& args) {
@@ -2031,10 +2035,14 @@ const std::vector<Entry>& entries() {
                  "metres") "," SH_VEC("rotation",
                                       "degrees about x, y, z") R"(,"scale":{"type":"number"},"mirror":{"type":"boolean"},"on_floor":{"type":"boolean","description":"position is a point of the floor: the model stands on it with the bottom of its box, as a click places it"})",
              R"("position")", &t_place_model, true},
-            {"set_transform", "Sets the position, the rotation (degrees) or the scale of one thing.",
-             R"("key":{"type":"string"},)" SH_VEC("position", "metres") "," SH_VEC(
-                 "rotation", "degrees") R"(,"scale":{"type":"number"})",
-             R"("key")", &t_set_transform, true},
+            {"set_transform",
+             "Sets the position, the rotation (degrees) or the scale of a thing, as the Inspector does: with "
+             "several keys the last one (or key) takes the values and the others follow it, moved by the same "
+             "offset, turned by the same angles about their own origins, their scales multiplied by the same "
+             "factor; one step of the undo list.",
+             R"("key":{"type":"string"},)" SH_KEYS
+             "," SH_VEC("position", "metres") "," SH_VEC("rotation", "degrees") R"(,"scale":{"type":"number"})",
+             "", &t_set_transform, true},
             {"translate", "Moves things by a distance in metres.", SH_KEYS "," SH_VEC("delta", "metres"), R"("delta")",
              &t_translate, true},
             {"rotate", "Turns things about the vertical through their middle, or through pivot.",

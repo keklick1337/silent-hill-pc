@@ -611,6 +611,9 @@ void draw_create_items() {
 
 namespace {
 
+// "About the 3D cursor" of the Mirror menu and the Inspector's Mirror row: one switch shown in both places.
+bool s_mirror_at_cursor = false;
+
 // --- where things are ---
 
 
@@ -1889,9 +1892,9 @@ void draw_editor_menu() {
     }
     ImGui::Separator();
     if (ImGui::BeginMenu("Mirror", own)) {
-        static bool at_point = false;
-        checkbox_wrapped("about the 3D cursor (off, or no cursor put: the middle of the selection)", &at_point);
-        const std::optional<me::Vec3> about = at_point ? s.cursor : std::nullopt;
+        checkbox_wrapped("about the 3D cursor (off, or no cursor put: the middle of the selection)",
+                         &s_mirror_at_cursor);
+        const std::optional<me::Vec3> about = s_mirror_at_cursor ? s.cursor : std::nullopt;
         if (ImGui::MenuItem("left - right (across x)", "M")) (void)mirror_keys(s.selection, 0, about);
         if (ImGui::MenuItem("front - back (across z)", "Shift+M")) (void)mirror_keys(s.selection, 2, about);
         if (ImGui::MenuItem("up - down (across y; models become editable meshes)", "Alt+M"))
@@ -2595,6 +2598,31 @@ void wall_stops_rows(me::Document& d, const me::Item& it) {
     }
 }
 
+// The Mirror menu of Editor as a row of the Inspector: the same mirror_keys, about the middle of the selection or
+// about the 3D cursor.
+void draw_mirror_row() {
+    State& s = state();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Mirror");
+    const std::optional<me::Vec3> about = s_mirror_at_cursor ? s.cursor : std::nullopt;
+    static constexpr struct {
+        const char* label;
+        int axis;
+        const char* tip;
+    } kAxes[] = {{"X##mirror", 0, "left - right: across x (M)"},
+                 {"Z##mirror", 2, "front - back: across z (Shift+M)"},
+                 {"Y##mirror", 1, "up - down: across y (Alt+M); placed models become editable meshes of the mod"}};
+    for (const auto& a : kAxes) {
+        flow_button(a.label);
+        if (ImGui::Button(a.label)) (void)mirror_keys(s.selection, a.axis, about);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", a.tip);
+    }
+    flow_checkbox("about the 3D cursor");
+    ImGui::Checkbox("about the 3D cursor", &s_mirror_at_cursor);
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("off, or no cursor put: about the middle of the selection (as Editor > Mirror)");
+}
+
 // The Inspector of an author's group selected whole: its name, how many things, the point it turns about, and the
 // place and turn of that point, which move and turn every thing of it together.
 void draw_group_properties(me::Document& d, int group) {
@@ -2647,6 +2675,7 @@ void draw_group_properties(me::Document& d, int group) {
         turned = turn;
     }
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("how far the group has been turned since it was selected");
+    draw_mirror_row();
 }
 
 void draw_properties() {
@@ -2717,7 +2746,8 @@ void draw_properties() {
     }
     if (s.selection.size() == 1 && it.kind == me::Kind::Model) draw_name_rows(it.key);
     if (s.selection.size() > 1)
-        text_disabled_wrapped("and %zu more: the handles move them together", s.selection.size() - 1);
+        text_disabled_wrapped("and %zu more: the handles and the fields below change them all (\"—\": they differ)",
+                              s.selection.size() - 1);
     if (s.selection.size() > 1 && it.kind == me::Kind::Model) {
         if (ImGui::Button("combine into one model (Ctrl+J)")) {
             join_named(s.selection);
@@ -2737,12 +2767,28 @@ void draw_properties() {
         ++holds;
     }
     const auto gesture = [] { return (holds & 0x3FFFFFFF) | 0x40000000; };
+    // The fields show the last selected thing's values; one where the selection differs shows "—" until edited.
+    unsigned mixed_position = 0, mixed_rotation = 0;
+    bool mixed_scale = false;
+    for (const std::string& k : s.selection) {
+        const me::Item* o = d.find(k);
+        if (o == nullptr) continue;
+        for (int i = 0; i < 3; ++i) {
+            if (std::abs(o->position[i] - it.position[i]) > 1e-6) mixed_position |= 1u << i;
+            if (o->kind == me::Kind::Model && std::abs(o->rotation[i] - it.rotation[i]) > 1e-6)
+                mixed_rotation |= 1u << i;
+        }
+        if (o->kind == me::Kind::Model && o->source.plain.empty() && std::abs(o->source.scale - it.source.scale) > 1e-9)
+            mixed_scale = true;
+    }
     const bool transform = ImGui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen);
     double position[3] = {it.position[0], it.position[1], it.position[2]};
-    if (transform && drag_axes("position", position, 3, static_cast<float>(s.step * 0.2), "%.4f")) {
-        d.begin("move", gesture());
-        (void)d.set_position(it.key, {position[0], position[1], position[2]});
-        d.commit();
+    if (transform &&
+        drag_axes("position", position, 3, static_cast<float>(s.step * 0.2), "%.4f", false, mixed_position)) {
+        if (const Result<void> done =
+                edit_selection_position(s.selection, it.key, {position[0], position[1], position[2]}, gesture());
+            !done)
+            s.status = done.error();
     }
     if (transform) {
         ImGui::TextDisabled("Q12  %d  %d  %d", me::to_q12(it.position[0]), me::to_q12(it.position[1]),
@@ -2752,28 +2798,40 @@ void draw_properties() {
     }
     if (it.kind == me::Kind::Model && transform) {
         double rotation[3] = {it.rotation[0], it.rotation[1], it.rotation[2]};
-        if (drag_axes("rotation", rotation, 3, 0.5f, "%.2f")) {
-            d.begin("rotate", gesture());
-            (void)d.set_rotation(it.key, {rotation[0], rotation[1], rotation[2]});
-            d.commit();
+        if (drag_axes("rotation", rotation, 3, 0.5f, "%.2f", false, mixed_rotation)) {
+            if (const Result<void> done =
+                    edit_selection_rotation(s.selection, it.key, {rotation[0], rotation[1], rotation[2]}, gesture());
+                !done)
+                s.status = done.error();
         }
         for (const double turn : {-90.0, 90.0}) {
             char label[16];
             std::snprintf(label, sizeof(label), "y %+g", turn);
-            if (ImGui::SmallButton(label)) (void)d.rotate_y(it.key, it.position[0], it.position[2], turn);
+            if (ImGui::SmallButton(label)) {
+                // Each model about its own origin, as the rotation field turns them.
+                std::vector<std::pair<std::string, me::Vec3>> models;
+                for (const std::string& k : s.selection)
+                    if (const me::Item* o = d.find(k); o != nullptr && o->kind == me::Kind::Model)
+                        models.push_back({k, o->position});
+                d.begin("rotate");
+                for (const auto& [k, at] : models) (void)d.rotate_y(k, at[0], at[2], turn);
+                d.commit();
+            }
             ImGui::SameLine();
         }
         ImGui::NewLine();
         if (it.source.plain.empty()) {
             double scale = it.source.scale;
-            if (ImGui::DragScalar("scale", ImGuiDataType_Double, &scale, 0.01f, nullptr, nullptr, "%.3f") &&
+            if (ImGui::DragScalar("scale", ImGuiDataType_Double, &scale, 0.01f, nullptr, nullptr,
+                                  mixed_scale ? "—" : "%.3f") &&
                 scale > 0.01) {
-                d.begin("scale", gesture());
-                (void)d.set_scale(it.key, scale);
-                d.commit();
+                if (const Result<void> done = edit_selection_scale(s.selection, it.key, scale, gesture()); !done)
+                    s.status = done.error();
             }
+            if (s.selection.size() > 1 && ImGui::IsItemHovered())
+                ImGui::SetTooltip("multiplies the scale of every selected model by the same factor");
         }
-        if (!it.source.map.empty()) {
+        if (!it.source.map.empty() && s.selection.size() == 1) {
             bool mirror = it.source.mirror;
             if (ImGui::Checkbox("mirror", &mirror)) (void)d.mirror_x(it.key, it.position[0]);
             ImGui::SameLine();
@@ -2864,14 +2922,72 @@ void draw_properties() {
     }
     ImGui::SeparatorText("Actions");
     if (ImGui::Button("duplicate (Ctrl+D)")) (void)duplicate_keys(s.selection, {s.step, 0.0, 0.0});
-    flow_button("mirror (M)");
-    if (ImGui::Button("mirror (M)")) (void)mirror_keys(s.selection);
     flow_button("delete (Del)");
     if (ImGui::Button("delete (Del)")) (void)remove_keys(s.selection);
+    draw_mirror_row();
     if (ImGui::CollapsingHeader("The record in the file")) ImGui::TextUnformatted(d.record_text(it.key).c_str());
 }
 
 }  // namespace
+
+Result<void> edit_selection_position(const std::vector<std::string>& keys, const std::string& active,
+                                     const me::Vec3& to, int gesture) {
+    me::Document* d = doc();
+    const me::Item* a = d != nullptr ? d->find(active) : nullptr;
+    if (a == nullptr) return Result<void>::fail("no " + active + " in the mod's things of this map");
+    const me::Vec3 by{to[0] - a->position[0], to[1] - a->position[1], to[2] - a->position[2]};
+    std::string failed;
+    d->begin("move", gesture);
+    for (const std::string& k : keys) {
+        if (d->find(k) == nullptr) continue;
+        const Result<void> done = k == active ? d->set_position(k, to) : d->translate(k, by);
+        if (!done) failed = done.error();
+    }
+    if (std::find(keys.begin(), keys.end(), active) == keys.end())
+        if (const Result<void> done = d->set_position(active, to); !done) failed = done.error();
+    d->commit();
+    return failed.empty() ? Result<void>::ok() : Result<void>::fail(failed);
+}
+
+Result<void> edit_selection_rotation(const std::vector<std::string>& keys, const std::string& active,
+                                     const me::Vec3& to, int gesture) {
+    me::Document* d = doc();
+    const me::Item* a = d != nullptr ? d->find(active) : nullptr;
+    if (a == nullptr || a->kind != me::Kind::Model) return Result<void>::fail("rotation: " + active + " is no model");
+    const me::Vec3 by{to[0] - a->rotation[0], to[1] - a->rotation[1], to[2] - a->rotation[2]};
+    // Every new turn first: an edit remakes the document's list and its items with it.
+    std::vector<std::pair<std::string, me::Vec3>> turns{{active, to}};
+    for (const std::string& k : keys)
+        if (const me::Item* it = d->find(k); it != nullptr && it->kind == me::Kind::Model && k != active)
+            turns.push_back({k, {it->rotation[0] + by[0], it->rotation[1] + by[1], it->rotation[2] + by[2]}});
+    std::string failed;
+    d->begin("rotate", gesture);
+    for (const auto& [k, r] : turns)
+        if (const Result<void> done = d->set_rotation(k, r); !done) failed = done.error();
+    d->commit();
+    return failed.empty() ? Result<void>::ok() : Result<void>::fail(failed);
+}
+
+Result<void> edit_selection_scale(const std::vector<std::string>& keys, const std::string& active, double to,
+                                  int gesture) {
+    me::Document* d = doc();
+    const me::Item* a = d != nullptr ? d->find(active) : nullptr;
+    if (a == nullptr || a->kind != me::Kind::Model || !a->source.plain.empty())
+        return Result<void>::fail("scale: " + active + " is no model with a scale");
+    if (to <= 0.0) return Result<void>::fail("scale: give a value above 0");
+    const double factor = a->source.scale > 0.0 ? to / a->source.scale : to;
+    std::vector<std::pair<std::string, double>> sizes{{active, to}};
+    for (const std::string& k : keys)
+        if (const me::Item* it = d->find(k);
+            it != nullptr && it->kind == me::Kind::Model && it->source.plain.empty() && k != active)
+            sizes.push_back({k, (it->source.scale > 0.0 ? it->source.scale : 1.0) * factor});
+    std::string failed;
+    d->begin("scale", gesture);
+    for (const auto& [k, v] : sizes)
+        if (const Result<void> done = d->set_scale(k, v); !done) failed = done.error();
+    d->commit();
+    return failed.empty() ? Result<void>::ok() : Result<void>::fail(failed);
+}
 
 // A click on a row of a list, as lists are clicked everywhere: alone it selects the row, with Ctrl it adds or takes
 // the row, with Shift it takes every row from the one clicked before to this one (Ctrl+Shift: adds them).

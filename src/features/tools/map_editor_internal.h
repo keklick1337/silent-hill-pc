@@ -238,6 +238,16 @@ Result<std::vector<std::string>> duplicate_keys(const std::vector<std::string>& 
 // `about`; one step of the undo list. A model of a map changes its "mirror", an editable mesh its points; across y
 // a model of a map is made an editable mesh first.
 Result<void> mirror_keys(const std::vector<std::string>& keys, int axis = 0, std::optional<me::Vec3> about = {});
+// The Inspector's fields with several things selected: `active` (the last selected) takes the value given and the
+// others follow it, as in Blender or Unity. The position moves every thing by the same offset, the rotation of a
+// model adds the same angles to each about its own origin, the scale multiplies each model's own. One step of the
+// undo list; `gesture` folds a drag's steps into one (Document::begin).
+Result<void> edit_selection_position(const std::vector<std::string>& keys, const std::string& active,
+                                     const me::Vec3& to, int gesture = 0);
+Result<void> edit_selection_rotation(const std::vector<std::string>& keys, const std::string& active,
+                                     const me::Vec3& to, int gesture = 0);
+Result<void> edit_selection_scale(const std::vector<std::string>& keys, const std::string& active, double to,
+                                  int gesture = 0);
 void copy_keys(const std::vector<std::string>& keys);
 // The game's pieces among `keys` as placed models of the mod, each where its piece stands: one step.
 Result<std::vector<std::string>> copy_into_mod(const std::vector<std::string>& keys);
@@ -476,8 +486,10 @@ bool pick_allows(const std::string& key);
 // host, which otherwise leaves the editor on F2.
 void keep_f2_this_frame();
 bool f2_kept();
-// Fields of a vector of `count` (2 or 3) numbers, each in its axis's colour with its letter (`plan`: x and z).
-bool drag_axes(const char* label, double* values, int count, float speed, const char* format, bool plan = false);
+// Fields of a vector of `count` (2 or 3) numbers, each in its axis's colour with its letter (`plan`: x and z). A field
+// whose bit is set in `mixed` shows "—" in place of its number (the selected things differ in it).
+bool drag_axes(const char* label, double* values, int count, float speed, const char* format, bool plan = false,
+               unsigned mixed = 0);
 // Sets the filter, with a word in the status line.
 void set_pick_filter(int kind);
 inline constexpr int kPickCameraZones = 6;  // the kind "camera zones" (the Cameras tab's button sets it)

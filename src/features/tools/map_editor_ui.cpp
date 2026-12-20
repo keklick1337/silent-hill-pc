@@ -665,7 +665,8 @@ int pick_kind_of_key(const std::string& key) {
     return -1;
 }
 
-bool drag_axes(const char* label, double* values, int count, float speed, const char* format, bool plan) {
+bool drag_axes(const char* label, double* values, int count, float speed, const char* format, bool plan,
+               unsigned mixed) {
     // X red, Y green, Z blue, as the handles in the picture; a point of the plan is x and z.
     static constexpr ImVec4 kAxis[3] = {{0.85f, 0.25f, 0.25f, 1.0f}, {0.3f, 0.75f, 0.3f, 1.0f}, {0.3f, 0.45f, 0.9f, 1.0f}};
     static constexpr const char* kLetter[3] = {"X", "Y", "Z"};
@@ -682,7 +683,7 @@ bool drag_axes(const char* label, double* values, int count, float speed, const 
         ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(c.x * 0.6f, c.y * 0.6f, c.z * 0.6f, 0.85f));
         ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(c.x * 0.75f, c.y * 0.75f, c.z * 0.75f, 0.95f));
         char shown[24];
-        std::snprintf(shown, sizeof(shown), "%s %s", kLetter[axis], format);
+        std::snprintf(shown, sizeof(shown), "%s %s", kLetter[axis], (mixed & (1u << i)) != 0 ? "—" : format);
         ImGui::SetNextItemWidth(width);
         ImGui::PushID(i);
         changed |= ImGui::DragScalar("##v", ImGuiDataType_Double, &values[i], speed, nullptr, nullptr, shown);
