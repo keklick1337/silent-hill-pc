@@ -3119,6 +3119,7 @@ struct WeldFound {
     Tool tool_before = Tool::Select;
 };
 WeldFound s_weld;
+constexpr double kWeldMin = 0.0, kWeldMax = 1.0;
 
 const std::vector<std::vector<int>>& weld_found(const Open& open) {
     const State& s = state();
@@ -3186,13 +3187,22 @@ bool weld_overlay(Draw3D& d, const Open& open) {
         return true;
     }
     if (!io.WantTextInput && !list_holds_keys() &&
-        (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false))) {
+        (ImGui::IsKeyPressed(ImGuiKey_LeftBracket) || ImGui::IsKeyPressed(ImGuiKey_RightBracket))) {
+        // Doubling and halving: the distances that matter run from a millimetre to half a metre.
+        const bool up = ImGui::IsKeyPressed(ImGuiKey_RightBracket);
+        const double now = s_num.weld > 0.0 ? s_num.weld : 0.0005;
+        s_num.weld = std::clamp(up ? now * 2.0 : now * 0.5, 0.0005, 1.0);
+        if (!up && now <= 0.0005) s_num.weld = 0.0;
+    } else if (!io.WantTextInput && !list_holds_keys() &&
+               (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false))) {
         weld_these(open, groups);
     } else if (s.status.rfind("welded", 0) != 0) {
         char text[200];
-        std::snprintf(text, sizeof(text),
-                      "weld: %zu place(s) with %zu points within %.4g m%s - click a red mark, or Enter welds all",
-                      groups.size(), s_weld.points, s_num.weld, s_weld.among.empty() ? "" : " at the selected points");
+        std::snprintf(
+            text, sizeof(text),
+            "weld: %zu place(s) with %zu points within %.4g m%s - click a red mark, or Enter welds all; [ ] the "
+            "distance",
+            groups.size(), s_weld.points, s_num.weld, s_weld.among.empty() ? "" : " at the selected points");
         s.status = text;
     }
     return false;
@@ -4318,7 +4328,11 @@ void draw_mesh_panel() {
                 "move, turn and size the picture on the selected faces; fit, lay flat and reset\nare in the Textures "
                 "panel that opens");
         ImGui::SetNextItemWidth(wide);
-        ImGui::InputDouble("##weld", &s_num.weld, 0, 0, "%.3f");
+        ImGui::DragScalar("##weld", ImGuiDataType_Double, &s_num.weld, 0.0005f, &kWeldMin, &kWeldMax, "%.4f m",
+                          ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip(
+                "the weld distance: drag, or Ctrl+click to type; with the Weld tool [ and ] halve and double it");
         flow_button("weld");
         action_button("weld", "weld",
                       "makes one point of every group of points nearer than so many metres (among the selected\n"
@@ -4326,7 +4340,7 @@ void draw_mesh_panel() {
         if (state().tool == Tool::Weld) {
             ImGui::SeparatorText("Weld close points");
             ImGui::TextDisabled("distance:");
-            for (const double preset : {0.0, 0.001, 0.01, 0.05}) {
+            for (const double preset : {0.0, 0.001, 0.01, 0.05, 0.1, 0.25}) {
                 ImGui::SameLine();
                 char label[24];
                 std::snprintf(label, sizeof(label), preset == 0.0 ? "exact" : "%g m", preset);

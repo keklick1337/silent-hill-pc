@@ -66,7 +66,8 @@ constexpr ToolInfo kTools[] = {
     {Tool::WalkHere, "Walk here", "", "click a place: the game plays from there; F2 comes back"},
     {Tool::Weld, "Weld close points", "",
      "the places where points of the open mesh lie in each other are marked red: click a mark to make its points "
-     "one, Enter welds them all (the Mesh panel has the distance). Several meshes are combined first (Ctrl+J)"},
+     "one, Enter welds them all (the distance: [ and ] halve and double it, the Mesh panel has the field). Several "
+     "meshes are combined first (Ctrl+J)"},
     {Tool::CollisionWall, "Collision wall", "",
      "click the line on the ground; Enter or a double click ends: a wall nobody walks through"},
     {Tool::Measure, "Measure", "R", "two clicks: the distance between them"},
