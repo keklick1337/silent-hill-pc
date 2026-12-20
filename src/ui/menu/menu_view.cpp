@@ -110,8 +110,10 @@ bool to_picture(float mx, float my, float* px, float* py) {
     const int fw = gs::screen_width(), fh = gs::screen_height();
     if (!o.frame().valid() || fw <= 0 || fh <= 0) return false;
     const auto& shape = sh::render::picture();
-    const float wide =
-        (!shape.hor_plus && (shape.menu_pillarbox || shape.ui2d_wide_frames > 0)) ? GR_Ui2dWideFactor() : 1.0f;
+    // As wide as the menu claims (claim_full_width): over a Hor+ frame the menu spans the window too.
+    const float wide = shape.hor_plus ? (shape.widescreen_mode == 1 ? GR_Ui2dWideFactor() : 1.0f)
+                       : (shape.menu_pillarbox || shape.ui2d_wide_frames > 0) ? GR_Ui2dWideFactor()
+                                                                              : 1.0f;
     if (sh::i18n::right_to_left()) mx = 320.0f - mx;
     const float frame_y = sh::ui::nm_draw_host().interlaced() ? my * 2.0f - 112.0f : my;
     *px = ((mx / static_cast<float>(fw) - 0.5f) / wide + 0.5f) * o.width();
@@ -1302,7 +1304,10 @@ void MenuView::follow_finger(Controller& c) {
             y += h;
         }
         max_top = last_top(m, heights);
-        range = std::max(0.0, y - visible * pitch);
+        // The scroll reaches the controller's last top, whose rows start at the window's top: short of it, the keys'
+        // last stretch would end between two rows, the controller's top would no longer be the row drawn first, and
+        // the next step up would make up the difference in one jump.
+        range = std::max({0.0, y - visible * pitch, tops[static_cast<std::size_t>(max_top)]});
     }
     const auto top_y = [&](int top) {
         return tops.empty() ? top * pitch : tops[static_cast<std::size_t>(std::clamp(top, 0, count - 1))];
@@ -1363,13 +1368,22 @@ void MenuView::follow_finger(Controller& c) {
     if (!scroll_.held() && !scroll_.moving() && c.scroll_top() != list_top_) {
         // Eased there like the wheel, so the rows slide rather than jump.
         wheel_target_ = std::min(top_y(c.scroll_top()), std::max(0.0, range));
+        // A long way (the cursor wrapped from the last row to the first): eased all the way, the first frames would
+        // sweep most of the list past in a blur. The rows are put two rows short of it and slide that last stretch,
+        // as for one step.
+        const double off = scroll_.offset();
+        if (std::fabs(wheel_target_ - off) > std::max(2.0, visible - 1.0) * pitch) {
+            scroll_.jump(
+                std::clamp(wheel_target_ + (off > wheel_target_ ? 2.0 : -2.0) * pitch, 0.0, std::max(0.0, range)));
+        }
     }
     bool easing = false;
     if (wheel_target_ >= 0.0) {
         const double off = scroll_.offset();
+        // The same ease at any frame rate: the share of the way left that a frame covers follows its length.
         const double next = std::fabs(wheel_target_ - off) < 0.5
                                 ? wheel_target_
-                                : off + (wheel_target_ - off) * std::min(1.0, dt * 14.0);
+                                : off + (wheel_target_ - off) * (1.0 - std::exp(-dt * 14.0));
         scroll_.jump(next);
         easing = true;
         if (next == wheel_target_) wheel_target_ = -1.0;

@@ -447,7 +447,11 @@ bool Controller::push(std::string_view id, std::string tabs_of) {
         }
     }
     clamp(top);
-    if (def->on_open) def->on_open();
+    // A copy: on_open may define the page again (its rows built anew each visit), which replaces `def`.
+    if (def->on_open) {
+        const std::function<void()> fn = def->on_open;
+        fn();
+    }
     if (hooks::bus().has("menu.open")) {
         hooks::Event ev("menu.open");
         ev.set("menu", std::string(id), true);
