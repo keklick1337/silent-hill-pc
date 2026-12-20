@@ -394,6 +394,22 @@ void sort_mark(int cx, int y, bool up, int scale) {
 }
 
 // Faint: the row stays readable and the gold underline stays the selection's mark.
+void thin_bar(int x0, int x1, int y, int fill) {
+    if (x1 <= x0) return;
+    constexpr int kTall = 2;
+    const int lit = x0 + (x1 - x0) * std::clamp(fill, 0, 4096) / 4096;
+    // A layer draws what was submitted last first: the lit part goes in before the track it lies on.
+    if (lit > x0) {
+        d2::Polygon poly;
+        poly.count = 4;
+        poly.color[0] = poly.color[1] = poly.color[2] = poly.color[3] = {72, 112, 200};
+        quad(poly.xy, x0, y, lit, y + kTall);
+        nm_draw_host().submit(kLayerShade, poly);
+        nm_draw_host().reset_texture_page(kLayerShade);
+    }
+    box(x0, y, x1, y + kTall, 48, false);
+}
+
 void press_band(int x0, int x1, int y_top, int y_bottom) { box(x0, y_top, x1, y_bottom, 22, true); }
 
 void scroll_bar(int x, int y0, int y1, int first, int shown, int total) {

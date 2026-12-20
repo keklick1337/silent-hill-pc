@@ -170,6 +170,15 @@ struct RowDef {
     bool portrait_value = false;
     // A small mark drawn before a bar button's label: "bug", "lock" or "check".
     std::string icon;
+    // A picture of gamedata/ or a mod (PNG) drawn before the label in a square, in grey and dimmed with
+    // `picture_grey` (a thing not reached yet: an achievement not earned).
+    std::string picture;
+    bool picture_grey = false;
+    // On a page with MenuDef::preview, what its panel shows of the selected row under the picture and the label: a
+    // longer text (key or literal, wrapped) and a bar filled to `progress` (0..1; < 0 none) with `progress_text`.
+    std::string detail;
+    double progress = -1.0;
+    std::string progress_text;
 };
 
 // A tab of a page's tab bar (MenuDef::tabs): its label and the page it shows. The pages of one bar are siblings: a
@@ -232,6 +241,9 @@ struct MenuDef {
     // A page with a tab bar or buttons whose rows keep the window's width over its picture (give the picture a low
     // brightness) instead of keeping to its left: a form whose labels and values would not fit beside it.
     bool wide = false;
+    // A page with buttons whose rows keep to the left of a panel showing the selected row large: its picture, its
+    // label and its RowDef::detail and progress (a list of achievements).
+    bool preview = false;
     std::function<void()> on_open;  // called each time the menu becomes the current one
     // Called every frame while the menu is the current one, before input: a page waiting for something the engine
     // delivers later (a file the system's dialog picked) looks here and may define itself again.

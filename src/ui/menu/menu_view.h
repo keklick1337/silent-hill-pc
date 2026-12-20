@@ -114,6 +114,8 @@ public:
     virtual void set_full_scale(int /*q12*/) {}
     // A thin rule from x0 to x1 at y.
     virtual void rule(int /*x0*/, int /*x1*/, int /*y*/) {}
+    // A counter's thin bar from x0 to x1, its top at y, `fraction` (0..1) of it lit.
+    virtual void thin_bar(int /*x0*/, int /*x1*/, int /*y*/, double /*fraction*/) {}
     // While rows scroll freely (a finger, the wheel) a line of them is drawn only where it lies wholly between y0
     // and y1 (it would run into the heading or the help); y1 <= y0: everything is drawn.
     virtual void set_row_clip(int /*y0*/, int /*y1*/) {}
@@ -165,6 +167,9 @@ public:
     void set_header_visible(bool v) { header_visible_ = v; }
     // Options or Pause style over the running game (the debug menu, a multiplayer game's menu): a veil goes under it.
     void set_veil(bool v) { veil_ = v; }
+    // False: a page's background picture is not drawn, the page lies over what is behind it (a game page opened over
+    // the pause menu, dimmed by the veil as the pause menu is).
+    void set_backgrounds(bool v) { backgrounds_ = v; }
     // Which Yes / No answer of the confirm question is under the pointer (0 Yes, 1 No), or -1.
     int hover_answer(const Controller& c, int mouse_x, int mouse_y) const;
     // Where the pointer is along the bar of visible row `hover_row` (0..1, Options look, last draw); < 0 off it.
@@ -228,6 +233,8 @@ private:
         const std::string* portrait = nullptr;
     };
     void draw_large_portrait(const std::vector<RowExtent>& rows);
+    // MenuDef::preview: the selected row's picture, label, detail and progress in a panel right of the rows.
+    void draw_preview(const Controller& c, const std::vector<RowView>& rows, const Metrics& m);
     // A character's portrait (RowDef::portrait) at x on the row at y; returns the room it takes (0: no portrait).
     int draw_portrait(const std::string& type, int x, int y);
     int portrait_room() const;
@@ -315,6 +322,7 @@ private:
     Style style_ = Style::List;
     bool header_visible_ = true;
     bool veil_ = false;
+    bool backgrounds_ = true;
     int help_lines_ = 0;        // most help lines of any row on the page (from fit): the help area's height
     std::string widths_page_;   // the page visit (title and window shape) the memory below belongs to
     // Widest value seen per row of the page, so the layout does not jump back and forth as values change.
@@ -350,6 +358,7 @@ private:
     int page_rows_ = 0;        // the rows of the page shown (read_chrome): the chrome's pitch spreads them
     int page_extra_ = 0;       // the lines its taller rows take past one pitch each (fit)
     bool picture_ = false;     // a picture lies under the page: the rows keep to its left
+    bool preview_ = false;     // MenuDef::preview: the rows keep to the left of the selected row's panel
     bool on_tab_ = false;      // the page is one of its bar's tabs (no title of its own under the bar)
     bool dialog_ = false;      // the page is a dialog: drawn in a box
     int dialog_rows_ = 0;      // its rows (the box's height)

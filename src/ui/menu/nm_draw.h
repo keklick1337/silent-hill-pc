@@ -86,6 +86,8 @@ void bug_icon(int x, int y, int scale = 4096);
 // A small grey triangle pointing up or down (the column a table is sorted by), centred on cx, on the line at y.
 void sort_mark(int cx, int y, bool up, int scale = 4096);
 void scroll_bar(int x, int y0, int y1, int first, int shown, int total);
+// A counter's thin bar from x0 to x1 under a line of text (y its top), the first `fill` (0..4096) lit.
+void thin_bar(int x0, int x1, int y, int fill);
 // The options screen's volume bar: `notches` notches from x, the first `fill` (0..4096 of the whole bar) lit; y is
 // the y of the label beside it.
 void bar(int x, int y, int notches, int fill, int scale = 4096);

@@ -8,7 +8,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <optional>
+#include <span>
 
 #include "engine/config/pc_config.h"
 #include "engine/coop/comms_link.h"
@@ -16,6 +19,8 @@
 #include "engine/debug/overlay/toast_queue.h"
 #include "engine/log/sh_log.h"
 #include "engine/menu/text_fit.h"
+#include "engine/vfs/vfs_c.h"
+#include "formats/texture/picture.h"
 #include "engine/game_state/game_state.h"
 #include "i18n/core/unicode.h"
 #include "i18n/localization.h"
@@ -199,6 +204,60 @@ std::function<PortraitPicture(const std::string&)>& portrait_source() {
     return source;
 }
 
+// A row's picture (RowDef::picture) goes through the portraits' queue under a key that cannot be a character's name.
+constexpr char kPictureTag = '\x01';
+constexpr char kGreyPictureTag = '\x02';
+bool is_picture_key(const std::string& key) {
+    return !key.empty() && (key[0] == kPictureTag || key[0] == kGreyPictureTag);
+}
+// What a row shows before its label: its character's portrait, else its picture.
+std::string picture_key(const sh::menu::RowDef& d) {
+    if (!d.portrait.empty()) return d.portrait;
+    if (d.picture.empty()) return {};
+    return std::string(1, d.picture_grey ? kGreyPictureTag : kPictureTag) + d.picture;
+}
+// A picture of gamedata/ or a mod, read once; greyed and dimmed for a grey key.
+PortraitPicture row_picture(const std::string& key) {
+    struct Loaded {
+        std::vector<std::uint8_t> rgba;
+        int w = 0, h = 0;
+        bool tried = false;
+    };
+    static std::map<std::string, Loaded, std::less<>> cache;
+    Loaded& p = cache[key];
+    if (!p.tried) {
+        p.tried = true;
+        const std::string path = key.substr(1);
+        char host[1024];
+        std::vector<std::uint8_t> bytes;
+        if (ShVfs_FindDataFile(path.c_str(), host, sizeof(host)) != 0) {
+            std::ifstream in(host, std::ios::binary);
+            bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        }
+        if (bytes.empty()) {
+            SH_WARN("[MENU] picture %s: no such file in gamedata/ or a mod", path.c_str());
+        } else {
+            Result<sh::formats::texture::RgbaImage> image = sh::formats::texture::decode_picture(bytes);
+            if (image) {
+                p.w = image.value().width;
+                p.h = image.value().height;
+                p.rgba = std::move(image.value().pixels);
+            } else {
+                SH_WARN("[MENU] picture %s: %s", path.c_str(), image.error().c_str());
+            }
+        }
+        if (key[0] == kGreyPictureTag) {
+            for (std::size_t i = 0; i + 3 < p.rgba.size(); i += 4) {
+                const int luma = (p.rgba[i] * 77 + p.rgba[i + 1] * 150 + p.rgba[i + 2] * 29) >> 8;
+                const auto dim = static_cast<std::uint8_t>(luma * 3 / 5);
+                p.rgba[i] = p.rgba[i + 1] = p.rgba[i + 2] = dim;
+            }
+        }
+    }
+    if (p.rgba.empty() || p.w <= 0 || p.h <= 0) return {};
+    return {p.rgba.data(), p.w, p.h};
+}
+
 struct ScreenPortrait {
     int x, y, size;
     std::string type;
@@ -223,10 +282,12 @@ ScreenPortraits& screen_portraits() {
 void draw_screen_portraits() {
     ScreenPortraits& q = screen_portraits();
     const std::int32_t tick = sh::ui::nm_draw_host().frame_counter();
-    if ((q.tick != tick && q.tick + 1 != tick) || !portrait_source()) return;
+    if (q.tick != tick && q.tick + 1 != tick) return;
     sh::overlay::Overlay& o = sh::overlay::overlay();
     for (const ScreenPortrait& p : q.queued) {
-        const PortraitPicture pic = portrait_source()(p.type);
+        const bool own = is_picture_key(p.type);
+        if (!own && !portrait_source()) continue;
+        const PortraitPicture pic = own ? row_picture(p.type) : portrait_source()(p.type);
         if (pic.rgba == nullptr || pic.width <= 0 || pic.height <= 0) continue;
         ScreenPortraits::Texture& t = q.textures[p.type];
         if (t.id == 0) {
@@ -243,6 +304,26 @@ void draw_screen_portraits() {
             !to_picture(static_cast<float>(p.x + p.size), static_cast<float>(p.y + (p.h > 0 ? p.h : p.size)), &r, &b))
             continue;
         if (r < l) std::swap(l, r);
+        if (own) {
+            // A row's picture whole, as large as fits its square or box, centred.
+            const float scale =
+                std::min((r - l) / static_cast<float>(pic.width), (b - t0) / static_cast<float>(pic.height));
+            const float dw = std::round(static_cast<float>(pic.width) * scale);
+            const float dh = std::round(static_cast<float>(pic.height) * scale);
+            float clip_top = 0, clip_bottom = 0, ignored = 0;
+            const bool clip = p.h == 0 && p.clip_y1 > p.clip_y0 &&
+                              to_picture(0.0f, static_cast<float>(p.clip_y0), &ignored, &clip_top) &&
+                              to_picture(0.0f, static_cast<float>(p.clip_y1), &ignored, &clip_bottom);
+            if (clip) {
+                o.list().set_scissor(sh::overlay::Space::Picture, {0.0f, std::round(clip_top), o.width(),
+                                                                   std::round(clip_bottom) - std::round(clip_top)});
+            }
+            o.quad(sh::overlay::Space::Picture,
+                   {std::round((l + r - dw) * 0.5f), std::round((t0 + b - dh) * 0.5f), dw, dh},
+                   {1.0f, 1.0f, 1.0f, 1.0f}, t.id);
+            if (clip) o.list().clear_scissor();
+            continue;
+        }
         // A portrait is stored as Harry's inventory picture is: half as wide as it is seen (a texel two units wide
         // on the inventory's 480-line screen). The menus show what the inventory shows of it, as wide as it shows it.
         constexpr float kSeenWide = 2.0f;
@@ -454,6 +535,9 @@ public:
         if (!clipped(y, kClipLine)) nm::value_triangle(x, y, left, scale);
     }
     void rule(int x0, int x1, int y) override { nm::rule(x0, x1, y); }
+    void thin_bar(int x0, int x1, int y, double fraction) override {
+        nm::thin_bar(x0, x1, y, static_cast<int>(std::clamp(fraction, 0.0, 1.0) * 4096.0));
+    }
 
     Metrics metrics() override {
         Metrics m;
@@ -754,6 +838,7 @@ constexpr double kArrowDelay = 0.40;   // s: a value arrow held down steps again
 constexpr double kArrowRepeat = 0.11;  // s: and then this often
 constexpr int kValueArrowGap = 12;    // the tip of a triangle around the selected value, from the value
 constexpr int kOptPictureRows = 256;  // the least width of the rows beside a picture
+constexpr int kOptPreviewRows = 176;  // the least width of the rows beside a preview panel
 // How far the rows move left into the room a wide window adds: at 4:3 they sit where the retail screen has them,
 // at 16:9 the block is better balanced and long labels and values get room for one value column at full size.
 constexpr int kOptWideShift = 40;
@@ -823,6 +908,8 @@ int MenuView::options_right() const {
     if (dialog_) return dialog_box_.x1 - kDialogPad;
     const int right = std::max(kOptRight, span_.right - kOptMargin);
     // Over a picture the rows keep to the black part, as the reference screen's beside Harry.
+    if (preview_)
+        return std::min(right, options_bullet_x() + std::max(kOptPreviewRows, (span_.right - span_.left) * 3 / 5));
     if (picture_)
         return std::min(right, options_bullet_x() + std::max(kOptPictureRows, (span_.right - span_.left) * 5 / 8));
     return right;
@@ -1524,7 +1611,8 @@ void MenuView::read_chrome(const Controller& c) {
     // Only a page with chrome narrows its rows beside the picture: the original Options look's large rows would wrap,
     // and a table (dense) needs the width for its columns. Elsewhere the picture lies under the rows, kept dark.
     picture_ = options && (has_tabs_ || has_buttons_) && !dialog_ &&
-               (page == nullptr || (!page->dense && !page->wide)) && c.background().picture();
+               (page == nullptr || (!page->dense && !page->wide)) && backgrounds_ && c.background().picture();
+    preview_ = options && chrome() && !dialog_ && page != nullptr && page->preview;
     page_rows_ = options ? static_cast<int>(c.rows().size()) : 0;
     zoom_ = chrome() && !touch_rows() ? row_scale() : kScaleFull;
     bar_zoom_ = zoom_;
@@ -1826,7 +1914,7 @@ void MenuView::draw(const Controller& c) {
         ~KeepOff() { view.keep_toasts_off(m); }
     } keep_off{*this, m};
 
-    const Background bg = c.background();
+    const Background bg = backgrounds_ ? c.background() : Background{};
     if (bg.kind == Background::Kind::Black || bg.picture()) {
         canvas_->blackout();
         if (bg.picture()) {
@@ -2070,6 +2158,7 @@ void MenuView::draw_options(const Controller& c, const Metrics& m) {
     }
     canvas_->set_row_clip(0, 0);
     draw_large_portrait(extents);
+    draw_preview(c, rows, m);
     canvas_->set_bars_on_top(false);
     if (w.arrow_up) canvas_->scroll_arrow(options_arrow_x(), w.up_y, true, true);
     if (w.arrow_down) canvas_->scroll_arrow(options_arrow_x(), w.down_y, false, true);
@@ -2136,7 +2225,7 @@ void MenuView::options_layout(const std::vector<RowView>& rows, const std::strin
 
 int MenuView::label_room(const RowView& r) const {
     if (r.def != nullptr && r.def->kind == RowKind::Header) return options_right() - options_bullet_x();
-    const int portrait = r.def != nullptr && !r.def->portrait.empty() ? portrait_room() : 0;
+    const int portrait = r.def != nullptr && !picture_key(*r.def).empty() ? portrait_room() : 0;
     if (r.def != nullptr && r.def->kind != RowKind::Info && (r.fraction >= 0.0 || !value_label(r).text.empty())) {
         return std::max(0, layout_.value_x - kOptValueGap - options_label_x() - portrait);
     }
@@ -2348,7 +2437,7 @@ int MenuView::draw_cells_row(const RowView& r, int y, bool selected) {
     const bool caption = d.kind == RowKind::Info || d.kind == RowKind::Header || static_cast<bool>(d.on_cell);
     const bool info = d.kind == RowKind::Info || d.kind == RowKind::Header;
     const CellPlaces p = cell_places(d);
-    const int label_x = p.label_x + draw_portrait(d.portrait, p.label_x, y);
+    const int label_x = p.label_x + draw_portrait(picture_key(d), p.label_x, y);
     const int glyph = zoomed(kGlyphHeight);
     for (std::size_t i = d.cells.size(); i-- > 0;) {
         if (p.x1[i] <= p.x0[i]) continue;
@@ -2407,6 +2496,15 @@ int MenuView::draw_cells_row(const RowView& r, int y, bool selected) {
                                std::max(0, p.label_end - label_x - mark), Cut::End);
     if (label.sort != 0) canvas_->sort_mark(label_x + drawn + mark / 2 + 1, y, label.sort > 0, zoom_);
     if (selected && !info && !chrome()) canvas_->highlight(options_bullet_x() - 1, label_x + drawn + 2, y + 14);
+    // A counter (an achievement's) as a thin bar under its label; a caption's (a page's total) spans the whole row.
+    if (d.progress >= 0.0) {
+        int bar_end = std::min(p.label_end - kCellGap, label_x + 120);
+        if (info) {
+            bar_end = p.label_end;
+            for (std::size_t i = 0; i < p.x1.size(); ++i) bar_end = std::max(bar_end, p.x1[i]);
+        }
+        canvas_->thin_bar(label_x, bar_end, y + glyph + 1, d.progress);
+    }
     return y;
 }
 
@@ -2433,6 +2531,60 @@ void MenuView::draw_large_portrait(const std::vector<RowExtent>& rows) {
         large_portrait_ = Box{right - width, y, right, y + tall};
         canvas_->portrait_box(right - width, y, width, tall, *at->portrait);
         return;
+    }
+}
+
+void MenuView::draw_preview(const Controller& c, const std::vector<RowView>& rows, const Metrics& m) {
+    if (!preview_) return;
+    constexpr int kGap = 14, kLeast = 64, kLargest = 64;
+    const int x0 = options_right() + kGap;
+    const int x1 = span_.right - kOptMargin;
+    const int width = x1 - x0;
+    const int bottom = help_top(m) - 6;
+    int y = m.rows_y - 3;
+    if (width < kLeast || bottom - y < kLeast) return;
+    if (c.button_selection() >= 0 || c.tab_focus()) return;
+    const int sel = c.selection();
+    if (sel < 0 || sel >= static_cast<int>(rows.size()) || rows[static_cast<std::size_t>(sel)].def == nullptr) return;
+    const RowDef& d = *rows[static_cast<std::size_t>(sel)].def;
+    const std::string key = picture_key(d);
+    if (!key.empty()) {
+        // A third of the panel at most: the title, what earns it and the counter need the rest.
+        const int side = std::min({width, kLargest, (bottom - y) / 3});
+        canvas_->portrait_box(x0 + (width - side) / 2, y, side, side, key);
+        y += side + 6;
+    }
+    const int glyph = zoomed(kGlyphHeight);
+    const int pitch = line_pitch();
+    for (const std::string& line : wrap_label(canvas_->as_drawn(row_label(d)).text, width)) {
+        if (y + glyph > bottom) return;
+        canvas_->centred(x0 + width / 2, y, TextSize::Full, Tone::Group, Label{line, true});
+        y += pitch;
+    }
+    if (!d.detail.empty()) {
+        RowDef shown;
+        shown.label = d.detail;
+        shown.args = d.args;
+        const int small = scaled(kGlyphHeight, note_scale());
+        const auto small_width = [this](std::string_view piece) {
+            return canvas_->text_width(Label{std::string(piece), true}, TextSize::Small);
+        };
+        const std::string text = canvas_->as_drawn(row_label(shown)).text;
+        std::vector<std::string> lines = wrap_words(text, width, small_width, word_breaks);
+        if (lines.empty()) lines.push_back(text);
+        y += 2;
+        for (const std::string& line : lines) {
+            if (y + small > bottom) return;
+            canvas_->text(x0, y, TextSize::Small, Tone::Normal, Label{line, true});
+            y += small + kNoteGap;
+        }
+    }
+    if (d.progress >= 0.0 && y + glyph <= bottom) {
+        y += 4;
+        const int text_w =
+            d.progress_text.empty() ? 0 : canvas_->text_width(canvas_->literal(d.progress_text), TextSize::Small);
+        canvas_->bar(x0, y, kOptBarNotches, std::clamp(d.progress, 0.0, 1.0), zoom_);
+        if (text_w > 0) canvas_->text(x1 - text_w, y, TextSize::Small, Tone::Info, canvas_->literal(d.progress_text));
     }
 }
 
@@ -2469,7 +2621,7 @@ int MenuView::draw_options_row(const RowView& r, int y, bool selected, const Row
     const bool has_value = bar || !value.text.empty();
 
     const int bullet_x = options_bullet_x();
-    const int portrait_w = r.def != nullptr ? draw_portrait(r.def->portrait, options_label_x(), y) : 0;
+    const int portrait_w = r.def != nullptr ? draw_portrait(picture_key(*r.def), options_label_x(), y) : 0;
     const int label_x = options_label_x() + portrait_w;
     if (!info && !chrome()) canvas_->bullet(bullet_x, y, selected && r.enabled);
     if (!info && chrome() && selected) mark_row(y, 0, true);

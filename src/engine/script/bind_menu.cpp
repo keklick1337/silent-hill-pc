@@ -461,6 +461,16 @@ bool parse_row(lua_State* L, int t, RowDef& row, std::string& err) {
     }
     lua_pop(L, 1);
 
+    // picture: a PNG of gamedata/ or a mod before the label (picture_grey: greyed); detail, progress, progress_text:
+    // what the panel of a page with `preview` shows of the selected row.
+    field_text(L, t, "picture", row.picture);
+    lua_getfield(L, t, "picture_grey");
+    row.picture_grey = lua_toboolean(L, -1) != 0;
+    lua_pop(L, 1);
+    field_text(L, t, "detail", row.detail);
+    if (double n = 0; field_number(L, t, "progress", n)) row.progress = n;
+    field_text(L, t, "progress_text", row.progress_text);
+
     lua_getfield(L, t, "step");  // a number steps a slider, a function steps a setting
     if (lua_type(L, -1) == LUA_TNUMBER) {
         row.step = lua_tonumber(L, -1);
@@ -735,6 +745,9 @@ bool parse_page(lua_State* L, int t, MenuDef& def, std::string& err) {
     lua_pop(L, 1);
     lua_getfield(L, t, "wide");
     def.wide = lua_toboolean(L, -1) != 0;
+    lua_pop(L, 1);
+    lua_getfield(L, t, "preview");
+    def.preview = lua_toboolean(L, -1) != 0;
     lua_pop(L, 1);
     return true;
 }
