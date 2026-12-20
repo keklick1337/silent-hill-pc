@@ -9,6 +9,10 @@
 #include <cstdint>
 #include <string>
 
+namespace sh::overlay {
+class DrawList;
+}
+
 namespace sh::gpu {
 
 class Renderer;
@@ -49,6 +53,8 @@ void set_overlay(void (*overlay)());
 // Lays overlay::window_overlay() out against the window for the next present (frame_end does it for a game frame;
 // a movie's frame, which presents on its own, calls it before it queues its controls).
 void begin_window_overlay();
+// What the window overlay last drew (touch controls, the crosshair), kept after its present for `shotui`.
+const overlay::DrawList& last_window_overlay();
 
 // The swap interval the next frames present with (applied only on a change).
 void set_swap_interval(int interval);

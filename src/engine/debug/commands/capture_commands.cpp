@@ -13,6 +13,7 @@
 #include "engine/platform/window.h"
 #include "features/dump/game_dump.h"
 #include "render/gpu/device_host.h"
+#include "render/gpu/frame_driver.h"
 #include "render/gpu/renderer.h"
 #include "render/gpu/split_renderer.h"
 #include "render/gpu/targets.h"
@@ -105,9 +106,7 @@ ShotSequence& shot_sequence() {
 // The overlay of the last presented frame painted over a window-sized picture on the CPU, as the present step blends
 // it: the console, the debug menu, the free camera's card. Its quads are axis-aligned, so every triangle is filled
 // with its texture sampled at the nearest texel.
-void paint_overlay(FrameImage& image) {
-    sh::overlay::Overlay& overlay = sh::overlay::overlay();
-    const sh::overlay::DrawList& list = overlay.list();
+void paint_overlay(FrameImage& image, sh::overlay::Overlay& overlay, const sh::overlay::DrawList& list) {
     const std::vector<sh::overlay::Vertex>& v = list.vertices();
     for (const sh::overlay::Batch& batch : list.batches()) {
         const sh::overlay::TextureStore::Texture* tex =
@@ -204,7 +203,11 @@ std::string save_screenshot(const std::string& path, bool whole_window, bool wit
         renderer->targets().present_rect(&left, &top, &width, &height);
         image = place_in_window(image, window_w, window_h, left, top, width, height);
         if (image.empty()) return "shotwin: no window to capture";
-        if (with_overlay) paint_overlay(image);
+        if (with_overlay) {
+            paint_overlay(image, sh::overlay::overlay(), sh::overlay::overlay().list());
+            // Then what lies over the window after the present: the touch controls, the crosshair.
+            paint_overlay(image, sh::overlay::window_overlay(), sh::gpu::last_window_overlay());
+        }
     }
 
     const std::string file =

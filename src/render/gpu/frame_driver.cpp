@@ -35,6 +35,7 @@ std::unique_ptr<Renderer> g_renderer;
 std::vector<void (*)()> g_frame_end_listeners;
 bool g_overlay_native = false;  // this frame's overlay goes onto the window after the present
 void (*g_overlay_hook)() = nullptr;
+overlay::DrawList g_last_window_list;
 
 void fill_view(ViewSettings& v) {
     const render::PictureShape& pic = render::picture();
@@ -193,10 +194,13 @@ void record_window_overlay(Renderer& r, rhi::CommandList& cmd, rhi::TextureH swa
             if (s_logs++ < 4) SH_WARN("[GPU] window overlay: %s", res.error().c_str());
         }
     }
+    g_last_window_list = o.list();
     o.begin_frame(overlay::Frame{});
 }
 
 }  // namespace
+
+const overlay::DrawList& last_window_overlay() { return g_last_window_list; }
 
 void begin_window_overlay() {
     Renderer* r = g_renderer.get();
