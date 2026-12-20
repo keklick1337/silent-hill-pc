@@ -305,7 +305,12 @@ int collision_slots(std::int32_t* slots, int capacity) {
 
 extern "C" {
 
-int ShWholeMap_DrawOn(void) { return sh::world::cell_stream().whole_map_active(sh::world::stream::host()) ? 1 : 0; }
+int ShWholeMap_DrawOn(void) {
+    sh::world::CellStream& stream = sh::world::cell_stream();
+    sh::world::CellStreamHost& host = sh::world::stream::host();
+    // A tool showing a whole interior map looks at its rooms from afar, past the console's drop distance.
+    return stream.whole_map_active(host) || (!stream.exterior() && host.all_cells()) ? 1 : 0;
+}
 
 // Outdoors only: thin fog shows the spawn ring on the open streets; interiors keep the console's spawn rules.
 int ShView_LongViewOn(void) { return sh::world::cell_stream().exterior() && sh::render::fog().strength < 1.0f ? 1 : 0; }

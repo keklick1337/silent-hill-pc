@@ -280,6 +280,7 @@ void CellStream::init(CellStreamHost& host) {
         s = Slot{};
     }
     slot_count_ = 0;
+    map_slot_count_ = 0;
     exterior_ = true;
     tag_.clear();
     first_cell_file_ = 0;
@@ -319,6 +320,7 @@ void CellStream::set_map_files(CellStreamHost& host, std::string_view tag, std::
     if ((preload && other_map) || (!preload && (slot_count_ != slot_count || other_map))) {
         clear_slots();
         slot_count_ = preload ? static_cast<int>(kSlots) : std::min(slot_count, static_cast<int>(kSlots));
+        map_slot_count_ = slot_count_;
         first_cell_file_ = first_cell_file;
         tag_ = std::string(tag);
         CellGrid& grid = map_cells();
@@ -446,6 +448,23 @@ void CellStream::drain(CellStreamHost& host) {
     }
 }
 
+bool CellStream::room_cell(CellStreamHost& host, CellCoord cell) {
+    // The interiors of several maps share one grid: a map's own cells are those its room table reaches (a room
+    // seldom fills a cell, so a 5 m lattice is asked).
+    if (!host.has_rooms()) {
+        return true;
+    }
+    constexpr std::int32_t kStep = kCellSize / 8;
+    for (std::int32_t z = kStep / 2; z < kCellSize; z += kStep) {
+        for (std::int32_t x = kStep / 2; x < kCellSize; x += kStep) {
+            if (host.room_at(cell.x * kCellSize + x, cell.z * kCellSize + z) != 0) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 void CellStream::preload_all(CellStreamHost& host, std::int32_t x0, std::int32_t z0, std::int32_t x1, std::int32_t z1) {
     drain(host);
     prepare_library(host);
@@ -454,7 +473,7 @@ void CellStream::preload_all(CellStreamHost& host, std::int32_t x0, std::int32_t
     for (std::int32_t z = CellGrid::kMinZ; z < CellGrid::kEndZ && next < kSlots; ++z) {
         for (std::int32_t x = CellGrid::kMinX; x < CellGrid::kEndX; ++x) {
             const std::int32_t file = map_cells().file_at({x, z});
-            if (file == kNoFile || present({x, z})) {
+            if (file == kNoFile || present({x, z}) || (!exterior_ && !room_cell(host, {x, z}))) {
                 continue;
             }
             while (next < kSlots && slot_loaded(host, slots_[next])) {
@@ -543,7 +562,15 @@ void CellStream::update(CellStreamHost& host, std::int32_t x0, std::int32_t z0, 
         library_.ticket = host.pace_read(library_.file, true);
         library_.ready = false;
     }
-    if (host.preload_exteriors() && exterior_) {
+    // A tool showing the whole map holds every cell of an interior as well; without it the map's own window comes
+    // back, read again from scratch.
+    const bool all_inside = !exterior_ && host.all_cells();
+    const int inside_slots = all_inside ? static_cast<int>(kSlots) : map_slot_count_;
+    if (!exterior_ && slot_count_ != inside_slots) {
+        clear_slots();
+        slot_count_ = inside_slots;
+    }
+    if ((host.preload_exteriors() && exterior_) || all_inside) {
         preload_all(host, x0, z0, x1, z1);
     } else {
         stream_window(host, x0, z0, x1, z1);
@@ -807,7 +834,7 @@ bool CellStream::cell_drawn(CellStreamHost& host, std::size_t index) {
     if (host.free_camera() && whole_map_active(host)) {
         return true;
     }
-    if (exterior_) {
+    if (exterior_ || host.all_cells()) {
         return true;
     }
     // Interiors: the player's own cell, and the cells of the same room around it within 2 cells (a wide view sees

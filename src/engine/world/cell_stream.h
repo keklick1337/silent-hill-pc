@@ -196,7 +196,7 @@ public:
     bool near_window(std::int32_t x, std::int32_t z) const;
 
     // Whether the slot's cell is drawn: whole-town mode and exteriors draw all, interiors the player's cell and
-    // the cells of the same room around it.
+    // the cells of the same room around it (every cell while a tool shows the whole map).
     bool cell_drawn(CellStreamHost& host, std::size_t slot);
     // Whole-town mode: exterior, preloaded, resident textures, and the player in an outdoor cell.
     bool whole_map_active(CellStreamHost& host);
@@ -240,11 +240,14 @@ private:
     void stream_window(CellStreamHost& host, std::int32_t x0, std::int32_t z0, std::int32_t x1, std::int32_t z1);
     void preload_all(CellStreamHost& host, std::int32_t x0, std::int32_t z0, std::int32_t x1, std::int32_t z1);
     void drain(CellStreamHost& host);
+    // An interior cell some room of the loaded map lies in.
+    bool room_cell(CellStreamHost& host, CellCoord cell);
     bool present(CellCoord cell) const;
     bool outdoor(CellStreamHost& host, CellCoord cell);
 
     std::array<Slot, kSlots> slots_{};
     int slot_count_ = 0;
+    int map_slot_count_ = 0;  // the slots the map asked for (set_map_files)
     bool exterior_ = true;
     std::string tag_;
     std::int32_t first_cell_file_ = 0;
