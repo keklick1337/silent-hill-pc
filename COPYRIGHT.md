@@ -68,6 +68,7 @@ No ownership is claimed over these and no license is granted for them. They are 
 The maintainer also decided to keep in the repository:
 
 - **The English game text** — `common.json`, `items.json` and `maps/*.json` of `gamedata/text/en/`: the messages, item names and item descriptions of Silent Hill (NTSC USA v1.1) in its original English, © Konami, in the project's readable markup. The game reads them from there instead of importing them from the disc; the translations are made from them.
+- **The achievements** — the titles, descriptions and points of `gamedata/achievements/*.json` and `gamedata/text/en/achievements.json`, and the badge pictures of `gamedata/achievements/badges/` (except `NoBadge.png`, the project's own), come from the RetroAchievements set of Silent Hill (PlayStation), [retroachievements.org/game/11252](https://retroachievements.org/game/11252): its achievements by tele, their artwork by boutiz, the game's badge by KnockerKrazy. The rules that earn them in this engine (`gamedata/scripts/achievements.lua`) and the translations are the project's own.
 - **Screenshots** — `docs/images/*.jpg`: pictures of the game running in this engine, shown in `README.md`. They show the game's art, © Konami; they are not part of any release package.
 
 ## 4. Game data

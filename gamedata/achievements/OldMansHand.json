@@ -1,0 +1,6 @@
+{
+  "description": "Earned when the gold medallion is taken (flag M1S01_PickupGoldMedallion) (gamedata/scripts/achievements.lua). From the RetroAchievements set of Silent Hill, retroachievements.org game 11252.",
+  "points": 5,
+  "order": 30,
+  "retroachievements_id": 84005
+}

@@ -1,0 +1,7 @@
+{
+  "description": "Counts the places where the Channeling Stone called the UFO in the game being played; earned at 1 (gamedata/scripts/achievements.lua). From the RetroAchievements set of Silent Hill, retroachievements.org game 11252.",
+  "points": 5,
+  "order": 570,
+  "retroachievements_id": 86502,
+  "target": 1
+}

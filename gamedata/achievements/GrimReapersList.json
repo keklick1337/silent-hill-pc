@@ -1,0 +1,6 @@
+{
+  "description": "Earned when the letter keypad door of Nowhere opens (flag M7S01_KeypadDoorUnlocked) (gamedata/scripts/achievements.lua). From the RetroAchievements set of Silent Hill, retroachievements.org game 11252.",
+  "points": 5,
+  "order": 150,
+  "retroachievements_id": 86344
+}

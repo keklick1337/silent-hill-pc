@@ -1,0 +1,6 @@
+{
+  "description": "Earned when a finished game with an ending other than UFO took less than 90 minutes (gamedata/scripts/achievements.lua). From the RetroAchievements set of Silent Hill, retroachievements.org game 11252.",
+  "points": 25,
+  "order": 500,
+  "retroachievements_id": 86422
+}

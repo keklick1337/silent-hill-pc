@@ -1,0 +1,6 @@
+{
+  "description": "Earned when a finished game's rank is at least 3 stars (gamedata/scripts/achievements.lua). From the RetroAchievements set of Silent Hill, retroachievements.org game 11252.",
+  "points": 5,
+  "order": 520,
+  "retroachievements_id": 86424
+}

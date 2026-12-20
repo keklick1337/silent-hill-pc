@@ -48,6 +48,16 @@
       ]
     },
     {
+      "heading": "ui.credits.heading.retroachievements",
+      "entries": [
+        { "key": "ui.credits.retroachievements.note" },
+        "retroachievements.org/game/11252",
+        { "name": "tele", "key": "ui.credits.role.achievement_authors" },
+        { "name": "boutiz", "key": "ui.credits.role.achievement_artwork" },
+        { "name": "KnockerKrazy", "key": "ui.credits.role.game_badge_artwork" }
+      ]
+    },
+    {
       "heading": "ui.credits.heading.libraries",
       "entries": [
         { "key": "ui.credits.libraries.note" },

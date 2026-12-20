@@ -1,0 +1,7 @@
+{
+  "description": "Counts monsters killed with the Katana equipped; earned at the target (kept across sessions, where the original set asks for one session) (gamedata/scripts/achievements.lua). From the RetroAchievements set of Silent Hill, retroachievements.org game 11252.",
+  "points": 10,
+  "target": 30,
+  "order": 360,
+  "retroachievements_id": 84003
+}

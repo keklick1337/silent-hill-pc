@@ -1,0 +1,7 @@
+{
+  "description": "Counts monsters killed with a melee weapon equipped, across every game; earned at the target (gamedata/scripts/achievements.lua). From the RetroAchievements set of Silent Hill, retroachievements.org game 11252.",
+  "points": 25,
+  "target": 90,
+  "order": 330,
+  "retroachievements_id": 86027
+}

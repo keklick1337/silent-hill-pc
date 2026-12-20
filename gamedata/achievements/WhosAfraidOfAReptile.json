@@ -1,0 +1,6 @@
+{
+  "description": "Earned when Split Head dies (flag M1S05_SplitHeadKilled) (gamedata/scripts/achievements.lua). From the RetroAchievements set of Silent Hill, retroachievements.org game 11252.",
+  "points": 10,
+  "order": 50,
+  "retroachievements_id": 84008
+}
