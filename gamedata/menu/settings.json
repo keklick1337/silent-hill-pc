@@ -234,6 +234,18 @@
       "setting": "aim_resume_after_inventory",
       "label_table": "quick_menu",
       "labels": ["Off", "On"]
+    },
+    "achievements_enabled": {
+      "kind": "toggle",
+      "setting": "achievements_enabled",
+      "label_table": "quick_menu",
+      "labels": ["Off", "On"]
+    },
+    "achievement_popups": {
+      "kind": "toggle",
+      "setting": "achievement_popups",
+      "label_table": "quick_menu",
+      "labels": ["Off", "On"]
     }
   }
 }

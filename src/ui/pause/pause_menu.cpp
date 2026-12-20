@@ -171,6 +171,7 @@ void PauseMenu::register_rows() {
     };
     ask("pause.continue", Request::Resume);
     ask("pause.debug", Request::Debug);
+    ask("pause.achievements", Request::Achievements);
     ask("pause.save", Request::Save);
     ask("pause.load", Request::Load);
     ask("pause.option", Request::Option);
@@ -184,6 +185,7 @@ void PauseMenu::register_rows() {
     registry.native_enabled("pause.save", [] { return save_allowed(pause_menu().block_); });
     // Saving from the pause is saving anywhere: without save_anywhere the game saves at its notebooks only.
     registry.native_visible("pause.save", [] { return sh::config::settings().saveAnywhere != 0; });
+    registry.native_visible("pause.achievements", [] { return sh::config::settings().achievementsEnabled != 0; });
 }
 
 void PauseMenu::open() {
@@ -357,7 +359,9 @@ void PauseMenu::update() {
             return;
 
         case Request::Debug:
-            if (Pc_DebugMenu_OpenById("debug") != 0) {
+        case Request::Achievements:
+            // Both open over the pause in the Options look (the Achievements page is the same as Options' own).
+            if (Pc_DebugMenu_OpenById(request_ == Request::Debug ? "debug" : "achievements") != 0) {
                 cue(gs::sfx::kMenuConfirm);
                 Pc_DebugMenu_Draw();
                 sh::input::mouse_pointer().show();

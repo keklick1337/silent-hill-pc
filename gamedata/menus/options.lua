@@ -426,6 +426,16 @@ sh.menu.define{
         advanced(setting("pause_menu_on_back")),
         -- Where Harry has no paper map he draws one himself (a GAMEPLAY CHANGE).
         setting("drawn_map"),
+        -- Achievements change no rule; off, none is earned and their page is hidden (pause menu and Options).
+        setting("achievements_enabled"),
+        only({
+            kind = "action",
+            id = "achievements_reset",
+            label = "ui.options.achievements_reset",
+            help = "ui.options.achievements_reset.help",
+            confirm = "ui.options.achievements_reset.confirm",
+            activate = function() sh.achievement.reset() end,
+        }, { key = "achievements_enabled", is = 1 }),
         game("weapon_control"),
         game("blood_color"),
         game("view_control"),
@@ -459,6 +469,7 @@ sh.menu.define{
         setting("language"),
         setting("skip_intros"),
         advanced(setting("low_health_glow")),
+        setting("achievement_popups"),
         setting("text_size"),
         setting("fps_overlay"),
         setting("debug_options"),
@@ -480,6 +491,14 @@ sh.menu.define{
         page("controls"),
         page("gameplay"),
         page("interface"),
+        -- The same page as the pause menu's (gamedata/menus/achievements.lua), hidden while achievements are off.
+        only({
+            kind = "submenu",
+            id = "achievements",
+            label = "ui.options.achievements",
+            help = "ui.options.achievements.help",
+            submenu = "achievements",
+        }, { key = "achievements_enabled", is = 1 }),
         -- The quick setup of the first start: the game restarts into it (a desktop's questions; a phone has none).
         desktop({
             kind = "action",

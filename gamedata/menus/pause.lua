@@ -14,6 +14,9 @@ sh.menu.define{
         -- The reference shows keys and pad buttons: a phone or tablet plays with its on-screen controls.
         { id = "controls", label = "ui.pause.controls",      native = "pause.controls", mobile = false },
         { id = "option",   label = "ui.pause.option",        native = "pause.option" },
+        -- The same page as Options > Achievements (gamedata/menus/achievements.lua), opened over the pause in the
+        -- Options look; hidden while achievements are off.
+        { id = "achievements", label = "ui.pause.achievements", native = "pause.achievements" },
         { id = "exit",     label = "ui.pause.exit",          native = "pause.exit",
           confirm = "ui.pause.return_to_title" },
     },

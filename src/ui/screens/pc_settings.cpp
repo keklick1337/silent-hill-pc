@@ -74,6 +74,8 @@ const IntSetting kInts[] = {
     {"show_multiplayer", &sh::config::settings().showMultiplayer, nullptr, false, Apply::None},
     {"tps_camera_collision", &sh::config::settings().tpsCameraCollision, nullptr, false, Apply::None},
     {"low_health_glow", &sh::config::settings().lowHealthGlow, nullptr, false, Apply::None},
+    {"achievements_enabled", &sh::config::settings().achievementsEnabled, nullptr, false, Apply::None},
+    {"achievement_popups", &sh::config::settings().achievementPopups, nullptr, false, Apply::None},
     {"crosshair", &sh::config::settings().crosshair, nullptr, false, Apply::None},
     {"shadow_resolution", &sh::config::settings().shadowMapSize, &sh::render::flashlight().shadow_map_size, false,
      Apply::None},

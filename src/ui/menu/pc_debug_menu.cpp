@@ -6,6 +6,7 @@
 #include <SDL3/SDL.h>
 
 #include <string>
+#include <string_view>
 
 #include "engine/audio/sound_api.h"
 #include "engine/coop/comms_link.h"
@@ -40,8 +41,8 @@ sh::menu::Controller& controller() {
     return c;
 }
 
-// The Options screen's look over the game (or the title) with no veil: unlike the pause menu, the game stays in
-// full view behind the debug menu.
+// The Options screen's look over the game (or the title); the debug pages have no veil: unlike the pause menu, the
+// game stays in full view behind them.
 sh::menu::MenuView& view() {
     static sh::menu::MenuView v = [] {
         sh::menu::MenuView m(sh::menu::nm_canvas());
@@ -320,9 +321,14 @@ extern "C" int Pc_DebugMenu_ResumeOnClose(void) { return s_resume_on_close ? 1 :
 
 extern "C" void Pc_DebugMenu_Draw(void) {
     if (!controller().is_open()) return;
+    // The debug pages leave the game in full view; a page of the game opened here over the pause menu (the
+    // Achievements page) is dimmed like the pause menu and shows the game, not its own picture of the Options.
+    const sh::menu::MenuDef* page = controller().current();
+    const bool over_game = gs::game_state() == gs::GameState::InGame;
+    view().set_veil(over_game && page != nullptr && !std::string_view(page->id).starts_with("debug"));
+    view().set_backgrounds(!over_game);
     view().draw(controller());
     if (const auto chat = sh::coop::comms().menu_canvas; chat != nullptr) chat();
-    const sh::menu::MenuDef* page = controller().current();
     Pc_SpawnTurntable_SetPage(page != nullptr && page->id == "debug.spawn" ? 1 : 0);
     Pc_SpawnTurntable_Draw();
 }

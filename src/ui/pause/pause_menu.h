@@ -67,7 +67,7 @@ public:
 
 private:
     // What a row asked for; carried out after the menu's update, with its cue.
-    enum class Request { None, Resume, Debug, Save, Load, Option, Exit };
+    enum class Request { None, Resume, Debug, Achievements, Save, Load, Option, Exit };
     // Where the menu leaves to once its fade is black.
     enum class Leaving { Nowhere, SaveScreen, LoadScreen, OptionScreen, Title };
 
