@@ -8,6 +8,7 @@
   "derive": {
     "from": "CHARA/SIBYL.glb",
     "proportions": "model",
+    "ground_offset": -0.024,
     "parts": {
       "06LHAND": [
         "06LHAND",

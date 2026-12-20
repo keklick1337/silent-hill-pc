@@ -239,7 +239,8 @@ void SkinModel::joint_shifts(const BoneRest* rest, int count, double unit,
             const BoneRest& r = rest[k];
             const bool under = r.parent >= 0 && r.parent < count && done[static_cast<std::size_t>(r.parent)];
             done[ki] = 1;
-            out[k] = under ? out[r.parent] : std::array<double, 3>{0.0, 0.0, 0.0};
+            // The game's Y grows downwards.
+            out[k] = under ? out[r.parent] : std::array<double, 3>{0.0, -static_cast<double>(lift), 0.0};
             if (!own_proportions || r.animated || !under || ki >= has_rest.size() || !has_rest[ki]) {
                 continue;
             }
@@ -378,6 +379,13 @@ bool read_skin_derive(const fs::path& manifest, SkinDerive& out, std::string& er
     if (const sh::json::Value* o = derive->find("opaque"); o != nullptr && o->is_bool()) {
         out.opaque = o->boolean();
     }
+    if (const sh::json::Value* g = derive->find("ground_offset"); g != nullptr) {
+        if (!g->is_number() || std::fabs(g->number()) > 1.0) {
+            error = "\"derive\" \"ground_offset\" is metres up (negative: down), at most 1";
+            return false;
+        }
+        out.ground_offset = static_cast<float>(g->number());
+    }
     if (const sh::json::Value* rigid = derive->find("rigid_bones"); rigid != nullptr) {
         if (!rigid->is_array()) {
             error = "\"derive\" \"rigid_bones\" is a list of bone numbers";
@@ -510,6 +518,9 @@ Result<SkinModel> load_skin_model(const fs::path& file, const TextureResolver& r
     }
 
     SkinModel model;
+    if (derive != nullptr) {
+        model.lift = static_cast<float>(derive->ground_offset * 256.0);
+    }
     if (extras_is(g.asset_extras, "proportions", "model") || (derive != nullptr && derive->own_proportions)) {
         model.own_proportions = true;
         for (std::size_t j = 0; j < nj; ++j) {

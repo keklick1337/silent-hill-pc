@@ -585,7 +585,7 @@ bool begin(Instance& in, const void* skeleton, void* frames) {
     in.bone_limit = sm.bone_count < kMaxBones ? sm.bone_count : kMaxBones;
     in.light_mode = sh::world::atmosphere().state().light_mode;
     in.blend = model_blend_state(sm.model);
-    in.shifted = m->skin->own_proportions;
+    in.shifted = m->skin->own_proportions || m->skin->lift != 0.0f;
     if (in.shifted) {
         bone_shifts(*m->skin, frames, in.bone_limit, in.shift);
     }
@@ -679,7 +679,8 @@ extern "C" int Pc_GltfChara_BoneShift(const void* skeleton, void* boneFrames, in
     if (m == nullptr && sm.fallback_glb[0] != '\0') {
         m = find_model(sm.fallback_glb);
     }
-    if (m == nullptr || !m->skin->own_proportions || bone >= sm.bone_count || bone >= kMaxBones) {
+    if (m == nullptr || (!m->skin->own_proportions && m->skin->lift == 0.0f) || bone >= sm.bone_count ||
+        bone >= kMaxBones) {
         return 0;
     }
     static std::array<std::array<double, 3>, kMaxBones> shift;

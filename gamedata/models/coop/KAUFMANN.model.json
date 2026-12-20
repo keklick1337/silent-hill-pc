@@ -8,6 +8,7 @@
   "derive": {
     "from": "CHARA/KAU.glb",
     "proportions": "model",
+    "ground_offset": -0.13,
     "parts": {
       "06LHAND": [
         "06LHAND",

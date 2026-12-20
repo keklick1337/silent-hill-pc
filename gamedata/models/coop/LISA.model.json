@@ -8,6 +8,7 @@
   "derive": {
     "from": "CHARA/LISA.glb",
     "proportions": "model",
+    "ground_offset": -0.023,
     "rigid_bones": [18, 19, 20],
     "parts": {
       "06LHAND": [

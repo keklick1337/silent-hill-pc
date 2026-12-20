@@ -8,6 +8,7 @@
   "derive": {
     "from": "CHARA/DARIA.glb",
     "proportions": "model",
+    "ground_offset": -0.047,
     "parts": {
       "06LHAND": [
         "06LHAND",

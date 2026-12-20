@@ -578,6 +578,14 @@ SH_TEST(SkinDeriveManifest) {
         d, error));
     SH_CHECK(d.from == "CHARA/SIBYL.glb" && d.own_proportions && d.parts.size() == 4);
     SH_CHECK(d.parts[0].second.size() == 2 && d.parts[1].second.empty() && d.parts[2].second.empty());
+    SH_CHECK(d.ground_offset == 0.0f);
+    SH_CHECK(sh::assets::read_skin_derive(
+        write("low.model.json", R"({"derive": {"from": "a.glb", "ground_offset": -0.25}})"), d, error));
+    SH_CHECK(d.ground_offset == -0.25f);
+    SH_CHECK(!sh::assets::read_skin_derive(
+        write("far.model.json", R"({"derive": {"from": "a.glb", "ground_offset": 2}})"), d, error));
+    SH_CHECK(!sh::assets::read_skin_derive(
+        write("word.model.json", R"({"derive": {"from": "a.glb", "ground_offset": "low"}})"), d, error));
     SH_CHECK(!sh::assets::read_skin_derive(write("none.model.json", R"({"source": {}})"), d, error));
     SH_CHECK(!sh::assets::read_skin_derive(write("up.model.json", R"({"derive": {"from": "../x.glb"}})"), d, error));
     SH_CHECK(!sh::assets::read_skin_derive(
@@ -604,6 +612,25 @@ SH_TEST(SkinDeriveManifest) {
     SH_CHECK(!sh::assets::read_skin_derive(
         write("edit_nomesh.model.json", R"({"derive": {"from": "a.glb", "edits": [{"set_uv": {}}]}})"), d, error));
     fs::remove_all(dir, ec);
+}
+
+// A model's lift ("ground_offset") moves every joint by the same amount up (the game's -Y), on its own skeleton and
+// on one with its own proportions alike.
+SH_TEST(SkinModelLiftMovesEveryJoint) {
+    std::vector<sh::assets::BoneRest> rest(3);
+    rest[1].parent = 0;
+    rest[2] = {1, false, {0, 100, 0}};
+    const auto still = [](int, double out[9]) {
+        const double one[9] = {4096, 0, 0, 0, 4096, 0, 0, 0, 4096};
+        std::copy_n(one, 9, out);
+    };
+    sh::assets::SkinModel m;
+    m.lift = 12.8f;
+    std::vector<std::array<double, 3>> shift(3, {9.0, 9.0, 9.0});
+    m.joint_shifts(rest.data(), 3, 4096.0, still, shift.data());
+    for (const auto& s : shift) {
+        SH_CHECK(s[0] == 0.0 && std::fabs(s[1] + 12.8) < 1e-4 && s[2] == 0.0);
+    }
 }
 
 // A manifest that extends another: the base's keys with its own laid over them ("parts" merged by mesh, "edits"

@@ -98,11 +98,15 @@ public:
     std::vector<std::array<float, 3>> rest;
     std::vector<int> rest_parent;
     std::vector<std::uint8_t> has_rest;
+    // How far the whole model is drawn above where the wearer's skeleton puts it (game units, 256 a metre; negative:
+    // lower), so a model whose legs are shorter or longer than the wearer's stands on the ground (SkinDerive
+    // "ground_offset"). joint_shifts adds it to every bone.
+    float lift = 0.0f;
     // Where the joints of an own-proportions model are against the animation's skeleton `rest` (`count` bones) in
     // the pose whose bone rotations `rotation(bone, out)` gives (row-major 3x3, any one scale `unit`: 4096 for
     // Q12): a bone with a fixed rest offset takes the model's offset instead, turned by its parent; a bone the
     // clips move stays where they put it. `out[b]` is the difference in the pose's space; all zero for a model on
-    // the game's skeleton.
+    // the game's skeleton but for `lift`.
     void joint_shifts(const BoneRest* rest, int count, double unit,
                       const std::function<void(int bone, double out[9])>& rotation,
                       std::array<double, 3>* out) const;
@@ -156,6 +160,9 @@ struct SkinDerive {
     // "opaque": true draws every material solid, without the file's semi-transparency (a model the game only showed
     // as a ghost, worn by a player).
     bool opaque = false;
+    // "ground_offset": metres the model is drawn higher (negative: lower) than the wearer's skeleton puts it: legs of
+    // their own length on the wearer's hips leave the feet above or below the ground the wearer stands on.
+    float ground_offset = 0.0f;
     // "rigid_bones": [18, 19, 20]: bones of the file the wearer's skeleton does not have (Lisa's hair); their meshes
     // are carried rigidly by the nearest parent bone instead of vanishing.
     std::vector<int> rigid_bones;
