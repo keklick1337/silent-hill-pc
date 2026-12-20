@@ -293,3 +293,26 @@ SH_TEST(scene_tick_frames_keep_three_updates) {
     ticks.record(a, beam);
     SH_CHECK(!ticks.has_pair());
 }
+
+// The frame draws the last update's entries, which name its meshes by their place: when a mesh came or went since
+// the update before, the frame does not go back past that update, and it holds the last one's meshes.
+SH_TEST(scene_tick_frames_keep_the_last_meshes_when_they_change) {
+    sc::TickFrames ticks;
+    const sc::Camera cam = camera_at(0, 0, 0, 0.0);
+    const sc::Frame a = frame_with_mesh(cam, 100);
+    const sc::Frame b = frame_with_mesh(cam, 140);
+    sc::Frame c = frame_with_mesh(cam, 180);
+    sc::PrelitMesh came = c.prelit[0];
+    came.texture_key = 9;
+    c.prelit.insert(c.prelit.begin(), came);
+    sc::Beam beam;
+    sc::Frame out;
+    ticks.record(a, beam);
+    ticks.record(b, beam);
+    ticks.record(c, beam);
+    ticks.show(-0.5, out, beam);
+    SH_CHECK(out.prelit.size() == 2);
+    SH_CHECK(out.prelit[0].texture_key == 9 && out.prelit[1].texture_key == 7);
+    // Its place in the list moved: it is not matched, and stands where the last update has it.
+    SH_CHECK(near(world_of(out.camera, out.prelit[1].vertices[0])[0], 180, 0.05));
+}

@@ -29,6 +29,10 @@ CameraGap camera_gap(const sh::scene::Camera& drawn, const sh::scene::Camera& ex
 // Where a camera stands in the world (scene units): the point it sees at its own eye, also for a rounded camera.
 std::array<double, 3> camera_eye(const sh::scene::Camera& camera);
 
+// How a view-space point of the camera `from` is placed in the view of `to`: m p + shift.
+void camera_change(const sh::scene::Camera& from, const sh::scene::Camera& to, std::array<double, 9>* m,
+                   std::array<double, 3>* shift);
+
 // The frame and its flashlight beam as the camera `to` sees them: what they hold in view space (the posed meshes,
 // their patch normals, the flakes, the beam) stays where it is in the world. The world is where the frame's own
 // camera, rounded as it is, drew it from.

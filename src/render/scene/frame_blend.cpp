@@ -161,6 +161,17 @@ bool same_shape(const PrelitMesh& a, const PrelitMesh& b) {
            a.texture_key == b.texture_key && a.isolated == b.isolated;
 }
 
+// The frame draws its posed meshes and objects by their place in these lists (the scene items of the frame's
+// entries), so a scene can stand in for another only when the lists hold the same things in the same order.
+bool same_items(const Frame& a, const Frame& b) {
+    if (a.prelit.size() != b.prelit.size() || a.objects.size() != b.objects.size()) return false;
+    for (std::size_t i = 0; i < a.prelit.size(); ++i)
+        if (!same_shape(a.prelit[i], b.prelit[i])) return false;
+    for (std::size_t i = 0; i < a.objects.size(); ++i)
+        if (a.objects[i].mesh != b.objects[i].mesh) return false;
+    return true;
+}
+
 bool is_cut(const Frame& from, const Frame& to, const BlendLimits& limits) {
     return !from.world || !to.world || distance(eye(from.camera), eye(to.camera)) > limits.camera_move ||
            turn_cos(from.camera.rot, to.camera.rot) < limits.camera_turn_cos ||
@@ -285,10 +296,14 @@ void TickFrames::record(const Frame& frame, const Beam& beam) {
 void TickFrames::reset() { count_ = 0; }
 
 void TickFrames::show(double t, Frame& out, Beam& beam) const {
-    if (count_ >= 3 && t < 0.0) {
+    // The frame's entries are the last update's: a scene of the updates before it is shown only while its meshes
+    // are the same, or a mesh that came or went would leave the ones after it drawn as their neighbours or not at
+    // all. Otherwise the frame holds at the update before the last, with the last one's meshes.
+    if (count_ >= 3 && t < 0.0 && same_items(previous_, last_)) {
         blend_frames(older_, previous_, 1.0 + t, out);
         beam = blend_beam(older_, older_beam_, previous_, previous_beam_, out, 1.0 + t);
     } else if (count_ >= 2) {
+        t = std::max(t, 0.0);
         blend_frames(previous_, last_, t, out);
         beam = blend_beam(previous_, previous_beam_, last_, last_beam_, out, t);
     } else if (count_ == 1) {

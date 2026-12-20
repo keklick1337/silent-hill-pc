@@ -33,6 +33,7 @@
 #include "engine/app/loader/game_files.h"
 #include "engine/app/loop/frame_loop.h"
 #include "engine/app/loop/scene_aim.h"
+#include "render/draw3d/draw3d_stream.h"
 #include "engine/app/pc_paths.h"
 #include "engine/camera/game_camera.h"
 #include "engine/cutscene/cutscene_c.h"
@@ -631,6 +632,7 @@ public:
                 set_flashlight_beam(beam);
                 beam_shown_ = true;
             }
+            follow_presented_camera(scene);
             trace_look(false);
             return;
         }
@@ -661,6 +663,7 @@ public:
             set_flashlight_beam(beam);
             beam_shown_ = true;
         }
+        follow_presented_camera(scene);
         trace_look(false);
     }
     void render_only_present() override
@@ -670,13 +673,17 @@ public:
         sh::render::feedback_control() = feedback_asked_;
         sh::gpu::display::set_presenting_again(true);
         sh::frame::frame().redraw_last();
-        if (!sh::scene::tick_frames().has_last()) return;
         sh::scene::Frame& scene = sh::scene::current_frame();
+        if (!sh::scene::tick_frames().has_last()) {
+            follow_presented_camera(scene);
+            return;
+        }
         sh::scene::Beam beam = beam_updated_;
         show_moment(seconds_of(SDL_GetPerformanceCounter()), true, scene, beam);
         ++scene.serial;
         set_flashlight_beam(beam);
         beam_shown_ = true;
+        follow_presented_camera(scene);
         trace_look(true);
     }
     void mark(gf::FrameMarkPoint point) override { sh::loop::profile_mark(static_cast<sh::loop::FrameMark>(point)); }
@@ -960,6 +967,17 @@ private:
         if (!sh::loop::camera_looking(view.eye, view.at, &aimed)) return false;
         sh::loop::aim_scene(scene, beam, aimed);
         return true;
+    }
+
+    // The polygons the last update drew (marks, pools, effects) were projected with its camera: when the frame is
+    // presented from another, they follow it as the scene's meshes do (aim_scene), or they would slide over the
+    // surfaces they lie on.
+    void follow_presented_camera(const sh::scene::Frame& scene) const
+    {
+        sh::draw3d::ViewFollow& follow = sh::draw3d::view_follow();
+        const sh::scene::Camera& made = updated_camera_[2];
+        follow.on = scene.world && (scene.camera.rot != made.rot || scene.camera.trans != made.trans);
+        if (follow.on) sh::loop::camera_change(made, scene.camera, &follow.m, &follow.shift);
     }
 
     // `looktrace`: where the camera of the frame about to be presented looks.

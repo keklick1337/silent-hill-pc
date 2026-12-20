@@ -39,6 +39,40 @@ void texel_box(PrimVertex* v, int n) {
     }
 }
 
+// The corners as the presented camera sees them (view_follow()); false when the polygon keeps its own, because a
+// corner lacks its view-space position or would come to lie at or behind the eye.
+bool follow_view(const Polygon& p, int n, Precise* precise, ViewPosition* view) {
+    const ViewFollow& follow = view_follow();
+    const auto turn = [&](double x, double y, double z, double out[3]) {
+        for (int r = 0; r < 3; r++)
+            out[r] = follow.m[r * 3] * x + follow.m[r * 3 + 1] * y + follow.m[r * 3 + 2] * z + follow.shift[r];
+    };
+    constexpr double kNearest = 1.0;
+    for (int k = 0; k < n; k++) {
+        const Vertex& src = p.v[k];
+        if (!src.view || !(src.view->h > 0.f)) return false;
+        const ViewPosition& e = *src.view;
+        double q[3];
+        turn(e.x, e.y, e.z, q);
+        if (q[2] < kNearest && e.z >= kNearest) return false;
+        view[k] = e;
+        view[k].x = static_cast<float>(q[0]);
+        view[k].y = static_cast<float>(q[1]);
+        view[k].z = static_cast<float>(q[2]);
+        if (!src.precise || !(src.precise->w > 0.f)) continue;
+        // The precise corner is unrounded where the view-space one is not: it is taken back to view space through
+        // its own projection, so the turn moves the very point that would have been drawn.
+        const Precise& d = *src.precise;
+        const double w = d.w;
+        turn((d.x - e.ofx) * w / e.h, (d.y - e.ofy) * w / e.h, w, q);
+        if (!(q[2] >= kNearest)) return false;
+        precise[k].x = static_cast<float>(e.ofx + q[0] * e.h / q[2]);
+        precise[k].y = static_cast<float>(e.ofy + q[1] * e.h / q[2]);
+        precise[k].w = static_cast<float>(q[2]);
+    }
+    return true;
+}
+
 bool null_triangle(const Polygon& p) {
     for (int i = 0; i < 3; i++)
         if (p.v[i].xy.x != -1 || p.v[i].xy.y != -1) return false;
@@ -96,13 +130,18 @@ void draw(const Polygon& p, StreamTarget& t) {
         if (f.mark_geometry) v[k].geom3d = 1.f;
     }
 
+    Precise followed_precise[4];
+    ViewPosition followed_view[4];
+    const bool followed =
+        f.precise && f.view_space && view_follow().on && follow_view(p, n, followed_precise, followed_view);
+
     if (f.precise) {
         for (int k = 0; k < n; k++) {
             const Vertex& src = p.v[order[k]];
             PrimVertex& c = v[k];
             bool resolved = false;
             if (!prim.affine && src.precise && src.precise->w > 0.f) {
-                const Precise& e = *src.precise;
+                const Precise& e = followed ? followed_precise[order[k]] : *src.precise;
                 if (e.x >= -f.edge_max && e.x <= f.edge_max && e.y >= -f.edge_max && e.y <= f.edge_max) {
                     c.ppx = e.x + f.offset_x;
                     c.ppy = e.y + f.offset_y;
@@ -128,7 +167,7 @@ void draw(const Polygon& p, StreamTarget& t) {
                 const Vertex& src = p.v[order[k]];
                 PrimVertex& c = v[k];
                 if (src.view) {
-                    const ViewPosition& e = *src.view;
+                    const ViewPosition& e = followed ? followed_view[order[k]] : *src.view;
                     c.vsx = e.x;
                     c.vsy = e.y;
                     c.vsz = e.z;
@@ -209,6 +248,11 @@ struct Emitter {
 };
 
 }  // namespace
+
+ViewFollow& view_follow() {
+    static ViewFollow follow;
+    return follow;
+}
 
 void emit_stream(const Command& command, StreamTarget& target) {
     std::visit(Emitter{target}, command);

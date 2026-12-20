@@ -35,6 +35,7 @@
 #include "engine/math/geometry_state.h"
 #include "render/draw2d/draw2d.h"
 #include "render/frame/frame.h"
+#include "render/gpu/render_state.h"
 
 extern "C" {
 // The game's packet cursor: the drawers after these place their packets by it.
@@ -531,6 +532,23 @@ public:
         sh::effects::drawer::bind_scene_depth(p, key, sh::effects::drawer::SceneDepth::Margin, corner_z);
         this->projection_.place(p, key);
         *this->cursor_ = packet + packet::kTexturedQuad;
+    }
+
+    void emit_floor_quad(const sh::draw3d::Polygon& polygon, const fx::Vec3s corners[4], std::int32_t bucket,
+                         bool bind) override {
+        if (!sh::render::precise().enabled) {
+            place_quad(polygon, bucket, bind, sh::effects::drawer::SceneDepth::Margin);
+            return;
+        }
+        // The corners' whole screen pixels would slide over the floor, which the precise path draws unrounded (a
+        // packet's projection records only three corners: the fourth alone made the whole quad affine). A copy
+        // projects all four, so the history the drawer leaves stays that of the game's projection.
+        sh::draw3d::Polygon p = polygon;
+        sh::math::ViewProjection vp = this->view_projection();
+        for (int k = 0; k < 4; k++) {
+            sh::effects::drawer::corner_records(vp.project({corners[k].x, corners[k].y, corners[k].z}), p.v[k]);
+        }
+        place_quad(p, bucket, false, sh::effects::drawer::SceneDepth::Margin);
     }
 
 protected:

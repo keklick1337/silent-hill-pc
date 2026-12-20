@@ -221,6 +221,14 @@ public:
         (void)corners;
         emit_quad(polygon, bucket, false);
     }
+    // A mark on the floor (a cell of a spreading pool, a drop's splat): as emit_quad, but `corners` are its points in
+    // the view's units, so the precise path draws it from their exact projection and it stays put on the floor as the
+    // view moves.
+    virtual void emit_floor_quad(const draw3d::Polygon& polygon, const Vec3s corners[4], std::int32_t bucket,
+                                 bool bind) {
+        (void)corners;
+        emit_quad(polygon, bucket, bind);
+    }
 };
 
 // ---- the effects ---------------------------------------------------------------------------------------------------

@@ -40,6 +40,17 @@ struct StreamFrame {
     float near_z = 16.f;                   // view depth of the near plane
 };
 
+// The camera a frame is presented with when it is not the one the game drew the polygons with: above the update
+// rate the scene is shown between two updates and from the alternate camera's unrounded view (RENDER.md 5.2a), and
+// the polygons that carry their view-space corners follow it, so a mark stays where it is on the surface it lies on.
+// A view-space point p of the game's camera is m p + shift in the presented one.
+struct ViewFollow {
+    bool on = false;
+    std::array<double, 9> m{1, 0, 0, 0, 1, 0, 0, 0, 1};
+    std::array<double, 3> shift{0, 0, 0};
+};
+ViewFollow& view_follow();
+
 // The polygon's flags as the renderer applies them (the target may not honour a flag in every mode).
 struct PrimFlags {
     bool affine = false;

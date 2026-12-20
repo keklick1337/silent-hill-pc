@@ -669,7 +669,7 @@ bool CombatEffects::draw_drop(CombatEffectHost& host, int slot) {
         q = textured_quad(gray_word(level, code), xy, uv);
     }
     fog_fade(color_of(q), host.fog_keep(depth));
-    host.emit_quad(q, clamp_bucket(depth), true);
+    host.emit_floor_quad(q, corners, clamp_bucket(depth), true);
     return true;
 }
 
@@ -775,13 +775,15 @@ bool CombatEffects::draw_pool(CombatEffectHost& host, int slot) {
 
     // A 5x5 grid of points, 4x4 cells of the pool texture.
     const SlotView& view = host.view();
+    Vec3s at[25];
     ScreenPoint grid[25];
     for (int i = 0; i < 5; i++) {
         for (int j = 0; j < 5; j++) {
-            const Vec3s at{static_cast<std::int16_t>((s.x >> 4) - view.origin.x - size + (size >> 1) * j),
-                           static_cast<std::int16_t>((s.y >> 4) - view.origin.y),
-                           static_cast<std::int16_t>((s.z >> 4) - view.origin.z - size + (size >> 1) * i)};
-            grid[i * 5 + j] = host.project(at);
+            Vec3s& p = at[i * 5 + j];
+            p = Vec3s{static_cast<std::int16_t>((s.x >> 4) - view.origin.x - size + (size >> 1) * j),
+                      static_cast<std::int16_t>((s.y >> 4) - view.origin.y),
+                      static_cast<std::int16_t>((s.z >> 4) - view.origin.z - size + (size >> 1) * i)};
+            grid[i * 5 + j] = host.project(p);
         }
     }
 
@@ -806,9 +808,10 @@ bool CombatEffects::draw_pool(CombatEffectHost& host, int slot) {
             const std::uint32_t uv[4] = {(static_cast<std::uint32_t>(palette_word(byte_of(s.a, 1))) << 16) + texel,
                                          texel + 0x4B0007, texel + 0x700, texel + 0x707};
             const std::int32_t bucket = std::clamp((depth + bias) >> 3, 0, kTableSize - 1);
+            const Vec3s corners[4] = {at[k], at[k + 1], at[k + 5], at[k + 6]};
 
             pool_cell_layers(host, level, depth, xy, uv,
-                             [&](const draw3d::Polygon& q) { host.emit_quad(q, bucket, false); });
+                             [&](const draw3d::Polygon& q) { host.emit_floor_quad(q, corners, bucket, false); });
         }
     }
     return true;

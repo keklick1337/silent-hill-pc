@@ -67,16 +67,22 @@ CameraGap camera_gap(const sh::scene::Camera& drawn, const sh::scene::Camera& ex
     return gap;
 }
 
-void aim_scene(sh::scene::Frame& frame, sh::scene::Beam& beam, const sh::scene::Camera& to) {
+void camera_change(const sh::scene::Camera& from, const sh::scene::Camera& to, std::array<double, 9>* m,
+                   std::array<double, 3>* shift) {
     // A view-space point p of the old camera (R, t) is M p + m in the new one (R', t'): M = R' R^-1, m = t' - M t.
-    const sh::scene::Camera& from = frame.camera;
     const std::array<double, 9> back = inverse(from.rot);
-    std::array<double, 9> m{};
+    m->fill(0.0);
     for (std::size_t r = 0; r < 3; ++r)
         for (std::size_t c = 0; c < 3; ++c)
-            for (std::size_t k = 0; k < 3; ++k) m[r * 3 + c] += to.rot[r * 3 + k] * back[k * 3 + c];
-    const Vec3 mt = rotate(m, from.trans);
-    const Vec3 shift = {to.trans[0] - mt[0], to.trans[1] - mt[1], to.trans[2] - mt[2]};
+            for (std::size_t k = 0; k < 3; ++k) (*m)[r * 3 + c] += to.rot[r * 3 + k] * back[k * 3 + c];
+    const Vec3 mt = rotate(*m, from.trans);
+    *shift = {to.trans[0] - mt[0], to.trans[1] - mt[1], to.trans[2] - mt[2]};
+}
+
+void aim_scene(sh::scene::Frame& frame, sh::scene::Beam& beam, const sh::scene::Camera& to) {
+    std::array<double, 9> m;
+    Vec3 shift;
+    camera_change(frame.camera, to, &m, &shift);
     const auto point = [&](float& x, float& y, float& z) {
         const Vec3 v = rotate(m, {x, y, z});
         x = static_cast<float>(v[0] + shift[0]);
