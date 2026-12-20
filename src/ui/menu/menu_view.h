@@ -124,6 +124,8 @@ public:
     virtual void portrait(int /*x*/, int /*y*/, int /*size*/, const std::string& /*type*/) {}
     // The whole picture of a character, as large as fits the box and standing on its bottom edge.
     virtual void portrait_box(int /*x*/, int /*y*/, int /*w*/, int /*h*/, const std::string& /*type*/) {}
+    // A preview panel drawn by the native panel `name` (MenuDef::preview_panel) in the box x0..x1, y0..y1.
+    virtual void panel(int /*x0*/, int /*y0*/, int /*x1*/, int /*y1*/, const std::string& /*name*/) {}
     // Geometry for the current screen mode (row pitch and window follow the text scale).
     virtual Metrics metrics() = 0;
 };

@@ -278,7 +278,38 @@ ScreenPortraits& screen_portraits() {
     return q;
 }
 
+// The preview panel of the page shown (MenuDef::preview_panel), drawn by its native over the window's overlay: there
+// it has the window's own pixels, as the crosshair it shows has in play.
+struct ScreenPanel {
+    std::int32_t tick = -1;  // as ScreenBars::tick
+    std::string name;
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+};
+ScreenPanel& screen_panel() {
+    static ScreenPanel q;
+    return q;
+}
+
 // The portraits on the overlay, over the menu (its own layer draws no pictures in its rows), each in a square.
+void draw_screen_panel() {
+    const ScreenPanel& q = screen_panel();
+    const std::int32_t tick = sh::ui::nm_draw_host().frame_counter();
+    if (q.name.empty() || (q.tick != tick && q.tick + 1 != tick)) return;
+    const sh::overlay::Overlay& o = sh::overlay::overlay();
+    const sh::overlay::Frame& window = sh::overlay::window_overlay().frame();
+    if (!window.valid() || o.width() <= 0.0f || o.height() <= 0.0f) return;
+    float l = 0, t = 0, r = 0, b = 0;
+    if (!to_picture(static_cast<float>(q.x0), static_cast<float>(q.y0), &l, &t) ||
+        !to_picture(static_cast<float>(q.x1), static_cast<float>(q.y1), &r, &b))
+        return;
+    if (r < l) std::swap(l, r);
+    // The overlay's picture and the window's are the same picture at two sizes.
+    const float sx = window.picture.w / o.width(), sy = window.picture.h / o.height();
+    const float x = std::round(window.picture.x + l * sx), y = std::round(window.picture.y + t * sy);
+    const float w = std::round(window.picture.x + r * sx) - x, h = std::round(window.picture.y + b * sy) - y;
+    if (w > 0.0f && h > 0.0f) sh::menu::registry().draw_panel(q.name, x, y, w, h);
+}
+
 void draw_screen_portraits() {
     ScreenPortraits& q = screen_portraits();
     const std::int32_t tick = sh::ui::nm_draw_host().frame_counter();
@@ -608,6 +639,11 @@ private:
         }
         q.queued.push_back({x, y, w, type, 0, 0, h});
     }
+    void panel(int x0, int y0, int x1, int y1, const std::string& name) override {
+        if (!bars_on_top_ || name.empty() || x1 <= x0 || y1 <= y0) return;
+        ScreenPanel& q = screen_panel();
+        q = {sh::ui::nm_draw_host().frame_counter(), name, x0, y0, x1, y1};
+    }
 
     static void draw(int x, int y, int color, const char* s, bool verbatim) {
         if (verbatim) {
@@ -783,6 +819,7 @@ MenuCanvas& nm_canvas() {
     static NmCanvas canvas = [] {
         sh::debug::add_overlay_drawer(draw_screen_bars);
         sh::debug::add_overlay_drawer(draw_screen_portraits);
+        sh::debug::add_overlay_drawer(draw_screen_panel);
         return NmCanvas{};
     }();
     return canvas;
@@ -2543,6 +2580,12 @@ void MenuView::draw_preview(const Controller& c, const std::vector<RowView>& row
     const int bottom = help_top(m) - 6;
     int y = m.rows_y - 3;
     if (width < kLeast || bottom - y < kLeast) return;
+    // A page's own picture shows whatever is selected: it follows every row's change.
+    const MenuDef* page = c.current();
+    if (page != nullptr && !page->preview_panel.empty()) {
+        canvas_->panel(x0, y, x1, bottom, page->preview_panel);
+        return;
+    }
     if (c.button_selection() >= 0 || c.tab_focus()) return;
     const int sel = c.selection();
     if (sel < 0 || sel >= static_cast<int>(rows.size()) || rows[static_cast<std::size_t>(sel)].def == nullptr) return;

@@ -196,6 +196,10 @@ inline constexpr Word kSoftwareGl[] = {{"auto", 0}, {"force", 1}, {"off", 2}};
 inline constexpr Word kTouchControls[] = {{"auto", 0}, {"0", 0}, {"on", 1}, {"1", 1}, {"off", 2}, {"2", 2}};
 inline constexpr Word kTouchMovement[] = {{"stick", 0}, {"0", 0}, {"dpad", 1}, {"1", 1}};
 inline constexpr Word kCoopVoice[] = {{"off", 0}, {"0", 0}, {"activation", 1}, {"1", 1}, {"push_to_talk", 2}, {"2", 2}};
+// The crosshair's style and colour; a number of the earlier shapes (0..5) reads as the static style.
+inline constexpr Word kCrosshairStyles[] = {{"static", 0}, {"dynamic", 1}};
+inline constexpr Word kCrosshairColors[] = {{"green", 0}, {"yellow", 1}, {"blue", 2}, {"cyan", 3},
+                                            {"white", 4}, {"red", 5},    {"custom", 6}};
 inline constexpr Word kUpscaling[] = {{"off", 0},          {"0", 0}, {"tessellation", 1}, {"1", 1},
                                       {"mesh_shaders", 2}, {"2", 2}};
 
@@ -415,8 +419,19 @@ inline constexpr Setting kSettings[] = {
     keys::custom("tps_recenter_delay", Hook::RecenterDelay, "seconds before it does, 0..30")
         .owning(&keys::C::tpsRecenterDelay, 2.0),
     keys::flag("crosshair", &keys::C::crosshair, 1, "crosshair of the free cameras"),
-    keys::whole("crosshair_style", &keys::C::crosshairStyle, 0, 0, 5, "cross, dot, circle, dashes, chevron, ring+dot"),
-    keys::real("crosshair_size", &keys::C::crosshairSize, 100.0, 25.0, 125.0, "crosshair size, percent"),
+    keys::word("crosshair_style", &keys::C::crosshairStyle, 0, keys::kCrosshairStyles, 0, "static or dynamic"),
+    keys::real("crosshair_size", &keys::C::crosshairSize, 5.0, 0.0, 20.0, "crosshair line length, 1/480 of the height"),
+    keys::real("crosshair_thickness", &keys::C::crosshairThickness, 1.0, 0.5, 6.0, "crosshair line thickness"),
+    keys::real("crosshair_gap", &keys::C::crosshairGap, 0.0, -5.0, 20.0, "crosshair gap, negative closes it"),
+    keys::word("crosshair_color", &keys::C::crosshairColor, 0, keys::kCrosshairColors, 0, "crosshair colour"),
+    keys::whole("crosshair_color_r", &keys::C::crosshairColorR, 255, 0, 255, "custom crosshair colour, red"),
+    keys::whole("crosshair_color_g", &keys::C::crosshairColorG, 255, 0, 255, "custom crosshair colour, green"),
+    keys::whole("crosshair_color_b", &keys::C::crosshairColorB, 255, 0, 255, "custom crosshair colour, blue"),
+    keys::whole("crosshair_alpha", &keys::C::crosshairAlpha, 255, 0, 255, "crosshair opacity, 0..255"),
+    keys::flag("crosshair_outline", &keys::C::crosshairOutline, 1, "black outline around the crosshair"),
+    keys::real("crosshair_outline_thickness", &keys::C::crosshairOutlineThickness, 1.0, 1.0, 3.0, "outline, pixels at 1080p"),
+    keys::flag("crosshair_dot", &keys::C::crosshairDot, 0, "a dot in the middle of the crosshair"),
+    keys::flag("crosshair_t", &keys::C::crosshairT, 0, "T-shaped crosshair: no top line"),
     keys::flag("crosshair_fps_aim_only", &keys::C::crosshairFpsAimOnly, 1, "crosshair only while aiming"),
     keys::flag("crosshair_hide_melee", &keys::C::crosshairHideMelee, 1, "no crosshair without a gun"),
     keys::real("text_size", &keys::C::textSize, 100.0, 100.0, 150.0, "subtitle and message size, percent"),

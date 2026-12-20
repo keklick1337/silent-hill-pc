@@ -16,7 +16,8 @@ namespace sh::config {
 //   9: fps_cap 30 -> 60                  10: texture_upscale 8 and 16 -> 4
 //   11: msg_voice_tail_ms 1000 -> 500    12: pad_quick_turn leftshoulder -> leftshoulder+rightshoulder (classic)
 //   13: control_style ots -> tps; crosshair, crosshair_fps_aim_only, crosshair_hide_melee 0 -> 1
-inline constexpr int kConfigVersion = 13;
+//   14: crosshair_size, a percentage of the old shapes, becomes the length of a line: back to its default
+inline constexpr int kConfigVersion = 14;
 
 // Bytes of one bind slot: a name, or two joined by '+' ("leftshoulder+rightshoulder").
 inline constexpr int kBindSlotLength = 32;
@@ -199,6 +200,17 @@ struct Settings {
     int crosshair;
     int crosshairStyle;
     float crosshairSize;
+    float crosshairThickness;
+    float crosshairGap;
+    int crosshairColor;
+    int crosshairColorR;
+    int crosshairColorG;
+    int crosshairColorB;
+    int crosshairAlpha;
+    int crosshairOutline;
+    float crosshairOutlineThickness;
+    int crosshairDot;
+    int crosshairT;
     float textSize;
     int aimAssist;
     int mouseCursor;

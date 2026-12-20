@@ -7,6 +7,7 @@
 
 #include "ui/menu/options_binds.h"
 #include "ui/menu/options_atmosphere.h"
+#include "ui/menu/options_crosshair.h"
 #include "ui/menu/options_temporal.h"
 #include "ui/menu/options_touch.h"
 #include "ui/menu/options_hdr.h"
@@ -78,7 +79,7 @@ constexpr const char* kSettingKeys[] = {
     // Gameplay
     "auto_reload", "aim_resume_after_inventory", "fps_fov", "tps_fov", "tps_ots_aim", "achievements_enabled",
     // Interface
-    "low_health_glow", "achievement_popups", "crosshair", "crosshair_style", "crosshair_size", "text_size",
+    "low_health_glow", "achievement_popups", "crosshair", "text_size",
     "modding_tools", "check_updates", "show_multiplayer",
 };
 
@@ -1088,6 +1089,7 @@ extern "C" void Pc_OptionsBinds_Register(void)
     sh::ui::register_atmosphere_rows(reg);
     sh::ui::register_temporal_rows(reg);
     sh::ui::register_touch_rows(reg);
+    sh::ui::register_crosshair_rows(reg);
     register_texture_upscale(reg);
 
     reg.native_action("options.reset_defaults", []() {
@@ -1127,6 +1129,7 @@ extern "C" void Pc_OptionsBinds_Register(void)
         save_int("crosshair_fps_aim_only", sh::config::settings().crosshairFpsAimOnly);
         sh::config::settings().crosshairHideMelee = sh::config::defaults()->crosshairHideMelee;
         save_int("crosshair_hide_melee", sh::config::settings().crosshairHideMelee);
+        sh::ui::reset_crosshair();
         sh::config::settings().lookSpeed = sh::config::defaults()->lookSpeed;
         save_int("look_speed", sh::config::settings().lookSpeed);
         sh::config::settings().padDeadzone = sh::config::defaults()->padDeadzone;

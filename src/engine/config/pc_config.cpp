@@ -330,6 +330,11 @@ void migrate(int from) {
             sh::config::save_value(key, "1");
         }
     }
+    // crosshair_size was a percentage of the old shapes (25..125); it is the length of a line now.
+    if (from < 14 && c.crosshairSize != sh::config::built_in_defaults().crosshairSize) {
+        c.crosshairSize = sh::config::built_in_defaults().crosshairSize;
+        save_real("crosshair_size", c.crosshairSize);
+    }
     ControlScheme* const schemes[2] = {&c.classic, &c.altcam};
     const auto save_slot = [](const char* key, int scheme, const char* value) {
         const std::string full = std::string(key) + (scheme ? "_altcam" : "");

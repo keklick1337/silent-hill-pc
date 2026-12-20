@@ -750,6 +750,7 @@ bool parse_page(lua_State* L, int t, MenuDef& def, std::string& err) {
     lua_getfield(L, t, "preview");
     def.preview = lua_toboolean(L, -1) != 0;
     lua_pop(L, 1);
+    field_text(L, t, "preview_panel", def.preview_panel);
     return true;
 }
 

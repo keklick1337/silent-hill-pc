@@ -10,21 +10,36 @@
 
 #include "framework/sh_test.h"
 
+#include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
 
 using namespace sh::ui;
 
-bool quad_is(const CrosshairQuad& q, int x0, int y0, int x1, int y1, int x2, int y2, int x3, int y3) {
-    return q.x[0] == x0 && q.y[0] == y0 && q.x[1] == x1 && q.y[1] == y1 && q.x[2] == x2 && q.y[2] == y2 &&
-           q.x[3] == x3 && q.y[3] == y3;
+// The pixels the rectangles cover: colour 2, outline 1; false when two rectangles share a pixel.
+bool paint(const std::vector<CrosshairRect>& rects, std::map<std::pair<int, int>, int>& out) {
+    for (const CrosshairRect& r : rects) {
+        for (int y = r.y; y < r.y + r.h; ++y) {
+            for (int x = r.x; x < r.x + r.w; ++x) {
+                if (!out.emplace(std::pair{x, y}, r.outline ? 1 : 2).second) return false;
+            }
+        }
+    }
+    return true;
 }
 
-// An axis-aligned bar: corners top left, top right, bottom left, bottom right.
-bool bar_is(const CrosshairQuad& q, int left, int top, int right, int bottom) {
-    return quad_is(q, left, top, right, top, left, bottom, right, bottom);
+int count(const std::map<std::pair<int, int>, int>& px, int kind) {
+    int n = 0;
+    for (const auto& [at, k] : px) n += k == kind ? 1 : 0;
+    return n;
+}
+
+int at(const std::map<std::pair<int, int>, int>& px, int x, int y) {
+    const auto it = px.find({x, y});
+    return it == px.end() ? 0 : it->second;
 }
 
 // The darkness of every frame of a warning ("-" for a frame without darkening), `skip_at` the frame a skip
@@ -46,73 +61,82 @@ std::string frames_of(WarningSequence w, int skip_at = -1) {
 
 }  // namespace
 
-SH_TEST(crosshair_shapes_as_designed) {
-    const CrosshairShape cross(0, 100.0f, 0);
-    SH_CHECK(cross.count() == 2 && bar_is(cross.quad(0), -6, -1, 6, 1) && bar_is(cross.quad(1), -1, -6, 1, 6));
-
-    const CrosshairShape dot(1, 100.0f, 0);
-    SH_CHECK(dot.count() == 1 && bar_is(dot.quad(0), -2, -2, 2, 2));
-
-    // Dashes: left, right, up, down.
-    const CrosshairShape dashes(3, 100.0f, 0);
-    SH_CHECK(dashes.count() == 4 && bar_is(dashes.quad(0), -7, -1, -3, 1) && bar_is(dashes.quad(1), 3, -1, 7, 1) &&
-             bar_is(dashes.quad(2), -1, -7, 1, -3) && bar_is(dashes.quad(3), -1, 3, 1, 7));
-
-    // The circle: eight pieces of a ring, each from one corner of the octagon to the next, outer edge then inner.
-    const CrosshairShape circle(2, 100.0f, 0);
-    SH_CHECK(circle.count() == 8 && CrosshairShape::kMaxQuads == 9);
-    SH_CHECK(quad_is(circle.quad(0), 6, 0, 4, 4, 4, 0, 3, 3));
-    SH_CHECK(quad_is(circle.quad(1), 4, 4, 0, 6, 3, 3, 0, 4));
-    SH_CHECK(quad_is(circle.quad(2), 0, 6, -4, 4, 0, 4, -3, 3));
-    SH_CHECK(quad_is(circle.quad(3), -4, 4, -6, 0, -3, 3, -4, 0));
-    SH_CHECK(quad_is(circle.quad(4), -6, 0, -4, -4, -4, 0, -3, -3));
-    SH_CHECK(quad_is(circle.quad(5), -4, -4, 0, -6, -3, -3, 0, -4));
-    SH_CHECK(quad_is(circle.quad(6), 0, -6, 4, -4, 0, -4, 3, -3));
-    SH_CHECK(quad_is(circle.quad(7), 4, -4, 6, 0, 3, -3, 4, 0));
-
-    // The chevron: two arms 2 tall from the tip at the middle, slanting down 5 to each side.
-    const CrosshairShape chevron(4, 100.0f, 0);
-    SH_CHECK(chevron.count() == 2 && quad_is(chevron.quad(0), -5, 5, 0, 0, -5, 7, 0, 2) &&
-             quad_is(chevron.quad(1), 0, 0, 5, 5, 0, 2, 5, 7));
-
-    // The dot and ring: the circle's ring and a dot 2 wide in the middle.
-    const CrosshairShape dot_ring(5, 100.0f, 0);
-    SH_CHECK(dot_ring.count() == 9 && quad_is(dot_ring.quad(0), 6, 0, 4, 4, 4, 0, 3, 3) &&
-             bar_is(dot_ring.quad(8), -1, -1, 1, 1));
-
-    // A style the config does not know is the cross.
-    for (const int style : {6, 7, -1, 100}) {
-        const CrosshairShape other(style, 100.0f, 0);
-        SH_CHECK(other.count() == 2 && bar_is(other.quad(0), -6, -1, 6, 1));
-    }
+SH_TEST(crosshair_default_at_1080_lines) {
+    // A unit is 2.25 pixels: lines 2 thick and 11 long, 4 pixels clear of the middle square, a 1 pixel outline.
+    const CrosshairLook look;
+    const CrosshairPixels p = crosshair_pixels(look, 1080.0f, 0.0f);
+    SH_CHECK(p.thickness == 2 && p.length == 11 && p.gap == 4 && p.outline == 1);
+    std::map<std::pair<int, int>, int> px;
+    SH_CHECK(paint(crosshair_rects(look, 960.0f, 540.0f, 1080.0f, 0.0f), px));
+    SH_CHECK(count(px, 2) == 4 * 11 * 2 && count(px, 1) == 4 * (13 * 4 - 11 * 2));
+    // The middle square is 959..960 x 539..540: the lines start 4 pixels from it on every side, alike.
+    SH_CHECK(at(px, 965, 539) == 2 && at(px, 975, 540) == 2 && at(px, 964, 539) == 1 && at(px, 976, 539) == 1);
+    SH_CHECK(at(px, 954, 539) == 2 && at(px, 944, 540) == 2 && at(px, 955, 539) == 1);
+    SH_CHECK(at(px, 959, 534) == 2 && at(px, 960, 524) == 2 && at(px, 959, 545) == 2 && at(px, 960, 555) == 2);
+    SH_CHECK(at(px, 959, 539) == 0 && at(px, 960, 540) == 0);
 }
 
-SH_TEST(crosshair_sizes) {
-    // Halves round away from the middle; a bar a line thick stays a line thick.
-    const CrosshairShape half(0, 50.0f, 0);
-    SH_CHECK(bar_is(half.quad(0), -3, -1, 3, 1) && bar_is(half.quad(1), -1, -3, 1, 3));
-    const CrosshairShape quarter(0, 25.0f, 0);
-    SH_CHECK(bar_is(quarter.quad(0), -2, -1, 2, 1) && bar_is(quarter.quad(1), -1, -2, 1, 2));
-    const CrosshairShape large(0, 125.0f, 0);
-    SH_CHECK(bar_is(large.quad(0), -8, -1, 8, 1));
-    SH_CHECK(bar_is(CrosshairShape(1, 125.0f, 0).quad(0), -3, -3, 3, 3));
-    SH_CHECK(bar_is(CrosshairShape(3, 60.0f, 0).quad(0), -4, -1, -2, 1));
-    SH_CHECK(quad_is(CrosshairShape(2, 125.0f, 0).quad(0), 8, 0, 5, 5, 5, 0, 4, 4));
-    SH_CHECK(quad_is(CrosshairShape(2, 40.0f, 0).quad(1), 2, 2, 0, 2, 1, 1, 0, 2));
-
-    // The size is a whole percentage between 25 and 125.
-    SH_CHECK(bar_is(CrosshairShape(0, 3.0f, 0).quad(0), -2, -1, 2, 1));
-    SH_CHECK(bar_is(CrosshairShape(0, 900.0f, 0).quad(0), -8, -1, 8, 1));
-    SH_CHECK(bar_is(CrosshairShape(0, 99.6f, 0).quad(0), -6, -1, 6, 1));
-    SH_CHECK(bar_is(CrosshairShape(0, 49.5f, 0).quad(0), -3, -1, 3, 1));
+SH_TEST(crosshair_scales_with_the_picture) {
+    const CrosshairLook look;
+    const CrosshairPixels p4k = crosshair_pixels(look, 2160.0f, 0.0f);
+    SH_CHECK(p4k.thickness == 5 && p4k.length == 23 && p4k.outline == 2);
+    const CrosshairPixels small = crosshair_pixels(look, 480.0f, 0.0f);
+    SH_CHECK(small.thickness == 1 && small.length == 5 && small.outline == 1);
+    // A line is never thinner than a pixel, a gap never wider open than the middle.
+    CrosshairLook thin;
+    thin.thickness = 0.5f;
+    thin.gap = -20.0f;
+    const CrosshairPixels t = crosshair_pixels(thin, 480.0f, 0.0f);
+    SH_CHECK(t.thickness == 1 && t.gap == -1);
 }
 
-SH_TEST(crosshair_drop_moves_the_whole_mark) {
-    const CrosshairShape cross(0, 100.0f, 4);
-    SH_CHECK(bar_is(cross.quad(0), -6, 3, 6, 5) && bar_is(cross.quad(1), -1, -2, 1, 10));
-    // The drop is in lines of the screen: it does not shrink with the mark.
-    SH_CHECK(bar_is(CrosshairShape(0, 50.0f, 4).quad(0), -3, 3, 3, 5));
-    SH_CHECK(quad_is(CrosshairShape(2, 100.0f, 4).quad(6), 0, -2, 4, 0, 0, 0, 3, 1));
+SH_TEST(crosshair_pieces) {
+    CrosshairLook look;
+    look.dot = true;
+    look.t_style = true;
+    look.outline = false;
+    std::map<std::pair<int, int>, int> px;
+    SH_CHECK(paint(crosshair_rects(look, 960.0f, 540.0f, 1080.0f, 0.0f), px));
+    SH_CHECK(count(px, 1) == 0 && count(px, 2) == 3 * 11 * 2 + 4);
+    SH_CHECK(at(px, 959, 539) == 2 && at(px, 959, 534) == 0 && at(px, 959, 545) == 2);
+    // No lines: the dot alone; nothing at all without it.
+    look.size = 0.0f;
+    SH_CHECK(crosshair_rects(look, 960.0f, 540.0f, 1080.0f, 0.0f).size() == 1);
+    look.dot = false;
+    SH_CHECK(crosshair_rects(look, 960.0f, 540.0f, 1080.0f, 0.0f).empty());
+}
+
+SH_TEST(crosshair_closed_gap_has_no_overlap) {
+    // The lines meet over the middle: a translucent crosshair must not be darker where they cross.
+    CrosshairLook look;
+    look.gap = -5.0f;
+    look.dot = true;
+    std::map<std::pair<int, int>, int> px;
+    SH_CHECK(paint(crosshair_rects(look, 960.0f, 540.0f, 1080.0f, 0.0f), px));
+    SH_CHECK(at(px, 959, 539) == 2 && at(px, 960, 540) == 2 && at(px, 958, 539) == 2 && at(px, 959, 538) == 2);
+    SH_CHECK(at(px, 958, 538) == 1);  // the outline fills the corners between the arms
+}
+
+SH_TEST(crosshair_dynamic_opens) {
+    CrosshairLook look;
+    SH_CHECK(crosshair_pixels(look, 1080.0f, 4.0f).gap == crosshair_pixels(look, 1080.0f, 0.0f).gap);
+    look.dynamic = true;
+    SH_CHECK(crosshair_pixels(look, 1080.0f, 4.0f).gap == 8);
+    SH_CHECK(crosshair_pixels(look, 1080.0f, 100.0f).gap == crosshair_pixels(look, 1080.0f, kCrosshairMaxSpread).gap);
+
+    CrosshairSpread s;
+    SH_CHECK(s.update(0.0f, false, 0.03f) == 0.0f);
+    SH_CHECK(s.update(0.0f, true, 0.0f) == CrosshairSpread::kShot);  // a shot opens it at once
+    for (int i = 0; i < 30; ++i) s.update(0.0f, false, 1.0f / 30.0f);
+    SH_CHECK(s.shown == 0.0f);  // and it closes within a second
+    for (int i = 0; i < 30; ++i) s.update(8.0f, false, 1.0f / 30.0f);
+    SH_CHECK(s.shown == CrosshairSpread::kRun);
+    SH_CHECK(s.update(8.0f, true, 0.0f) == kCrosshairMaxSpread);
+}
+
+SH_TEST(crosshair_colours) {
+    SH_CHECK(crosshair_preset(CrosshairColor::White).r == 255 && crosshair_preset(CrosshairColor::Green).g == 250);
+    SH_CHECK(crosshair_preset(CrosshairColor::Red).r == 250 && crosshair_preset(CrosshairColor::Red).g == 50);
 }
 
 SH_TEST(crosshair_shows_when_it_should) {

@@ -454,10 +454,42 @@ sh.menu.define{
         only(setting("tps_camera_collision"), camera_is("tps")),
         only(setting("fps_fov"), camera_is("fps")),
         only(setting("crosshair"), camera_is("tps", "fps")),
-        only(setting("crosshair_style"), camera_is("tps", "fps"), crosshair_on),
-        only(setting("crosshair_size"), camera_is("tps", "fps"), crosshair_on),
-        only(setting("crosshair_fps_aim_only"), camera_is("tps", "fps"), crosshair_on),
-        only(setting("crosshair_hide_melee"), camera_is("tps", "fps"), crosshair_on),
+        only(page("crosshair_settings"), camera_is("tps", "fps"), crosshair_on),
+    },
+}
+
+-- The crosshair of the alternate cameras, set up as Counter-Strike's (src/ui/hud/crosshair.h): its panel on the right
+-- shows it live over a dark and a light field at the size it has in play, the same in first and third person.
+sh.menu.define{
+    id = "options.crosshair_settings",
+    background = intro_still(390, 0.35, 0.95),  -- Harry
+    title = "ui.options.crosshair_settings",
+    preview = true,
+    preview_panel = "crosshair.preview",
+    buttons = {
+        { id = "back", label = "ui.menu.back", help = "ui.options.back.help", back = true },
+        {
+            id = "reset", label = "ui.options.crosshair_reset", help = "ui.options.crosshair_reset.help",
+            native = "options.crosshair_reset", confirm = "ui.options.crosshair_reset.confirm",
+        },
+    },
+    rows = {
+        setting("crosshair_style"),
+        setting("crosshair_size"),
+        setting("crosshair_thickness"),
+        setting("crosshair_gap"),
+        setting("crosshair_color"),
+        -- The custom colour's channels show while Custom is chosen.
+        setting("crosshair_color_r"),
+        setting("crosshair_color_g"),
+        setting("crosshair_color_b"),
+        setting("crosshair_alpha"),
+        setting("crosshair_outline"),
+        setting("crosshair_outline_thickness"),
+        setting("crosshair_dot"),
+        setting("crosshair_t"),
+        setting("crosshair_fps_aim_only"),
+        setting("crosshair_hide_melee"),
     },
 }
 

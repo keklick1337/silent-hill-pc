@@ -244,6 +244,9 @@ struct MenuDef {
     // A page with buttons whose rows keep to the left of a panel showing the selected row large: its picture, its
     // label and its RowDef::detail and progress (a list of achievements).
     bool preview = false;
+    // A native panel (Registry::native_panel) drawn in that panel instead of the selected row: a live picture of what
+    // the page sets (the crosshair).
+    std::string preview_panel;
     std::function<void()> on_open;  // called each time the menu becomes the current one
     // Called every frame while the menu is the current one, before input: a page waiting for something the engine
     // delivers later (a file the system's dialog picked) looks here and may define itself again.
@@ -314,6 +317,10 @@ public:
     void native_highlight(std::string name, std::function<void(const std::string&)> fn);
     void native_visible(std::string name, std::function<bool()> fn);
     void native_enabled(std::string name, std::function<bool()> fn);
+    // A drawer of a page's preview panel (MenuDef::preview_panel), given the panel's box in window pixels.
+    void native_panel(std::string name, std::function<void(float x, float y, float w, float h)> fn);
+    // Runs the panel drawer `name` over the box; false when there is none.
+    bool draw_panel(std::string_view name, float x, float y, float w, float h) const;
     bool has_native(std::string_view name) const;
     // The answer of the native_visible predicate `name`, or nullopt when there is none.
     std::optional<bool> check_visible(std::string_view name) const;
@@ -351,6 +358,7 @@ private:
     std::map<std::string, NativeSetting, std::less<>> settings_;
     std::map<std::string, std::function<bool()>, std::less<>> visible_;
     std::map<std::string, std::function<bool()>, std::less<>> enabled_;
+    std::map<std::string, std::function<void(float, float, float, float)>, std::less<>> panels_;
     std::function<bool(RowDef&)> config_binder_;
     std::vector<std::pair<std::string, std::function<std::optional<Value>(std::string_view)>>> config_readers_;
 };

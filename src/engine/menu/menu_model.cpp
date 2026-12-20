@@ -250,6 +250,16 @@ void Registry::native_highlight(std::string name, std::function<void(const std::
 void Registry::native_setting(std::string name, NativeSetting s) { settings_[std::move(name)] = std::move(s); }
 void Registry::native_visible(std::string name, std::function<bool()> fn) { visible_[std::move(name)] = std::move(fn); }
 void Registry::native_enabled(std::string name, std::function<bool()> fn) { enabled_[std::move(name)] = std::move(fn); }
+void Registry::native_panel(std::string name, std::function<void(float, float, float, float)> fn) {
+    panels_[std::move(name)] = std::move(fn);
+}
+
+bool Registry::draw_panel(std::string_view name, float x, float y, float w, float h) const {
+    const auto it = panels_.find(name);
+    if (it == panels_.end() || !it->second) return false;
+    it->second(x, y, w, h);
+    return true;
+}
 
 bool Registry::has_native(std::string_view name) const {
     return values_.count(name) || actions_.count(name) || lists_.count(name) || settings_.count(name);
