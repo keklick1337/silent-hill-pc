@@ -85,6 +85,8 @@ struct Settings {
     int attractDemos;
     int menuFpsUnlock;
     int lowHealthGlow;
+    int achievementsEnabled;
+    int achievementPopups;
     int bulletDecals;
     int gamepadIcons;
     int wholeMapExteriors;

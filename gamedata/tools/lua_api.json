@@ -4752,6 +4752,54 @@
     "sh.coop.copy": {
       "signature": "sh.coop.copy(text)",
       "description": "Puts text on the system clipboard."
+    },
+    "sh.achievement.define": {
+      "signature": "sh.achievement.define{name, points[, title][, text][, badge][, target][, hidden][, order]} -> true or false, error",
+      "description": "Declares an achievement or changes one (the same keys as a data file achievements/<Name>.json, which needs no script). A short name belongs to the calling mod (<mod id>:Name; the game's own script: the base game); a mod may not declare in another namespace. title and text are text keys or plain text (default <mod id>.achievements.<Name>.title and .text); points 0..1000; target > 0 makes it a counter shown as a bar; hidden keeps title and text secret until it is earned."
+    },
+    "sh.achievement.unlock": {
+      "signature": "sh.achievement.unlock(name) -> true when earned now",
+      "description": "Earns an achievement: kept in achievements.json beside config.cfg (never in a save), a notice with its badge slides in at the top right unless achievement_popups is off, and the event achievement.unlock is sent. A short name is the mod's own first, then the base game's. An unknown name is an error."
+    },
+    "sh.achievement.lock": {
+      "signature": "sh.achievement.lock(name) -> true when it was earned",
+      "description": "Takes an earned achievement back and sets its counter to 0 (for tests and the console)."
+    },
+    "sh.achievement.is_unlocked": {
+      "signature": "sh.achievement.is_unlocked(name) -> bool",
+      "description": "Whether the player has earned it; false for an unknown name."
+    },
+    "sh.achievement.progress": {
+      "signature": "sh.achievement.progress(name) -> value, target",
+      "description": "A counter achievement's value and its target (target 0: not a counter)."
+    },
+    "sh.achievement.set_progress": {
+      "signature": "sh.achievement.set_progress(name, value) -> true when earned now",
+      "description": "Sets a counter (kept within 0..target); reaching the target earns it. An achievement without a target is an error."
+    },
+    "sh.achievement.add_progress": {
+      "signature": "sh.achievement.add_progress(name[, delta]) -> value, earned_now",
+      "description": "Adds delta (default 1) to a counter; reaching the target earns it."
+    },
+    "sh.achievement.get": {
+      "signature": "sh.achievement.get(name) -> {name, owner, title, text, points, badge, target, progress, hidden, unlocked, time, order} or nil",
+      "description": "One achievement: title and text are text keys (the title is the readable name when its key has no text), time the moment it was earned (seconds since 1970, 0 while locked)."
+    },
+    "sh.achievement.list": {
+      "signature": "sh.achievement.list([owner]) -> {entry, ...}",
+      "description": "Every achievement as sh.achievement.get gives it, the base game first, then the mods in load order; owner (a mod id, \"silenthill\" for the game) keeps only its own."
+    },
+    "sh.achievement.totals": {
+      "signature": "sh.achievement.totals() -> {unlocked, total, points, points_total}",
+      "description": "How many are earned and how many points that makes, of all that exist."
+    },
+    "sh.achievement.enabled": {
+      "signature": "sh.achievement.enabled() -> bool",
+      "description": "Whether achievements are shown (config achievements_enabled). While off they are still earned and counted, but no notice shows and the pages hide their Achievements entries."
+    },
+    "sh.achievement.reset": {
+      "signature": "sh.achievement.reset()",
+      "description": "Menu pages only: takes back every earned achievement, sets every counter to 0 and saves achievements.json (the Options' Reset Achievements)."
     }
   }
 }

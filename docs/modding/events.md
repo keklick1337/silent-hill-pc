@@ -57,8 +57,10 @@ Units as in the rest of the API: positions Q12 (4096 = 1 m, Y grows downwards), 
 | `player.damage` | C | `amount` (M, before the difficulty scaling), `source`, `source_slot` | Harry is hit. Cancelled, or `amount = 0`: no health is lost |
 | `player.death` | | `map` | Harry died |
 | `entity.spawn` | | `chara`, `slot`, `x`, `z` | a character appeared in a slot, whatever spawned it |
-| `entity.death` | | `chara`, `slot` | a character's health fell to zero |
+| `entity.death` | | `chara`, `slot`, `weapon` (the weapon Harry had equipped, `""` when none) | a character's health fell to zero |
 | `flag.set` | | `flag`, `value` | an event flag changed |
+| `game.results` | | `ending` (`good_plus`, `good`, `bad_plus`, `bad`, `ufo`, `""` when none), `rank` (the results sheet's score, ten for a star), `difficulty`, `seconds`, `saves`, `continues`, `items`, `kills_shooting`, `kills_fighting`, `clears`, `story` | the results sheet of a finished game was counted |
+| `achievement.unlock` | | `achievement`, `owner` (the mod's id, `silenthill` for the game's), `points` | an achievement was earned ([achievements.md](achievements.md)) |
 | `menu.open` | | `menu` | a menu or a screen of the game opened (`options`, `inventory`, `map`, `save`, ...) |
 | `cutscene.start` | | `id` | a cutscene started |
 | `cutscene.end` | | `id` | control returned after a cutscene |

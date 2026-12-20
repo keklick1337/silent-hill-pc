@@ -819,7 +819,7 @@ set(SH_UPSCALE_NCNN_PREFIX "${_sh_ncnn_default}" CACHE PATH "Prefix holding ncnn
 include(cmake/coop_net.cmake)
 foreach(_module IN ITEMS
         src/formats/common src/formats/disc src/formats/iso9660 src/formats/archive
-        src/engine/version src/engine/desktop src/engine/manifest src/engine/vfs src/engine/mods src/engine/hooks src/engine/tables src/engine/log src/engine/crash src/engine/memory src/engine/update
+        src/engine/version src/engine/desktop src/engine/manifest src/engine/vfs src/engine/mods src/engine/hooks src/engine/achievements src/engine/tables src/engine/log src/engine/crash src/engine/memory src/engine/update
         src/formats/png src/formats/gltf
         src/import src/import/ui
         src/formats/convert/tim src/formats/convert/anim src/formats/convert/cutscene src/formats/convert/archive
@@ -838,6 +838,8 @@ endforeach()
 target_link_libraries(SilentHillPC PRIVATE sh_fmv)
 # The journal is a module of its own.
 target_link_libraries(SilentHillPC PRIVATE sh_log sh_console sh_mods_console sh_hooks sh_hooks_console)
+# The player's achievements (src/engine/achievements): their data, the file beside config.cfg, the popups.
+target_link_libraries(SilentHillPC PRIVATE sh_achievements)
 # The report of a fatal fault (src/engine/crash/crash_handler.h).
 target_link_libraries(SilentHillPC PRIVATE sh_crash)
 # The work buffers the game loads its files into (src/engine/memory/work_buffers.h).

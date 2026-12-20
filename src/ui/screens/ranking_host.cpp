@@ -15,6 +15,7 @@
 #include "engine/game_state/session.h"
 #include "engine/gameflow/flow_data.h"
 #include "engine/gameflow/game/game_link.h"
+#include "engine/hooks/hook_bus.h"
 #include "engine/ids/game_numbers.h"
 #include "engine/inventory/game/item_stage.h"
 #include "engine/log/sh_log.h"
@@ -101,6 +102,32 @@ RankRules rank_rules() {
     return rules;
 }
 
+// The event game.results: what a finished game earned, for scripts that reward it (achievements).
+void announce_results(const Ranking& r, const std::string& story) {
+    if (!sh::hooks::bus().has("game.results")) return;
+    // One bit per ending: 1 Good+, 2 Good, 4 Bad+, 8 Bad, 16 UFO.
+    constexpr const char* kEndings[] = {"good_plus", "good", "bad_plus", "bad", "ufo"};
+    const char* ending = "";
+    for (int bit = 0; bit < 5; ++bit) {
+        if ((r.current_ending_flags & 0x1F) == (1 << bit)) ending = kEndings[bit];
+    }
+    const char* difficulty = r.difficulty < 0 ? "easy" : r.difficulty > 0 ? "hard" : "normal";
+    const std::int64_t seconds = std::int64_t{r.hours} * 3600 + r.minutes * 60 + r.seconds;
+    sh::hooks::Event ev("game.results");
+    ev.set("ending", std::string(ending), true)
+        .set("rank", std::int64_t{r.score}, true)
+        .set("difficulty", std::string(difficulty), true)
+        .set("seconds", seconds, true)
+        .set("saves", std::int64_t{r.save_count}, true)
+        .set("continues", std::int64_t{r.continue_count}, true)
+        .set("items", std::int64_t{r.items}, true)
+        .set("kills_shooting", std::int64_t{r.kills_shooting}, true)
+        .set("kills_fighting", std::int64_t{r.kills_melee}, true)
+        .set("clears", std::int64_t{r.clear_count}, true)
+        .set("story", story, true);
+    sh::hooks::bus().emit(ev);
+}
+
 }  // namespace
 
 void evaluate_ranking() {
@@ -137,6 +164,7 @@ void evaluate_ranking() {
     r.evaluate(s, rank_rules());
     SH_LOG("[RANKING] score %d (shooting kills %u, fighting kills %u)", r.score, r.kills_shooting, r.kills_melee);
     sh::inventory::item_stage().results_mask = r.carousel_mask;
+    announce_results(r, sv.story);
 }
 
 void apply_ranking_carry_over() {

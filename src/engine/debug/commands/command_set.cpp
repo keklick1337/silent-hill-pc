@@ -26,6 +26,7 @@ void register_game_commands(sh::console::Registry& registry) {
     commands::register_cheat_commands(registry);
     commands::register_setting_commands(registry);
     commands::register_perf_commands(registry);
+    commands::register_achievement_commands(registry);
     sh::features::coop::install();
     sh::features::coop::register_commands(registry);
 }

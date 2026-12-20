@@ -308,6 +308,9 @@ inline constexpr Setting kSettings[] = {
     keys::real("contrast", &keys::C::contrast, 1.0, 0.5, 2.0, "output contrast"),
     keys::real("saturation", &keys::C::saturation, 1.0, 0.0, 2.0, "output saturation"),
     keys::flag("low_health_glow", &keys::C::lowHealthGlow, 0, "red edge glow at low health"),
+    keys::flag("achievements_enabled", &keys::C::achievementsEnabled, 1,
+               "achievements are shown (0: no notices, no Achievements page; still earned and counted)"),
+    keys::flag("achievement_popups", &keys::C::achievementPopups, 1, "a notice when an achievement is earned"),
     keys::flag("bullet_decals", &keys::C::bulletDecals, 0, "bullet holes on the world"),
     keys::custom("gamepad_icons", Hook::GlyphSet, "button icons: 0 auto, 1..5 a set")
         .owning(&keys::C::gamepadIcons, static_cast<int>(input::GlyphSet::Auto)),

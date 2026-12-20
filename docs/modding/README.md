@@ -12,6 +12,7 @@ A mod is a folder with a `mod.json` and files laid out like the game's own `game
 | [Assets](assets.md) | textures and HD replacements, character models, animations, sounds, music, movies, shaders, text, languages, fonts |
 | [Scripting](scripting.md) | Lua in a mod: the sandbox, `scripts/main.lua`, script layers, menus and option pages, settings, console commands, talking to other mods |
 | [Events](events.md) | the event bus `sh.hooks` and the catalogue of game events |
+| [Achievements](achievements.md) | the game's own achievements, a mod's achievements in data and Lua, an example mod |
 | [Lua API reference](lua-api.md) | every function of the `sh` table |
 | [Scenes in pictures](slideshow.md) | a scene told in full-screen pictures with cuts, crossfades, flashes and fades; music or a sound from a point inside it with a fade-in; credits after it |
 | [Tools](tools.md) | the built-in editor (F2), its panels, the placement editor (move, turn and resize what is placed on a map and copy the corrected line), the Lua editor, console commands for modders |

@@ -321,6 +321,7 @@ void open_load_screen();
 // The running save (the game's savegame record): absent before New Game / Load.
 bool save_active();
 int save_map_index();   // map index of the current map (the map registry's numbering)
+int save_equipped_weapon();  // item number of the weapon Harry has equipped (the inventory's choice)
 int save_difficulty();  // action difficulty: -1 easy, 0 normal, 1 hard
 void set_save_difficulty(int difficulty);  // same values; debug console only
 

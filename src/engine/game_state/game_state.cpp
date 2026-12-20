@@ -128,6 +128,7 @@ int player_weapon_attack() { return s().system.combat.weapon_attack; }
 bool save_active() { return true; }
 int save_map_index() { return save().map; }
 int save_room() { return save().room; }
+int save_equipped_weapon() { return save().equipped_weapon; }
 int current_map() { return g_current_map; }
 void set_current_map_index(int map_index) { g_current_map = map_index; }
 int save_difficulty() { return save().difficulty(); }

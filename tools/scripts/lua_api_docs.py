@@ -33,6 +33,7 @@ REFERENCE = ROOT / "docs" / "modding" / "lua-api.md"
 GROUPS = {
     "sh": "Flat functions: the vocabulary the base game's map event scripts are written in. Many have a named twin "
           "in a table below; new scripts should prefer the named form.",
+    "sh.achievement": "The player's achievements: declaring, earning, counters ([achievements.md](achievements.md)).",
     "sh.audio": "Sound effects and the music track (the named twins of `sh.sfx`, `sh.sfx_stop`, `sh.bgm`).",
     "sh.camera": "The event camera and the camera's own state.",
     "sh.chara": "Character types of the loaded map: spawning, their loads and behaviours.",

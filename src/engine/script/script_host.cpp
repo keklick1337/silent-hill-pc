@@ -12,6 +12,7 @@
 #include "engine/script/bind_story.h"
 #include "engine/script/bind_world.h"
 #include "engine/script/bind_console.h"
+#include "engine/script/bind_achievements.h"
 #include "engine/script/bind_credits.h"
 #include "engine/script/bind_slideshow.h"
 #include "engine/script/bind_timers.h"
@@ -2687,6 +2688,7 @@ void Host::open_sandbox() {
     install_camera_zone_family(L_, this);
     install_story_family(L_, this);
     install_credits_family(L_, this);
+    install_achievement_family(L_, this);
     install_slideshow_family(L_, this);
     if (lua_getfield(L_, -1, "event") != LUA_TTABLE) {
         lua_pop(L_, 1);
@@ -2923,6 +2925,13 @@ Result<bool> Host::load() {
         if (!base) {
             return base;
         }
+        // What earns the achievements: a file of its own after the game's script, layered like the maps' scripts.
+        const std::string game_script = script_path_;
+        if (const Result<bool> rules = run_layered("scripts/achievements.lua"); !rules) {
+            log(1, "scripts/achievements.lua: " + rules.error());
+        }
+        script_path_ = game_script;
+        base_owner_ = "silenthill";
     } else if (entries.empty()) {
         return Result<bool>::ok(false);
     } else {

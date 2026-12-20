@@ -24,5 +24,6 @@ void register_cheat_commands(
     sh::console::Registry& registry);  // god, noclip, notarget, endless-ammo, freecam, turbo, anim, collision
 void register_setting_commands(sh::console::Registry& registry);    // set, get, tune, orbit, camera
 void register_perf_commands(sh::console::Registry& registry);       // perfrec, perfbench
+void register_achievement_commands(sh::console::Registry& registry);  // achievements
 
 }  // namespace sh::debug::commands

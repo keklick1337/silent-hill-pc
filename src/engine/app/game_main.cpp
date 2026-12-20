@@ -44,6 +44,7 @@
 #include "engine/app/pc_paths.h"
 #include "engine/app/restart.h"
 #include "engine/app/shader_prewarm_screen.h"
+#include "engine/achievements/achievements.h"
 #include "engine/audio/sound_api.h"
 #include "engine/config/gameplay_config.h"
 #include "engine/config/pc_config.h"
@@ -61,6 +62,7 @@
 #include "engine/manifest/map_manifest.h"
 #include "engine/memory/work_buffers.h"
 #include "engine/mods/data_merge.h"
+#include "engine/mods/mods.h"
 #include "engine/mods/mods_admin.h"
 #include "engine/mods/registry.h"
 #include "formats/common/json.h"
@@ -75,6 +77,7 @@
 #include "engine/vfs/vfs_c.h"
 #include "i18n/localization.h"
 #include "i18n/text_bridge.h"
+#include "features/hud/achievement_popup.h"
 #include "input/camera_style.h"
 #include "input/pad.h"
 #include "input/touch/touch_controls.h"
@@ -391,8 +394,30 @@ void load_names_and_items(const char* gamedata) {
     Inventory_GamedataInit(gamedata, mods_dir());
 }
 
+// The achievements' data (gamedata/achievements/, the mods') and what the player earned (achievements.json beside
+// config.cfg). A replay reads and writes nothing: its run must not depend on the player's file, nor change it.
+void load_achievements(const char* gamedata) {
+    std::vector<std::string> warnings;
+    std::vector<sh::achievements::ModDir> mods;
+    if (sh::mods::folder_in_use(mods_dir())) {
+        for (const sh::mods::ModInfo& m : sh::mods::discover(mods_dir(), warnings)) mods.push_back({m.id, m.root});
+    }
+    sh::achievements::set_text_lookup(Pc_TextGet);
+    sh::achievements::set_shown_query([] { return sh::config::settings().achievementsEnabled != 0; });
+    sh::achievements::Book& book = sh::achievements::book();
+    book.clear_definitions();
+    const int count = sh::achievements::load_definitions(book, gamedata, mods, warnings);
+    for (const std::string& w : warnings) SH_WARN("[ACHIEVEMENTS] %s", w.c_str());
+    sh::achievements::set_store_file(beside_exe("achievements.json"), !sh::timing::virtual_time::active());
+    if (!sh::achievements::load_store()) SH_WARN("[ACHIEVEMENTS] achievements.json cannot be read; starting empty");
+    const sh::achievements::Totals t = book.totals();
+    SH_LOG_INFO(GAME, "achievements: %d defined, %d earned", count, t.unlocked);
+    sh::hud::install_achievement_popups();
+}
+
 // The game script (gamedata/scripts/game.lua, or a mod's) and what `mods reload` reads again.
 void start_scripts(const char* gamedata) {
+    load_achievements(gamedata);
     // Mod settings (sh.config) are kept beside config.cfg, in a file of their own.
     static std::string mod_config = beside_exe("mods_config.cfg");
     if (mod_config.empty()) {

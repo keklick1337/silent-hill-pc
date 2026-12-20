@@ -75,6 +75,25 @@ constexpr FieldInfo kSpawn[] = {
 constexpr FieldInfo kEntityDeath[] = {
     {"chara", "string", false, "character id"},
     {"slot", "int", false, "entity slot (1..)"},
+    {"weapon", "string", false, "the weapon Harry had equipped when it fell (item id), \"\" when none"},
+};
+constexpr FieldInfo kResults[] = {
+    {"ending", "string", false, "good_plus, good, bad_plus, bad, ufo, or \"\" (a story's own end)"},
+    {"rank", "int", false, "the score, 0..100 (a star for every ten)"},
+    {"difficulty", "string", false, "easy, normal or hard"},
+    {"seconds", "int", false, "the time played, whole seconds"},
+    {"saves", "int", false, "how often the game was saved"},
+    {"continues", "int", false, "how often the game was continued after a death"},
+    {"items", "int", false, "the items picked up"},
+    {"kills_shooting", "int", false, "monsters killed with a gun"},
+    {"kills_fighting", "int", false, "monsters killed in close combat"},
+    {"clears", "int", false, "games finished before this one"},
+    {"story", "string", false, "the story played (a mod's), \"\" for the game's own"},
+};
+constexpr FieldInfo kAchievement[] = {
+    {"achievement", "string", false, "the achievement (a base one's short name, a mod's full name)"},
+    {"owner", "string", false, "silenthill or the id of the mod it belongs to"},
+    {"points", "int", false, "its points"},
 };
 constexpr FieldInfo kFlag[] = {
     {"flag", "string", false, "flag id"},
@@ -129,6 +148,8 @@ constexpr std::array kEvents = {
     EventInfo{"entity.spawn", false, kSpawn, "a character appeared in a slot"},
     EventInfo{"entity.death", false, kEntityDeath, "a character's health fell to zero"},
     EventInfo{"flag.set", false, kFlag, "an event flag changed"},
+    EventInfo{"game.results", false, kResults, "a finished game's results sheet is worked out, before it shows"},
+    EventInfo{"achievement.unlock", false, kAchievement, "the player earned an achievement"},
     EventInfo{"menu.open", false, kMenu, "a menu or a game screen opened"},
     EventInfo{"cutscene.start", false, kCutscene, "a cutscene started"},
     EventInfo{"cutscene.end", false, kCutscene, "control is back after a cutscene"},

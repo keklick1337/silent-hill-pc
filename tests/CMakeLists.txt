@@ -27,7 +27,7 @@ target_include_directories(sh_tests PRIVATE
 target_compile_definitions(sh_tests PRIVATE "SH_PROJECT_ROOT=\"${PROJECT_SOURCE_DIR}\"")
 
 # A module that is not part of the build has no target, so its link is skipped.
-foreach(sh_lib IN ITEMS sh_common sh_disc sh_miniz sh_iso9660 sh_archive sh_vfs sh_mods sh_hooks sh_mods_console sh_tables sh_log sh_crash sh_memory
+foreach(sh_lib IN ITEMS sh_common sh_disc sh_miniz sh_iso9660 sh_archive sh_vfs sh_mods sh_hooks sh_achievements sh_mods_console sh_tables sh_log sh_crash sh_memory
         sh_png sh_gltf sh_import sh_import_ui sh_quick_setup sh_screen_kit sh_import_tool sh_upscale_tool sh_desktop
         sh_convert_tim sh_convert_model sh_convert_audio sh_convert_text sh_i18n sh_convert_font sh_convert_level
         sh_convert_anim sh_convert_cutscene sh_convert_archive

@@ -148,7 +148,9 @@ void npcs_compare() {
         }
         if (s_npc_alive[k] && !alive && death) {
             Event ev("entity.death");
-            ev.set("chara", chara_name(id), true).set("slot", std::int64_t{i + 1}, true);
+            ev.set("chara", chara_name(id), true)
+                .set("slot", std::int64_t{i + 1}, true)
+                .set("weapon", item_name(gs::save_equipped_weapon()), true);
             bus().emit(ev);
         }
         s_npc_alive[k] = alive;

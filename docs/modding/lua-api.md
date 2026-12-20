@@ -6,13 +6,14 @@ Every function a script can call, by table. The same text is what the in-game Lu
 
 **Units.** Positions and lengths are Q12 integers (4096 = 1 m, Y grows downwards), angles Q12 (4096 = a full turn), times Q12 seconds, health Q12 (409600 = 100), unless a line says otherwise. A character is its slot number: 0 the player, 1 and up the others. Items, flags, characters, sounds and messages are given by name.
 
-**Coverage.** 1188 functions are listed, 1188 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
+**Coverage.** 1200 functions are listed, 1200 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
 
 ## Contents
 
 - [`(globals)`](#globals) — 21 of 21 described
 - [`math`](#math) — 8 of 8 described
 - [`sh`](#sh) — 196 of 196 described
+- [`sh.achievement`](#shachievement) — 12 of 12 described
 - [`sh.assets`](#shassets) — 2 of 2 described
 - [`sh.audio`](#shaudio) — 3 of 3 described
 - [`sh.camera`](#shcamera) — 27 of 27 described
@@ -309,6 +310,25 @@ Flat functions: the vocabulary the base game's map event scripts are written in.
 | `sh.world_object_rot_y_get(name) -> angle` | The rotation about y of a world object of the loaded map by its symbol name; 0 when it does not exist. |
 | `sh.world_object_rot_y_set(name, angle) -> found` | Sets the rotation about y of a world object of the loaded map, named by its symbol; 1 when the object exists, else 0. |
 | `sh.xa_preload(idx)` | Prepares a streamed voice line for playing. |
+
+## sh.achievement
+
+The player's achievements: declaring, earning, counters ([achievements.md](achievements.md)).
+
+| Function | What it does |
+| --- | --- |
+| `sh.achievement.add_progress(name[, delta]) -> value, earned_now` | Adds delta (default 1) to a counter; reaching the target earns it. |
+| `sh.achievement.define{name, points[, title][, text][, badge][, target][, hidden][, order]} -> true or false, error` | Declares an achievement or changes one (the same keys as a data file achievements/<Name>.json, which needs no script). A short name belongs to the calling mod (<mod id>:Name; the game's own script: the base game); a mod may not declare in another namespace. title and text are text keys or plain text (default <mod id>.achievements.<Name>.title and .text); points 0..1000; target > 0 makes it a counter shown as a bar; hidden keeps title and text secret until it is earned. |
+| `sh.achievement.enabled() -> bool` | Whether achievements are shown (config achievements_enabled). While off they are still earned and counted, but no notice shows and the pages hide their Achievements entries. |
+| `sh.achievement.get(name) -> {name, owner, title, text, points, badge, target, progress, hidden, unlocked, time, order} or nil` | One achievement: title and text are text keys (the title is the readable name when its key has no text), time the moment it was earned (seconds since 1970, 0 while locked). |
+| `sh.achievement.is_unlocked(name) -> bool` | Whether the player has earned it; false for an unknown name. |
+| `sh.achievement.list([owner]) -> {entry, ...}` | Every achievement as sh.achievement.get gives it, the base game first, then the mods in load order; owner (a mod id, "silenthill" for the game) keeps only its own. |
+| `sh.achievement.lock(name) -> true when it was earned` | Takes an earned achievement back and sets its counter to 0 (for tests and the console). |
+| `sh.achievement.progress(name) -> value, target` | A counter achievement's value and its target (target 0: not a counter). |
+| `sh.achievement.reset()` | Menu pages only: takes back every earned achievement, sets every counter to 0 and saves achievements.json (the Options' Reset Achievements). |
+| `sh.achievement.set_progress(name, value) -> true when earned now` | Sets a counter (kept within 0..target); reaching the target earns it. An achievement without a target is an error. |
+| `sh.achievement.totals() -> {unlocked, total, points, points_total}` | How many are earned and how many points that makes, of all that exist. |
+| `sh.achievement.unlock(name) -> true when earned now` | Earns an achievement: kept in achievements.json beside config.cfg (never in a save), a notice with its badge slides in at the top right unless achievement_popups is off, and the event achievement.unlock is sent. A short name is the mod's own first, then the base game's. An unknown name is an error. |
 
 ## sh.assets
 
