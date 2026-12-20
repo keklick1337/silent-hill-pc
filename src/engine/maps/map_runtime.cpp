@@ -155,9 +155,11 @@ int MapRuntime::map_type_of(std::string_view name) {
 
 void MapRuntime::begin(std::string_view map) {
     // Once a map was in place the game always has one (its records were rebuilt in place on every load).
+    static std::uint32_t visits = 0;
     const bool loaded = loaded_;
     *this = MapRuntime{};
     name_ = std::string(map);
+    visit_ = ++visits;
     loaded_ = loaded;
 }
 

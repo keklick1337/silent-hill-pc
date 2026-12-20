@@ -36,6 +36,7 @@
 #include "engine/devtools/tool_mode.h"
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/game_state_world.h"
+#include "engine/game_state/session.h"
 #include "engine/ids/game_numbers.h"
 #include "engine/log/sh_log.h"
 #include "engine/chara/chara_library.h"
@@ -720,8 +721,78 @@ struct SettlingStop {
 SettlingStop s_stop;
 std::string s_stop_problem;
 
+// The look of the map (the environment presets its rules last picked) where the player stood. The rules pick it
+// once on entering a part of the map and nothing in play ever leads back, so a jump out of the otherworld room would
+// keep its black sky everywhere: a stop gives the place the look last seen there, or the one the map had when the
+// first stop left it, and the rules of the place change it from there as on foot.
+struct Look {
+    std::int32_t progress_type = 0;
+    const void* progress_value = nullptr;
+    std::int32_t progress_start = 0, progress_end = 0, visibility_distance = 0;
+    std::uint8_t flashlight_unavailable = 0;
+    std::array<sh::game::EnvironmentState, 2> transition{}, transition_to{}, transition_from{};
+    sh::game::EnvironmentState current{};
+};
+struct Looks {
+    std::uint32_t visit = 0;
+    Look first;
+    std::map<std::pair<std::int32_t, std::int32_t>, Look> by_part;  // by 40 m cell, the rules' unit
+};
+Looks s_looks;
+
+Look look_now() {
+    const sh::game::EnvironmentMix& m = sh::game::session().system.environment;
+    Look l;
+    l.progress_type = m.progress_type;
+    l.progress_value = m.progress_value;
+    l.progress_start = m.progress_start;
+    l.progress_end = m.progress_end;
+    l.visibility_distance = m.visibility_distance;
+    l.flashlight_unavailable = m.flashlight_unavailable;
+    std::copy(std::begin(m.transition), std::end(m.transition), l.transition.begin());
+    std::copy(std::begin(m.transition_to), std::end(m.transition_to), l.transition_to.begin());
+    std::copy(std::begin(m.transition_from), std::end(m.transition_from), l.transition_from.begin());
+    l.current = m.current;
+    return l;
+}
+
+void set_look(const Look& l) {
+    sh::game::EnvironmentMix& m = sh::game::session().system.environment;
+    m.progress_type = l.progress_type;
+    m.progress_value = l.progress_value;
+    m.progress_start = l.progress_start;
+    m.progress_end = l.progress_end;
+    m.visibility_distance = l.visibility_distance;
+    m.flashlight_unavailable = l.flashlight_unavailable;
+    std::copy(l.transition.begin(), l.transition.end(), std::begin(m.transition));
+    std::copy(l.transition_to.begin(), l.transition_to.end(), std::begin(m.transition_to));
+    std::copy(l.transition_from.begin(), l.transition_from.end(), std::begin(m.transition_from));
+    m.current = l.current;
+}
+
+std::pair<std::int32_t, std::int32_t> look_part(std::int32_t x, std::int32_t z) {
+    constexpr std::int32_t kPart = 40 * 4096;
+    auto floor_div = [](std::int32_t v) { return v >= 0 ? v / kPart : -((-v + kPart - 1) / kPart); };
+    return {floor_div(x), floor_div(z)};
+}
+
+// `from`: the place the player leaves now, its look kept (none while a stop looks on for a floor).
+void carry_look(const sh::entities::Vec3* from, std::int32_t to_x, std::int32_t to_z) {
+    const std::uint32_t visit = rt().visit();
+    if (s_looks.visit != visit) {
+        s_looks = Looks{};
+        s_looks.visit = visit;
+        s_looks.first = look_now();
+    }
+    if (from != nullptr) s_looks.by_part[look_part(from->x, from->z)] = look_now();
+    const auto known = s_looks.by_part.find(look_part(to_x, to_z));
+    set_look(known != s_looks.by_part.end() ? known->second : s_looks.first);
+}
+
 void start_stop(std::int32_t x, std::int32_t z, const sh::entities::Vec3& from, int search,
                 std::optional<std::int16_t> yaw = std::nullopt) {
+    // A stop that looks on for a floor has left `from` already.
+    carry_look(search <= 0 ? &from : nullptr, x, z);
     s_stop = SettlingStop{};
     s_stop.active = true;
     s_stop.x = x;
@@ -811,6 +882,7 @@ void room_stop_tick() {
             }
             const std::int32_t y = s_stop.from.y;
             gs::place_player(s_stop.from.x, s_stop.from.z, &y);
+            carry_look(nullptr, s_stop.from.x, s_stop.from.z);
             char said[160];
             std::snprintf(said, sizeof said, "no floor at (%.2f, %.2f)%s: the character stays where he was",
                           metres(s_stop.x), metres(s_stop.z),

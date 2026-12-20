@@ -223,6 +223,8 @@ public:
     void load_data(const sh::convert::mapdata::MapData& data, const Kinds& kinds);
 
     const std::string& name() const { return name_; }
+    // Counts the map loads of the run: tells a new visit of the same map from the one before.
+    std::uint32_t visit() const { return visit_; }
     // A map has been in place (a load finished); false before the first one.
     bool loaded() const { return loaded_; }
     void set_loaded(bool loaded) { loaded_ = loaded; }
@@ -420,6 +422,7 @@ private:
     };
 
     std::string name_;
+    std::uint32_t visit_ = 0;
     bool loaded_ = false;
     int map_type_ = 0;
     std::int32_t music_track_ = 0;
