@@ -134,9 +134,10 @@ struct StoryBoot {
 StoryBoot g_story_boot;
 
 // The New Game boot of the title menu, also run by the map warp: the savegame wipe, the run hooks, the player and
-// the first map load. `story`: the story the game belongs to (a mod's), empty for the game's own.
-void new_game_boot(int map_id, std::int32_t base_difficulty, bool warp = false, const std::string& story = {},
-                   const char* warp_tag = "[WARP]") {
+// the first map load. `story`: the story the game belongs to (a mod's), empty for the game's own. `flags`: names set
+// with the savegame wiped, before the run hooks and the map load (the map editor's view of a story).
+int new_game_boot(int map_id, std::int32_t base_difficulty, bool warp = false, const std::string& story = {},
+                  const char* warp_tag = "[WARP]", const std::vector<std::string>& flags = {}) {
     link::boot_savegame_initialize(map_id, base_difficulty);
     // The saved map variables start from their defaults with the wiped save, before the run hooks read them.
     sh::scripting::reset_saved_map_vars();
@@ -148,6 +149,18 @@ void new_game_boot(int map_id, std::int32_t base_difficulty, bool warp = false, 
     if (warp) {
         warp_story_apply(map_id, warp_tag);
     }
+    // The scripts' map.load (fired by the map load below) decides from these what the map shows: the player's model,
+    // their pickups and marks.
+    int flags_set = 0;
+    for (const std::string& name : flags) {
+        const int flag = link::flag_number(name.c_str());
+        if (flag <= 0) {
+            SH_ERR("%s mod.json editor_flags: unknown flag \"%s\"", warp_tag, name.c_str());
+            continue;
+        }
+        gs::set_event_flag(flag, true);
+        ++flags_set;
+    }
     // The game script and the mods start their run after the savegame wipe and before the map load, so their
     // per-map hooks see the run on the first area.
     link::new_game_hooks();
@@ -157,6 +170,7 @@ void new_game_boot(int map_id, std::int32_t base_difficulty, bool warp = false, 
     // Flags the console set (`ending`, `flag set`) were wiped with the savegame; they carry into the new game.
     link::console_apply_pending_flags();
     if (const auto coop_flags = sh::coop::link().new_game_flags) coop_flags();
+    return flags_set;
 }
 
 void new_game_player_place() {
@@ -588,17 +602,8 @@ static bool editor_boot(TitleMenuHost& host) {
     if (map_id < 0) map_id = 0;
     g_story_boot = {};
     const std::string story = std::exchange(start.game_story, {}).value_or(std::string());
-    new_game_boot(map_id, link::difficulty_base(link::difficulty_default()), !story.empty(), story, "[EDITOR]");
-    int set = 0;
-    for (const std::string& name : start.game_flags) {
-        const int flag = link::flag_number(name.c_str());
-        if (flag <= 0) {
-            SH_ERR("[EDITOR] mod.json editor_flags: unknown flag \"%s\"", name.c_str());
-            continue;
-        }
-        gs::set_event_flag(flag, true);
-        ++set;
-    }
+    const int set = new_game_boot(map_id, link::difficulty_base(link::difficulty_default()), !story.empty(), story,
+                                  "[EDITOR]", start.game_flags);
     host.finish_loading();
     new_game_player_place();
     host.change_game_state("MainLoadScreen");
@@ -674,13 +679,19 @@ extern "C" void Pc_MapWarp_Run(void) {
     const std::string story = g_warp_story ? *g_warp_story
                               : from_title ? std::string()
                                            : sh::game::session().game.save.story;
+    // The map editor's warp into a story whose view is flags (mod.json editor_flags) begins with them, as its start.
+    std::vector<std::string> view_flags;
+    if (const sh::mods::Story* shown =
+            g_warp_story && sh::devtools::map_editor_start().requested ? sh::mods::find_story(story) : nullptr) {
+        view_flags = shown->decl.editor_flags;
+    }
     g_warp_story.reset();
     // The exit to the title first: it stops the audio, the file queue, a demo and the pause menu and clears the play
     // state, the same reset the pause menu's Exit runs.
     link::warm_boot();
     g_story_boot = {};
     g_story_boot.point = std::exchange(g_warp_point, -1);
-    new_game_boot(map_id, difficulty, true, story);
+    new_game_boot(map_id, difficulty, true, story, "[WARP]", view_flags);
     link::screen_refresh();
     link::wait_file_queue();
     new_game_player_place();
