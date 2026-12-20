@@ -339,14 +339,14 @@ SH_TEST(net_session_loopback_signaling_made_again_keeps_the_joiner) {
 // A joiner moves his link to another path while the old one still works (a relay switch): the new link proves the
 // key, the old one is read until what was on its way came, and the reliable messages of both sides arrive every one,
 // once and in the order they were sent, across the switch.
-SH_TEST(net_session_loopback_renewed_link_keeps_reliable_order) {
-    if (!net::transport_available()) SH_SKIP("no transport");
+static void renewed_link_keeps_reliable_order(const net::NetemSettings& netem) {
     const std::string code = *net::room::normalize_code(net::room::new_code());
     Pair p;
     std::uint16_t port = 0;
     auto source = net::direct_route_source(0, &port);
-    SH_CHECK(p.host.host(std::move(source), net::room::room_key(code, "direct"), "direct", info("Host"), {}));
-    SH_CHECK(p.join.join(net::direct_route("127.0.0.1", port), net::room::room_key(code, "direct"), info("Joiner"), {}));
+    SH_CHECK(p.host.host(std::move(source), net::room::room_key(code, "direct"), "direct", info("Host"), {}, netem));
+    SH_CHECK(p.join.join(net::direct_route("127.0.0.1", port), net::room::room_key(code, "direct"), info("Joiner"), {},
+                         netem));
     for (int i = 0; i < 100 && !p.joined(); ++i) p.pump(100);
     SH_CHECK(p.joined());
     p.pump(300);
@@ -400,14 +400,37 @@ SH_TEST(net_session_loopback_renewed_link_keeps_reliable_order) {
     SH_CHECK(again);
     SH_CHECK(p.join.link_generation(0) == gen);
     std::printf("renewal: longest wait between deliveries %lld ms\n", gap_ms);
-    SH_CHECK(gap_ms < 500);
+    if (!netem.active()) SH_CHECK(gap_ms < 500);
     burst(20);
     p.pump(1000);
     std::vector<int> want(static_cast<std::size_t>(sent));
     for (int i = 0; i < sent; ++i) want[static_cast<std::size_t>(i)] = i;
+    // A failed check shows only itself: what each side got tells a lost message from a duplicate or a swap.
+    for (auto [name, list] : {std::pair{"join", &p.join_events}, {"host", &p.host_events}}) {
+        const std::vector<int> got = numbers(*list);
+        if (got == want) continue;
+        std::printf("renewal: %s got %zu of %d:", name, got.size(), sent);
+        for (int v : got) std::printf(" %d", v);
+        std::printf("\n");
+    }
     SH_CHECK(numbers(p.join_events) == want);
     SH_CHECK(numbers(p.host_events) == want);
     SH_CHECK(p.first(p.host_events, net::NetEvent::Kind::Left) == nullptr);
+}
+
+SH_TEST(net_session_loopback_renewed_link_keeps_reliable_order) {
+    if (!net::transport_available()) SH_SKIP("no transport");
+    renewed_link_keeps_reliable_order({});
+}
+
+// The same over a jittery network: what the old link still carries arrives after the new link's first messages (the
+// host's challenge among them), as on a slow machine whose two links are served by different threads.
+SH_TEST(net_session_loopback_renewed_link_keeps_reliable_order_with_jitter) {
+    if (!net::transport_available()) SH_SKIP("no transport");
+    net::NetemSettings netem;
+    netem.delay_ms = 10;
+    netem.jitter_ms = 150;
+    renewed_link_keeps_reliable_order(netem);
 }
 
 SH_TEST(net_session_loopback_wrong_code_is_refused) {

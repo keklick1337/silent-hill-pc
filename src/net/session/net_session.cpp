@@ -352,7 +352,12 @@ struct NetSession::Impl {
         int max_gen = -1;  // the newest generation made or answered
         std::unique_ptr<Pending> next;
         // Links a successor replaced, still read until the time given: what was already on its way is not lost.
-        std::vector<std::pair<std::shared_ptr<PeerLink>, std::uint64_t>> retiring;
+        struct Retired {
+            std::shared_ptr<PeerLink> link;
+            std::uint64_t until = 0;
+            int gen = 0;
+        };
+        std::vector<Retired> retiring;
         std::uint64_t last_attempt_ms = 0;
         int attempts = 0;             // mesh links tried (the pair is left to the host's relay after a few)
         bool down = false;            // the link broke; its successor is awaited
@@ -366,11 +371,11 @@ struct NetSession::Impl {
         bool any_unreliable = false;
         std::uint16_t newest_unreliable = 0;
         // The reliable messages in the order of their numbers across the links that replace each other: one that
-        // came over the new link before the older ones over the replaced link waits for them (`held`; an empty one
-        // is a handshake message the successor took itself).
+        // came over a newer link before the older ones over an older link waits for them (`held`, with the
+        // generation of the link it came over; an empty one is a handshake message the successor took itself).
         bool order_started = false;
         std::uint16_t next_reliable = 0;
-        std::map<std::uint16_t, std::optional<Message>> held;
+        std::map<std::uint16_t, std::pair<int, std::optional<Message>>> held;
         std::uint64_t held_since = 0;
     };
 
@@ -790,7 +795,7 @@ struct NetSession::Impl {
         // What the old link still carries is up to a one-way trip behind: on a slow network it is read that much
         // longer, so the reliable messages already on their way are not lost with it.
         const std::uint64_t retire = std::max<std::uint64_t>(kRetireMs, p.ping_ms > 0 ? p.ping_ms + 1000u : 0u);
-        if (p.link) p.retiring.emplace_back(p.link, now + retire);
+        if (p.link) p.retiring.push_back({p.link, now + retire, p.gen});
         p.link = std::move(p.next->link);
         p.gen = p.next->gen;
         p.next.reset();
@@ -887,13 +892,14 @@ struct NetSession::Impl {
             if (!decoded || lm.reliable == unreliable(type_of(decoded.value().body))) continue;
             const std::uint16_t sequence = decoded.value().sequence;
             if (p.next && p.next->link == link) {
+                const int gen = p.next->gen;
                 pending_message(p, decoded.value(), tick);
-                if (lm.reliable) reliable_in(p, sequence, std::nullopt);
+                if (lm.reliable) reliable_in(p, sequence, std::nullopt, gen);
             } else if (p.link == link) {
                 // Adopted within this batch: what follows the Welcome is the game's.
                 p.last_heard_ms = now;
                 if (lm.reliable) {
-                    reliable_in(p, sequence, std::move(decoded.value()));
+                    reliable_in(p, sequence, std::move(decoded.value()), p.gen);
                 } else {
                     take_message(p, decoded.value());
                 }
@@ -928,26 +934,29 @@ struct NetSession::Impl {
         }
     }
 
-    // Whether a replaced link still works: what was sent over it before the switch may still come.
-    static bool older_may_come(const Peer& p) {
-        for (const auto& [link, until] : p.retiring) {
-            if (link->state() == PeerLink::State::Open) return true;
+    // Whether a link older than generation `gen` still works: what was sent over it before may still come. The
+    // current link counts for a successor still in its handshake: the other side keeps sending over the current
+    // link after its challenge went over the successor, and those messages may arrive after the challenge.
+    static bool older_may_come(const Peer& p, int gen) {
+        for (const Peer::Retired& r : p.retiring) {
+            if (r.gen < gen && r.link->state() == PeerLink::State::Open) return true;
         }
-        return false;
+        return p.link && p.gen < gen && p.link->state() == PeerLink::State::Open;
     }
 
-    // A reliable message (or, without `m`, a handshake message a successor took itself) in its place among the
-    // others: taken at once when it is the next, or when nothing older can come any more; held otherwise.
-    void reliable_in(Peer& p, std::uint16_t sequence, std::optional<Message> m) {
+    // A reliable message (or, without `m`, a handshake message a successor took itself) that came over the link of
+    // generation `gen`, in its place among the others: taken at once when it is the next, or when nothing older can
+    // come any more; held otherwise.
+    void reliable_in(Peer& p, std::uint16_t sequence, std::optional<Message> m, int gen) {
         if (!p.order_started) {
             p.order_started = true;
             p.next_reliable = sequence;
         }
         const auto ahead = static_cast<std::int16_t>(static_cast<std::uint16_t>(sequence - p.next_reliable));
         if (ahead < 0) return;  // taken before (or given up on)
-        if (ahead > 0 && older_may_come(p)) {
+        if (ahead > 0 && older_may_come(p, gen)) {
             if (p.held.empty()) p.held_since = now;
-            p.held.emplace(sequence, std::move(m));
+            p.held.emplace(sequence, std::make_pair(gen, std::move(m)));
             return;
         }
         p.next_reliable = static_cast<std::uint16_t>(sequence + 1);
@@ -960,7 +969,10 @@ struct NetSession::Impl {
         while (!p.held.empty() && !p.gone) {
             auto it = p.held.find(p.next_reliable);
             if (it == p.held.end()) {
-                if (older_may_come(p) && now - p.held_since < kHoldMs) return;
+                // The gap can only come over a link older than those of the held messages (each link keeps order).
+                int oldest = p.held.begin()->second.first;
+                for (const auto& [sequence, held] : p.held) oldest = std::min(oldest, held.first);
+                if (older_may_come(p, oldest) && now - p.held_since < kHoldMs) return;
                 it = p.held.begin();
                 for (auto k = p.held.begin(); k != p.held.end(); ++k) {
                     if (static_cast<std::uint16_t>(k->first - p.next_reliable) <
@@ -969,7 +981,7 @@ struct NetSession::Impl {
                     }
                 }
             }
-            std::optional<Message> m = std::move(it->second);
+            std::optional<Message> m = std::move(it->second.second);
             p.next_reliable = static_cast<std::uint16_t>(it->first + 1);
             p.held.erase(it);
             p.held_since = now;
@@ -978,7 +990,7 @@ struct NetSession::Impl {
     }
 
     // Messages of a link to the game; false with `error` when one did not decode (the peer's fault, not the net's).
-    bool read_link(Peer& p, PeerLink& link, std::string& error) {
+    bool read_link(Peer& p, PeerLink& link, int gen, std::string& error) {
         for (LinkMessage& lm : link.take()) {
             received += lm.bytes.size();
             p.last_heard_ms = now;
@@ -996,7 +1008,7 @@ struct NetSession::Impl {
                 take_message(p, decoded.value());
             } else {
                 const std::uint16_t sequence = decoded.value().sequence;
-                reliable_in(p, sequence, std::move(decoded.value()));
+                reliable_in(p, sequence, std::move(decoded.value()), gen);
             }
             if (p.gone) return true;
         }
@@ -1015,13 +1027,13 @@ struct NetSession::Impl {
 
     void read_retiring(Peer& p) {
         for (auto it = p.retiring.begin(); it != p.retiring.end();) {
-            if (now >= it->second) {
-                it->first->close();
+            if (now >= it->until) {
+                it->link->close();
                 it = p.retiring.erase(it);
                 continue;
             }
             std::string error;
-            read_link(p, *it->first, error);
+            read_link(p, *it->link, it->gen, error);
             if (p.gone) return;
             ++it;
         }
@@ -1053,7 +1065,7 @@ struct NetSession::Impl {
             } else if (state == PeerLink::State::Open) {
                 refresh_path(p);
                 std::string error;
-                if (!read_link(p, *p.link, error)) mesh_down(p, error);
+                if (!read_link(p, *p.link, p.gen, error)) mesh_down(p, error);
             }
         }
         if (p.link && !p.down) {
@@ -1375,7 +1387,7 @@ void NetSession::update(std::uint64_t now_ms, std::uint32_t tick) {
             }
             s.refresh_path(p);
             std::string error;
-            if (!s.read_link(p, *p.link, error)) {
+            if (!s.read_link(p, *p.link, p.gen, error)) {
                 // A malformed message from a peer that passed the handshake ends that peer: it is not our game.
                 if (s.hosting && !p.admitted) {
                     s.refuse(p, RefuseReason::Malformed, error);
@@ -1517,7 +1529,7 @@ void NetSession::close(LeaveReason reason) {
         }
         if (p->link) p->link->close();
         if (p->next) p->next->link->close();
-        for (auto& [link, until] : p->retiring) link->close();
+        for (auto& r : p->retiring) r.link->close();
     }
     if (!routes.empty()) {
         // A socket closed right after a text may lose it: the bye must arrive, or the other end waits for a route
