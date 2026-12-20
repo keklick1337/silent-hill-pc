@@ -21,6 +21,22 @@ constexpr std::uint8_t kSemi = 0x02;      // its semi-transparency bit
 constexpr std::int32_t kFarAway = 81920;  // 20 m: puddles beyond are not drawn
 constexpr std::int32_t kPaletteRow = 0x13;
 
+// A mark on the floor is left out only when all of it lies past one side of the box the effects are drawn in (wider
+// than the PS1's on a wider frame): a test of one corner dropped a drop or a pool cell still partly in view.
+bool floor_quad_off_screen(const ScreenPoint& a, const ScreenPoint& b, const ScreenPoint& c, const ScreenPoint& d) {
+    const std::int32_t w = screen_box_half_width();
+    constexpr std::int32_t kHalfHeight = 160;
+    const ScreenPoint* q[4] = {&a, &b, &c, &d};
+    bool left = true, right = true, above = true, below = true;
+    for (const ScreenPoint* p : q) {
+        left = left && p->x < -w;
+        right = right && p->x > w;
+        above = above && p->y < -kHalfHeight;
+        below = below && p->y > kHalfHeight;
+    }
+    return left || right || above || below;
+}
+
 std::int32_t rand_below(SlotEffectHost& host, std::uint32_t n) {
     return static_cast<std::int32_t>(static_cast<std::uint32_t>(host.rand16()) % n);
 }
@@ -607,7 +623,7 @@ bool CombatEffects::draw_drop(CombatEffectHost& host, int slot) {
     host.project_quad(corners, p);
     const std::int32_t depth = (p[0].depth + p[1].depth + p[2].depth + p[3].depth) >> 2;
     if (depth - 8 <= 0 || ((depth - 8) >> 3) >= kTableSize) return false;
-    if (abs32(p[3].x) > 200 || abs32(p[3].y) > 160) return false;
+    if (floor_quad_off_screen(p[0], p[1], p[2], p[3])) return false;
 
     const std::uint32_t column = (byte_of(s.a, 0) & 8) ? 0 : 32;
     const std::uint32_t row = s.flags == 3 ? 224 : static_cast<std::uint32_t>(std::min(clock / 408, 7) << 5);
@@ -780,7 +796,7 @@ bool CombatEffects::draw_pool(CombatEffectHost& host, int slot) {
         for (int j = 0; j < 4; j++) {
             const int k = i * 5 + j;
             // Only drawing follows: the box may follow the frame (effect_view.h).
-            if (abs32(grid[k].x) > screen_box_half_width() || abs32(grid[k].y) > 160) continue;
+            if (floor_quad_off_screen(grid[k], grid[k + 1], grid[k + 5], grid[k + 6])) continue;
             const std::int32_t depth = (grid[k].depth + grid[k + 1].depth + grid[k + 5].depth + grid[k + 6].depth) >> 2;
             if (depth <= 0 || (depth >> 3) >= kTableSize) continue;
 
