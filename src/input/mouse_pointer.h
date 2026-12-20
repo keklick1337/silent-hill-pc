@@ -67,6 +67,10 @@ private:
     float picture_y_ = 0.f;
     bool in_picture_ = false;
     bool moved_ = false;
+    // The mouse has been moved or pressed since the start: before that its pointer stays hidden (it would sit at the
+    // window's corner, or wherever the system left it, looking like a control of the screen).
+    bool used_ = false;
+    bool sampled_ = false;
     int window_x_ = -1;
     int window_y_ = -1;
     ButtonEdge left_;

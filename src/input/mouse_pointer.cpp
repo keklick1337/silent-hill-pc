@@ -116,6 +116,8 @@ void MousePointer::frame_update() {
     int my = 0;
     const std::uint32_t buttons = Sh_MouseState(&mx, &my);
     moved_ = mx != window_x_ || my != window_y_;
+    if (sampled_ && (moved_ || buttons != 0 || w.upFrames != 0 || w.downFrames != 0)) used_ = true;
+    sampled_ = true;
     window_x_ = mx;
     window_y_ = my;
     left_.sample((buttons & SDL_BUTTON_LMASK) != 0);
@@ -255,7 +257,7 @@ void MousePointer::draw() {
     // A touch screen has no pointer to show: the finger is where it points.
     const bool pad_in_use = last_device() == LastDevice::Pad || Sh_IsMobile() != 0;
     auto& overlay = sh::overlay::overlay();
-    if (!wanted || !enabled() || !in_picture_ || pad_in_use || !overlay.frame().valid()) {
+    if (!wanted || !used_ || !enabled() || !in_picture_ || pad_in_use || !overlay.frame().valid()) {
         return;
     }
 
