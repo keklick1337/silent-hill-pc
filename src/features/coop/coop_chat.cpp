@@ -18,6 +18,7 @@
 #include <deque>
 #include <optional>
 
+#include "engine/desktop/clipboard.h"
 #include "engine/config/pc_config.h"
 #include "engine/coop/comms_link.h"
 #include "engine/debug/console_host.h"
@@ -120,16 +121,12 @@ void on_text(const char* text) {
 
 void paste() {
     State& s = st();
-    if (!SDL_HasClipboardText()) return;
-    char* text = SDL_GetClipboardText();
-    if (text == nullptr) return;
-    s.line.insert(text);
-    SDL_free(text);
+    s.line.insert(desktop::clipboard_get());
 }
 
 void copy_selection() {
     const State& s = st();
-    if (s.line.has_selection()) SDL_SetClipboardText(s.line.selection().c_str());
+    if (s.line.has_selection()) (void)desktop::clipboard_put(s.line.selection());
 }
 
 bool key_down(SDL_Scancode sc) {

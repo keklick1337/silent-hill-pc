@@ -110,7 +110,7 @@ public:
 
     // Host services.
     std::function<std::string()> clipboard_get;
-    std::function<void(const std::string&)> clipboard_set;
+    std::function<bool(const std::string&)> clipboard_set;  // false: the system did not take it
     // Runs a submitted line in place of registry.execute(line, *this) (the game host also logs it); the console
     // has already shown "> line" and put it in the history.
     std::function<bool(std::string_view line)> run_line;

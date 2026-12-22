@@ -123,7 +123,13 @@ void Console::on_ctrl_char(char letter) {
         case 'k': editor_.kill_to_end(); edited(); break;
         case 'w': editor_.kill_word_back(); edited(); break;
         case 'c':
-            (void)copy_selection();
+            // Nothing selected: the line being typed; else a word about it, so an old text is not pasted for a new one.
+            if (copy_selection()) break;
+            if (editor_.text().empty()) {
+                info("nothing is selected: drag over the text, or click a word twice");
+            } else if (clipboard_set && clipboard_set(std::string(editor_.text()))) {
+                info("copied the typed line");
+            }
             break;
         case 'v':
             if (clipboard_get) {
@@ -285,6 +291,13 @@ CharClass char_class(unsigned char c) {
     return word ? CharClass::Word : CharClass::Other;
 }
 
+// The point of a number is a part of it: "-52.4927" is one word.
+CharClass class_at(const std::string& text, std::size_t i) {
+    const auto digit = [&text](std::size_t k) { return k < text.size() && text[k] >= '0' && text[k] <= '9'; };
+    if (text[i] == '.' && i > 0 && digit(i - 1) && digit(i + 1)) return CharClass::Word;
+    return char_class(static_cast<unsigned char>(text[i]));
+}
+
 }  // namespace
 
 void Console::select_word(TextPos pos) {
@@ -293,10 +306,10 @@ void Console::select_word(TextPos pos) {
         if (l.text.empty()) return;
         // A click past the end of the text takes the last character's run.
         const std::size_t at = std::min(pos.offset, l.text.size() - 1);
-        const CharClass cls = char_class(static_cast<unsigned char>(l.text[at]));
+        const CharClass cls = class_at(l.text, at);
         std::size_t b = at, e = at + 1;
-        while (b > 0 && char_class(static_cast<unsigned char>(l.text[b - 1])) == cls) --b;
-        while (e < l.text.size() && char_class(static_cast<unsigned char>(l.text[e])) == cls) ++e;
+        while (b > 0 && class_at(l.text, b - 1) == cls) --b;
+        while (e < l.text.size() && class_at(l.text, e) == cls) ++e;
         sel_valid_ = true;
         sel_a_ = {l.id, b};
         sel_b_ = {l.id, e};
@@ -319,7 +332,10 @@ void Console::select_line(TextPos pos) {
 bool Console::copy_selection() {
     if (!has_selection() || !clipboard_set) return false;
     const std::string text = selected_text();
-    clipboard_set(text);
+    if (!clipboard_set(text)) {
+        info("the clipboard did not take the text");
+        return false;
+    }
     const std::size_t rows = 1 + static_cast<std::size_t>(std::count(text.begin(), text.end(), '\n'));
     info("copied " + std::to_string(text.size()) + " bytes, " + std::to_string(rows) + (rows == 1 ? " line" : " lines"));
     return true;

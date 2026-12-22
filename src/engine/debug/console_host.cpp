@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright 2026 Vladislav Tislenko (keklick1337)
 
+#include "engine/desktop/clipboard.h"
 #include "engine/debug/console_host.h"
 #include "input/pad.h"
 
@@ -129,15 +130,8 @@ Host& ensure() {
     sh::debug::register_game_commands(registry);
     con::set_active_output(h.console.get());
     h.console->set_history_file(std::filesystem::path(PcPaths_ExeDir()) / "console_history.txt");
-    h.console->clipboard_get = [] {
-        char* clip = SDL_GetClipboardText();
-        std::string out = clip ? clip : "";
-        if (clip) SDL_free(clip);
-        return out;
-    };
-    h.console->clipboard_set = [](const std::string& text) {
-        if (!SDL_SetClipboardText(text.c_str())) SH_WARN("[CONSOLE] clipboard: %s", SDL_GetError());
-    };
+    h.console->clipboard_get = [] { return sh::desktop::clipboard_get(); };
+    h.console->clipboard_set = [](const std::string& text) { return sh::desktop::clipboard_put(text); };
     h.console->run_line = [](std::string_view line) { return run_logged(host(), std::string(line)); };
     h.console->on_executed = [](std::string_view, bool) {
         // Unfreeze briefly so the command's effect renders, then input mode resumes (see ConsoleHost_Update).

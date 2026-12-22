@@ -13,6 +13,7 @@
 #include <cstring>
 #include <optional>
 
+#include "engine/desktop/clipboard.h"
 #include "engine/chara/chara_library.h"
 #include "engine/chara/runtime/chara_data.h"
 #include "engine/chara/runtime/chara_models.h"
@@ -1267,15 +1268,10 @@ std::vector<sh::coop::Api::StoryRow> Session::stories() const {
     return out;
 }
 
-std::string Session::clipboard() const {
-    char* text = SDL_GetClipboardText();
-    std::string out = text != nullptr ? text : "";
-    SDL_free(text);
-    return out;
-}
+std::string Session::clipboard() const { return desktop::clipboard_get(); }
 
 void Session::copy(const std::string& text) {
-    if (!SDL_SetClipboardText(text.c_str())) SH_LOG_WARN(NET, "[COOP] clipboard: %s", SDL_GetError());
+    (void)desktop::clipboard_put(text);
 }
 
 Result<void> Session::everyone_ready() {

@@ -196,7 +196,7 @@ SH_TEST(console_selection_text_and_clipboard) {
     SH_CHECK(c.has_selection());
     SH_CHECK(c.selected_text() == "world\nsecond\nthi");
     std::string clip;
-    c.clipboard_set = [&](const std::string& s) { clip = s; };
+    c.clipboard_set = [&](const std::string& s) { clip = s; return true; };
     c.select_begin({id0, 6});
     c.select_update({id0, 99});  // clamped to the line length
     c.on_ctrl_char('c');
@@ -213,7 +213,7 @@ SH_TEST(console_select_word_line_and_copy) {
     const auto id = c.lines()[0].id;
     std::string clip;
     int sets = 0;
-    c.clipboard_set = [&](const std::string& s) { clip = s; ++sets; };
+    c.clipboard_set = [&](const std::string& s) { clip = s; ++sets; return true; };
     SH_CHECK(!c.copy_selection());  // nothing selected: silent, clipboard untouched
     SH_CHECK(sets == 0 && c.lines().size() == 2);
     c.select_word({id, 8});  // inside the dump id: dashes belong to the word
@@ -235,6 +235,21 @@ SH_TEST(console_select_word_line_and_copy) {
     SH_CHECK(c.has_selection());
     c.on_ctrl_char('c');
     SH_CHECK(sets == 2);
+    // the point of a number belongs to it, a sentence's does not
+    c.print(Level::Info, "at -52.4927, end.");
+    const auto at = c.lines().back().id;
+    c.select_word({at, 6});
+    SH_CHECK(c.selected_text() == "-52.4927");
+    c.select_word({at, 14});
+    SH_CHECK(c.selected_text() == "end");
+    // nothing selected: Ctrl+C takes the typed line; a clipboard that refuses is not reported as a copy
+    c.select_clear();
+    c.on_text("map map2_s04");
+    c.on_ctrl_char('c');
+    SH_CHECK(clip == "map map2_s04");
+    c.clipboard_set = [](const std::string&) { return false; };
+    c.select_word({at, 14});
+    SH_CHECK(!c.copy_selection());
 }
 
 SH_TEST(console_ctrl_keys_and_paste) {
