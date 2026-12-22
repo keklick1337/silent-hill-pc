@@ -5,8 +5,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <random>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -454,12 +457,34 @@ bool copy_default_config(const char* path) {
     return ok;
 }
 
+bool write_file(const std::string& path, const std::vector<std::string>& lines, const std::string& tail) {
+    FILE* f = std::fopen(path.c_str(), "w");
+    if (!f) return false;
+    bool ok = true;
+    for (const std::string& line : lines) ok = std::fputs(line.c_str(), f) >= 0 && ok;
+    ok = std::fputs(tail.c_str(), f) >= 0 && ok;
+    return std::fclose(f) == 0 && ok;
+}
+
+// The new file takes the old one's place in one step: a second copy of the game (or the editor) that saves at the same
+// moment, or a crash, must never find a half-written file, or the settings missing from it are lost at the next save.
 void write_lines(const std::vector<std::string>& lines, const std::string& tail = {}) {
-    FILE* f = std::fopen(s_path.c_str(), "w");
-    if (!f) return;
-    for (const std::string& line : lines) std::fputs(line.c_str(), f);
-    std::fputs(tail.c_str(), f);
-    std::fclose(f);
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::path target(s_path);
+    if (fs::is_symlink(target, ec)) {
+        fs::path real = fs::canonical(target, ec);
+        if (!ec) target = std::move(real);
+    }
+    static const std::string suffix = "." + std::to_string(std::random_device{}()) + ".tmp";
+    const std::string part = target.string() + suffix;
+    if (write_file(part, lines, tail)) {
+        fs::rename(part, target, ec);
+        if (!ec) return;
+    }
+    fs::remove(part, ec);
+    // no new file can be made in the folder, or the old one is held open there: written in place
+    if (!write_file(s_path, lines, tail)) SH_LOG_WARN(CONFIG, "%s could not be saved", s_path.c_str());
 }
 
 }  // namespace
