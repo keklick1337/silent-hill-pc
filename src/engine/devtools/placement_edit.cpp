@@ -75,6 +75,35 @@ bool keyed(std::string_view line, const NumberToken& t, std::string_view key) {
     return i == key.size() || !ident_char(line[i - key.size() - 1]);
 }
 
+// The name the literal is written under, a call around it looked through ("z" of `z = m(-26.1)`); empty for a bare one.
+std::string_view name_of(std::string_view line, const NumberToken& t) {
+    const auto back = [&line](std::size_t i) {
+        while (i > 0 && space_char(line[i - 1])) --i;
+        return i;
+    };
+    std::size_t i = back(t.begin);
+    if (i > 0 && line[i - 1] == '(') {
+        i = back(i - 1);
+        while (i > 0 && (ident_char(line[i - 1]) || line[i - 1] == '.')) --i;
+        i = back(i);
+    }
+    if (i == 0 || (line[i - 1] != '=' && line[i - 1] != ':')) return {};
+    i = back(i - 1);
+    if (i > 0 && (line[i - 1] == '"' || line[i - 1] == '\'')) --i;
+    const std::size_t end = i;
+    while (i > 0 && ident_char(line[i - 1])) --i;
+    return line.substr(i, end - i);
+}
+
+// A number of another name is never the one that changed, however well its value fits: a door's radius 0 is not its
+// heading 0. "gate_x" passes for "x".
+bool another_name(std::string_view line, const NumberToken& t, std::string_view key) {
+    const std::string_view name = name_of(line, t);
+    if (key.empty() || name.empty() || name == key) return false;
+    if (key == "r" && (name == "radius" || name == "reach")) return false;
+    return !name.ends_with("_" + std::string(key));
+}
+
 std::vector<std::string_view> split_lines(std::string_view source) {
     std::vector<std::string_view> out;
     std::size_t at = 0;
@@ -275,7 +304,7 @@ std::string patch_line(std::string_view line, const std::vector<Change>& changes
         bool pick_q12 = false;
         for (std::size_t t = 0; t < tokens.size(); ++t) {
             bool q = false;
-            if (used[t] || !matches(tokens[t], c.from, &q)) continue;
+            if (used[t] || !matches(tokens[t], c.from, &q) || another_name(line, tokens[t], c.key)) continue;
             const bool by_key = keyed(line, tokens[t], c.key);
             if (pick < 0 || by_key) {
                 pick = static_cast<int>(t);

@@ -120,6 +120,10 @@ SH_TEST(placement_edit_patches_a_lua_row) {
                          {{metres(-40), 1.0, "x"}, {metres(-74729), -20.0, "z"}}, &n);
     SH_CHECK(n == 2);
     SH_CHECK(contains(out, "{ x = 4096, y = -2, z = -81920 }"));
+    // A door's row: a radius of 0 is not its heading of 0, and its place is found inside the call.
+    const std::string door = R"({ "south", { x = m(-54.24), z = m(-26.111), heading_q8 = 0, half_width_q4 = 9 } },)";
+    out = dt::patch_line(door, {{{-26.111, kStep, true}, -26.106, "z"}, {{0.0, kStep, true}, 0.46, "r"}}, &n);
+    SH_CHECK(n == 1 && contains(out, "z = m(-26.106), heading_q8 = 0, half"));
     // Nothing to replace: the line as it was.
     out = dt::patch_line("local A = { 1.0, 2.0 }", {{metres(4096 * 7), 9.0, ""}}, &n);
     SH_CHECK(n == 0 && out == "local A = { 1.0, 2.0 }");

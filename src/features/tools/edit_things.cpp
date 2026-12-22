@@ -220,7 +220,7 @@ std::vector<Thing> collect(double ground_y) {
         t.does = "script zone" + (m.kind.empty() ? std::string() : ", " + m.kind) + ": " + m.label;
         t.position = {m.x, ground, m.z};
         t.radius = m.radius;
-        t.caps = kMove | kRadius;
+        t.caps = m.radius > 0 ? kMove | kRadius : kMove;  // a door answers at its line: no circle to size
         t.on_ground = true;
         out.push_back(std::move(t));
     }
