@@ -2,13 +2,13 @@
 
 [Back to the guide](README.md)
 
-The editor (F2, [tools.md](tools.md)) has a panel for building a small mod without writing its files by hand: *Panels > Data > Mod*. It makes the mod's folder, places objects on the current map, draws them in the world and writes them to the mod's files in the usual [layout](data.md#layout-of-a-mod). With the mod switched on, the objects work in the normal game; nothing changes in the game without the mod.
+The editor (F2, [tools.md](tools.md)) has a panel for building a small mod without writing its files by hand: *Layout > Other tools > Mod files*. It makes the mod's folder, places objects on the current map, draws them in the world and writes them to the mod's files in the usual [layout](data.md#layout-of-a-mod). With the mod switched on, the objects work in the normal game; nothing changes in the game without the mod.
 
 ## A new mod
 
-Type an id (Latin letters, digits, `_`, `-`, `.`; see [the mod id](mod-json.md#the-mod-id)) and a name, then *create*. The panel makes `mods/<id>/mod.json` beside the game with `"scripts": true`, `"gameplay": true` and an `engine` range from this engine's version up to the next major one, switches the mod on in `mods/load_order.json` and binds the panel to the current map. A mod made this way runs from the next start of the game: *reload mod* says so until then, and the console command `restart` starts the game again.
+Type an id (Latin letters, digits, `_`, `-`, `.`; see [the mod id](mod-json.md#the-mod-id)) and a name, then *Create*. The panel makes `mods/<id>/mod.json` beside the game with `"scripts": true`, `"gameplay": true` and an `engine` range from this engine's version up to the next major one, switches the mod on in `mods/load_order.json` and binds the panel to the current map. A mod made this way runs from the next start of the game: *Reload the mod* says so until then, and the console command `restart` starts the game again.
 
-*open* takes the id of a mod that is already in `mods/` and reads its objects for the current map. When the editor moves to another map, the panel saves the objects of the map it leaves and reads those of the new one.
+*Open a mod* takes the id of a mod that is already in `mods/` and reads its objects for the current map. When the editor moves to another map, the panel saves the objects of the map it leaves and reads those of the new one.
 
 ## Objects
 
@@ -19,25 +19,27 @@ Type an id (Latin letters, digits, `_`, `-`, `.`; see [the mod id](mod-json.md#t
 | `spawn` | a character of `chara/` (the list in the panel) appears at the object's place, facing its yaw, with the chosen `ai` ([spawning](scripting.md#spawning-characters)) |
 | `pickup` | an item lying at the object's place, taken with the action button like the game's own ([pickups](scripting.md#pickups-in-the-world)) |
 
-*Add* arms a kind: the next left click on the world places the object at the clicked point, or *at player* and *at camera* place it where Harry or the free camera stands. Each object has an id, unique on the map, given by the panel (`message1`, `spawn2`, ...).
+*Add* arms a kind: the next left click on the world places the object at the clicked point, or *At the player* and *At the camera* place it where Harry or the free camera stands. Each object has an id, unique on the map, given by the panel (`message1`, `spawn2`, ...).
 
 A selected object is moved:
 
-- with the arrow keys: Left and Right along x, Up and Down along z, Shift+Up and Shift+Down up and down. The *step* slider sets how far one press goes, from 1 cm to 2 m;
-- by dragging the x, y, z and yaw fields (*strong drag* moves ten times faster), or by typing a number into them (metres and degrees);
-- with *to player*, *to camera* and *to last pick*. *player here* puts Harry on the object to try it.
+- with the arrow keys: Left and Right along x, Up and Down along z, Shift+Up and Shift+Down up and down. The *Arrow step* slider (*Moving*, with the switch *Arrow keys*) sets how far one press goes, from 1 cm to 2 m;
+- by dragging the *Position* and *Facing* fields (*Strong drag* moves ten times faster), or by typing a number into them (metres and degrees);
+- with *To the player*, *To the camera* and *To the clicked point*. *Player here* puts Harry on the object to try it.
 
-Triggers (every kind but `pickup`) also have a radius and a height: the zone is a circle on the ground, and Harry counts as inside when he stands within the radius and his height differs from the object's by at most the height. *activation* is `enter` (Harry walks into the zone), `action` (Harry presses the action button inside it) or, for spawns, `load` (when the map loads). *once per playthrough* keeps a "done" flag of the mod so the trigger fires only once. *flag* is an optional condition: the name of an event flag of the game or of a mod, which must be set (or, with the box cleared, clear) for the object to work. A pickup with a flag is placed only while the condition holds.
+Triggers (every kind but `pickup`) also have a radius and a height: the zone is a circle on the ground, and Harry counts as inside when he stands within the radius and his height differs from the object's by at most the height. *Activation* is `enter` (Harry walks into the zone), `action` (Harry presses the action button inside it) or, for spawns, `load` (when the map loads). *Once per playthrough* keeps a "done" flag of the mod so the trigger fires only once. *Flag* is an optional condition: the name of an event flag of the game or of a mod, which must be set (or, with the box cleared, clear) for the object to work. A pickup with a flag is placed only while the condition holds.
 
-*story* (shown when a mod declares a story) is one more condition: the object works only in that story — *any story*, the game's own (MAIN STORY) or a story of an enabled mod. An object made while a mod's story is shown in the editor's *Story* menu ([tools.md](tools.md#the-story-shown)) starts with that story; editing an object keeps its story.
+*Story* (shown when a mod declares a story) is one more condition: the object works only in that story — *Any story*, the game's own (MAIN STORY) or a story of an enabled mod. An object made while a mod's story is shown in the editor's *Maps > Story* list ([tools.md](tools.md#the-story-shown)) starts with that story; editing an object keeps its story.
 
-The overlay *Mod objects* (menu *Overlays*) draws every object: a cross at its place, a short line along its yaw, the zone's circle and height, its id; the selected one has three axis lines (x red, y green, z blue).
+An object selected by a click or in the list is printed to the console and copied to the clipboard as it stands (*Selecting copies*, on at the start); *Copy as it stands* does it again. When the system refuses the clipboard the console says "NOT copied", and the printed line can be taken from there.
+
+The overlay *Mod objects* (*View > Overlays*) draws every object: a cross at its place, a short line along its yaw, the zone's circle and height, its id; the selected one has three axis lines (x red, y green, z blue).
 
 Triggers fire only while the player controls Harry: not during a cutscene, a map event or a message. A `message` stops the world until it is read, like the game's own messages.
 
 ## Scripts
 
-For a `script` object, *create script* adds a handler to `maps/<map>/hooks.lua` of the mod (a [layer](scripting.md#script-layers) over the map's file) and opens the file in the Lua editor:
+For a `script` object, *Create the script* adds a handler to `maps/<map>/hooks.lua` of the mod (a [layer](scripting.md#script-layers) over the map's file) and opens the file in the Lua editor:
 
 ```lua
 -- The script trigger 'lever1' (ev.object, ev.map).
@@ -46,7 +48,7 @@ sh.hooks.on("mymod:lever1", function(ev)
 end, { id = "lever1" })
 ```
 
-Write what the trigger does inside the function; everything of the map's script host is there ([lua-api.md](lua-api.md)). The panel never changes a handler once it is in the file; *create script* again only opens the file.
+Write what the trigger does inside the function; everything of the map's script host is there ([lua-api.md](lua-api.md)). The panel never changes a handler once it is in the file; *Create the script* again only opens the file.
 
 ## The files
 
@@ -79,7 +81,7 @@ Other keys: `flag` and `flag_value` (the condition), `chara` and `ai` (a spawn),
 
 ## Reload mod
 
-*reload mod* saves and, when the mod is already running, runs `mods reload` ([tools.md](tools.md#reloading-a-mod-while-the-game-runs)): the texts, the flags and `scripts/main.lua` are read again and the current map loads again in place, so the changed objects work at once. A mod that is not running yet (just made, or switched on after the start) needs a restart.
+*Reload the mod* saves and, when the mod is already running, runs `mods reload` ([tools.md](tools.md#reloading-a-mod-while-the-game-runs)): the texts, the flags and `scripts/main.lua` are read again and the current map loads again in place, so the changed objects work at once. A mod that is not running yet (just made, or switched on after the start) needs a restart.
 
 ## The console
 
@@ -108,10 +110,10 @@ A script can show a map message the same way: `sh.world.message(key)` ([lua-api.
 
 ## Placing things exactly
 
-*Panels > World > Placement* finds the exact place of anything a mod puts into the world and tries a model there before a line of data is written.
+*Layout > Other tools > Placement* finds the exact place of anything a mod puts into the world and tries a model there before a line of data is written.
 
-1. Tick *click sets the point* and click the world: the point is where the click hits the drawn geometry (metres; Y grows downwards, so a negative Y is above the ground), with its 40 m cell (the `zones` entry of a world object) and the room. *at player* takes the player's place instead. The arrow keys move the point along x and z, Shift+Up and Shift+Down up and down, by the *arrow step*; the fields take typed numbers. *snap to ground* puts it on the floor of the loaded collision, *player here* moves the player onto it.
-2. Type a model into *model*: a world model name of the map (`BULLET_N`, at most 8 characters), an item model file (`ITEM/UNQ41.TMD`) or a mod's own glb below `convert/models/` (`mymod/bike.glb`). With *draw it* ticked the model stands at the point in the world, lit and fogged like the map's own objects, while the editor is open. Turn it about x, y and z (degrees; the ±90 buttons lay a model on its side), and scale a file model.
+1. Tick *click sets the point* and click the world: the point is where the click hits the drawn geometry (metres; Y grows downwards, so a negative Y is above the ground), with its 40 m cell (the `zones` entry of a world object) and the room. *At the player* takes the player's place instead. The arrow keys move the point along x and z, Shift+Up and Shift+Down up and down, by the *Arrow step*; the fields take typed numbers. *snap to ground* puts it on the floor of the loaded collision, *Player here* moves the player onto it.
+2. Type a model into *model*: a world model name of the map (`BULLET_N`, at most 8 characters), an item model file (`ITEM/UNQ41.TMD`) or a mod's own glb below `convert/models/` (`mymod/bike.glb`). With *Draw it* ticked the model stands at the point in the world, lit and fogged like the map's own objects, while the editor is open. Turn it about x, y and z (degrees; the ±90 buttons lay a model on its side), and scale a file model.
 3. *copy* puts the place on the clipboard as a `world_objects.json` object, a `sh.world.pickup_create` call or a Lua table row `{ x, z }`, with the exact numbers shown.
 
 Look at a placed model from several sides (fly the free camera around it) before you copy it: a model should neither float above the ground nor sink into it.
