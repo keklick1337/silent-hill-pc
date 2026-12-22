@@ -558,6 +558,19 @@ struct SceneRenderer::Impl {
         }
     }
 
+    // Models nobody else holds any more: the map editor makes a new one with every change of a mesh, and a drag would
+    // leave hundreds of them until the next map.
+    void drop_orphans() {
+        for (auto it = models.begin(); it != models.end();) {
+            if (!it->second.mesh || it->second.mesh.use_count() > 1) {
+                ++it;
+                continue;
+            }
+            release(it->second);
+            it = models.erase(it);
+        }
+    }
+
     // The store released the files of maps left a while ago (begin_map): the GPU copies of their meshes go, and
     // every texture that no remaining mesh draws with.
     void drop_released() {
@@ -1282,6 +1295,7 @@ Result<void> SceneRenderer::prepare(CommandList& cmd, const Frame& frame) {
         im.drop_released();
         im.release_generation = release_generation();
     }
+    if (im.frame_no % 64 == 0) im.drop_orphans();
     if (const RefreshedTextures refreshed = take_refreshed_textures(); !refreshed.empty()) im.drop_refreshed(refreshed);
     // The textures that new meshes and those waiting for a better picture draw with are decoded together.
     std::vector<std::pair<std::string, int>> wanted;

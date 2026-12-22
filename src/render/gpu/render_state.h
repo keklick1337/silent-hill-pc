@@ -117,6 +117,7 @@ struct FeedbackControl {
     int freeze_capture_hold = 0;
     int present_last_frame = 0;  // frozen: the captured frame is drawn again under this frame's UI
     int smooth_trail = 0;        // this frame's screen copy fades as a smooth afterimage (one-shot)
+    int clean_overlay = 0;       // this frame's overlay is drawn after the look (film grain, tonemap ...) (one-shot)
 };
 
 // The flashlight cone, its shadow map and the per-pixel scene light.

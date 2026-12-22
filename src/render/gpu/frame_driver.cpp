@@ -337,12 +337,22 @@ void frame_end() {
             // A phone copies the freeze frame from this picture at the start of the next frame: taken now, before
             // the 2D lands on it, or a notice shown at the moment of pausing would stay on the frozen world.
             r->feedback().settle_capture(cmd, true);
-            record_overlay(*r, cmd, t.resolved(cmd), t.width(), t.height());
-            t.wrote_resolved();
+            if (control.clean_overlay != 0) {
+                // The tools' interface: at the scene's size, over the finished look, before the scaling to the window.
+                r->post().set_before_present([](rhi::CommandList& late, rhi::TextureH picture, int w, int h) {
+                    if (g_renderer) record_overlay(*g_renderer, late, picture, w, h);
+                });
+            } else {
+                record_overlay(*r, cmd, t.resolved(cmd), t.width(), t.height());
+                t.wrote_resolved();
+            }
         }
     }
 
+    control.clean_overlay = 0;
+
     r->present();
+    r->post().set_before_present({});
     // SH_GPU_STATS=1: the split renderer's counters every two seconds (what reached the device).
     static const bool s_stats = std::getenv("SH_GPU_STATS") != nullptr;
     static std::uint64_t s_frames = 0;

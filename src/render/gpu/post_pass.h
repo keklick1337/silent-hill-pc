@@ -82,6 +82,11 @@ public:
     using AfterPresent = std::function<void(rhi::CommandList& cmd, rhi::TextureH swap, std::uint32_t w, std::uint32_t h)>;
     void set_after_present(AfterPresent fn) { after_present_ = std::move(fn); }
 
+    // Runs with the finished picture (after post, at the scene's size w x h) before it is scaled to the window: for an
+    // overlay the look must not touch.
+    using BeforePresent = std::function<void(rhi::CommandList& cmd, rhi::TextureH picture, int w, int h)>;
+    void set_before_present(BeforePresent fn) { before_present_ = std::move(fn); }
+
     // The presented frame (after post) at the scene size; alpha is written 255. Call between frames.
     bool frame_size(int* w, int* h) const;
     int read_frame_rgba(std::uint8_t* out, int max_bytes);
@@ -124,6 +129,7 @@ private:
     std::unique_ptr<HdrPass> hdr_;
     std::uint32_t frame_ = 0;
     AfterPresent after_present_;
+    BeforePresent before_present_;
 };
 
 }  // namespace sh::gpu

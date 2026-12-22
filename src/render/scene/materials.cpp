@@ -68,9 +68,7 @@ const std::vector<SurfaceMaterial>& materials() {
 
 void set_picture_size_query(PictureSize query) { table().picture_size = std::move(query); }
 
-std::vector<RegionMaterial> surface_regions_of(const std::string& texture) {
-    const std::string_view stem = texture_stem(texture);
-    if (!has_surface_regions(stem)) return {};
+std::pair<int, int> picture_size(const std::string& texture) {
     Table& t = table();
     auto it = t.sizes.find(texture);
     if (it == t.sizes.end()) {
@@ -78,7 +76,14 @@ std::vector<RegionMaterial> surface_regions_of(const std::string& texture) {
         if (t.picture_size && !t.picture_size(texture, &size.first, &size.second)) size = {0, 0};
         it = t.sizes.emplace(texture, size).first;
     }
-    return surface_regions(stem, it->second.first, it->second.second);
+    return it->second;
+}
+
+std::vector<RegionMaterial> surface_regions_of(const std::string& texture) {
+    const std::string_view stem = texture_stem(texture);
+    if (!has_surface_regions(stem)) return {};
+    const auto [width, height] = picture_size(texture);
+    return surface_regions(stem, width, height);
 }
 
 void set_material_source(MaterialSource source) {

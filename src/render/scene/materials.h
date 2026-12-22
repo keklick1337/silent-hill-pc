@@ -13,6 +13,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace sh::json {
@@ -62,6 +63,9 @@ std::vector<RegionMaterial> surface_regions_of(const std::string& texture);
 // The size in pixels of the imported picture at a gamedata path, before any replacement or upscaling.
 using PictureSize = std::function<bool(const std::string& path, int* width, int* height)>;
 void set_picture_size_query(PictureSize query);
+// The size of the picture as its file gives it, whatever the size it is drawn at (texture_upscale): the texels the
+// coordinates of a mesh count in. {0, 0} for one that cannot be read. Asked once for each path.
+std::pair<int, int> picture_size(const std::string& texture);
 // True when some material names a region of page `stem`.
 bool has_surface_regions(std::string_view stem);
 

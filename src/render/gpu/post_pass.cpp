@@ -276,7 +276,7 @@ void PostPass::present(CommandList& cmd) {
     bool hdr_direct = false;
     if (hdr_frame) {
         hdr_direct = hdr_plan.run && !hdr10 && phone_gpu() && dev.backend() == Backend::Vulkan &&
-                     !post::needsPostPass(in.settings);
+                     !post::needsPostPass(in.settings) && !before_present_;
         if (!hdr_direct) {
             const TextureH mapped = hdr_->resolve(cmd, scene, w, h, hdr_plan, hs.bloom_threshold, fold);
             if (mapped != scene) shown_hdr_ = scene = mapped;
@@ -309,6 +309,11 @@ void PostPass::present(CommandList& cmd) {
             cmd.endRenderPass();
             shown_post_ = true;
         }
+    }
+    if (before_present_) {
+        before_present_(cmd, shown_post_ ? post_ : scene, w, h);
+        // Its multisampled copy is stale once the overlay lies on the scene itself.
+        if (!shown_post_ && !shown_hdr_) targets.wrote_resolved();
     }
     std::uint32_t sw = 0, sh = 0;
     const TextureH swap = cmd.acquireSwapchainTexture(&sw, &sh);
