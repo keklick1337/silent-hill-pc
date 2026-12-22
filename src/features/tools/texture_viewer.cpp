@@ -6,7 +6,9 @@
 // checkerboard (holes and semi-transparent texels show), its palette variants, size, format, host file and owner, the
 // cells, models and characters that use it, and the world highlight of every surface drawn with it.
 
+#include "features/tools/editor_style.h"
 #include "features/tools/asset_views.h"
+#include "features/tools/map_editor_internal.h"
 #include "features/tools/flow.h"
 #include "features/tools/tools.h"
 
@@ -205,21 +207,25 @@ Users users_of(const std::string& path) {
     return u;
 }
 
-void draw_list() {
+void draw_list(bool wide) {
     Browser& b = browser();
-    ImGui::RadioButton("Loaded by the scene", &b.source, 0);
-    flow_checkbox("All files (gamedata + mods)");
-    if (ImGui::RadioButton("All files (gamedata + mods)", &b.source, 1) && !b.files_scanned) scan_files();
-    ImGui::SetNextItemWidth(-FLT_MIN);
-    input_with_hint("##texfilter", "filter by name", b.filter, sizeof(b.filter));
+    static constexpr style::Segment kSources[] = {
+        {"Loaded", Icon::Nothing, nullptr, "The textures the scene has read."},
+        {"All files", Icon::Nothing, nullptr, "Every picture of gamedata and of the mods."}};
+    if (const int hit = style::segmented("##source", kSources, b.source); hit >= 0) {
+        b.source = hit;
+        if (hit == 1 && !b.files_scanned) scan_files();
+    }
+    (void)style::search("##texfilter", "Search by name", b.filter, sizeof(b.filter));
     const float row = ImGui::GetTextLineHeightWithSpacing();
-    if (!ImGui::BeginChild("texlist", ImVec2(0, row * 12), ImGuiChildFlags_Borders,
-                           ImGuiWindowFlags_HorizontalScrollbar)) {
+    if (!ImGui::BeginChild("texlist", ImVec2(0, wide ? -ImGui::GetFrameHeightWithSpacing() : row * 12),
+                           ImGuiChildFlags_Borders, ImGuiWindowFlags_HorizontalScrollbar)) {
         ImGui::EndChild();
         return;
     }
     int shown = 0;
     if (b.source == 0) {
+        mapedit::list_begin(true);
         for (const scene::LoadedTexture& t : scene::loaded_textures()) {
             if (!matches(t.path, b.filter)) continue;
             ++shown;
@@ -230,16 +236,28 @@ void draw_list() {
             }
             char label[512];
             std::snprintf(label, sizeof(label), "%s  [p%d]%s", t.path.c_str(), t.palette, t.texture ? "" : "  (unreadable)");
-            if (ImGui::Selectable(label, b.sel.path == t.path && b.sel.palette == t.palette)) select(t.path, t.palette);
+            const bool selected = b.sel.path == t.path && b.sel.palette == t.palette;
+            const bool clicked = ImGui::Selectable(label, selected);
+            if (mapedit::list_row(selected, t.path) || clicked) select(t.path, t.palette);
             ImGui::SetItemTooltip("%s", label);
             ImGui::PopID();
         }
+        (void)mapedit::list_end();
     } else {
         ImGuiListClipper clip;
         std::vector<const FileEntry*> rows;
         for (const FileEntry& f : b.files)
             if (matches(f.path, b.filter)) rows.push_back(&f);
         shown = static_cast<int>(rows.size());
+        int current = -1;
+        for (int i = 0; i < shown && current < 0; ++i)
+            if (rows[static_cast<std::size_t>(i)]->path == b.sel.path) current = i;
+        const mapedit::ListKeys keys =
+            mapedit::list_keys(shown, current, [&rows](int i) { return rows[static_cast<std::size_t>(i)]->path; });
+        if (keys.index >= 0) {
+            const std::string& path = rows[static_cast<std::size_t>(keys.index)]->path;
+            select(path, palette_of(path));
+        }
         clip.Begin(shown);
         while (clip.Step()) {
             for (int i = clip.DisplayStart; i < clip.DisplayEnd; ++i) {
@@ -254,18 +272,16 @@ void draw_list() {
         }
     }
     ImGui::EndChild();
+    ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled("%d shown", shown);
-    if (b.source == 1) {
-        flow_button("rescan");
-        if (ImGui::SmallButton("rescan")) scan_files();
-    }
+    if (b.source == 1 && style::flow("List again", {.icon = Icon::Reset})) scan_files();
 }
 
 void draw_selected() {
     Browser& b = browser();
     Selected& s = b.sel;
     if (s.path.empty()) {
-        text_disabled_wrapped("Pick a texture above (or a material in the World inspector).");
+        style::empty_state("Pick a texture of the list, or a material in the World inspector.");
         return;
     }
     if (s.loaded && s.epoch != asset_epoch()) {
@@ -273,38 +289,63 @@ void draw_selected() {
         s.loaded = false;
         load_selected();
     }
-    ImGui::SeparatorText("Texture");
-    ImGui::TextWrapped("%s", s.path.c_str());
-    const std::string host = host_file(s.path);
-    const std::string owner = owner_mod(s.path);
-    ImGui::TextDisabled("file: %s", host.empty() ? "(built from the indexed picture, or missing)" : host.c_str());
-    ImGui::TextDisabled("from: %s", owner.empty() ? "base gamedata" : ("mod " + owner).c_str());
+    if (!style::section("Texture")) return;
     if (!s.loaded) {
-        ImGui::TextUnformatted("reading...");
+        ImGui::TextDisabled("Reading...");
         return;
     }
     if (!s.texture) {
-        ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "cannot be read (see the log)");
+        style::path_row("Name", s.path);
+        style::problem("It cannot be read (see the log).");
         return;
     }
     const scene::SceneTexture& t = *s.texture;
+    style::row("Zoom");
+    ImGui::SliderFloat("##zoom", &b.zoom, 0.25f, 8.0f, "%.2fx", ImGuiSliderFlags_Logarithmic);
+    if (const Picture* p = scene_picture(s.texture)) {
+        const ImVec2 size(static_cast<float>(t.width) * b.zoom, static_cast<float>(t.height) * b.zoom);
+        if (ImGui::BeginChild("preview", ImVec2(0, std::min(size.y + 16.0f, 520.0f)), ImGuiChildFlags_Borders,
+                              ImGuiWindowFlags_HorizontalScrollbar)) {
+            image_on_checker(*p, size);
+            if (ImGui::IsItemHovered()) {
+                const ImVec2 m = ImGui::GetMousePos(), o = ImGui::GetItemRectMin();
+                const int x = static_cast<int>((m.x - o.x) / b.zoom), y = static_cast<int>((m.y - o.y) / b.zoom);
+                if (x >= 0 && y >= 0 && x < t.width && y < t.height) {
+                    const std::uint8_t* px = &t.rgba[(static_cast<std::size_t>(y) * t.width + x) * 4];
+                    ImGui::SetTooltip("Texel %d, %d\nRGB %u %u %u  alpha %u", x, y, px[0], px[1], px[2], px[3]);
+                }
+            }
+        }
+        ImGui::EndChild();
+    }
+    style::path_row("Name", s.path);
+    const std::string host = host_file(s.path);
+    const std::string owner = owner_mod(s.path);
+    if (host.empty()) {
+        style::value_row("File", "built from the indexed picture, or missing");
+    } else {
+        style::path_row("File", host);
+    }
+    style::value_row("From", owner.empty() ? "The game's data" : "The mod " + owner);
     int holes = 0, semi = 0;
     for (std::size_t i = 3; i < t.rgba.size(); i += 4) {
         if (t.rgba[i] == 0) ++holes;
         else if (t.rgba[i] < 255) ++semi;
     }
-    ImGui::Text("%d x %d   %s", t.width, t.height,
-                s.bpp > 0 ? (std::to_string(s.bpp) + "-bit TIM, " + std::to_string(s.palettes) + " palette(s)").c_str()
-                          : "true colour");
-    if (!s.game_path.empty()) ImGui::TextDisabled("disc: %s", s.game_path.c_str());
-    text_disabled_wrapped("texels: %d transparent, %d semi-transparent (STP)", holes, semi);
+    style::value_row("Size", std::to_string(t.width) + " x " + std::to_string(t.height));
+    style::value_row("Colours", s.bpp > 0 ? std::to_string(s.bpp) + "-bit, " + std::to_string(s.palettes) +
+                                                (s.palettes == 1 ? " palette" : " palettes")
+                                          : std::string("True colour"));
+    if (!s.game_path.empty()) style::path_row("On the disc", s.game_path);
+    style::value_row("Holes", std::to_string(holes) + " clear, " + std::to_string(semi) + " half clear",
+                     "Texels that are transparent, and semi-transparent ones (STP).");
 
     if (s.palettes > 1) {
         int row = s.palette < 0 ? 0 : s.palette;
-        ImGui::SetNextItemWidth(160);
-        if (ImGui::SliderInt("palette", &row, 0, s.palettes - 1)) select(variant_path(s.path, row), row, s.material);
-        ImGui::SameLine();
-        text_disabled_wrapped("%s", variant_path(s.path, row).substr(variant_path(s.path, row).rfind('/') + 1).c_str());
+        style::row("Palette",
+                   "One picture, several colour tables: a material picks one. View only, the game is not changed.");
+        if (ImGui::SliderInt("##palette", &row, 0, s.palettes - 1)) select(variant_path(s.path, row), row, s.material);
+        style::path_row("Its file", variant_path(s.path, row).substr(variant_path(s.path, row).rfind('/') + 1));
         // Which rows the map really draws with: the other rows of the file recolour texels that were not made for
         // them (odd colours and transparency), which is how the file is, not damage.
         // Taken once per file, before this slider asks the store for other rows itself.
@@ -321,46 +362,29 @@ void draw_selected() {
         const bool used = std::find(s_rows.begin(), s_rows.end(), row) != s_rows.end();
         std::string rows;
         for (int r : s_rows) rows += (rows.empty() ? "" : ", ") + std::to_string(r);
-        ImGui::TextDisabled(used ? "this colour table is used on the map" : "this colour table is NOT used on the map");
-        if (!rows.empty()) ImGui::TextDisabled("used tables: %s", rows.c_str());
-        text_disabled_wrapped(
-            "(one picture, several colour tables: a material picks one; view only, the game is not changed)");
+        style::value_row("On the map", used ? "This palette is used" : "This palette is NOT used");
+        if (!rows.empty()) style::value_row("Used palettes", rows);
     }
 
-    if (ImGui::Checkbox("Highlight in world", &b.highlight) && !b.highlight) scene::viewer_overrides().highlight_texture.clear();
-    same_line_if_fits(140);
-    ImGui::SetNextItemWidth(140);
-    ImGui::SliderFloat("zoom", &b.zoom, 0.25f, 8.0f, "%.2fx", ImGuiSliderFlags_Logarithmic);
-    if (const Picture* p = scene_picture(s.texture)) {
-        const ImVec2 size(static_cast<float>(t.width) * b.zoom, static_cast<float>(t.height) * b.zoom);
-        if (ImGui::BeginChild("preview", ImVec2(0, std::min(size.y + 16.0f, 520.0f)), ImGuiChildFlags_Borders,
-                              ImGuiWindowFlags_HorizontalScrollbar)) {
-            image_on_checker(*p, size);
-            if (ImGui::IsItemHovered()) {
-                const ImVec2 m = ImGui::GetMousePos(), o = ImGui::GetItemRectMin();
-                const int x = static_cast<int>((m.x - o.x) / b.zoom), y = static_cast<int>((m.y - o.y) / b.zoom);
-                if (x >= 0 && y >= 0 && x < t.width && y < t.height) {
-                    const std::uint8_t* px = &t.rgba[(static_cast<std::size_t>(y) * t.width + x) * 4];
-                    ImGui::SetTooltip("texel %d, %d\nRGB %u %u %u  alpha %u", x, y, px[0], px[1], px[2], px[3]);
-                }
-            }
-        }
-        ImGui::EndChild();
-    }
+    if (style::check_row("Highlight", &b.highlight, "What is drawn with it is lit in the world.") && !b.highlight)
+        scene::viewer_overrides().highlight_texture.clear();
 
     const Users u = users_of(s.material);
-    ImGui::SeparatorText("Used by (what the scene has read)");
+    if (!style::section("Used by", true, Icon::Nothing, Icon::Help, "What the scene has read.")) return;
     auto list = [](const char* what, const std::vector<std::string>& names) {
         if (names.empty()) return;
         if (ImGui::TreeNode(what, "%s (%zu)", what, names.size())) {
-            for (const std::string& n : names) ImGui::BulletText("%s", n.c_str());
+            for (const std::string& n : names) {
+                ImGui::Bullet();
+                ImGui::TextWrapped("%s", n.c_str());
+            }
             ImGui::TreePop();
         }
     };
-    list("cells", u.cells);
-    list("models", u.models);
-    list("characters", u.characters);
-    if (u.cells.empty() && u.models.empty() && u.characters.empty()) ImGui::TextDisabled("nothing loaded uses it");
+    list("Cells", u.cells);
+    list("Models", u.models);
+    list("Characters", u.characters);
+    if (u.cells.empty() && u.models.empty() && u.characters.empty()) style::note("Nothing loaded uses it.");
 }
 
 void draw_browser() {
@@ -376,12 +400,22 @@ void draw_browser() {
                             ImGuiCond_Always);
     }
     Browser& b = browser();
-    if (ImGui::Button("reload textures/models from disk")) reload_from_disk();
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Reads the mods' files again (added, changed or removed PNG and glb): the world, the\n"
-                          "characters and these panels show the new pictures and models.");
-    draw_list();
-    draw_selected();
+    if (style::button(
+            "Read the files again",
+            {.icon = Icon::Reset,
+             .tip = "The mods' files (added, changed or removed PNG and glb): the world, the characters and these "
+                    "panels show the new pictures and models."}))
+        reload_from_disk();
+    if (ImGui::GetContentRegionAvail().x > style::px(640)) {
+        if (ImGui::BeginChild("##list", ImVec2(style::px(360), 0.0f))) draw_list(true);
+        ImGui::EndChild();
+        ImGui::SameLine();
+        if (ImGui::BeginChild("##selected")) draw_selected();
+        ImGui::EndChild();
+    } else {
+        draw_list(false);
+        draw_selected();
+    }
     // The highlight follows the picked texture while the box is ticked.
     std::string& hl = scene::viewer_overrides().highlight_texture;
     if (b.highlight && !b.sel.material.empty()) hl = b.sel.material;
@@ -463,7 +497,7 @@ struct Install {
     Install() {
         Panel p;
         p.id = "tools.textures";
-        p.title = "Textures";
+        p.title = "Texture viewer";
         p.menu = "Assets";
         p.draw = &draw_browser;
         p.open = false;

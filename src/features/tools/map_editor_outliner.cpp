@@ -16,6 +16,7 @@
 
 #include <imgui.h>
 
+#include "features/tools/editor_style.h"
 #include "features/tools/map_editor_internal.h"
 #include "formats/common/json.h"
 
@@ -214,8 +215,18 @@ void select_here(const std::vector<std::string>& keys) {
     state().reveal.clear();
 }
 
+// In a narrow panel the names need the width: the eye and the lock are drawn on the row under the pointer only, and
+// where they say something (hidden, locked). `usual`: this row has nothing to say.
+bool icons_shown(bool usual = true) {
+    if (!usual || ImGui::GetWindowWidth() >= style::px(240)) return true;
+    const ImVec2 mouse = ImGui::GetMousePos(), row = ImGui::GetCursorScreenPos();
+    return mouse.y >= row.y && mouse.y < row.y + ImGui::GetTextLineHeightWithSpacing() &&
+           ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+}
+
 // Where the eye and the lock of the row about to be drawn begin (screen x): a click there is theirs, not the row's.
 float icons_left() {
+    if (!icons_shown()) return ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
     return ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x - ImGui::GetTextLineHeight() * 2.0f -
            8.0f * ui_scale();
 }
@@ -236,31 +247,31 @@ bool row_clicked(float icons_x) {
 // `group` the author's group the row is (-1: not a group's row).
 void row_menu(const std::vector<std::string>& keys, const me::Item* named, int group) {
     Outliner& o = outliner();
-    if (named != nullptr && renamable(*named) && ImGui::MenuItem("rename", "F2")) start_rename_thing(*named);
-    if (group >= 0 && ImGui::MenuItem("rename", "F2")) start_rename_group(group);
-    if (ImGui::MenuItem("select", nullptr, false, !keys.empty())) select_here(keys);
+    if (named != nullptr && renamable(*named) && ImGui::MenuItem("Rename", "F2")) start_rename_thing(*named);
+    if (group >= 0 && ImGui::MenuItem("Rename", "F2")) start_rename_group(group);
+    if (ImGui::MenuItem("Select", nullptr, false, !keys.empty())) select_here(keys);
     const bool hidden = !keys.empty() && std::all_of(keys.begin(), keys.end(),
                                                      [&](const std::string& k) { return o.hidden.count(k) != 0; });
     const bool locked = !keys.empty() && std::all_of(keys.begin(), keys.end(),
                                                      [&](const std::string& k) { return o.locked.count(k) != 0; });
-    if (ImGui::MenuItem(hidden ? "show" : "hide", nullptr, false, !keys.empty())) {
+    if (ImGui::MenuItem(hidden ? "Show" : "Hide", nullptr, false, !keys.empty())) {
         for (const std::string& k : keys) hidden ? (void)o.hidden.erase(k) : (void)o.hidden.insert(k);
         write_data();
     }
-    if (ImGui::MenuItem(locked ? "unlock" : "lock", nullptr, false, !keys.empty())) {
+    if (ImGui::MenuItem(locked ? "Unlock" : "Lock", nullptr, false, !keys.empty())) {
         for (const std::string& k : keys) locked ? (void)o.locked.erase(k) : (void)o.locked.insert(k);
         write_data();
     }
-    if (ImGui::MenuItem("duplicate", "Ctrl+D", false, !keys.empty()))
+    if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, !keys.empty()))
         defer([keys] { (void)duplicate_keys(keys, {state().step, 0.0, 0.0}); });
-    if (ImGui::MenuItem(group >= 0 ? "delete its things" : "delete", nullptr, false, !keys.empty()))
+    if (ImGui::MenuItem(group >= 0 ? "Delete its things" : "Delete", nullptr, false, !keys.empty()))
         defer([keys] { (void)remove_keys(keys); });
-    if (ImGui::BeginMenu("move to group", !keys.empty())) {
+    if (ImGui::BeginMenu("Move to group", !keys.empty())) {
         for (std::size_t g = 0; g < o.groups.size(); ++g)
             if (static_cast<int>(g) != group &&
                 ImGui::MenuItem((o.groups[g].name + "##to" + std::to_string(g)).c_str()))
                 move_to_group(keys, static_cast<int>(g));
-        if (ImGui::MenuItem("a new group")) {
+        if (ImGui::MenuItem("A new group")) {
             o.groups.push_back({"Group " + std::to_string(o.groups.size() + 1), {}});
             move_to_group(keys, static_cast<int>(o.groups.size()) - 1);
             start_rename_group(static_cast<int>(o.groups.size()) - 1);
@@ -268,8 +279,8 @@ void row_menu(const std::vector<std::string>& keys, const me::Item* named, int g
         ImGui::EndMenu();
     }
     const bool grouped = std::any_of(keys.begin(), keys.end(), [](const std::string& k) { return group_of(k) >= 0; });
-    if (group < 0 && ImGui::MenuItem("out of its group", nullptr, false, grouped)) move_to_group(keys, -1);
-    if (group >= 0 && ImGui::MenuItem("delete the group (its things stay)")) outliner_ungroup(o.groups[group].name);
+    if (group < 0 && ImGui::MenuItem("Out of its group", nullptr, false, grouped)) move_to_group(keys, -1);
+    if (group >= 0 && ImGui::MenuItem("Delete the group (its things stay)")) outliner_ungroup(o.groups[group].name);
 }
 
 // The name field of a row being renamed: true while it is shown.
@@ -286,7 +297,7 @@ bool rename_field(const std::string& key) {
         if (enter && !wanted.empty())
             defer([key, wanted] {
                 const Result<std::string> done = rename_thing(key, wanted);
-                state().status = done ? "renamed: " + done.value() : done.error();
+                tell(static_cast<bool>(done), done ? "renamed: " + done.value() : done.error());
             });
     }
     return true;
@@ -393,6 +404,23 @@ void icon(int kind) {
     ImGui::SameLine(0.0f, 4.0f * ui_scale());
 }
 
+// A node of the tree: its arrow, the picture of its kind and its name, cut where the eye and the lock begin.
+bool node(const char* title, int kind, ImGuiTreeNodeFlags flags) {
+    const char* id = std::strstr(title, "###");
+    const float side = ImGui::GetTextLineHeight(),
+                text = ImGui::GetCursorScreenPos().x + ImGui::GetTreeNodeToLabelSpacing();
+    const float gap = side + style::px(4);
+    const int spaces = static_cast<int>(std::ceil(gap / std::max(1.0f, ImGui::CalcTextSize(" ").x)));
+    const std::string name = style::shortened(std::string(title, id != nullptr ? id : title + std::strlen(title)),
+                                              std::max(20.0f, icons_left() - text - gap - style::px(4)));
+    const float y = ImGui::GetCursorScreenPos().y;
+    const bool open = ImGui::TreeNodeEx(
+        (std::string(static_cast<std::size_t>(spaces), ' ') + name + (id != nullptr ? id : "")).c_str(),
+        flags | ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_OpenOnArrow);
+    kind_icon(ImGui::GetWindowDrawList(), ImVec2(text, y), side, kind);
+    return open;
+}
+
 // The eye and the lock at the right end of a row, for all of `keys` at once.
 void eye_and_lock(const std::vector<std::string>& keys, const char* id) {
     Outliner& o = outliner();
@@ -403,12 +431,13 @@ void eye_and_lock(const std::vector<std::string>& keys, const char* id) {
     const bool hidden = all(o.hidden), locked = all(o.locked);
     const float side = ImGui::GetTextLineHeight();
     ImGui::SameLine();
+    if (!icons_shown(!hidden && !locked)) {
+        ImGui::NewLine();
+        return;
+    }
     const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
     const float y = ImGui::GetCursorScreenPos().y;
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    // Over the end of a long name: the icons stay readable.
-    dl->AddRectFilled(ImVec2(right - side * 2.0f - 8.0f * ui_scale(), y), ImVec2(right, y + side),
-                      ImGui::GetColorU32(ImGuiCol_WindowBg));
     ImGui::PushID(id);
     for (int which = 0; which < 2; ++which) {
         if (which == 1) ImGui::SameLine();
@@ -418,26 +447,17 @@ void eye_and_lock(const std::vector<std::string>& keys, const char* id) {
         ImGui::InvisibleButton(which == 0 ? "eye" : "lock", ImVec2(side, side));
         const bool hover = ImGui::IsItemHovered();
         const bool on = which == 0 ? !hidden : locked;
-        const ImU32 c = on ? IM_COL32(230, 230, 230, 255) : IM_COL32(120, 120, 120, hover ? 255 : 150);
-        const float u = side / 16.0f;
-        const auto p = [&](float x, float y) { return ImVec2(at.x + x * u, at.y + y * u); };
-        if (which == 0) {
-            dl->AddBezierQuadratic(p(1, 8), p(8, 1), p(15, 8), c, 1.3f * u);
-            dl->AddBezierQuadratic(p(1, 8), p(8, 15), p(15, 8), c, 1.3f * u);
-            if (on)
-                dl->AddCircleFilled(p(8, 8), 2.6f * u, c);
-            else
-                dl->AddLine(p(2, 14), p(14, 2), c, 1.5f * u);
-        } else {
-            dl->AddRectFilled(p(3, 7), p(13, 14), c, 1.0f * u);
-            dl->PathArcTo(p(8, 7), 3.5f * u, 3.14159f, on ? 6.28318f : 5.0f);
-            dl->PathStroke(c, 0, 1.5f * u);
-        }
+        const bool usual = which == 0 ? on : !on;
+        draw_icon(dl, at, side, which == 0 ? (on ? Icon::View : Icon::Hidden) : (on ? Icon::Lock : Icon::Unlock),
+                  hover   ? style::kText
+                  : usual ? style::kDisabled
+                          : style::kWarning);
         if (hover)
-            ImGui::SetTooltip("%s", which == 0 ? (on ? "drawn in the editor's view (click: hidden)"
-                                                     : "hidden in the editor's view (click: drawn)")
-                                               : (on ? "locked: a click in the picture passes through (click: unlock)"
-                                                     : "a click in the picture takes it (click: lock)"));
+            style::tooltip(
+                which == 0 ? (on ? "Hide" : "Show") : (on ? "Unlock" : "Lock"), nullptr,
+                which == 0
+                    ? (on ? "It is drawn in the editor's view." : "It is hidden in the editor's view.")
+                    : (on ? "Locked: a click in the picture passes through it." : "A click in the picture takes it."));
         if (ImGui::IsItemClicked()) {
             std::set<std::string>& set = which == 0 ? o.hidden : o.locked;
             const bool add = which == 0 ? !hidden : !locked;
@@ -514,29 +534,26 @@ void thing_row(const me::Item& it, Rows& rows, int group) {
     }
     ImGui::PushID(it.key.c_str());
     icon(static_cast<int>(it.kind));
-    if (selected) {
-        const Color c = selected_color();
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(c.r, c.g, c.b, 0.55f + 0.45f * c.a));
-    }
     const bool hidden = item_hidden(it.key);
-    if (hidden && !selected) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    if (hidden) ImGui::PushStyleColor(ImGuiCol_Text, style::kDisabled);
     const std::string label = it.kind == me::Kind::Hidden ? it.detail : shown_name(it.id);
-    const float keep = ImGui::GetTextLineHeight() * 2.0f + 12.0f * ui_scale();
+    const float keep = icons_shown(!hidden && !item_locked(it.key))
+                           ? ImGui::GetTextLineHeight() * 2.0f + 12.0f * ui_scale()
+                           : style::px(2);
     if (rename_field(it.key)) {
-        if (hidden && !selected) ImGui::PopStyleColor();
-        if (selected) ImGui::PopStyleColor();
+        if (hidden) ImGui::PopStyleColor();
         rows.shown.push_back(it.key);
         ImGui::PopID();
         return;
     }
-    if (ImGui::Selectable(label.c_str(), selected, ImGuiSelectableFlags_AllowOverlap,
-                          ImVec2(std::max(20.0f, ImGui::GetContentRegionAvail().x - keep), 0)))
+    const float wide = std::max(20.0f, ImGui::GetContentRegionAvail().x - keep);
+    if (ImGui::Selectable((style::shortened(label, wide) + "###name").c_str(), selected,
+                          ImGuiSelectableFlags_AllowOverlap, ImVec2(wide, 0)))
         rows.clicked = it.key, outliner().current = -1;
     tooltip_if_cut(label.c_str(), ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().x);
     if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && renamable(it))
         start_rename_thing(it);
-    if (hidden && !selected) ImGui::PopStyleColor();
-    if (selected) ImGui::PopStyleColor();
+    if (hidden) ImGui::PopStyleColor();
     drag_source(it.key);
     if (ImGui::BeginPopupContextItem("row")) {
         row_menu(selected ? s.selection : std::vector<std::string>{it.key}, &it, -1);
@@ -561,14 +578,13 @@ void kind_nodes(const std::vector<const me::Item*>& things, Rows& rows, const st
         char title[96];
         std::snprintf(title, sizeof(title), "%s (%zu)###%s.kind%d", kKindTitles[kind], mine.size(), scope.c_str(),
                       kind);
-        icon(kind);
         if (revealed != nullptr && std::find(mine.begin(), mine.end(), revealed) != mine.end())
             ImGui::SetNextItemOpen(true);
         const float icons_x = icons_left();
-        const bool open = ImGui::TreeNodeEx(
-            title, (mine.size() <= 40 ? ImGuiTreeNodeFlags_DefaultOpen : 0) | ImGuiTreeNodeFlags_AllowOverlap |
-                       ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_OpenOnArrow);
-        tooltip_if_cut(title, ImGui::GetItemRectMin().x + ImGui::GetTreeNodeToLabelSpacing(), icons_x);
+        const bool open = node(title, kind, mine.size() <= 40 ? ImGuiTreeNodeFlags_DefaultOpen : 0);
+        tooltip_if_cut(title,
+                       ImGui::GetItemRectMin().x + ImGui::GetTreeNodeToLabelSpacing() + ImGui::GetTextLineHeight(),
+                       icons_x);
         // A click on the row takes all its things as one selection.
         if (row_clicked(icons_x)) select_here(keys), outliner().current = -1;
         if (ImGui::BeginPopupContextItem("kind")) {
@@ -609,8 +625,8 @@ void group_rows(me::Document& d, Rows& rows, const char* filter) {
             if (const me::Item* it = d.find(live_key(k)); it != nullptr && matches(it->id, filter))
                 things.push_back(it);
         ImGui::PushID(index);
-        icon(kGroupIcon);
         if (o.renaming == index) {
+            icon(kGroupIcon);
             if (o.focus) ImGui::SetKeyboardFocusHere(), o.focus = false;
             ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
             if (ImGui::InputText("##name", o.name, sizeof(o.name),
@@ -628,10 +644,10 @@ void group_rows(me::Document& d, Rows& rows, const char* filter) {
         char title[96];
         std::snprintf(title, sizeof(title), "%s (%zu)###group", g.name.c_str(), things.size());
         const float icons_x = icons_left();
-        const bool open = ImGui::TreeNodeEx(title, ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_SpanAvailWidth |
-                                                       ImGuiTreeNodeFlags_OpenOnArrow |
-                                                       (o.current == index ? ImGuiTreeNodeFlags_Selected : 0));
-        tooltip_if_cut(title, ImGui::GetItemRectMin().x + ImGui::GetTreeNodeToLabelSpacing(), icons_x);
+        const bool open = node(title, kGroupIcon, o.current == index ? ImGuiTreeNodeFlags_Selected : 0);
+        tooltip_if_cut(title,
+                       ImGui::GetItemRectMin().x + ImGui::GetTreeNodeToLabelSpacing() + ImGui::GetTextLineHeight(),
+                       icons_x);
         // A click takes the whole group as one selection: the handles move, turn and size it together.
         if (row_clicked(icons_x)) {
             o.current = index;
@@ -805,19 +821,28 @@ void set_item_hidden(const std::vector<std::string>& keys, bool hidden, bool loc
     write_data();
 }
 
+bool can_rename_thing(const std::string& key) {
+    const me::Item* it = doc() != nullptr && !key.empty() ? doc()->find(key) : nullptr;
+    return it != nullptr && renamable(*it);
+}
+
+void rename_thing_in_tree(const std::string& key) {
+    if (!can_rename_thing(key)) return;
+    state().reveal = key;
+    start_rename_thing(*doc()->find(key));
+}
+
+void outliner_new_group() {
+    Outliner& o = outliner();
+    o.groups.push_back({"Group " + std::to_string(o.groups.size() + 1), {}});
+    move_to_group(state().selection, static_cast<int>(o.groups.size()) - 1);
+    start_rename_group(static_cast<int>(o.groups.size()) - 1);
+}
+
 std::string draw_outliner(me::Document& d, const char* filter) {
     State& s = state();
     Outliner& o = outliner();
     Rows rows;
-    if (ImGui::Button("new group")) {
-        o.groups.push_back({"Group " + std::to_string(o.groups.size() + 1), {}});
-        move_to_group(s.selection, static_cast<int>(o.groups.size()) - 1);
-        o.renaming = static_cast<int>(o.groups.size()) - 1;
-        std::snprintf(o.name, sizeof(o.name), "%s", o.groups.back().name.c_str());
-        o.focus = true;
-    }
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("a group of yours, with the selected things in it (kept in the mod's .editor folder)");
     group_rows(d, rows, filter);
 
     // The rest under the mod's rooms that hold them, then what is in none.
@@ -837,7 +862,6 @@ std::string draw_outliner(me::Document& d, const char* filter) {
         const me::Item& room = *rooms[r];
         ImGui::PushID(room.key.c_str());
         const bool selected = std::find(s.selection.begin(), s.selection.end(), room.key) != s.selection.end();
-        icon(static_cast<int>(me::Kind::Room));
         if (rename_field(room.key)) {
             ImGui::PopID();
             continue;
@@ -848,12 +872,12 @@ std::string draw_outliner(me::Document& d, const char* filter) {
         char title[96];
         std::snprintf(title, sizeof(title), "%s (%zu)###room", shown_name(room.id).c_str(), in[r].size());
         const float icons_x = icons_left();
-        const bool open =
-            ImGui::TreeNodeEx(title, ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_SpanAvailWidth |
-                                         ImGuiTreeNodeFlags_OpenOnArrow | (selected ? ImGuiTreeNodeFlags_Selected : 0));
+        const bool open = node(title, static_cast<int>(me::Kind::Room), selected ? ImGuiTreeNodeFlags_Selected : 0);
         std::vector<std::string> keys{room.key};
         for (const me::Item* it : in[r]) keys.push_back(it->key);
-        tooltip_if_cut(title, ImGui::GetItemRectMin().x + ImGui::GetTreeNodeToLabelSpacing(), icons_x);
+        tooltip_if_cut(title,
+                       ImGui::GetItemRectMin().x + ImGui::GetTreeNodeToLabelSpacing() + ImGui::GetTextLineHeight(),
+                       icons_x);
         // A click takes the room with what stands in it.
         if (row_clicked(icons_x)) select_here(keys), o.current = -1;
         if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) &&
@@ -876,7 +900,7 @@ std::string draw_outliner(me::Document& d, const char* filter) {
     if (!rooms.empty() && !rest.empty()) {
         if (revealed != nullptr && std::find(rest.begin(), rest.end(), revealed) != rest.end())
             ImGui::SetNextItemOpen(true);
-        if (ImGui::TreeNodeEx("Outside the rooms###outside", ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (style::tree_node("outside", "Outside the rooms", ImGuiTreeNodeFlags_DefaultOpen)) {
             drop_target(-1);
             kind_nodes(rest, rows, "outside");
             ImGui::TreePop();

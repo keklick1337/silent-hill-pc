@@ -260,6 +260,177 @@ SH_TEST(mesh_edit_transforms_and_flip) {
     SH_CHECK(!me::ray_faces(m, {50, -10, 3}, {0, 1, 0}));
 }
 
+SH_TEST(mesh_edit_mirror_part_leaves_the_neighbours) {
+    // Two quads side by side sharing an edge, the first a trapezium with a picture of its own.
+    me::Mesh start;
+    start.points = {{0, 0, 0}, {2, 0, 0}, {2, 0, 2}, {0.5, -1, 2}, {4, 0, 0}, {4, 0, 2}};
+    start.faces = {{{0, 1, 2, 3}, {{0, 0}, {1, 0}, {1, 1}, {0.25, 1}}, -1, false},
+                   {{1, 4, 5, 2}, {{0, 0}, {1, 0}, {1, 1}, {0, 1}}, -1, false}};
+    const me::Vec3 normal = me::face_normal(start, 0);
+    me::History h(start);
+    const auto doubled = me::mirror_part(h.edit("mirror"), {0}, {}, {1, 0, 0}, {1, 0, 1});
+    const me::Mesh once = h.mesh();
+    SH_CHECK(doubled.size() == 2 && once.points.size() == 8);
+    // The neighbour and its points are as they were.
+    SH_CHECK(once.faces[1] == start.faces[1]);
+    for (const int p : {1, 2, 4, 5}) SH_CHECK(once.points[p] == start.points[p]);
+    // Every corner mirrored, with its own coordinates of the picture.
+    for (std::size_t c = 0; c < 4; ++c) {
+        const me::Vec3& was = start.points[start.faces[0].v[c]];
+        const std::size_t to = (4 - c) % 4;
+        const me::Vec3& is = once.points[once.faces[0].v[to]];
+        SH_CHECK(near(is[0], 2.0 - was[0]) && near(is[1], was[1]) && near(is[2], was[2]));
+        SH_CHECK(once.faces[0].uv[to] == start.faces[0].uv[c]);
+    }
+    // The front is the mirror image of the front, not its back.
+    const me::Vec3 turned = me::face_normal(once, 0);
+    SH_CHECK(near(turned[0], -normal[0]) && near(turned[1], normal[1]) && near(turned[2], normal[2]));
+
+    // Again: the shape it had, and nothing more to double.
+    SH_CHECK(me::mirror_part(h.edit("mirror"), {0}, {}, {1, 0, 0}, {1, 0, 1}).empty());
+    for (std::size_t c = 0; c < 4; ++c) {
+        const me::Vec3 &was = start.points[start.faces[0].v[c]], &is = h.mesh().points[h.mesh().faces[0].v[c]];
+        for (std::size_t k = 0; k < 3; ++k) SH_CHECK(near(is[k], was[k]));
+    }
+    SH_CHECK(h.mesh().faces[0].uv == start.faces[0].uv);
+    SH_CHECK(!h.undo().empty() && h.mesh() == once);
+    SH_CHECK(!h.undo().empty() && h.mesh() == start && !h.can_undo());
+
+    // A turned mesh: a slanting plane. Points that make up no whole face only move, in the faces they have.
+    me::Mesh lone = start;
+    const double d = std::sqrt(0.5);
+    SH_CHECK(me::mirror_part(lone, {}, {3}, {d, 0, d}, {0, 0, 0}).empty());
+    SH_CHECK(near(lone.points[3][0], -2.0) && near(lone.points[3][1], -1.0) && near(lone.points[3][2], -0.5));
+    SH_CHECK(lone.faces == start.faces && lone.points.size() == start.points.size());
+}
+
+namespace {
+// A level sheet of n x n quads of a metre, point (x, z) at x + z * (n + 1), each quad with a picture of its own.
+me::Mesh sheet(int n) {
+    me::Mesh m;
+    for (int z = 0; z <= n; ++z)
+        for (int x = 0; x <= n; ++x) m.points.push_back({double(x), 0, double(z)});
+    const auto at = [n](int x, int z) { return x + z * (n + 1); };
+    for (int z = 0; z < n; ++z)
+        for (int x = 0; x < n; ++x) {
+            const double u = x / 8.0, v = z / 8.0;
+            m.faces.push_back({{at(x, z), at(x, z + 1), at(x + 1, z + 1), at(x + 1, z)},
+                               {{u, v}, {u, v + 0.1}, {u + 0.1, v + 0.1}, {u + 0.1, v}},
+                               -1,
+                               false});
+        }
+    return m;
+}
+// Every corner of every face stands where it stood and has the coordinates it had.
+bool same_shape(const me::Mesh& a, const me::Mesh& b) {
+    if (a.faces.size() != b.faces.size()) return false;
+    for (std::size_t f = 0; f < a.faces.size(); ++f) {
+        if (a.faces[f].uv != b.faces[f].uv || a.faces[f].v.size() != b.faces[f].v.size()) return false;
+        for (std::size_t c = 0; c < a.faces[f].v.size(); ++c)
+            if (a.points[static_cast<std::size_t>(a.faces[f].v[c])] !=
+                b.points[static_cast<std::size_t>(b.faces[f].v[c])])
+                return false;
+    }
+    return true;
+}
+}  // namespace
+
+SH_TEST(mesh_edit_split_points) {
+    const me::Mesh start = sheet(2);
+    me::History h(start);
+    const auto split = me::split_points(h.edit("split"), {4, 1, 0});
+    // The middle has four corners, the middle of a border two, a corner of the sheet one: nothing to split there.
+    SH_CHECK(split.size() == 2 && split.at(4).size() == 4 && split.at(1).size() == 2);
+    SH_CHECK(split.at(4).front() == 4 && h.mesh().points.size() == 9 + 3 + 1);
+    SH_CHECK(same_shape(h.mesh(), start));
+    std::set<int> used;
+    for (const me::Face& f : h.mesh().faces)
+        for (const int p : f.v)
+            if (h.mesh().points[static_cast<std::size_t>(p)] == start.points[4]) used.insert(p);
+    SH_CHECK(used.size() == 4);
+    me::Mesh back = h.mesh();
+    SH_CHECK(me::weld(back, 0.0) == 4 && back == start);
+    SH_CHECK(!h.undo().empty() && h.mesh() == start && !h.can_undo());
+}
+
+SH_TEST(mesh_edit_split_edges_across) {
+    // From border to border: two pieces, the smaller side first.
+    const me::Mesh start = sheet(3);
+    me::History h(start);
+    const me::EdgeSplit cut = me::split_edges(h.edit("split"), {{1, 5}, {5, 9}, {9, 13}});
+    const me::Mesh& m = h.mesh();
+    SH_CHECK(cut.points_made == 4 && cut.ends_joined == 0 && cut.sides.size() == 2);
+    SH_CHECK(cut.sides[0].size() == 3 && cut.sides[1].size() == 3 && same_shape(m, start));
+    SH_CHECK(me::linked_faces(m, {0}).size() == 3 && me::linked_faces(m, {1}).size() == 6);
+    // One side moves alone: the faces of the other keep their places.
+    me::Mesh moved = m;
+    me::translate(moved, me::points_of_edges(cut.sides[0]), {-0.5, 0, 0});
+    for (const int f : {1, 2, 4, 5, 7, 8})
+        for (const int p : m.faces[static_cast<std::size_t>(f)].v)
+            SH_CHECK(moved.points[static_cast<std::size_t>(p)] == m.points[static_cast<std::size_t>(p)]);
+    SH_CHECK(near(moved.points[static_cast<std::size_t>(cut.sides[0][0].first)][0], 0.5));
+    me::Mesh back = m;
+    SH_CHECK(me::weld(back, 0.0) == 4 && back == start);
+    // Split again: nothing to do, and both sides are known.
+    me::Mesh again = m;
+    const me::EdgeSplit second = me::split_edges(again, {cut.sides[1].begin(), cut.sides[1].end()});
+    SH_CHECK(second.points_made == 0 && again == m && second.sides == cut.sides);
+    SH_CHECK(!h.undo().empty() && h.mesh() == start && !h.can_undo());
+}
+
+SH_TEST(mesh_edit_split_edges_open_ends) {
+    const me::Mesh start = sheet(3);
+    // One edge inside the surface: both ends stay joined, nothing opens.
+    me::Mesh m = start;
+    me::EdgeSplit cut = me::split_edges(m, {{5, 9}});
+    SH_CHECK(cut.points_made == 0 && cut.sides.empty() && cut.ends_joined == 2 && m == start);
+    // From the border inwards: a slit, open but at its inner end.
+    cut = me::split_edges(m, {{1, 5}, {5, 9}});
+    SH_CHECK(cut.points_made == 2 && cut.ends_joined == 1 && cut.sides.size() == 2);
+    SH_CHECK(cut.sides[0].size() == 2 && cut.sides[1].size() == 2 && same_shape(m, start));
+    SH_CHECK(me::linked_faces(m, {0}).size() == 9);
+    // The border itself has nothing beside it.
+    m = start;
+    SH_CHECK(me::split_edges(m, {{0, 1}}).points_made == 0 && m == start);
+    SH_CHECK(me::split_edges(m, {{0, 15}}).sides.empty() && m == start);  // no such edge
+    // One end came apart before, as points: the edge still opens at the other.
+    m = sheet(2);
+    const auto points = me::split_points(m, {4});
+    cut = me::split_edges(m, {{1, points.at(4).front()}});
+    SH_CHECK(cut.points_made == 1 && cut.ends_joined == 0 && cut.sides.size() == 2 && same_shape(m, sheet(2)));
+}
+
+SH_TEST(mesh_edit_split_edges_loop_and_branch) {
+    const me::Mesh start = sheet(3);
+    // Round the middle quad: it comes out whole.
+    me::Mesh m = start;
+    me::EdgeSplit cut = me::split_edges(m, {{5, 6}, {5, 9}, {9, 10}, {6, 10}});
+    SH_CHECK(cut.points_made == 4 && cut.sides.size() == 2 && cut.ends_joined == 0);
+    SH_CHECK(cut.sides[0].size() == 4 && cut.sides[1].size() == 4 && same_shape(m, start));
+    SH_CHECK(me::linked_faces(m, {4}).size() == 1);
+    const std::set<int> inner = me::points_of_edges(cut.sides[0]);
+    SH_CHECK(std::all_of(m.faces[4].v.begin(), m.faces[4].v.end(), [&](int p) { return inner.count(p) != 0; }));
+    // A line with a branch, each arm to the border: three sides.
+    const me::Mesh small = sheet(2);
+    m = small;
+    cut = me::split_edges(m, {{1, 4}, {4, 7}, {4, 5}});
+    SH_CHECK(cut.sides.size() == 3 && cut.points_made == 2 + 1 + 1 + 1 && same_shape(m, small));
+    std::set<std::size_t> lengths;
+    for (const auto& side : cut.sides) lengths.insert(side.size());
+    SH_CHECK(lengths == std::set<std::size_t>({2}));
+    SH_CHECK(me::weld(m, 0.0) == cut.points_made && m == small);
+}
+
+SH_TEST(mesh_edit_detach_faces) {
+    const me::Mesh start = sheet(2);
+    me::History h(start);
+    const auto shared = me::detach_faces(h.edit("split"), {0, 1});
+    SH_CHECK(shared.size() == 3 && h.mesh().points.size() == 12 && same_shape(h.mesh(), start));
+    SH_CHECK(me::linked_faces(h.mesh(), {0}).size() == 2);  // the two stay one piece
+    SH_CHECK(me::detach_faces(h.edit("split"), {0, 1}).empty());
+    SH_CHECK(me::weld(h.edit("weld"), 0.0) == 3 && h.mesh() == start);
+}
+
 SH_TEST(mesh_edit_texture_coordinates) {
     me::Mesh m;
     const int wall = me::add_plane(m, {0, 0, 0}, {4, 0, 0}, 2);
@@ -432,4 +603,398 @@ SH_TEST(mesh_edit_extract_append_and_clip) {
     // What is wholly behind goes, what is wholly in front is not touched.
     SH_CHECK(me::clip_box(m, {-2, -3, -2}, {2, 1, 2}) == 1);
     SH_CHECK(m.faces.size() == box.size());
+}
+
+namespace {
+
+struct Box {
+    me::Uv lo, hi;
+};
+Box box_of(const me::Mesh& m, const std::vector<int>& faces) {
+    Box b;
+    me::uv_box(m, faces, &b.lo, &b.hi);
+    return b;
+}
+
+double area_of(const me::Mesh& m, const std::vector<int>& faces) {
+    double sum = 0.0;
+    for (const int f : faces) sum += me::face_area(m, f);
+    return sum;
+}
+
+// A wall of two triangles, `width` x `height` metres, with a whole wall beside it on the edge x = width.
+struct Pair {
+    me::Mesh m;
+    std::vector<int> two;
+    int beside = -1;
+};
+Pair wall_pair(double width, double height) {
+    Pair p;
+    const auto a = me::add_polygon(p.m, {{0, 0, 0}, {0, -height, 0}, {width, -height, 0}});
+    const auto b = me::add_polygon(p.m, {{0, 0, 0}, {width, -height, 0}, {width, 0, 0}});
+    const auto c = me::add_polygon(p.m, {{width, 0, 0}, {width, -height, 0}, {width + 1, -height, 0}, {width + 1, 0, 0}});
+    p.two = {a.value(), b.value()};
+    p.beside = c.value();
+    for (const int f : {a.value(), b.value()})
+        for (std::size_t i = 0; i < 3; ++i) {
+            const me::Vec3& at = p.m.points[static_cast<std::size_t>(p.m.faces[static_cast<std::size_t>(f)].v[i])];
+            p.m.faces[static_cast<std::size_t>(f)].uv[i] = {0.25 + 0.25 * at[0] / width, 0.5 - 0.25 * at[1] / height};
+        }
+    return p;
+}
+
+// No point of the mesh lies inside an edge of a face that does not have it.
+bool no_t_junction(const me::Mesh& m) {
+    for (const me::Edge& e : me::edges(m)) {
+        const me::Vec3 a = m.points[static_cast<std::size_t>(e.first)], b = m.points[static_cast<std::size_t>(e.second)];
+        double len2 = 0.0;
+        for (std::size_t k = 0; k < 3; ++k) len2 += (b[k] - a[k]) * (b[k] - a[k]);
+        for (const me::Vec3& p : m.points) {
+            double t = 0.0, off = 0.0;
+            for (std::size_t k = 0; k < 3; ++k) t += (p[k] - a[k]) * (b[k] - a[k]) / len2;
+            if (t < 1e-6 || t > 1.0 - 1e-6) continue;
+            for (std::size_t k = 0; k < 3; ++k) {
+                const double d = a[k] + (b[k] - a[k]) * t - p[k];
+                off += d * d;
+            }
+            if (off < 1e-12) return false;
+        }
+    }
+    return true;
+}
+
+// The coordinates a face gives a place of its plane, from its first three corners that are not in a line.
+me::Uv uv_at(const me::Mesh& m, int face, const me::Vec3& p) {
+    const me::Face& f = m.faces[static_cast<std::size_t>(face)];
+    const auto xy = [&](std::size_t i) { return m.points[static_cast<std::size_t>(f.v[i])]; };
+    for (std::size_t i = 1; i + 1 < f.v.size(); ++i) {
+        const me::Vec3 o = xy(0), a = xy(i), b = xy(i + 1);
+        const double det = (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+        if (std::abs(det) < 1e-9) continue;
+        const double s = ((p[0] - o[0]) * (b[1] - o[1]) - (p[1] - o[1]) * (b[0] - o[0])) / det;
+        const double t = ((a[0] - o[0]) * (p[1] - o[1]) - (a[1] - o[1]) * (p[0] - o[0])) / det;
+        me::Uv out{};
+        for (std::size_t k = 0; k < 2; ++k)
+            out[k] = f.uv[0][k] + s * (f.uv[i][k] - f.uv[0][k]) + t * (f.uv[i + 1][k] - f.uv[0][k]);
+        return out;
+    }
+    return {-1, -1};
+}
+
+}  // namespace
+
+SH_TEST(mesh_edit_uv_stretch_box_and_mirror) {
+    Pair p = wall_pair(2, 1);
+    // Along u alone about the left side: the left side and v stay.
+    me::uv_stretch(p.m, p.two, {2.0, 1.0}, {0.25, 0.5});
+    Box b = box_of(p.m, p.two);
+    SH_CHECK(near(b.lo[0], 0.25) && near(b.hi[0], 0.75) && near(b.lo[1], 0.5) && near(b.hi[1], 0.75));
+    me::uv_box_to(p.m, p.two, b.lo, b.hi, {0.0, 0.0}, {0.5, 0.125});
+    b = box_of(p.m, p.two);
+    SH_CHECK(near(b.lo[0], 0.0) && near(b.hi[0], 0.5) && near(b.lo[1], 0.0) && near(b.hi[1], 0.125));
+    SH_CHECK(me::uv_unbroken(p.m, p.two));
+    // Mirrored as one piece: the box stays, the two triangles still meet, and twice is exactly nothing.
+    me::uv_box_to(p.m, p.two, b.lo, b.hi, {0.1, 0.3}, {0.37, 0.77});
+    b = box_of(p.m, p.two);
+    const me::Mesh before = p.m;
+    me::uv_mirror(p.m, p.two, true, false);
+    const Box after = box_of(p.m, p.two);
+    for (std::size_t k = 0; k < 2; ++k) SH_CHECK(near(after.lo[k], b.lo[k], 1e-11) && near(after.hi[k], b.hi[k], 1e-11));
+    SH_CHECK(me::uv_unbroken(p.m, p.two));
+    SH_CHECK(near(p.m.faces[0].uv[0][0], 0.37, 1e-9) && near(p.m.faces[0].uv[0][1], before.faces[0].uv[0][1], 1e-12));
+    const me::Mesh once = p.m;
+    me::uv_mirror(p.m, p.two, true, false);
+    for (std::size_t f = 0; f < 2; ++f)
+        for (std::size_t i = 0; i < 3; ++i) SH_CHECK(near(p.m.faces[f].uv[i][0], before.faces[f].uv[i][0], 1e-11));
+    me::uv_mirror(p.m, p.two, true, false);
+    SH_CHECK(p.m == once);  // to the last bit from then on
+    SH_CHECK(p.m.faces[2].uv == before.faces[2].uv && p.m.points == before.points);
+    // Ends the other way round mirror; an axis without size only moves.
+    me::Mesh one = before;
+    me::uv_box_to(one, p.two, b.lo, b.hi, {b.hi[0], b.lo[1]}, {b.lo[0], b.hi[1]});
+    SH_CHECK(near(one.faces[0].uv[0][0], 0.37, 1e-9));
+    for (const int f : p.two)
+        for (me::Uv& uv : one.faces[static_cast<std::size_t>(f)].uv) uv[0] = 0.5;
+    me::uv_box_to(one, p.two, {0.5, 0.3}, {0.5, 0.77}, {0.25, 0.3}, {0.75, 0.77});
+    SH_CHECK(near(one.faces[0].uv[0][0], 0.25) && near(one.faces[1].uv[2][0], 0.25));
+}
+
+SH_TEST(mesh_edit_uv_one_piece_and_square_texels) {
+    Pair p = wall_pair(4, 1);
+    SH_CHECK(me::uv_pieces(p.m, p.two).size() == 1);
+    SH_CHECK(me::uv_pieces(p.m, {0, 1, 2}).size() == 1);
+    // Faces that share only a corner are two pieces.
+    const int far = me::add_polygon(p.m, {{5, 0, 0}, {5, 1, 0}, {6, 1, 0}}).value();
+    SH_CHECK(me::uv_pieces(p.m, {0, 1, 2, far}).size() == 2);
+    // Each triangle fitted by itself to another part is no piece; joined, the two get one part between them.
+    me::uv_fit(p.m, 0, {0, 0}, {0.25, 0.25});
+    me::uv_fit(p.m, 1, {0.5, 0.5}, {0.75, 0.75});
+    SH_CHECK(!me::uv_unbroken(p.m, p.two));
+    SH_CHECK(me::uv_join(p.m, p.two, 0, 256, 128) && me::uv_unbroken(p.m, p.two));
+    const Box b = box_of(p.m, p.two);
+    me::uv_box_to(p.m, p.two, b.lo, b.hi, {0.25, 0.5}, {0.5, 1.0});
+    SH_CHECK(!me::uv_join(p.m, p.two, 0, 256, 128));
+    const Box fitted = box_of(p.m, p.two);
+    SH_CHECK(near(fitted.lo[0], 0.25) && near(fitted.hi[0], 0.5) && near(fitted.lo[1], 0.5) && near(fitted.hi[1], 1.0));
+    // 64 x 64 texels of a 256 x 128 picture over 4 x 1 m: 16 a metre along, 64 up. Square: 32 both, the middle kept.
+    me::Uv d = me::uv_density(p.m, p.two, 256, 128);
+    SH_CHECK(near(d[0], 16.0) && near(d[1], 64.0));
+    SH_CHECK(me::uv_square(p.m, p.two, 256, 128));
+    d = me::uv_density(p.m, p.two, 256, 128);
+    SH_CHECK(near(d[0], 32.0) && near(d[1], 32.0));
+    const Box square = box_of(p.m, p.two);
+    SH_CHECK(near(square.lo[0] + square.hi[0], 0.75) && near(square.lo[1] + square.hi[1], 1.5));
+    SH_CHECK(me::uv_square(p.m, p.two, 256, 128, 100.0));
+    SH_CHECK(near(me::uv_density(p.m, p.two, 256, 128)[1], 100.0));
+}
+
+SH_TEST(mesh_edit_uv_repeat_of_a_part) {
+    // 3 x 2 times a part of 64 x 32 texels of a 256 x 128 picture, the picture as it is, turned and mirrored.
+    for (int turned = 0; turned < 3; ++turned) {
+        Pair p = wall_pair(3, 2);
+        if (turned == 1) me::uv_affine(p.m, p.two, {0, 0}, 90.0, 1.0, {0.375, 0.625}, 256, 128);
+        if (turned == 2) me::uv_mirror(p.m, p.two, true, false);
+        const me::Mesh start = p.m;
+        me::UvRepeat how;
+        how.lo = {0.25, 0.5};
+        how.hi = {0.5, 0.75};
+        how.count = {3, 2};
+        const Box whole = box_of(start, p.two);
+        const auto made = me::uv_repeat(p.m, p.two, 0, how, 256, 128);
+        SH_CHECK(made);
+        // The diagonal is gone: six squares, and the wall beside got the point on the edge between them.
+        SH_CHECK(made.value().faces.size() == 6 && made.value().neighbours == 1);
+        SH_CHECK(p.m.faces.size() == 7);
+        SH_CHECK(near(area_of(p.m, made.value().faces), 6.0, 1e-9));
+        SH_CHECK(no_t_junction(p.m));
+        for (const int f : made.value().faces) {
+            const Box b = box_of(p.m, {f});
+            SH_CHECK(near(b.lo[0], 0.25) && near(b.hi[0], 0.5) && near(b.lo[1], 0.5) && near(b.hi[1], 0.75));
+            // The middle of every square shows what the count says of the picture that lay there.
+            const me::Vec3 c = me::face_centre(p.m, f);
+            SH_CHECK(me::face_normal(p.m, f)[2] * me::face_normal(start, 0)[2] > 0.99);
+            me::Vec3 off = c;
+            off[0] += 0.05;
+            off[1] += 0.03;
+            const me::Uv was = uv_at(start, 0, off), now = uv_at(p.m, f, off);
+            for (std::size_t k = 0; k < 2; ++k) {
+                const double at = (was[k] - whole.lo[k]) / (whole.hi[k] - whole.lo[k]) * how.count[k];
+                SH_CHECK(near(now[k], how.lo[k] + (at - std::floor(at)) * (how.hi[k] - how.lo[k]), 1e-9));
+            }
+        }
+        const int beside = static_cast<int>(p.m.faces.size()) - static_cast<int>(made.value().faces.size());
+        SH_CHECK(beside == 1);
+        for (std::size_t f = 0; f < p.m.faces.size(); ++f) {
+            const std::vector<int>& mine = made.value().faces;
+            if (std::find(mine.begin(), mine.end(), static_cast<int>(f)) != mine.end()) continue;
+            SH_CHECK(near(me::face_area(p.m, static_cast<int>(f)), 2.0));
+            for (std::size_t i = 0; i < p.m.faces[f].v.size(); ++i) {
+                const me::Vec3& at = p.m.points[static_cast<std::size_t>(p.m.faces[f].v[i])];
+                const me::Uv was = uv_at(start, 2, at);
+                SH_CHECK(near(p.m.faces[f].uv[i][0], was[0]) && near(p.m.faces[f].uv[i][1], was[1]));
+            }
+        }
+        // Laid anew with another count the old cuts are gone.
+        how.count = {2, 1};
+        const auto again = me::uv_repeat(p.m, made.value().faces, made.value().faces.front(), how, 256, 128);
+        SH_CHECK(again && again.value().faces.size() == 2 && no_t_junction(p.m));
+    }
+}
+
+SH_TEST(mesh_edit_uv_repeat_mirrored_fraction_and_limit) {
+    Pair p = wall_pair(3, 2);
+    const me::Mesh start = p.m;
+    me::UvRepeat how;
+    how.lo = {0.25, 0.5};
+    how.hi = {0.5, 0.75};
+    how.count = {2.5, 2};
+    how.mirror_u = true;
+    how.mirror_v = true;
+    const auto made = me::uv_repeat(p.m, p.two, 0, how, 256, 256);
+    SH_CHECK(made && made.value().faces.size() == 6 && near(area_of(p.m, made.value().faces), 6.0, 1e-9));
+    // Every other one mirrored: the coordinates agree on every edge between the pieces, so no seam shows.
+    SH_CHECK(me::uv_unbroken(p.m, made.value().faces));
+    const Box b = box_of(p.m, made.value().faces);
+    SH_CHECK(near(b.lo[0], 0.25) && near(b.hi[0], 0.5) && near(b.lo[1], 0.5) && near(b.hi[1], 0.75));
+    // Only along u: the seams along v are there, those along u are not.
+    p.m = start;
+    how.mirror_v = false;
+    const auto one = me::uv_repeat(p.m, p.two, 0, how, 256, 256);
+    SH_CHECK(one && !me::uv_unbroken(p.m, one.value().faces));
+    // Above the limit nothing changes.
+    p.m = start;
+    how.limit = 100;
+    how.count = {20, 20};
+    SH_CHECK(!me::uv_repeat(p.m, p.two, 0, how, 256, 256) && p.m == start);
+    how.count = {0, 1};
+    SH_CHECK(!me::uv_repeat(p.m, p.two, 0, how, 256, 256) && p.m == start);
+    // A whole picture its material repeats needs no cuts.
+    how = {};
+    how.count = {4, 1.5};
+    how.cut = false;
+    const auto plain = me::uv_repeat(p.m, p.two, 0, how, 256, 256);
+    SH_CHECK(plain && p.m.faces.size() == start.faces.size() && p.m.points == start.points);
+    const Box run = box_of(p.m, p.two);
+    SH_CHECK(near(run.lo[0], 0.0) && near(run.hi[0], 4.0) && near(run.hi[1], 1.5));
+    // At 32 texels a metre a part of 64 x 64 goes 1.5 x 1 times into 3 x 2 m.
+    const me::Uv count = me::uv_repeat_count(start, {0, 1}, {0.25, 0.5}, {0.5, 0.75}, 32.0, 256, 256);
+    SH_CHECK(near(count[0], 1.5) && near(count[1], 1.0));
+}
+
+SH_TEST(mesh_edit_uv_repeat_keeps_unwelded_neighbours_and_bent_faces_closed) {
+    // The neighbour has points of its own on the shared edge, and the second wall stands across the first.
+    Pair p = wall_pair(2, 2);
+    const int corner = me::add_polygon(p.m, {{0, 0, 0}, {0, 0, 2}, {0, -2, 2}, {0, -2, 0}}).value();
+    (void)me::detach_faces(p.m, {p.beside});
+    me::UvRepeat how;
+    how.lo = {0, 0};
+    how.hi = {0.25, 0.25};
+    how.count = {4, 3};
+    std::vector<int> three = p.two;
+    three.push_back(corner);
+    const auto made = me::uv_repeat(p.m, three, 0, how, 256, 256);
+    SH_CHECK(made && made.value().neighbours == 1 && no_t_junction(p.m));
+    SH_CHECK(near(area_of(p.m, made.value().faces), 8.0, 1e-9));
+    const Box b = box_of(p.m, made.value().faces);
+    SH_CHECK(b.lo[0] > -1e-9 && b.hi[0] < 0.25 + 1e-9 && b.lo[1] > -1e-9 && b.hi[1] < 0.25 + 1e-9);
+}
+
+// A merge of two corners of a quad that are not neighbours once left a face that used the point twice.
+SH_TEST(mesh_edit_a_face_pinched_by_a_merge_falls_apart) {
+    me::Mesh quad;
+    (void)me::add_quad(quad, {0, 0, 0}, 2, 2);
+    SH_CHECK(me::merge_points(quad, {quad.faces[0].v[0], quad.faces[0].v[2]}));
+    SH_CHECK(quad.faces.empty());
+    // Six corners with the first and the fourth met: two triangles, each with the picture it had.
+    const auto hexagon = [] {
+        me::Mesh m;
+        SH_CHECK(me::add_polygon(m, {{0, 0, 0}, {1, 0, -1}, {2, 0, -1}, {3, 0, 0}, {2, 0, 1}, {1, 0, 1}}));
+        return m;
+    };
+    me::Mesh m = hexagon();
+    SH_CHECK(me::merge_points(m, {0, 3}));
+    SH_CHECK(m.faces.size() == 2 && m.faces[0].v.size() == 3 && m.faces[1].v.size() == 3);
+    SH_CHECK(m.faces[0].uv.size() == 3 && m.faces[1].uv.size() == 3);
+    me::Mesh welded = hexagon();
+    SH_CHECK(me::weld_groups(welded, {{0, 3}}) == 1 && welded.faces.size() == 2);
+    // A source file an older version wrote with such a face is read as what it shows.
+    const auto old = me::read_source(
+        R"({"format": "sh-editable-mesh", "points": [[0,0,0],[1,0,0],[1,0,1]], "faces": [{"v": [0,1,0,2]}, {"v": [0,1,2]}]})");
+    SH_CHECK(old && old.value().faces.size() == 1);
+}
+
+// An L-shaped floor: a fan of triangles from its first corner would lie outside it too.
+SH_TEST(mesh_edit_a_face_that_turns_inward_is_drawn_and_cut_inside) {
+    me::Mesh m;
+    const auto made = me::add_polygon(m, {{0, 0, 0}, {4, 0, 0}, {4, 0, 4}, {3, 0, 4}, {3, 0, 1}, {0, 0, 1}});
+    SH_CHECK(made && near(me::face_area(m, 0), 7.0));
+    SH_CHECK(me::triangulate(m, m.faces[0]).size() == 4);
+    // Down on the notch: nothing is there. Down on both arms: the face.
+    SH_CHECK(!me::ray_faces(m, {1, -5, 3}, {0, 1, 0}));
+    SH_CHECK(me::ray_faces(m, {1, -5, 0.5}, {0, 1, 0}) && me::ray_faces(m, {3.5, -5, 3}, {0, 1, 0}));
+    const auto models =
+        sh::scene::read_glb_models(std::span<const std::uint8_t>(me::write_glb(m, "floor")), "x/floor.glb");
+    SH_CHECK(models && models.value().size() == 1);
+    double drawn = 0.0;
+    if (models && !models.value().empty()) {
+        const sh::scene::CellMesh& mesh = models.value()[0].mesh;
+        for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+            const sh::scene::CellVertex &a = mesh.vertices[mesh.indices[i]], &b = mesh.vertices[mesh.indices[i + 1]],
+                                        &c = mesh.vertices[mesh.indices[i + 2]];
+            drawn += std::abs((b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x)) * 0.5 / (256.0 * 256.0);
+        }
+    }
+    SH_CHECK(near(drawn, 7.0, 1e-3));
+    // The line from the end of one arm to the end of the other runs outside.
+    SH_CHECK(!me::split_face(m, 0, 0, 2) && m.faces.size() == 1);
+    SH_CHECK(me::split_face(m, 0, 1, 4) && m.faces.size() == 2);
+    const auto whole = [] {
+        me::Mesh l;
+        (void)me::add_polygon(l, {{0, 0, 0}, {4, 0, 0}, {4, 0, 4}, {3, 0, 4}, {3, 0, 1}, {0, 0, 1}});
+        return l;
+    };
+    const auto area = [](const me::Mesh& of) {
+        double sum = 0.0;
+        for (std::size_t i = 0; i < of.faces.size(); ++i) sum += me::face_area(of, static_cast<int>(i));
+        return sum;
+    };
+    me::Mesh fine = whole();
+    (void)me::subdivide_faces(fine, {0}, 2);
+    SH_CHECK(near(area(fine), 7.0));
+    me::Mesh poked = whole();
+    SH_CHECK(me::poke_face(poked, 0, {0.5, 0, 0.5}) && near(area(poked), 7.0));
+}
+
+SH_TEST(mesh_edit_makes_nothing_of_no_size_or_no_number) {
+    const double nan = std::nan(""), inf = HUGE_VAL;
+    me::Mesh m;
+    SH_CHECK(me::add_quad(m, {0, 0, 0}, 0, 2) < 0 && me::add_quad(m, {nan, 0, 0}, 2, 2) < 0);
+    SH_CHECK(me::add_plane(m, {1, 0, 1}, {1, 0, 1}, 2) < 0 && me::add_plane(m, {0, 0, 0}, {1, 0, 0}, 0) < 0);
+    SH_CHECK(me::add_box(m, {0, 0, 0}, 1, 0, 1).empty() && me::add_box(m, {0, 0, 0}, 1, inf, 1).empty());
+    SH_CHECK(!me::add_polygon(m, {{0, 0, 0}, {1, 0, 0}, {nan, 0, 1}}));
+    SH_CHECK(!me::add_polygon(m, {{0, 0, 0}, {1, 0, 0}, {2, 0, 0}}));
+    SH_CHECK(m.points.empty() && m.faces.empty());
+    (void)me::add_box(m, {0, 0, 0}, 2, 2, 2);
+    const me::Mesh before = m;
+    me::translate(m, {0, 1}, {0, inf, 0});
+    me::transform(m, {0, 1}, {nan, 0, 0, 0, 1, 0, 0, 0, 1}, {0, 0, 0});
+    SH_CHECK(m == before);
+    // What a file could not say is not written into it: the source stays readable.
+    m.points[0] = {nan, inf, 1e300};
+    SH_CHECK(me::read_source(me::write_source(m)));
+}
+
+SH_TEST(mesh_edit_a_size_below_nothing_keeps_the_fronts) {
+    me::Mesh m;
+    const std::vector<int> box = me::add_box(m, {0, 0, 0}, 2, 2, 2);
+    std::set<int> all;
+    for (int i = 0; i < 8; ++i) all.insert(i);
+    me::transform(m, all, {-1, 0, 0, 0, 1, 0, 0, 0, 1}, {0, 0, 0});
+    for (const int f : box) {
+        const me::Vec3 n = me::face_normal(m, f), c = me::face_centre(m, f);
+        SH_CHECK(n[0] * c[0] + n[1] * (c[1] + 1.0) + n[2] * c[2] > 0.9);
+    }
+}
+
+SH_TEST(mesh_edit_extrusion_takes_the_look_of_its_face) {
+    me::Mesh m;
+    const int one = me::material_index(m, {"one.png", -1, false, false, -1});
+    const int two = me::material_index(m, {"two.png", -1, false, false, -1});
+    const int a = me::add_quad(m, {0, 0, 0}, 1, 1, one), b = me::add_quad(m, {5, 0, 0}, 1, 1, two);
+    m.faces[static_cast<std::size_t>(b)].double_sided = true;
+    const std::vector<int> sides = me::extrude_faces(m, {a, b}, {0, -1, 0});
+    SH_CHECK(sides.size() == 8);
+    for (const int f : sides) {
+        const me::Face& face = m.faces[static_cast<std::size_t>(f)];
+        const bool right = me::face_centre(m, f)[0] > 2.5;
+        SH_CHECK(face.material == (right ? two : one) && face.double_sided == right);
+    }
+}
+
+SH_TEST(mesh_edit_history_a_failed_edit_keeps_the_redo) {
+    me::History h;
+    (void)me::add_box(h.edit("box"), {0, 0, 0}, 1, 1, 1);
+    me::translate(h.edit("move"), {0}, {1, 0, 0});
+    const me::Mesh moved = h.mesh();
+    SH_CHECK(h.undo() == "move" && h.can_redo());
+    (void)h.edit("a cut that finds nothing");
+    h.cancel();
+    SH_CHECK(h.redo_label() == "move" && h.undo_label() == "box");
+    SH_CHECK(h.redo() == "move" && h.mesh() == moved);
+    SH_CHECK(h.undo() == "move");
+    // The same for one that ran and changed nothing.
+    me::flip(h.edit("flip"), {});
+    SH_CHECK(h.cancel_if_unchanged() && h.redo_label() == "move" && h.undo_label() == "box");
+    // An edit that stands drops it as before.
+    me::translate(h.edit("other"), {0}, {0, 1, 0});
+    SH_CHECK(!h.cancel_if_unchanged() && !h.can_redo());
+}
+
+// The two ends of an edge may be given either way round.
+SH_TEST(mesh_edit_loop_cut_takes_an_edge_either_way) {
+    me::Mesh m;
+    (void)me::add_box(m, {0, 0, 0}, 2, 2, 2);
+    const me::Edge e = me::edges(m)[0];
+    SH_CHECK(me::loop_cut(m, {e.second, e.first}));
+    SH_CHECK(m.points.size() == 12 && m.faces.size() == 10);
 }

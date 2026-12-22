@@ -26,6 +26,7 @@
 #include "features/tools/map_editor_internal.h"
 #include "features/tools/tools_internal.h"
 #include "render/scene/area_cells.h"
+#include "render/scene/materials.h"
 #include "render/scene/scene.h"
 
 namespace sh::tools::mapedit {
@@ -230,10 +231,23 @@ json::Value box_json(const Box& box) {
     return v;
 }
 
-ToolResult made(const std::vector<std::string>& keys) {
+// `missing`: the asked-for keys nothing has.
+ToolResult made(const std::vector<std::string>& keys, const std::vector<std::string>& missing = {}) {
     json::Value v = json::Value::empty_object();
     v.set("keys", strings(keys));
+    if (!missing.empty()) v.set("not_found", strings(missing));
     return answer(std::move(v));
+}
+
+// Takes the keys that name nothing of the document out of the list; what was taken out.
+std::vector<std::string> take_missing(std::vector<std::string>* keys) {
+    std::vector<std::string> missing;
+    std::erase_if(*keys, [&missing](const std::string& key) {
+        if (doc()->find(key) != nullptr) return false;
+        missing.push_back(key);
+        return true;
+    });
+    return missing;
 }
 
 std::optional<std::vector<std::uint8_t>> read_bytes(const std::filesystem::path& path) {
@@ -272,14 +286,12 @@ std::optional<ToolResult> t_get_scene(const json::Value&) {
     v.set("mod", json::Value::from_string(s.mod_id));
     v.set("editor_open", json::Value::from_bool(active()));
     json::Value items = json::Value::empty_array();
-    bool dirty = false;
     if (const me::Document* d = doc()) {
         for (const me::Item& it : d->items()) items.array_mut().push_back(item_json(it));
-        dirty = d->dirty();
         v.set("patches", strings(d->patches()));
-        v.set("undo_steps", json::Value::from_integer(static_cast<std::int64_t>(d->undo_count())));
+        v.set("undo_steps", json::Value::from_integer(static_cast<std::int64_t>(undo_order().undo_count())));
     }
-    v.set("unsaved", json::Value::from_bool(dirty));
+    v.set("unsaved", json::Value::from_bool(unsaved()));
     v.set("items", std::move(items));
     v.set("selection", strings(s.selection));
     v.set("game_pieces", json::Value::from_integer(static_cast<std::int64_t>(s.pieces.size())));
@@ -356,12 +368,15 @@ std::optional<ToolResult> t_list_pieces(const json::Value& args) {
     return answer(std::move(v));
 }
 
+bool map_known(const std::string& map) {
+    for (int i = 0; i < MapManifest_Count(); ++i)
+        if (const char* name = MapManifest_Name(i); name != nullptr && map == name) return true;
+    return false;
+}
+
 std::optional<ToolResult> t_open_map(const json::Value& args) {
     const std::string map = text(args, "map");
-    bool known = false;
-    for (int i = 0; i < MapManifest_Count(); ++i)
-        if (const char* name = MapManifest_Name(i)) known = known || map == name;
-    if (!known) return fail("no map " + map + " (list_maps)");
+    if (!map_known(map)) return fail("no map " + map + " (list_maps)");
     if (map == state().map) return say("map " + map + " is loaded");
     warp_to_map(map);
     reopen_after_load();
@@ -394,6 +409,8 @@ std::optional<ToolResult> t_place_model(const json::Value& args) {
     const me::Vec3 rotation = vec3(args, "rotation").value_or(me::Vec3{});
     const bool on_floor = flag(args, "on_floor", false);
     if (!source.file.empty()) {
+        if (state().meshes.count(source.file) == 0 && !model_on_disk(source.file) && !mesh_info_now(source).model)
+            return fail("no model file convert/models/" + source.file + " that can be read");
         const auto added = doc()->add_model(source, on_floor ? model_on_floor(source, *position) : *position, rotation);
         if (!added) return fail(added.error());
         return made({added.value()});
@@ -403,7 +420,7 @@ std::optional<ToolResult> t_place_model(const json::Value& args) {
     auto place = [source, at = *position, rotation, on_floor]() mutable -> std::optional<ToolResult> {
         std::string area;
         const std::vector<std::string> names = models_of_map(source.map, &area);
-        if (area.empty()) return fail("no map " + source.map + " (list_maps)");
+        if (!map_known(source.map)) return fail("no map " + source.map + " (list_maps)");
         if (names.empty()) return std::nullopt;  // read at the next update
         const auto is_cell = [&area](std::string_view root) {
             return root.size() == area.size() + 4 && root.starts_with(area) &&
@@ -460,9 +477,11 @@ std::optional<ToolResult> t_translate(const json::Value& args) {
     if (!delta) return fail("give \"delta\": [x, y, z] in metres");
     me::Document& d = *doc();
     std::string failed;
-    std::vector<std::string> moved;
+    std::vector<std::string> moved, keys = keys_of(args);
+    const std::vector<std::string> missing = take_missing(&keys);
+    if (keys.empty() && !missing.empty()) return fail("nothing has the key '" + missing.front() + "'");
     d.begin("move");
-    for (const std::string& key : keys_of(args)) {
+    for (const std::string& key : keys) {
         if (const Result<void> done = d.translate(key, *delta); !done) {
             failed = done.error();
         } else {
@@ -471,14 +490,15 @@ std::optional<ToolResult> t_translate(const json::Value& args) {
     }
     d.commit();
     if (moved.empty()) return fail(failed.empty() ? "nothing to move" : failed);
-    return made(moved);
+    return made(moved, missing);
 }
 
 std::optional<ToolResult> t_rotate(const json::Value& args) {
     const std::optional<double> degrees = number(args, "degrees");
     if (!degrees) return fail("give \"degrees\" (about the vertical)");
     me::Document& d = *doc();
-    const std::vector<std::string> keys = keys_of(args);
+    std::vector<std::string> keys = keys_of(args);
+    const std::vector<std::string> missing = take_missing(&keys);
     me::Vec3 pivot{};
     int count = 0;
     for (const std::string& key : keys)
@@ -492,14 +512,17 @@ std::optional<ToolResult> t_rotate(const json::Value& args) {
     d.begin("rotate");
     for (const std::string& key : keys) (void)d.rotate_y(key, pivot[0], pivot[2], *degrees);
     d.commit();
-    return made(keys);
+    return made(keys, missing);
 }
 
 std::optional<ToolResult> t_scale(const json::Value& args) {
     const std::optional<double> factor = number(args, "factor");
     if (!factor || *factor <= 0.0) return fail("give \"factor\" above 0");
     me::Document& d = *doc();
-    const std::vector<std::string> keys = keys_of(args);
+    std::vector<std::string> keys = keys_of(args);
+    const std::vector<std::string> missing = take_missing(&keys);
+    if (keys.empty())
+        return fail(missing.empty() ? "nothing to size" : "nothing has the key '" + missing.front() + "'");
     std::string failed;
     d.begin("scale");
     for (const std::string& key : keys) {
@@ -509,13 +532,14 @@ std::optional<ToolResult> t_scale(const json::Value& args) {
             failed = done.error();
     }
     d.commit();
-    return failed.empty() ? made(keys) : fail(failed);
+    return failed.empty() ? made(keys, missing) : fail(failed);
 }
 
 std::optional<ToolResult> t_mirror(const json::Value& args) {
     const std::vector<std::string> keys = keys_of(args);
     const std::string axis = text(args, "axis");
-    const Result<void> done = mirror_keys(keys, axis == "z" ? 2 : axis == "y" ? 1 : 0, vec3(args, "about"));
+    if (!axis.empty() && axis != "x" && axis != "y" && axis != "z") return fail("mirror: the axis is x, y or z");
+    const Result<void> done = mirror_keys(keys, axis.empty() ? 0 : axis[0] - 'x', vec3(args, "about"));
     return done ? made(keys) : fail(done.error());
 }
 
@@ -591,14 +615,16 @@ std::optional<ToolResult> t_set_number(const json::Value& args) {
 }
 
 std::optional<ToolResult> t_select(const json::Value& args) {
-    std::vector<std::string> keys;
+    std::vector<std::string> keys, missing;
     if (const json::Value* list = args.find("keys"); list != nullptr && list->is_array())
-        for (const json::Value& k : list->array())
-            if (k.is_string() && (doc()->find(k.string()) != nullptr || find_piece(k.string()) != nullptr ||
-                                  marker_of(k.string()).has_value()))
-                keys.push_back(k.string());
+        for (const json::Value& k : list->array()) {
+            if (!k.is_string()) continue;
+            const bool there = doc()->find(k.string()) != nullptr || find_piece(k.string()) != nullptr ||
+                               marker_of(k.string()).has_value();
+            (there ? keys : missing).push_back(k.string());
+        }
     select(keys);
-    return made(keys);
+    return made(keys, missing);
 }
 
 // The outliner's groups, eyes and locks (the author's editor data of the mod).
@@ -683,18 +709,14 @@ std::optional<ToolResult> t_room(const json::Value& args) {
 std::optional<ToolResult> t_hide_piece(const json::Value& args) {
     const std::string key = text(args, "key");
     if (find_piece(key) == nullptr) return fail("give \"key\": a piece of list_pieces (\"game:<cell>/<model>#<n>\")");
-    doc()->begin("hide " + key.substr(5));
+    const UndoAction action("hide " + key.substr(5));
     std::vector<std::string> keys;
     if (args.find("copy") != nullptr && args.find("copy")->is_bool() && args.find("copy")->boolean()) {
         const Result<std::string> copy = mesh_from_model(key);
-        if (!copy) {
-            doc()->commit();
-            return fail(copy.error());
-        }
+        if (!copy) return fail(copy.error());
         keys.push_back(copy.value());
     }
     const Result<void> hidden = hide_piece(key);
-    doc()->commit();
     if (!hidden) return fail(hidden.error());
     return made(keys);
 }
@@ -768,6 +790,23 @@ std::optional<ToolResult> t_add_camera_zone(const json::Value& args) {
     const auto added = add_camera_preset(text(args, "preset").empty() ? "street" : text(args, "preset"), *zone, ground,
                                          text(args, "name"), shot);
     return added ? made({added.value()}) : fail(added.error());
+}
+
+std::optional<ToolResult> t_camera_tool(const json::Value& args) {
+    const std::string key = text(args, "key");
+    const Result<void> done = camera_tool(key, text(args, "do"), number(args, "value").value_or(0.0), vec3(args, "point"));
+    if (!done) return fail(done.error());
+    const me::Item* it = doc()->find(key);
+    const std::optional<CameraPose> pose = it != nullptr ? camera_pose(*it) : std::nullopt;
+    json::Value out = json::Value::empty_object();
+    if (pose) {
+        out.set("place", vec(pose->eye));
+        out.set("turn", json::Value::from_real(pose->turn));
+        out.set("tilt", json::Value::from_real(pose->tilt));
+        out.set("projection", json::Value::from_real(pose->lens));
+    }
+    out.set("record", json::Value::from_string(doc()->record_text(key)));
+    return answer(std::move(out));
 }
 
 std::optional<ToolResult> t_set_camera_zone(const json::Value& args) {
@@ -860,7 +899,15 @@ std::optional<ToolResult> t_camera_view(const json::Value& args) {
         for (const json::Value& word : list->array())
             command += (command.empty() ? "" : " ") + (word.is_string() ? word.string() : json::write(word));
     out.set("state", json::Value::from_string(camview_command(command)));
-    return answer(std::move(out));
+    if (args.find("show") == nullptr) return answer(std::move(out));
+    // The panel opens or closes with the next frame, and the answer is what it is then.
+    wait_for([frames = 0]() mutable -> std::optional<ToolResult> {
+        if (++frames < 4) return std::nullopt;
+        json::Value now = json::Value::empty_object();
+        now.set("state", json::Value::from_string(camview_command({})));
+        return answer(std::move(now));
+    });
+    return std::nullopt;
 }
 
 std::optional<ToolResult> t_copy_game_camera(const json::Value& args) {
@@ -1204,7 +1251,7 @@ std::optional<ToolResult> t_redo(const json::Value&) {
 
 std::optional<ToolResult> t_restore_backup(const json::Value& args) {
     const std::string name = text(args, "name");
-    const Result<void> done = restore_backup(name);
+    const Result<void> done = restore_backup(name, flag(args, "discard", false));
     if (!done) return fail(done.error());
     wait_for([name, ready = settled()]() mutable -> std::optional<ToolResult> {
         if (!ready()) return std::nullopt;
@@ -1314,13 +1361,30 @@ std::optional<ToolResult> t_mesh_edit(const json::Value& args) {
     if (!done) return fail(done.error());
     State& s = state();
     if (args.find("faces") != nullptr || args.find("verts") != nullptr || args.find("edges") != nullptr) {
-        s.faces.clear();
-        s.points.clear();
-        s.edges.clear();
-        for (const int f : ints(args, "faces")) s.faces.insert(f);
-        for (const int p : ints(args, "verts")) s.points.insert(p);
+        const MeshSession* open = edit_session();
+        if (open == nullptr) return fail("mesh_edit: no mesh is open to select in");
+        const mesh::Mesh& m = open->history.mesh();
+        std::set<int> faces, points;
+        std::set<mesh::Edge> edges;
+        for (const int f : ints(args, "faces")) {
+            if (f < 0 || f >= static_cast<int>(m.faces.size())) return fail("no face " + std::to_string(f));
+            faces.insert(f);
+        }
+        for (const int p : ints(args, "verts")) {
+            if (p < 0 || p >= static_cast<int>(m.points.size())) return fail("no point " + std::to_string(p));
+            points.insert(p);
+        }
         const std::vector<int> e = ints(args, "edges");
-        for (std::size_t i = 0; i + 1 < e.size(); i += 2) s.edges.insert(mesh::edge_of(e[i], e[i + 1]));
+        const std::vector<mesh::Edge> all = e.empty() ? std::vector<mesh::Edge>{} : mesh::edges(m);
+        for (std::size_t i = 0; i + 1 < e.size(); i += 2) {
+            const mesh::Edge edge = mesh::edge_of(e[i], e[i + 1]);
+            if (std::find(all.begin(), all.end(), edge) == all.end())
+                return fail("no edge between the points " + std::to_string(e[i]) + " and " + std::to_string(e[i + 1]));
+            edges.insert(edge);
+        }
+        s.faces = std::move(faces);
+        s.points = std::move(points);
+        s.edges = std::move(edges);
     }
     return say(element == Element::Object ? "left the mesh" : "editing " + key);
 }
@@ -1463,6 +1527,30 @@ std::optional<ToolResult> t_mesh_clip(const json::Value& args) {
     return done ? say(done.value()) : fail(done.error());
 }
 
+// A rectangle of the picture, [x0, y0, x1, y1] in texels; nothing when it is not given.
+Result<std::optional<UvRect>> uv_rect_of(const json::Value& args, std::string_view name) {
+    using R = Result<std::optional<UvRect>>;
+    const json::Value* v = args.find(name);
+    if (v == nullptr) return R::ok(std::nullopt);
+    std::array<double, 4> n{};
+    bool good = v->is_array() && v->array().size() == 4;
+    for (std::size_t i = 0; good && i < 4; ++i) {
+        good = v->array()[i].is_number();
+        if (good) n[i] = v->array()[i].number();
+    }
+    if (!good || n[2] <= n[0] || n[3] <= n[1])
+        return R::fail(std::string(name) + " is [x0, y0, x1, y1] in texels, the low corner first");
+    return R::ok(UvRect{{n[0], n[1]}, {n[2], n[3]}});
+}
+
+// "uv_corners": pairs of a face and the number of a corner of it, in one list.
+std::vector<std::pair<int, int>> uv_corners_of(const json::Value& args) {
+    const std::vector<int> all = ints(args, "uv_corners");
+    std::vector<std::pair<int, int>> out;
+    for (std::size_t i = 0; i + 1 < all.size(); i += 2) out.emplace_back(all[i], all[i + 1]);
+    return out;
+}
+
 std::optional<ToolResult> t_mesh_op(const json::Value& args) {
     std::string key;
     MeshSession* session = mesh_of(args, &key);
@@ -1470,8 +1558,12 @@ std::optional<ToolResult> t_mesh_op(const json::Value& args) {
     const std::string op = text(args, "op");
     mesh::History& history = session->history;
     if (op == "undo" || op == "redo") {
-        const std::string label = op == "undo" ? history.undo() : history.redo();
-        return label.empty() ? fail("nothing to " + op) : say(op + ": " + label);
+        const bool again = op == "redo";
+        const std::string next = undo_label(again);
+        if (next.empty()) return fail("nothing to " + op);
+        if (!undo_order().touches(history, again))
+            return fail(op + ": the next step is '" + next + "', not one of this mesh; the tool " + op + " takes it");
+        return say(op + ": " + editor_undo(again));
     }
     const mesh::Mesh& before = history.mesh();
     std::vector<int> faces = ints(args, "faces");
@@ -1494,8 +1586,57 @@ std::optional<ToolResult> t_mesh_op(const json::Value& args) {
     const mesh::Vec3 at = vec3(args, "at").value_or(mesh::Vec3{0, 0, 0});
     const mesh::Vec3 size = vec3(args, "size").value_or(mesh::Vec3{2.0, 2.5, 2.0});
     const mesh::Vec3 by = vec3(args, "by").value_or(mesh::Vec3{0, 0, 0});
+    std::vector<mesh::Vec3> given = corners;
+    given.insert(given.end(), {at, size, by});
+    for (const mesh::Vec3& v : given)
+        for (const double n : v)
+            if (!(std::abs(n) <= 1e5)) return fail(op + ": a number is beyond 100 km");
 
-    if (op == "uv_move" || op == "uv_continue" || op == "uv_reset") {
+    if (op == "uv_repeat" || op == "uv_part" || op == "uv_view") {
+        const Result<std::optional<UvRect>> part = uv_rect_of(args, "part");
+        if (!part) return fail(part.error());
+        json::Value done = json::Value::empty_object();
+        if (op == "uv_part") {
+            // The part fit, align and repeat go by, as marked on the view; without one it is forgotten.
+            const Result<std::string> chosen = uv_choose_part(key, faces, part.value());
+            return chosen ? say(chosen.value()) : fail(chosen.error());
+        }
+        if (op == "uv_view") {
+            std::optional<std::vector<std::pair<int, int>>> chosen;
+            if (args.find("uv_corners") != nullptr) chosen = uv_corners_of(args);
+            const Result<UvViewPlace> view =
+                uv_view(text(args, "mode"), text(args, "fit"), number(args, "zoom").value_or(0.0), chosen);
+            if (!view) return fail(view.error());
+            const UvViewPlace& v = view.value();
+            done.set("mode", json::Value::from_string(v.mode));
+            done.set("at", pair(v.at));
+            done.set("size", pair(v.size));
+            done.set("centre", pair(v.centre));
+            done.set("zoom", json::Value::from_real(v.zoom));
+            done.set("corners", json::Value::from_integer(static_cast<std::int64_t>(v.points)));
+            return answer(std::move(done));
+        }
+        UvRepeatAsk ask;
+        ask.part = part.value();
+        ask.density = number(args, "density").value_or(0.0);
+        ask.mirror_u = flag(args, "mirror_u", false);
+        ask.mirror_v = flag(args, "mirror_v", false);
+        if (const json::Value* count = args.find("count")) {
+            const std::optional<me::Point> both = point_of(*count);
+            if (!both) return fail("uv_repeat: count is [times along u, times along v]");
+            ask.count = {(*both)[0], (*both)[1]};
+        } else if (ask.density <= 0.0) {
+            return fail("uv_repeat: give count [u, v] or density (texels a metre)");
+        }
+        const bool preview = flag(args, "preview", false);
+        std::vector<int> made;
+        const Result<std::string> repeated = uv_repeat_faces(key, faces, ask, preview, &made);
+        if (!repeated) return fail(repeated.error());
+        done.set("result", json::Value::from_string(repeated.value()));
+        if (!preview) done.set("faces", int_list(made));
+        return answer(std::move(done));
+    }
+    if (op.starts_with("uv_") && op != "uv_fit" && op != "uv_planar" && op != "uv_transform") {
         // The picture moved by hand: the same actions as the Uv tool's, each a step of its own.
         Result<std::string> done = Result<std::string>::ok("");
         if (op == "uv_move") {
@@ -1509,10 +1650,36 @@ std::optional<ToolResult> t_mesh_op(const json::Value& args) {
                 about_point ? std::optional<mesh::Uv>(mesh::Uv{(*about_point)[0], (*about_point)[1]}) : std::nullopt);
         } else if (op == "uv_continue") {
             done = uv_continue_from(key, static_cast<int>(number(args, "from").value_or(-1.0)), faces);
-        } else {
+        } else if (op == "uv_reset") {
             done = uv_reset(key, faces);
+        } else if (op == "uv_stretch") {
+            const json::Value* times = args.find("times");
+            const std::optional<me::Point> both = times != nullptr ? point_of(*times) : std::nullopt;
+            if (!both) return fail("uv_stretch: times is [along u, along v]");
+            const json::Value* about = args.find("about");
+            const std::optional<me::Point> texel = about != nullptr ? point_of(*about) : std::nullopt;
+            done = uv_stretch_by(key, faces, {(*both)[0], (*both)[1]},
+                                 texel ? std::optional<mesh::Uv>(mesh::Uv{(*texel)[0], (*texel)[1]}) : std::nullopt);
+        } else if (op == "uv_box") {
+            const Result<std::optional<UvRect>> box = uv_rect_of(args, "box");
+            if (!box) return fail(box.error());
+            if (!box.value()) return fail("uv_box: box is [x0, y0, x1, y1] in texels");
+            done = uv_set_box(key, faces, *box.value());
+        } else if (op == "uv_points") {
+            const json::Value* shift = args.find("texels");
+            const std::optional<me::Point> texels = shift != nullptr ? point_of(*shift) : std::nullopt;
+            if (!texels) return fail("uv_points: texels is [u, v]");
+            const std::vector<std::pair<int, int>> corners = uv_corners_of(args);
+            for (const auto& [face, corner] : corners)
+                if (std::find(faces.begin(), faces.end(), face) == faces.end()) faces.push_back(face);
+            done = uv_move_points(key, corners, {(*texels)[0], (*texels)[1]});
+        } else {
+            const Result<std::optional<UvRect>> part = uv_rect_of(args, "part");
+            if (!part) return fail(part.error());
+            done = uv_piece(key, faces, op, part.value());
         }
         if (!done) return fail(done.error());
+        if (faces.empty() && key == state().edit_key) faces.assign(state().faces.begin(), state().faces.end());
         json::Value moved = json::Value::empty_object();
         moved.set("result", json::Value::from_string(done.value()));
         json::Value list = json::Value::empty_array();
@@ -1533,6 +1700,32 @@ std::optional<ToolResult> t_mesh_op(const json::Value& args) {
         moved.set("faces", std::move(list));
         return answer(std::move(moved));
     }
+    if (op == "action") {
+        // Any button of the mesh bar, on what is selected in the window (mesh_edit selects).
+        if (key != state().edit_key) return fail("action: open the mesh first (mesh_edit)");
+        const std::string name = text(args, "action");
+        const Result<void> done = mesh_action(name);
+        if (!done) return fail(done.error());
+        int side = 0;
+        json::Value now = json::Value::empty_object();
+        now.set("result", json::Value::from_string(state().status));
+        now.set("sides", json::Value::from_integer(split_sides(&side)));
+        now.set("side", json::Value::from_integer(side));
+        now.set("point_count", json::Value::from_integer(static_cast<std::int64_t>(history.mesh().points.size())));
+        return answer(std::move(now));
+    }
+    if (op == "mirror" && points.empty() && key == state().edit_key) {
+        // No parts named: what is selected in the window, as its button does it; the selection stays.
+        const Result<void> done = mesh_action("mirror_" + text(args, "along"));
+        return done ? say(state().status) : fail(done.error());
+    }
+    if (faces.empty() &&
+        (op == "flip" || op == "double_sided" || op == "uv_fit" || op == "uv_planar" || op == "uv_transform"))
+        return fail(op + ": name faces");
+    for (const std::string_view name : {"lo", "hi", "shift"})
+        if (const json::Value* v = args.find(name))
+            if (const auto p = point_of(*v); p && !(std::abs((*p)[0]) <= 1e4 && std::abs((*p)[1]) <= 1e4))
+                return fail(op + ": '" + std::string(name) + "' is a place on the picture, 0 to 1 is all of it");
     mesh::Mesh& m = history.edit(op);
     const std::size_t faces_before = m.faces.size(), points_before = m.points.size();
     std::string error;
@@ -1645,6 +1838,42 @@ std::optional<ToolResult> t_mesh_op(const json::Value& args) {
         out.set("merged", json::Value::from_integer(mesh::weld(m, number(args, "distance").value_or(0.01))));
     } else if (op == "flip") {
         mesh::flip(m, faces);
+    } else if (op == "mirror") {
+        std::set<int> alone(verts.begin(), verts.end());
+        for (const int p : mesh::points_of_edges(edges)) alone.insert(p);
+        const std::string axis = text(args, "along");
+        const Result<std::map<int, int>> done =
+            axis.size() == 1 ? mirror_mesh_part(key, m, {faces.begin(), faces.end()}, alone, axis[0] - 'x')
+                             : Result<std::map<int, int>>::fail("mirror: along is x, y or z");
+        if (!done) {
+            error = done.error();
+        } else {
+            out.set("points_doubled", json::Value::from_integer(static_cast<std::int64_t>(done.value().size())));
+        }
+    } else if (op == "split_points") {
+        const auto made = mesh::split_points(m, {verts.begin(), verts.end()});
+        if (made.empty()) error = "split_points: verts are points that two or more face corners share";
+        json::Value list = json::Value::empty_array();
+        for (const auto& [point, copies] : made) list.array_mut().push_back(int_list(copies));
+        out.set("points", std::move(list));
+    } else if (op == "split_edges") {
+        const mesh::EdgeSplit made = mesh::split_edges(m, {edges.begin(), edges.end()});
+        if (made.points_made == 0)
+            error =
+                "split_edges: nothing opens; edges are pairs of points of a line that reaches a border, closes a "
+                "loop or is two edges long at least";
+        json::Value sides = json::Value::empty_array();
+        for (const std::vector<mesh::Edge>& side : made.sides) {
+            std::vector<int> ends;
+            for (const mesh::Edge& e : side) ends.insert(ends.end(), {e.first, e.second});
+            sides.array_mut().push_back(int_list(ends));
+        }
+        out.set("sides", std::move(sides));
+        out.set("ends_joined", json::Value::from_integer(made.ends_joined));
+    } else if (op == "split_faces") {
+        const auto made = mesh::detach_faces(m, {faces.begin(), faces.end()});
+        if (made.empty()) error = "split_faces: the faces share no point with the others";
+        out.set("points_doubled", json::Value::from_integer(static_cast<std::int64_t>(made.size())));
     } else if (op == "delete") {
         if (!faces.empty()) {
             mesh::remove_faces(m, faces);
@@ -1679,7 +1908,9 @@ std::optional<ToolResult> t_mesh_op(const json::Value& args) {
             if (state().paint_tiles) {
                 mesh::uv_planar(m, faces, b.density, b.width, b.height);
             } else {
-                for (const int f : faces) mesh::uv_fit(m, f, b.lo, b.hi);
+                mesh::Uv lo, hi;
+                uv_brush_part(&lo, &hi);
+                for (const int f : faces) mesh::uv_fit(m, f, lo, hi);
             }
         }
     } else if (op == "uv_fit") {
@@ -1699,6 +1930,11 @@ std::optional<ToolResult> t_mesh_op(const json::Value& args) {
         history.cancel();
         return fail(error);
     }
+    if (history.cancel_if_unchanged()) {
+        if (op.starts_with("add_")) return fail(op + ": nothing was made, the size is zero");
+        // Asked for what is so already: no failure, and no step of the undo list either.
+        out.set("changed", json::Value::from_bool(false));
+    }
     std::vector<int> new_faces;
     for (std::size_t i = faces_before; i < m.faces.size(); ++i) new_faces.push_back(static_cast<int>(i));
     if (!new_faces.empty()) out.set("new_faces", int_list(new_faces));
@@ -1706,6 +1942,8 @@ std::optional<ToolResult> t_mesh_op(const json::Value& args) {
         out.set("first_new_point", json::Value::from_integer(static_cast<std::int64_t>(points_before)));
     out.set("point_count", json::Value::from_integer(static_cast<std::int64_t>(m.points.size())));
     out.set("face_count", json::Value::from_integer(static_cast<std::int64_t>(m.faces.size())));
+    if (op == "translate" || op == "rotate" || op == "scale" || session != edit_session())
+        return answer(std::move(out));
     State& s = state();
     s.points.clear();
     s.faces.clear();
@@ -1753,8 +1991,9 @@ std::optional<ToolResult> t_set_brush(const json::Value& args) {
         b.material.texel_center = true;
         b.taken = true;
         if (const auto t = scene::find_texture(path, b.material.palette); t && t->width > 0) {
-            b.width = t->width;
-            b.height = t->height;
+            const auto own = t->mipmapped ? scene::picture_size(path) : std::pair<int, int>{};
+            b.width = own.first > 0 ? own.first : t->width;
+            b.height = own.second > 0 ? own.second : t->height;
         } else {
             b.taken = false;
             return fail("no picture '" + path + "'");
@@ -1801,6 +2040,7 @@ std::optional<ToolResult> t_list_textures(const json::Value& args) {
 
 std::optional<ToolResult> t_finish_shape(const json::Value&) {
     const std::size_t points = state().pending.size();
+    if (points == 0) return fail("no shape is being drawn: choose a tool and click its points first");
     finish_shape();
     return say(std::to_string(points) + " points: " + state().status);
 }
@@ -1817,13 +2057,42 @@ std::optional<ToolResult> t_set_tool(const json::Value& args) {
         set_tool(static_cast<Tool>(i));
         return say(tool_hint());
     }
-    return fail("no tool '" + name +
-                "': select, move, rotate, scale, extrude, draw_polygon, cut, paint, eyedropper, add_quad, add_box, "
-                "add_plane, add_stairs, add_wall_strip, collision_floor, collision_wall, measure");
+    std::string all;
+    for (const char* const one : kNames) all += (all.empty() ? "" : ", ") + std::string(one);
+    return fail("no tool '" + name + "': " + all);
+}
+
+std::optional<ToolResult> t_choose_model(const json::Value& args) {
+    auto choose = [map = text(args, "map").empty() ? state().map : text(args, "map"), name = text(args, "model"),
+                   place = flag(args, "place", false)]() -> std::optional<ToolResult> {
+        if (!map_known(map)) return fail("no map " + map + " (list_maps)");
+        std::string area;
+        const std::vector<std::string> names = models_of_map(map, &area);
+        if (names.empty()) return std::nullopt;  // read at the next update
+        if (std::find(names.begin(), names.end(), name) == names.end())
+            return fail("no model " + name + " of " + map + " (list_models)");
+        choose_model(map, area, name);
+        if (place) start_placing(chosen_model());
+        return say("chosen " + name + (state().placing ? "; the next click places it" : ""));
+    };
+    if (std::optional<ToolResult> now = choose()) return now;
+    wait_for(choose);
+    return std::nullopt;
+}
+
+std::optional<ToolResult> t_create(const json::Value& args) {
+    static constexpr const char* kKinds[] = {"room", "weather_zone", "event", "camera_zone", "floor", "wall", "model"};
+    const std::string kind = text(args, "kind");
+    for (std::size_t i = 0; i < std::size(kKinds); ++i) {
+        if (kind != kKinds[i]) continue;
+        start_add(static_cast<AddKind>(i));
+        return say(state().status);
+    }
+    return fail("no kind '" + kind + "': room, weather_zone, event, camera_zone, floor, wall, model");
 }
 
 std::optional<ToolResult> t_choose_mod(const json::Value& args) {
-    const Result<void> done = choose_mod(text(args, "mod"));
+    const Result<void> done = choose_mod(text(args, "mod"), flag(args, "discard", false));
     return done ? say("editing " + state().mod_id) : fail(done.error());
 }
 
@@ -1915,6 +2184,8 @@ std::optional<ToolResult> t_mods(const json::Value& args) {
     const std::string action = text(args, "action");
     State& s = state();
     if (action == "new") {
+        if (unsaved() && !flag(args, "discard", false))
+            return fail("there is unsaved work: save it first, or give discard=true to drop it");
         plan_new_mod();
     } else if (action == "rename") {
         const std::string id = text(args, "id");
@@ -2005,7 +2276,7 @@ const std::vector<Entry>& entries() {
             {"list_maps", "The names of the game's maps and which one is loaded.", "", "", &t_list_maps, false},
             {"open_map", "Loads another map into the editor. Unsaved edits of the map left behind stay until save.",
              R"("map":{"type":"string"})", R"("map")", &t_open_map, false},
-            {"choose_mod", "Chooses the mod whose files are edited, by its id.", R"("mod":{"type":"string"})",
+            {"choose_mod", "Chooses the mod whose files are edited, by its id.", R"("mod":{"type":"string"},"discard":{"type":"boolean","description":"drop the unsaved work; without it unsaved work is an error"})",
              R"("mod")", &t_choose_mod, false},
             {"mods",
              "The mods found (id, name, folder, whether each runs, its stories, whether it has data for the "
@@ -2013,7 +2284,7 @@ const std::vector<Entry>& entries() {
              "first edit writes into the mods folder; action rename: a new id (the folder and the ids the "
              "editor wrote follow it) and name for the edited mod. choose_mod picks one of the list and "
              "switches it on for the run.",
-             R"("action":{"type":"string","enum":["list","new","rename"]},"id":{"type":"string"},"name":{"type":"string"})",
+             R"("action":{"type":"string","enum":["list","new","rename"]},"id":{"type":"string"},"name":{"type":"string"},"discard":{"type":"boolean","description":"drop the unsaved work; without it unsaved work is an error"})",
              "", &t_mods, false},
             {"list_models", "The models of a map's area file, as <root>/<model>, to place with place_model.",
              R"("map":{"type":"string","description":"left out: the loaded map"},"filter":{"type":"string","description":"a part of the name"},"limit":{"type":"integer"})",
@@ -2143,6 +2414,13 @@ const std::vector<Entry>& entries() {
              R"("key":{"type":"string"},"behaviour":{"type":"string","enum":["follows","corner","rail","shot","still","line","curve","along"]},"kind":{"type":"string","enum":["zone","fixed"]},"switch_area":{"type":"array","items":{"type":"number"}},"road_area":{"type":"array","items":{"type":"number"}},"flags":{"type":"integer"},"area_size":{"type":"integer"},"road_type":{"type":"integer"},"move_y":{"type":"integer"},"camera_move":{"type":"integer"},"road_max_y":{"type":"number"},"road_min_y":{"type":"number"},"watch_offset_y":{"type":"number"},"lens_flare":{"type":"integer"},"fix_angle_x":{"type":"integer"},"fix_angle_y":{"type":"integer"},"follow":{"type":"number"},"projection":{"type":"integer"},"cut":{"type":"boolean"},"enabled":{"type":"boolean"},"story":{"type":"string"},"clear":{"type":"array","items":{"type":"string"}},)" SH_VEC(
                  "position", "metres") "," SH_VEC("look_at", "metres"),
              R"("key")", &t_set_camera_zone, true},
+            {"camera_tool",
+             "One of the tools of a camera (key): do is level, square, turn, turn_by, tilt (value: degrees, tilt + up), "
+             "look_at, place (point), raise (value: metres), lens (value: degrees across), view, see, copy, paste, exact, "
+             "fly, rail_x, rail_z, rail_point, straighten, level_heights, even_spacing, reverse or extend. Answers the "
+             "camera's place and angles.",
+             R"("key":{"type":"string"},"do":{"type":"string"},"value":{"type":"number"},)" SH_VEC("point", "metres"),
+             R"("key","do")", &t_camera_tool, true},
             {"list_game_cameras",
              "The camera zones of the map itself: number, ground, behaviour, room; with near only those within "
              "radius metres of the point.",
@@ -2271,21 +2549,46 @@ const std::vector<Entry>& entries() {
              "or edges, by), split_edge (edges, t), split_face (faces, verts), merge (verts, at), weld "
              "(distance), "
              "subdivide (faces or all, cuts), loop_cut (edges, t), poke (faces, at), flip, delete, double_sided (on), "
+             "mirror (along x|y|z of the world: the named parts, or with none named the selection of the "
+             "window, as one group about the middle of their box), "
+             "split_points (verts: a point of its own for every face corner), split_edges (edges: cut along the "
+             "line; the edges of each side), split_faces (faces: off their neighbours, in the same mesh), action "
+             "(action: a button of the mesh bar by its name, on the window's selection: split_parts, other_side, "
+             "whole_piece, merge, connect, split (a middle point on each edge), loop_cut, subdivide, extrude...), "
              "set_texture (texture, palette, texel_center), paint (the "
              "brush), "
              "uv_move (the picture slid by texels [u, v], turned by degrees and sized by scale about the point "
              "`about` of the picture, by default the faces' middle), uv_continue (from: the face whose picture "
              "goes on over the other faces across shared edges), uv_reset, "
+             "uv_stretch (times [u, v]: the picture so many times larger on the faces, about a texel `about` or the "
+             "middle), uv_box (box [x0, y0, x1, y1] in texels: what of the picture the faces show together), "
+             "uv_points (uv_corners: pairs of face and corner number in one list, texels), "
+             "uv_wider, uv_narrower, uv_taller, uv_lower (twice or half), uv_square (no stretching), uv_density (the "
+             "brush's texels a metre), uv_turn, uv_turn_back (a quarter turn right, left), uv_mirror_u, uv_mirror_v "
+             "(the picture left-right, up-down, not the mesh), "
+             "uv_fit_piece, uv_fit_u, uv_fit_v (part), uv_align_left, uv_align_right, uv_align_top, uv_align_bottom, "
+             "uv_align_middle (part): faces that touch are one piece; part is [x0, y0, x1, y1] in texels, left out: "
+             "the one chosen with uv_part, else the brush's. "
+             "uv_repeat (count [u, v] or density; mirror_u, mirror_v: every other one mirrored; part, left out: the "
+             "chosen one, else what the faces show; preview=true only says how many faces it makes): a part of a page "
+             "is repeated by cutting the faces, which are renumbered. uv_part (part, left out: none), uv_view (mode "
+             "piece|points|part, fit picture|selection, zoom, uv_corners: the view of the Textures panel and where it "
+             "is "
+             "on the screen), "
              "uv_fit (lo, hi), uv_planar (density, width, height), uv_transform (shift, turns, mirror_u, "
              "mirror_v), undo, redo. Parts are named by faces, verts, edges (pairs) or all=true. Coordinates "
              "are "
              "metres in the mesh's own space (y down).",
              R"("op":{"type":"string"},"key":{"type":"string","description":"left out: the open mesh"},"faces":{"type":"array","items":{"type":"integer"}},"verts":{"type":"array","items":{"type":"integer"}},"edges":{"type":"array","items":{"type":"integer"}},"all":{"type":"boolean"},"corners":{"type":"array","items":{"type":"array","items":{"type":"number"}}},)" SH_VEC(
-                 "at", "metres") "," SH_VEC("size",
-                                            "width, height, depth") "," SH_VEC("by",
-                                                                               "metres") "," SH_VEC("pivot",
-                                                                                                    "metres") "," SH_VEC("factors",
-                                                                                                                         "times") R"(,"height":{"type":"number"},"steps":{"type":"integer"},"axis":{"type":"integer"},"degrees":{"type":"number"},"texels":{"type":"array","items":{"type":"number"}},"about":{"type":"array","items":{"type":"number"}},"from":{"type":"integer"},"t":{"type":"number"},"cuts":{"type":"integer"},"distance":{"type":"number"},"on":{"type":"boolean"},"texture":{"type":"string"},"palette":{"type":"integer"},"texel_center":{"type":"boolean"},"semi_transparent":{"type":"boolean"},"lo":{"type":"array","items":{"type":"number"}},"hi":{"type":"array","items":{"type":"number"}},"shift":{"type":"array","items":{"type":"number"}},"density":{"type":"number"},"width":{"type":"integer"},"turns":{"type":"integer"},"mirror_u":{"type":"boolean"},"mirror_v":{"type":"boolean"})",
+                 "at",
+                 "metres") "," SH_VEC("size",
+                                      "width, height, depth") "," SH_VEC("by",
+                                                                         "metres") "," SH_VEC("pivot",
+                                                                                              "metres") "," SH_VEC("fac"
+                                                                                                                   "tor"
+                                                                                                                   "s",
+                                                                                                                   "tim"
+                                                                                                                   "es") R"(,"height":{"type":"number"},"steps":{"type":"integer"},"axis":{"type":"integer"},"degrees":{"type":"number"},"texels":{"type":"array","items":{"type":"number"}},"about":{"type":"array","items":{"type":"number"}},"from":{"type":"integer"},"t":{"type":"number"},"cuts":{"type":"integer"},"distance":{"type":"number"},"on":{"type":"boolean"},"along":{"type":"string"},"action":{"type":"string"},"texture":{"type":"string"},"palette":{"type":"integer"},"texel_center":{"type":"boolean"},"semi_transparent":{"type":"boolean"},"lo":{"type":"array","items":{"type":"number"}},"hi":{"type":"array","items":{"type":"number"}},"shift":{"type":"array","items":{"type":"number"}},"density":{"type":"number"},"width":{"type":"integer"},"turns":{"type":"integer"},"mirror_u":{"type":"boolean"},"mirror_v":{"type":"boolean"},"times":{"type":"array","items":{"type":"number"}},"uv_corners":{"type":"array","items":{"type":"integer"}},"count":{"type":"array","items":{"type":"number"}},"box":{"type":"array","items":{"type":"number"}},"part":{"type":"array","items":{"type":"number"}},"preview":{"type":"boolean"},"mode":{"type":"string"},"fit":{"type":"string"},"zoom":{"type":"number"})",
              R"("op")", &t_mesh_op, true},
             {"snap",
              "Snapping and what is built on it. Settings (each optional, all answered): grid, vertex, edge, "
@@ -2350,12 +2653,21 @@ const std::vector<Entry>& entries() {
              "clicked "
              "so far, as Enter does.",
              "", "", &t_finish_shape, true},
+            {"choose_model",
+             "Chooses a model in the Models panel (one of list_models), as a click on its row; with place the next "
+             "click on the world puts it there.",
+             R"("map":{"type":"string"},"model":{"type":"string"},"place":{"type":"boolean"})", R"("model")",
+             &t_choose_model, false},
+            {"create",
+             "Starts one item of the Create menu: kind room, weather_zone, event, camera_zone, floor, wall or model; "
+             "the next clicks on the world make it.",
+             R"("kind":{"type":"string"})", R"("kind")", &t_create, true},
             {"set_tool", "Chooses the tool of the editor's window by name.", R"("tool":{"type":"string"})", R"("tool")",
              &t_set_tool, false},
             {"undo", "Takes back the last step.", "", "", &t_undo, true},
             {"redo", "Does the step taken back again.", "", "", &t_redo, true},
             {"restore_backup", "Puts the files of a backup back; what they replace is backed up first.",
-             R"("name":{"type":"string","description":"as list_backups gives it"})", R"("name")", &t_restore_backup,
+             R"("name":{"type":"string","description":"as list_backups gives it"},"discard":{"type":"boolean","description":"drop the unsaved work; without it unsaved work is an error"})", R"("name")", &t_restore_backup,
              true},
             {"play",
              "Saves and lets the game run on the map from a place (left out: under the camera). camera_shot: as "

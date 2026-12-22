@@ -28,6 +28,7 @@
 #include "engine/mods/registry.h"
 #include "engine/mods/stories.h"
 #include "engine/version/engine_version.h"
+#include "features/tools/editor_style.h"
 #include "features/tools/combo_row.h"
 #include "features/tools/flow.h"
 #include "features/tools/tools.h"
@@ -331,7 +332,7 @@ void nudge(int axis, double metres_by) {
 
 bool edit_metres(const char* label, std::int32_t* q, float speed) {
     double m = metres(*q);
-    if (!ImGui::DragScalar(label, ImGuiDataType_Double, &m, speed, nullptr, nullptr, "%.3f m")) return false;
+    if (!style::number_row(label, &m, speed, "%.3f m")) return false;
     *q = q12(m);
     return true;
 }
@@ -340,66 +341,71 @@ void draw_object(dt::ModObject& o) {
     State& s = st();
     const float speed = s.strong ? 0.1f : 0.005f;
     bool changed = false;
-    ImGui::Text("%s  (%s)", o.id.c_str(), dt::mod_object_kind_name(o.kind));
-    changed |= edit_metres("x", &o.x, speed);
-    changed |= edit_metres("y", &o.y, speed);
-    changed |= edit_metres("z", &o.z, speed);
+    {
+        const style::Font strong(style::Face::Strong);
+        ImGui::TextWrapped("%s  (%s)", o.id.c_str(), dt::mod_object_kind_name(o.kind));
+    }
+    double at[3] = {metres(o.x), metres(o.y), metres(o.z)};
+    if (style::vector_row("Position", at, 3, speed, "%.3f", false, 0, "Metres; Y grows downward.")) {
+        o.x = q12(at[0]), o.y = q12(at[1]), o.z = q12(at[2]);
+        changed = true;
+    }
     double yaw = yaw_degrees(o.yaw);
-    if (ImGui::DragScalar("yaw", ImGuiDataType_Double, &yaw, s.strong ? 5.0f : 0.5f, nullptr, nullptr, "%.1f deg")) {
+    if (style::number_row("Facing", &yaw, s.strong ? 5.0f : 0.5f, "%.1f\xC2\xB0")) {
         o.yaw = yaw_q12(yaw);
         changed = true;
     }
-    if (ImGui::SmallButton("to player")) {
+    if (style::flow("To the player", {}, true)) {
         const Vec3 p = player_metres();
         o.x = q12(p.x), o.y = q12(p.y), o.z = q12(p.z);
         o.yaw = gs::chara_rotation(0).y & 4095;
         changed = true;
     }
-    flow_button("to camera");
-    if (ImGui::SmallButton("to camera")) {
+    if (style::flow("To the camera")) {
         const Vec3 c = camera_position();
         o.x = q12(c.x), o.y = q12(c.y), o.z = q12(c.z);
         changed = true;
     }
-    flow_button("to last pick");
-    if (ImGui::SmallButton("to last pick") && last_pick().hit) {
+    if (style::flow("To the clicked point", {.blocked = last_pick().hit ? nullptr : "Click the world first."})) {
         o.x = q12(last_pick().point.x), o.y = q12(last_pick().point.y), o.z = q12(last_pick().point.z);
         changed = true;
     }
     if (o.kind != dt::ModObjectKind::Pickup) {
-        changed |= edit_metres("radius", &o.radius, speed);
-        changed |= edit_metres("height", &o.height, speed);
+        changed |= edit_metres("Radius", &o.radius, speed);
+        changed |= edit_metres("Height", &o.height, speed);
         int a = static_cast<int>(o.activation);
         const int n = o.kind == dt::ModObjectKind::Spawn ? 3 : 2;
-        if (ImGui::Combo("activation", &a, kActivations, n)) {
+        style::row("Activation");
+        if (ImGui::Combo("##activation", &a, kActivations, n)) {
             o.activation = static_cast<dt::ModActivation>(a);
             changed = true;
         }
-        changed |= ImGui::Checkbox("once per playthrough", &o.once);
+        changed |= style::check_row("Once", &o.once, "Once per playthrough.");
     }
     if (s.text_for != s.selected) {
         std::snprintf(s.text, sizeof s.text, "%s", o.text.c_str());
         std::snprintf(s.flag, sizeof s.flag, "%s", o.flag.c_str());
         s.text_for = s.selected;
     }
-    if (input_with_hint("flag", "condition: a flag name (empty: none)", s.flag, sizeof s.flag)) {
+    if (style::text_row("Flag", s.flag, sizeof s.flag, "None", "Its condition: the name of an event flag.")) {
         o.flag = s.flag;
         changed = true;
     }
-    if (!o.flag.empty()) changed |= ImGui::Checkbox("the flag must be set", &o.flag_value);
+    if (!o.flag.empty()) changed |= style::check_row("Must be set", &o.flag_value, "Off: the flag must be clear.");
     if (story_filter_shown() || !o.story.empty()) {
         // The story it belongs to: any, the game's own, or one of the active mods'.
-        const std::string now = o.story.empty()                               ? "any story"
+        const std::string now = o.story.empty()                               ? "Any story"
                                 : o.story == sh::convert::mapdata::kMainStory ? story_label({})
                                                                               : story_label(o.story);
-        if (ImGui::BeginCombo("story", now.c_str())) {
+        style::row("Story");
+        if (ImGui::BeginCombo("##story", now.c_str())) {
             const auto choice = [&](const std::string& label, const std::string& id) {
                 if (sh::tools::combo_row(label.c_str(), o.story == id)) {
                     o.story = id;
                     changed = true;
                 }
             };
-            choice("any story", "");
+            choice("Any story", "");
             choice(story_label({}) + "##main", std::string(sh::convert::mapdata::kMainStory));
             for (const sh::mods::Story& story : sh::mods::active_stories()) {
                 choice(story_label(story.decl.id) + "##" + story.decl.id, story.decl.id);
@@ -409,21 +415,23 @@ void draw_object(dt::ModObject& o) {
     }
     switch (o.kind) {
         case dt::ModObjectKind::Message:
-            if (ImGui::InputTextMultiline("text (English)", s.text, sizeof s.text, ImVec2(0, 70))) {
+            ImGui::TextDisabled("Text (English)");
+            if (ImGui::InputTextMultiline("##text", s.text, sizeof s.text, ImVec2(-FLT_MIN, style::px(70)))) {
                 o.text = s.text;
                 changed = true;
             }
             break;
         case dt::ModObjectKind::Script:
-            if (ImGui::Button("create script")) {
+            if (style::button("Create the script", {.icon = Icon::Add})) {
                 if (s.dirty) (void)save();
                 if (auto r = create_script(o); !r) set_status(r.error(), true);
             }
             break;
         case dt::ModObjectKind::Spawn: {
             load_lists();
-            input_with_hint("##cf", "filter characters", s.chara_filter, sizeof s.chara_filter);
-            if (ImGui::BeginCombo("character", o.chara.c_str())) {
+            (void)style::search("##cf", "Search characters", s.chara_filter, sizeof s.chara_filter);
+            style::row("Character");
+            if (ImGui::BeginCombo("##character", o.chara.c_str())) {
                 for (const std::string& c : s.charas) {
                     if (s.chara_filter[0] != '\0' && c.find(s.chara_filter) == std::string::npos) continue;
                     if (sh::tools::combo_row(c.c_str(), c == o.chara)) o.chara = c, changed = true;
@@ -431,17 +439,19 @@ void draw_object(dt::ModObject& o) {
                 ImGui::EndCombo();
             }
             int ai = static_cast<int>(std::find(std::begin(kAis), std::end(kAis), o.ai) - std::begin(kAis));
-            if (ImGui::Combo("ai", &ai, kAis, 4)) o.ai = kAis[std::clamp(ai, 0, 3)], changed = true;
+            style::row("Behaviour");
+            if (ImGui::Combo("##ai", &ai, kAis, 4)) o.ai = kAis[std::clamp(ai, 0, 3)], changed = true;
             break;
         }
         case dt::ModObjectKind::Pickup:
             load_lists();
-            if (ImGui::BeginCombo("item", o.item.c_str())) {
+            style::row("Item");
+            if (ImGui::BeginCombo("##item", o.item.c_str())) {
                 for (const std::string& i : s.items)
                     if (sh::tools::combo_row(i.c_str(), i == o.item)) o.item = i, changed = true;
                 ImGui::EndCombo();
             }
-            changed |= ImGui::InputInt("count (0: the game's)", &o.count);
+            changed |= style::integer_row("Count", &o.count, 0, 255, "0: the game's.");
             o.count = std::clamp(o.count, 0, 255);
             break;
     }
@@ -455,72 +465,77 @@ void draw_panel() {
         load_objects();
     }
     if (s.mod.empty()) {
-        ImGui::TextUnformatted("New mod");
-        input_with_hint("id##new", "mymod", s.new_id, sizeof s.new_id);
-        input_with_hint("name##new", "My mod", s.new_name, sizeof s.new_name);
-        if (ImGui::Button("create")) {
-            if (auto r = new_mod(s.new_id, s.new_name); !r) set_status(r.error(), true);
+        if (style::section("Open a mod")) {
+            const auto open = [&] {
+                if (auto r = open_mod(s.open_id); !r) set_status(r.error(), true);
+            };
+            (void)style::text_row("Id", s.open_id, sizeof s.open_id, "A folder of mods/");
+            if (style::button("Open", {.blocked = s.open_id[0] == '\0' ? "Write the mod's id first." : nullptr}))
+                open();
         }
-        ImGui::Separator();
-        input_with_hint("##open", "id of a mod in mods/", s.open_id, sizeof s.open_id);
-        flow_button("open");
-        if (ImGui::Button("open")) {
-            if (auto r = open_mod(s.open_id); !r) set_status(r.error(), true);
+        if (style::section("New mod")) {
+            (void)style::text_row("Id##new", s.new_id, sizeof s.new_id, "mymod");
+            (void)style::text_row("Name##new", s.new_name, sizeof s.new_name, "My mod");
+            if (style::button("Create", {.icon = Icon::Add})) {
+                if (auto r = new_mod(s.new_id, s.new_name); !r) set_status(r.error(), true);
+            }
         }
     } else {
-        ImGui::Text("mods/%s on %s%s%s", s.mod.c_str(), s.map.c_str(), s.dirty ? "  (unsaved)" : "",
-                    mod_running() ? "" : "  (not running)");
-        if (ImGui::Button("save")) {
+        style::path_row("Mod", "mods/" + s.mod);
+        style::value_row("Map", s.map);
+        if (!mod_running()) style::note("The mod is not running.");
+        if (style::flow(s.dirty ? "Save*###save" : "Save###save",
+                        {.weight = s.dirty ? style::Weight::Primary : style::Weight::Normal, .icon = Icon::Save},
+                        true)) {
             if (auto r = save(); !r) set_status(r.error(), true);
         }
-        flow_button("reload mod");
-        if (ImGui::Button("reload mod")) reload();
-        flow_button("close");
-        if (ImGui::Button("close")) s = State{};
-        ImGui::Separator();
-        ImGui::TextUnformatted("Add:");
-        for (int k = 0; k < 4; ++k) {
-            ImGui::PushID(k);
-            ImGui::SameLine();
-            const bool armed = s.place_kind == k;
-            if (armed) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.7f, 0.4f, 0.1f, 1));
-            if (ImGui::SmallButton(kKinds[k])) s.place_kind = armed ? -1 : k;
-            if (armed) ImGui::PopStyleColor();
-            ImGui::PopID();
-        }
-        if (s.place_kind >= 0) {
-            ImGui::TextDisabled("click the world to place a %s, or:", kKinds[s.place_kind]);
-            const auto kind = static_cast<dt::ModObjectKind>(s.place_kind);
-            if (ImGui::SmallButton("at player")) {
-                (void)add_object(kind, player_metres(), gs::chara_rotation(0).y & 4095, "");
-                s.place_kind = -1;
+        if (style::flow("Reload the mod", {.icon = Icon::Reset})) reload();
+        if (style::flow("Close")) s = State{};
+        if (style::section("Add")) {
+            for (int k = 0; k < 4; ++k) {
+                ImGui::PushID(k);
+                std::string name = kKinds[k];
+                name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
+                const bool armed = s.place_kind == k;
+                if (style::flow(name.c_str(), {.on = armed}, k == 0)) s.place_kind = armed ? -1 : k;
+                ImGui::PopID();
             }
-            flow_button("at camera");
-            if (ImGui::SmallButton("at camera")) {
-                double yaw = 0, pitch = 0;
-                camera_angles(&yaw, &pitch);
-                (void)add_object(kind, camera_position(), yaw_q12(yaw), "");
-                s.place_kind = -1;
+            if (s.place_kind >= 0) {
+                style::note("Click the world to place the %s, or:", kKinds[s.place_kind]);
+                const auto kind = static_cast<dt::ModObjectKind>(s.place_kind);
+                if (style::flow("At the player", {}, true)) {
+                    (void)add_object(kind, player_metres(), gs::chara_rotation(0).y & 4095, "");
+                    s.place_kind = -1;
+                }
+                if (style::flow("At the camera")) {
+                    double yaw = 0, pitch = 0;
+                    camera_angles(&yaw, &pitch);
+                    (void)add_object(kind, camera_position(), yaw_q12(yaw), "");
+                    s.place_kind = -1;
+                }
             }
         }
-        ImGui::SliderFloat("step", &s.step, 0.01f, 2.0f, "%.2f m", ImGuiSliderFlags_Logarithmic);
-        ImGui::Checkbox("arrow keys move", &s.arrows);
-        flow_checkbox("strong drag");
-        ImGui::Checkbox("strong drag", &s.strong);
-        ImGui::Separator();
+        if (style::section("Moving", false)) {
+            style::check_row("Arrow keys", &s.arrows, "The arrow keys move the chosen one; Shift: up and down.");
+            style::row("Arrow step");
+            ImGui::SliderFloat("##step", &s.step, 0.01f, 2.0f, "%.2f m", ImGuiSliderFlags_Logarithmic);
+            style::check_row("Strong drag", &s.strong, "A drag of a number goes ten times as far and more.");
+        }
         int remove = -1;
+        ImGui::Spacing();
         if (ImGui::BeginListBox("##objects", ImVec2(-1, 6 * ImGui::GetTextLineHeightWithSpacing()))) {
             for (int i = 0; i < static_cast<int>(s.objects.size()); ++i) {
                 const dt::ModObject& o = s.objects[static_cast<std::size_t>(i)];
                 const std::string row = o.id + "  " + dt::mod_object_kind_name(o.kind);
                 if (ImGui::Selectable(row.c_str(), i == s.selected)) s.selected = i;
             }
+            if (s.objects.empty()) style::note("Nothing of the mod is on this map.");
             ImGui::EndListBox();
         }
         if (s.selected >= 0 && s.selected < static_cast<int>(s.objects.size())) {
-            if (ImGui::SmallButton("delete")) remove = s.selected;
-            flow_button("player here");
-            if (ImGui::SmallButton("player here")) {
+            if (style::flow("Delete", {.weight = style::Weight::Danger, .icon = Icon::Delete}, true))
+                remove = s.selected;
+            if (style::flow("Player here")) {
                 const dt::ModObject& o = s.objects[static_cast<std::size_t>(s.selected)];
                 char line[96];
                 std::snprintf(line, sizeof line, "tp %.3f %.3f %.3f", metres(o.x), metres(o.y), metres(o.z));
@@ -547,7 +562,7 @@ void draw_panel() {
     if (!s.status.empty()) {
         ImGui::Separator();
         if (s.status_error) {
-            ImGui::TextColored(ImVec4(1, 0.4f, 0.4f, 1), "%s", s.status.c_str());
+            style::problem("%s", s.status.c_str());
         } else {
             ImGui::TextWrapped("%s", s.status.c_str());
         }
@@ -767,7 +782,7 @@ struct Install {
     Install() {
         Panel p;
         p.id = "tools.mod";
-        p.title = "Mod";
+        p.title = "Mod files";
         p.menu = "Data";
         p.draw = &draw_panel;
         p.open = false;

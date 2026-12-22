@@ -23,11 +23,13 @@
 
 #include "engine/console/instance.h"
 #include "engine/console/registry.h"
+#include "engine/devtools/map_edit_doc.h"
 #include "engine/devtools/placement_edit.h"
 #include "engine/game_state/game_state.h"
 #include "engine/log/sh_log.h"
 #include "engine/maps/map_runtime.h"
 #include "engine/world/world_objects.h"
+#include "features/tools/editor_style.h"
 #include "features/tools/combo_row.h"
 #include "features/tools/flow.h"
 #include "features/tools/edit_internal.h"
@@ -79,6 +81,7 @@ struct State {
     float near = 60.0f;
     char search[96] = "";
     bool click_selects = true;
+    bool copy_selected = true;
 
     Target target = Target::None;
     std::string key;      // the selected thing
@@ -196,6 +199,39 @@ void select_thing(const Thing& t) {
     s.edit = value_of(t);
     s.drag = Grip::None;
     s.fixes_valid = false;
+}
+
+// The thing as its file has it now: the record or the line, for a paste into a file or a message.
+void copy_as_it_stands(const Thing& t, const Origin& o, const dt::EditValue& now) {
+    std::string where = kind_name(t.kind) + (" " + t.label), text;
+    if (o.target >= 0) {
+        const Origin::Layer& l = o.layers[static_cast<std::size_t>(o.target)];
+        where += ": " + l.where + ":" + std::to_string(l.line);
+        text = l.text.substr(l.record.begin, l.record.end - l.record.begin);
+    } else if (!o.plain_before.empty()) {
+        where += ": " + o.plain_where;
+        text = o.plain_before;
+    } else if (!o.place_lines.empty()) {
+        const auto pick = static_cast<std::size_t>(std::max(0, o.place_pick));
+        const dt::SourceLine& l = o.place_lines[std::min(pick, o.place_lines.size() - 1)];
+        where += ": " + o.lua_where + ":" + std::to_string(l.line);
+        text = l.text;
+    }
+    const std::string place = sh::devtools::mapedit::point_lua(now.position);
+    if (text.empty()) text = place;
+    say("selected " + where);
+    say("  at " + place);
+    copy_to_clipboard(text);
+}
+
+// A thing taken by hand (a click on it or on its row), not by a step of the undo list or a console command.
+void select_by_hand(const Thing& t) {
+    const bool other = s.target != Target::Thing || s.key != t.key;
+    select_thing(t);
+    if (!other || !s.copy_selected) return;
+    const Thing copy = t;
+    const dt::EditValue now = s.edit, file = s.history.original(t.key).value_or(now);
+    defer([copy, now, file] { copy_as_it_stands(copy, load_origin(copy, file), now); });
 }
 
 // Tenths of a millimetre and hundredths of a degree: what the fields show is what the file gets.
@@ -722,7 +758,7 @@ bool on_pick(const Pick& pick) {
         }
     }
     if (best == nullptr) return false;
-    select_thing(*best);
+    select_by_hand(*best);
     return true;
 }
 
@@ -772,34 +808,30 @@ const std::vector<Correction>& fixes(const Thing& t) {
     return s.fixes;
 }
 
-// A number field that is dragged or typed into; true while it changes the value. A drag is one step back.
-bool number(const char* label, double* v, double speed, const char* format) {
-    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.5f);
-    const bool changed =
-        ImGui::DragScalar(label, ImGuiDataType_Double, v, static_cast<float>(speed), nullptr, nullptr, format);
-    if (ImGui::IsItemActivated()) ++s.gesture;
-    return changed;
-}
-
 void draw_list() {
     const Vec3 eye = camera_position();
     int counts[kKinds] = {};
     for (const Thing& t : things()) ++counts[static_cast<int>(t.kind)];
+    (void)style::search("##search", "Name, kind, what it does", s.search, sizeof(s.search));
+    const float left = ImGui::GetCursorPosX(), all = ImGui::GetContentRegionAvail().x;
+    const int columns = std::max(1, static_cast<int>(all / style::px(150)));
     for (int k = 0; k < kKinds; ++k) {
-        if (k % 2) ImGui::SameLine(ImGui::GetFontSize() * 15.0f);
+        if (k % columns != 0)
+            ImGui::SameLine(left + std::floor(all / static_cast<float>(columns)) * static_cast<float>(k % columns));
         char label[64];
-        std::snprintf(label, sizeof(label), "%s (%d)", kind_title(static_cast<Kind>(k)), counts[k]);
-        ImGui::Checkbox(label, &s.show[k]);
+        std::snprintf(label, sizeof(label), "%s (%d)###%d", kind_title(static_cast<Kind>(k)), counts[k], k);
+        label[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(label[0])));
+        style::checkbox(label, &s.show[k]);
     }
-    ImGui::Checkbox("only within", &s.near_only);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Off: the whole map. On: what lies within this distance of the camera.");
-    same_line_if_fits(ImGui::GetFontSize() * 7.0f);
-    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
-    ImGui::SliderFloat("m", &s.near, 5.0f, 300.0f, "%.0f");
-    flow_checkbox("click selects");
-    ImGui::Checkbox("click selects", &s.click_selects);
-    input_with_hint("##search", "search: name, kind, what it does", s.search, sizeof(s.search));
+    style::row("Only within", "Off: the whole map. On: what lies within this distance of the camera.");
+    style::checkbox("##near_only", &s.near_only);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::SliderFloat("##near", &s.near, 5.0f, 300.0f, "%.0f m");
+    style::check_row("Click selects", &s.click_selects, "A click on a thing in the world selects it here.");
+    style::check_row("Selecting copies", &s.copy_selected,
+                     "What you select is printed to the console and copied as its file has it: the record or the line of "
+                     "the script.");
 
     struct Row {
         const Thing* thing;
@@ -824,37 +856,38 @@ void draw_list() {
                           t.shown ? "" : "  (off now)", r.distance, t.key.c_str());
             const bool sel = s.target == Target::Thing && s.key == t.key;
             if (ImGui::Selectable(text, sel, ImGuiSelectableFlags_AllowDoubleClick)) {
-                select_thing(t);
+                select_by_hand(t);
                 if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) fly_to(place_of(t));
             }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\ndouble click: fly to it", t.does.c_str());
+            if (ImGui::IsItemHovered())
+                style::tooltip(t.label.c_str(), nullptr, (t.does + "\nDouble click: fly to it.").c_str());
         }
-        if (rows.empty()) text_disabled_wrapped("nothing here: widen the distance or the kinds");
+        if (rows.empty()) style::note("Nothing here: widen the distance or the kinds.");
     }
     ImGui::EndChild();
-    ImGui::TextDisabled("%zu shown of %zu on the map", rows.size(), things().size());
+    style::note("%zu shown of %zu on the map", rows.size(), things().size());
 }
 
 void draw_selected() {
     const Thing* t = selected();
     if (t == nullptr) {
-        ImGui::TextWrapped(s.target == Target::Thing ? "The selected thing is gone (taken, killed, or the scene ended)."
+        style::empty_state(s.target == Target::Thing ? "The selected thing is gone (taken, killed, or the scene ended)."
                                                      : "Click a thing in the world or in the list.");
         return;
     }
     if (!s.origin_asked || s.origin.key != t->key) {
         if (!s.origin_asked) ask_origin(*t);
     }
-    ImGui::Text("%s  %s", kind_name(t->kind), t->label.c_str());
-    ImGui::TextDisabled("%s%s", t->does.c_str(), t->owner.empty() ? "" : ("  [" + t->owner + "]").c_str());
+    {
+        const style::Font strong(style::Face::Strong);
+        ImGui::TextWrapped("%s  %s", kind_name(t->kind), t->label.c_str());
+    }
+    style::note("%s%s", t->does.c_str(), t->owner.empty() ? "" : ("  [" + t->owner + "]").c_str());
 
-    int tool = static_cast<int>(s.tool);
-    ImGui::RadioButton("select", &tool, 0);
-    flow_checkbox("move (1)");
-    ImGui::RadioButton("move (1)", &tool, 1);
-    flow_checkbox("rotate (2)");
-    ImGui::RadioButton("rotate (2)", &tool, 2);
-    s.tool = static_cast<Tool>(tool);
+    static constexpr style::Segment kTools[] = {
+        {"Select", Icon::Select}, {"Move", Icon::Move, "1"}, {"Rotate", Icon::Rotate, "2"}};
+    if (const int tool = style::segmented("##tool", kTools, static_cast<int>(s.tool)); tool >= 0)
+        s.tool = static_cast<Tool>(tool);
     if (!ImGui::GetIO().WantTextInput) {
         if (ImGui::IsKeyPressed(ImGuiKey_1, false)) s.tool = Tool::Move;
         if (ImGui::IsKeyPressed(ImGuiKey_2, false)) s.tool = Tool::Rotate;
@@ -862,21 +895,28 @@ void draw_selected() {
 
     dt::EditValue v = s.edit;
     bool changed = false;
+    // Each hold of a field is one step of the undo list.
+    const auto held = [&changed](bool now) {
+        if (ImGui::IsItemActivated()) ++s.gesture;
+        changed = changed || now;
+    };
     if ((t->caps & kMove) != 0) {
-        changed |= number("x", &v.position[0], s.step, "%.4f");
-        ImGui::SameLine();
         if ((t->caps & kHeight) != 0) {
-            changed |= number("y", &v.position[1], s.step, "%.4f");
-            ImGui::SameLine();
+            held(style::vector_row("Position", v.position.data(), 3, static_cast<float>(s.step), "%.4f", false, 0,
+                                   "Metres; Y grows downward."));
+        } else {
+            double xz[2] = {v.position[0], v.position[2]};
+            held(style::vector_row("Position", xz, 2, static_cast<float>(s.step), "%.4f", true, 0, "Metres."));
+            v.position[0] = xz[0], v.position[2] = xz[1];
         }
-        changed |= number("z  m", &v.position[2], s.step, "%.4f");
-        ImGui::TextDisabled("raw %d, %d, %d", q12(v.position[0]), q12(v.position[1]), q12(v.position[2]));
-        same_line_if_fits(ImGui::GetFontSize() * 5.0f);
-        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
+        char raw[64];
+        std::snprintf(raw, sizeof(raw), "%d, %d, %d", q12(v.position[0]), q12(v.position[1]), q12(v.position[2]));
+        style::value_row("Q12", raw);
         static const double kSteps[] = {0.001, 0.01, 0.05, 0.1, 0.5, 1.0};
         char preview[32];
         std::snprintf(preview, sizeof(preview), "%g m", s.step);
-        if (ImGui::BeginCombo("step", preview)) {
+        style::row("Step", "How far a drag of a number goes.");
+        if (ImGui::BeginCombo("##step", preview)) {
             for (const double st : kSteps) {
                 char item[32];
                 std::snprintf(item, sizeof(item), "%g m", st);
@@ -887,24 +927,16 @@ void draw_selected() {
     }
     if ((t->caps & kYaw) != 0) {
         if ((t->caps & kTilt) != 0) {
-            changed |= number("rx", &v.rotation[0], 0.5, "%.2f");
-            ImGui::SameLine();
-        }
-        changed |= number((t->caps & kTilt) != 0 ? "ry" : "facing, degrees", &v.rotation[1], 0.5, "%.2f");
-        if ((t->caps & kTilt) != 0) {
-            ImGui::SameLine();
-            changed |= number("rz  degrees", &v.rotation[2], 0.5, "%.2f");
+            held(style::vector_row("Rotation", v.rotation.data(), 3, 0.5f, "%.2f\xC2\xB0", false, 0, "Degrees."));
+        } else {
+            held(style::number_row("Facing", &v.rotation[1], 0.5f, "%.2f\xC2\xB0"));
         }
     }
-    if ((t->caps & kRadius) != 0) {
-        changed |= number(t->kind == Kind::Zone ? "radius, m" : "half width, m", &v.radius,
-                          t->size_step > 0 ? t->size_step : 0.01, "%.3f");
-    }
-    if ((t->caps & kSize) != 0) {
-        changed |= number("half x", &v.size[0], 0.05, "%.2f");
-        ImGui::SameLine();
-        changed |= number("half z  m", &v.size[1], 0.05, "%.2f");
-    }
+    if ((t->caps & kRadius) != 0)
+        held(style::number_row(t->kind == Kind::Zone ? "Radius" : "Half width", &v.radius,
+                               static_cast<float>(t->size_step > 0 ? t->size_step : 0.01), "%.3f m"));
+    if ((t->caps & kSize) != 0)
+        held(style::vector_row("Half size", v.size.data(), 2, 0.05f, "%.2f", true, 0, "Metres."));
     if (changed) set_value(*t, v, s.gesture);
     if (t->kind == Kind::Zone) {
         ImGui::TextWrapped(
@@ -912,52 +944,50 @@ void draw_selected() {
             "its file has the corrected line and is read again (mods reload).");
     }
 
-    ImGui::BeginDisabled(!s.history.can_undo());
-    if (ImGui::Button("undo")) undo();
-    ImGui::EndDisabled();
-    flow_button("redo");
-    ImGui::BeginDisabled(!s.history.can_redo());
-    if (ImGui::Button("redo")) redo();
-    ImGui::EndDisabled();
-    ImGui::SameLine();
+    if (style::icon_button("##undo", Icon::Undo, false, "Undo", "Ctrl+Z", nullptr,
+                           s.history.can_undo() ? nullptr : "Nothing to undo."))
+        undo();
+    ImGui::SameLine(0.0f, 0.0f);
+    if (style::icon_button("##redo", Icon::Redo, false, "Redo", "Ctrl+Shift+Z", nullptr,
+                           s.history.can_redo() ? nullptr : "Nothing to redo."))
+        redo();
     const auto original = s.history.original(t->key);
-    ImGui::BeginDisabled(!original || *original == s.edit);
-    if (ImGui::Button("reset to the file")) reset_to_file(*t);
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Back to what it had before the first edit (what its file says).");
-    flow_button("fly to");
-    if (ImGui::Button("fly to")) fly_to(centre_of(*t, s.edit));
+    if (style::flow("Reset", {.icon = Icon::Reset,
+                              .tip = "Back to what it had before the first edit (what its file says).",
+                              .blocked = !original || *original == s.edit ? "Nothing was changed." : nullptr}))
+        reset_to_file(*t);
+    if (style::flow("Fly to it", {.icon = Icon::Focus})) fly_to(centre_of(*t, s.edit));
     if (!ImGui::GetIO().WantTextInput && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_Z, false)) {
         ImGui::GetIO().KeyShift ? redo() : undo();
     }
-    if (ImGui::SmallButton("player here")) teleport_player(s.edit.position[0], s.edit.position[2]);
-    flow_button("cursor here");
-    if (ImGui::SmallButton("cursor here")) cursor_to(centre_of(*t, s.edit));
-    flow_button("to cursor");
-    if (ImGui::SmallButton("to cursor") && s.cursor_on) {
+    if (style::flow("Player here", {}, true)) teleport_player(s.edit.position[0], s.edit.position[2]);
+    if (style::flow("Cursor here")) cursor_to(centre_of(*t, s.edit));
+    if (style::flow("To the cursor", {.blocked = s.cursor_on ? nullptr : "Show the cursor point first."})) {
         dt::EditValue to = s.edit;
         to.position = {s.cursor[0], (t->caps & kHeight) != 0 ? s.cursor[1] : s.edit.position[1], s.cursor[2]};
         set_value(*t, to, 0);
     }
-    flow_button("deselect");
-    if (ImGui::SmallButton("deselect")) s.target = Target::None;
+    if (style::flow("Deselect")) {
+        s.target = Target::None;
+        return;
+    }
 
-    ImGui::SeparatorText("Where it is written");
-    if (s.origin.key != t->key) {
-        ImGui::TextDisabled("looking...");
+    if (!style::section("Where it is written")) {
+    } else if (s.origin.key != t->key) {
+        ImGui::TextDisabled("Looking...");
     } else {
         for (const std::string& row : s.origin.rows) ImGui::TextWrapped("%s", row.c_str());
         if (s.origin.place_lines.size() > 1) {
-            if (ImGui::SmallButton("next matching line")) {
+            if (style::button("Next matching line")) {
                 s.origin.place_pick = (s.origin.place_pick + 1) % static_cast<int>(s.origin.place_lines.size());
                 s.fixes_valid = false;
             }
             ImGui::SameLine();
             const dt::SourceLine& l = s.origin.place_lines[static_cast<std::size_t>(s.origin.place_pick)];
-            ImGui::TextDisabled("line %d of %zu matches", l.line, s.origin.place_lines.size());
+            ImGui::TextDisabled("Line %d of %zu matches", l.line, s.origin.place_lines.size());
         }
         if (!s.origin.lua_file.empty()) {
-            if (ImGui::SmallButton("open in the Lua editor")) {
+            if (style::button("Open in the Lua editor")) {
                 const std::string file = s.origin.lua_file, mod = s.origin.lua_mod;
                 const std::string where = s.origin.lua_where;
                 defer([file, mod, where] {
@@ -969,16 +999,17 @@ void draw_selected() {
                     (void)open_in_lua_editor(file.substr(0, file.size() - rel.size() - 1), rel, mod);
                 });
             }
-            ImGui::SameLine();
         }
-        if (ImGui::SmallButton("look again")) ask_origin(*t);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Read the files again (after you edited them).");
+        if (style::flow("Look again", {.tip = "Reads the files again, after you edited them."},
+                        s.origin.lua_file.empty()))
+            ask_origin(*t);
     }
 
-    ImGui::SeparatorText("The corrected line");
+    if (!style::section("The corrected line")) return;
     const std::vector<Correction>& list = fixes(*t);
     if (list.empty()) {
-        text_disabled_wrapped("Nothing changed yet: move, turn or resize it.");
+        style::note("Nothing changed yet: move, turn or resize it.");
+        if (style::flow("Copy as it stands", {.icon = Icon::Copy}, true)) copy_as_it_stands(*t, s.origin, s.edit);
         return;
     }
     int id = 0;
@@ -986,7 +1017,7 @@ void draw_selected() {
         ImGui::PushID(id++);
         ImGui::TextWrapped("%s", c.where.c_str());
         if (!c.before.empty()) {
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.55f, 0.5f, 1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Text, style::kDanger);
             ImGui::TextWrapped("- %s", c.before.c_str());
             ImGui::PopStyleColor();
         }
@@ -994,35 +1025,35 @@ void draw_selected() {
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.55f, 1.0f, 0.55f, 1.0f));
             ImGui::TextWrapped("+ %s", c.after.c_str());
             ImGui::PopStyleColor();
-            if (ImGui::SmallButton("copy")) copy_line(c.where, c.before, c.after);
+            if (style::flow("Copy", {.icon = Icon::Copy}, true)) copy_line(c.where, c.before, c.after);
             if (!c.record.empty()) {
-                flow_button("copy the whole record");
-                if (ImGui::SmallButton("copy the whole record")) copy_line(c.where + " (the record)", {}, c.record);
+                if (style::flow("Copy the whole record")) copy_line(c.where + " (the record)", {}, c.record);
             }
         }
-        if (!c.note.empty()) ImGui::TextDisabled("%s", c.note.c_str());
+        if (!c.note.empty()) style::note("%s", c.note.c_str());
         ImGui::PopID();
     }
-    if (ImGui::Button("copy all")) {
+    if (style::flow("Copy all", {.icon = Icon::Copy}, true)) {
         print_fixes();
         copy_to_clipboard(all_fixes());
     }
-    flow_button("print to the console");
-    if (ImGui::Button("print to the console")) print_fixes();
+    if (style::flow("Print and copy")) {
+        print_fixes();
+        copy_to_clipboard(all_fixes());
+    }
 }
 
 void draw_cursor() {
-    ImGui::Checkbox("show", &s.cursor_on);
-    ImGui::SameLine();
-    if (ImGui::SmallButton(s.cursor_arm ? "click the world..." : "place by a click")) s.cursor_arm = !s.cursor_arm;
-    flow_button("at the player");
-    if (ImGui::SmallButton("at the player")) {
+    style::check_row("Show it", &s.cursor_on,
+                     "A point of its own for places with no ground: in the air, over a drop, over water.");
+    if (style::flow(s.cursor_arm ? "Click the world...###arm" : "Place by a click###arm", {.on = s.cursor_arm}, true))
+        s.cursor_arm = !s.cursor_arm;
+    if (style::flow("At the player")) {
         const sh::entities::Vec3 p = gs::chara_position(0);
         cursor_to({metres(p.x), metres(p.y), metres(p.z)});
         s.target = Target::Cursor;
     }
-    flow_button("in front of the camera");
-    if (ImGui::SmallButton("in front of the camera")) {
+    if (style::flow("Before the camera", {.tip = "Five metres in front of it."})) {
         Vec3 o = camera_position();
         double yaw = 0, pitch = 0;
         camera_angles(&yaw, &pitch);
@@ -1031,44 +1062,36 @@ void draw_cursor() {
             {o.x + 5.0 * std::sin(y) * std::cos(p), o.y + 5.0 * std::sin(p), o.z + 5.0 * std::cos(y) * std::cos(p)});
         s.target = Target::Cursor;
     }
-    if (!s.cursor_on) {
-        text_disabled_wrapped("A point of its own for places with no ground: in the air, over a drop, over water.");
-        return;
-    }
-    bool moved = number("x##c", &s.cursor[0], s.step, "%.4f");
-    ImGui::SameLine();
-    moved |= number("y##c", &s.cursor[1], s.step, "%.4f");
-    ImGui::SameLine();
-    moved |= number("z  m##c", &s.cursor[2], s.step, "%.4f");
+    if (!s.cursor_on) return;
+    const bool moved = style::vector_row("Position", s.cursor, 3, static_cast<float>(s.step), "%.4f", false, 0,
+                                         "Metres; Y grows downward.");
+    if (ImGui::IsItemActivated()) ++s.gesture;
     if (moved) {
         s.target = Target::Cursor;
         if (s.cursor_snap && !ImGui::IsItemActive()) cursor_to_ground();
     }
-    int snap = s.cursor_snap ? 0 : 1;
-    ImGui::RadioButton("snap to the ground", &snap, 0);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("A drag puts the cursor on the surface under the pointer.");
-    flow_checkbox("free height");
-    ImGui::RadioButton("free height", &snap, 1);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("A drag keeps the cursor's height; the green handle changes it.");
-    if ((snap == 0) != s.cursor_snap) {
-        s.cursor_snap = snap == 0;
+    static constexpr style::Segment kHeights[] = {
+        {"On the ground", Icon::Nothing, nullptr, "A drag puts the cursor on the surface under the pointer."},
+        {"Free", Icon::Nothing, nullptr, "A drag keeps the cursor's height; the green handle changes it."}};
+    if (const int hit = style::choice_row("Height", kHeights, s.cursor_snap ? 0 : 1);
+        hit >= 0 && (hit == 0) != s.cursor_snap) {
+        s.cursor_snap = hit == 0;
         if (s.cursor_snap) cursor_to_ground();
     }
-    flow_button("handles on the cursor");
-    if (ImGui::SmallButton("handles on the cursor")) s.target = Target::Cursor;
-    ImGui::Text("metres  %s, %s, %s", dt::tidy_number(s.cursor[0]).c_str(), dt::tidy_number(s.cursor[1]).c_str(),
-                dt::tidy_number(s.cursor[2]).c_str());
-    ImGui::Text("raw     %d, %d, %d", q12(s.cursor[0]), q12(s.cursor[1]), q12(s.cursor[2]));
+    char raw[64];
+    std::snprintf(raw, sizeof(raw), "%d, %d, %d", q12(s.cursor[0]), q12(s.cursor[1]), q12(s.cursor[2]));
+    style::value_row("Q12", raw);
+    if (style::flow("Handles on it", {.tip = "The handles in the picture move the cursor."}, true))
+        s.target = Target::Cursor;
+    if (style::flow("Player to it")) teleport_player(s.cursor[0], s.cursor[2]);
+    if (style::flow("Fly to it##cursor", {.icon = Icon::Focus})) fly_to({s.cursor[0], s.cursor[1], s.cursor[2]});
     const std::string row = cursor_row();
-    if (ImGui::SmallButton("copy##row")) {
+    if (style::flow("Copy##row", {.icon = Icon::Copy, .tip = row.c_str()})) {
         say(row);
         copy_to_clipboard(row);
     }
-    ImGui::SameLine();
-    ImGui::TextWrapped("%s", row.c_str());
-    if (ImGui::SmallButton("player to the cursor")) teleport_player(s.cursor[0], s.cursor[2]);
-    flow_button("fly to##c");
-    if (ImGui::SmallButton("fly to##c")) fly_to({s.cursor[0], s.cursor[1], s.cursor[2]});
+    const style::Font mono(style::Face::Mono);
+    style::note("%s", row.c_str());
 }
 
 void print_path() {
@@ -1084,23 +1107,20 @@ void print_path() {
 }
 
 void draw_path() {
-    ImGui::BeginDisabled(!s.cursor_on);
-    if (ImGui::Button("add point")) {
+    if (style::flow("Add a point",
+                    {.icon = Icon::Add,
+                     .tip = "A point at the cursor; the cursor stays for the next.",
+                     .blocked = s.cursor_on ? nullptr : "Show the cursor point first."},
+                    true)) {
         s.path.push_back({s.cursor[0], s.cursor[1], s.cursor[2]});
         s.target = Target::Cursor;  // the cursor goes on to the next point
     }
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("A point at the cursor; the cursor stays for the next.");
-    flow_button("clear");
-    ImGui::BeginDisabled(s.path.empty());
-    if (ImGui::Button("clear")) {
+    if (style::flow("Clear", {.blocked = s.path.empty() ? "The path has no point." : nullptr})) {
         s.path.clear();
         if (s.target == Target::Path) s.target = Target::None;
     }
-    ImGui::EndDisabled();
     if (s.path.empty()) {
-        text_disabled_wrapped("Put the cursor, add a point, move the cursor, add the next.");
+        style::note("Put the cursor, add a point, move the cursor, add the next.");
         return;
     }
     const std::vector<double> seg = dt::path_segments(s.path);
@@ -1116,12 +1136,14 @@ void draw_path() {
                           dt::tidy_number(s.path[i].x, 3).c_str(), dt::tidy_number(s.path[i].y, 3).c_str(),
                           dt::tidy_number(s.path[i].z, 3).c_str(), seg[i - 1], dt::path_time(seg[i - 1], s.speed));
         }
-        if (ImGui::SmallButton("x")) remove = static_cast<int>(i);
+        if (style::icon_button("##gone", Icon::Close, false, "Delete the point")) remove = static_cast<int>(i);
         ImGui::SameLine();
+        ImGui::AlignTextToFramePadding();
         if (ImGui::Selectable(text, s.target == Target::Path && s.path_index == static_cast<int>(i))) {
             s.target = Target::Path;
             s.path_index = static_cast<int>(i);
         }
+        style::item_tip(text);
         ImGui::PopID();
     }
     if (remove >= 0) {
@@ -1129,33 +1151,29 @@ void draw_path() {
         if (s.target == Target::Path) s.target = Target::None;
     }
     const double length = dt::path_length(s.path);
-    ImGui::Text("total %.3f m", length);
-    if (number("speed, m/s", &s.speed, 0.01, "%.3f")) {
+    char total[32];
+    std::snprintf(total, sizeof(total), "%.3f m", length);
+    style::value_row("Length", total);
+    const bool speed = style::number_row("Speed", &s.speed, 0.01f, "%.3f m/s");
+    if (speed) {
         s.speed = std::max(0.0, s.speed);
         s.seconds = 0.0;
     }
-    ImGui::SameLine();
     double seconds = s.seconds > 0.0 ? s.seconds : dt::path_time(length, s.speed);
-    if (number("time, s", &seconds, 0.05, "%.2f") && seconds > 0.0) {
+    if (style::number_row("Time", &seconds, 0.05f, "%.2f s") && seconds > 0.0) {
         s.seconds = seconds;
         s.speed = dt::path_speed(length, seconds);
     }
-    if (ImGui::SmallButton("copy Lua (raw)")) {
+    const auto copy = [](const char* label, const char* tip, bool first) {
+        if (!style::flow(label, {.icon = Icon::Copy, .tip = tip}, first)) return false;
         print_path();
+        return true;
+    };
+    if (copy("Lua, Q12", "The path as Lua, in the game's own units.", true))
         copy_to_clipboard(dt::path_lua_raw(s.path));
-    }
-    flow_button("copy Lua (metres)");
-    if (ImGui::SmallButton("copy Lua (metres)")) {
-        print_path();
-        copy_to_clipboard(dt::path_lua_metres(s.path));
-    }
-    flow_button("copy JSON");
-    if (ImGui::SmallButton("copy JSON")) {
-        print_path();
-        copy_to_clipboard(dt::path_json(s.path));
-    }
-    flow_button("print");
-    if (ImGui::SmallButton("print")) print_path();
+    if (copy("Lua, metres", "The path as Lua, in metres.", false)) copy_to_clipboard(dt::path_lua_metres(s.path));
+    if (copy("JSON", "The path as JSON.", false)) copy_to_clipboard(dt::path_json(s.path));
+    if (style::flow("Print", {.tip = "To the console."})) print_path();
 }
 
 void draw_panel() {
@@ -1170,18 +1188,18 @@ void draw_panel() {
         sized = true;
     }
     if (!rt().loaded()) {
-        ImGui::TextDisabled("No map loaded.");
+        style::empty_state("No map is loaded.");
         return;
     }
-    bool handles = overlay_enabled(kOverlay);
-    if (!handles) {
-        ImGui::TextWrapped("The editor's overlay is off: nothing is selected by a click and no handle is drawn.");
-        if (ImGui::SmallButton("switch it on")) set_overlay_enabled(kOverlay, true);
+    if (!overlay_enabled(kOverlay)) {
+        if (style::empty_state("The editor's overlay is off: nothing is selected by a click and no handle is drawn.",
+                               "Switch it on"))
+            set_overlay_enabled(kOverlay, true);
     }
-    if (ImGui::CollapsingHeader("Things on the map", ImGuiTreeNodeFlags_DefaultOpen)) draw_list();
-    if (ImGui::CollapsingHeader("Selected", ImGuiTreeNodeFlags_DefaultOpen)) draw_selected();
-    if (ImGui::CollapsingHeader("Cursor point", ImGuiTreeNodeFlags_DefaultOpen)) draw_cursor();
-    if (ImGui::CollapsingHeader("Path", ImGuiTreeNodeFlags_DefaultOpen)) draw_path();
+    if (style::section("Things on the map")) draw_list();
+    if (style::section("Selected")) draw_selected();
+    if (style::section("Cursor point")) draw_cursor();
+    if (style::section("Path")) draw_path();
 }
 
 // --- the console: every action of the panel, for scripted runs ---
@@ -1278,7 +1296,11 @@ Result<void> run_edit(sh::console::Context& ctx, const sh::console::Args& args) 
             if (!c.after.empty()) ctx.out.info("  + " + c.after);
             if (!c.note.empty()) ctx.out.info("  note: " + c.note);
         }
-        if (!all_fixes().empty()) copy_to_clipboard(all_fixes());
+        if (!all_fixes().empty()) {
+            copy_to_clipboard(all_fixes());
+        } else {
+            copy_as_it_stands(*t, s.origin, s.edit);
+        }
     } else if (action == "grip") {
         // Where a handle stands in the world, for a scripted drag (editormouse dragw).
         const Active a = active();

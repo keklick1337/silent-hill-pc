@@ -19,6 +19,7 @@
 #include <imgui.h>
 
 #include "engine/log/log.h"
+#include "features/tools/editor_style.h"
 #include "features/tools/asset_views.h"
 #include "features/tools/flow.h"
 #include "features/tools/map_editor_internal.h"
@@ -244,8 +245,7 @@ void draw_unused_window() {
     if (!s_window.open) return;
     State& s = state();
     if (!s_window.scanned) rescan();
-    const ImGuiViewport* view = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(view->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    style::centre_next_dialog();
     ImGui::SetNextWindowSize(ImVec2(760.0f * ui_scale(), 420.0f * ui_scale()), ImGuiCond_Appearing);
     if (!ImGui::Begin("Unused files of the mod", &s_window.open)) {
         ImGui::End();
@@ -258,16 +258,15 @@ void draw_unused_window() {
     ImGui::TextWrapped(
         "Cleaning MOVES the checked files to .editor_backups/<date_time>/unused/ in the mod. Nothing is "
         "deleted: Backups, restore puts them back.");
-    if (ImGui::Button("scan again")) rescan();
-    flow_button("select all");
-    if (ImGui::Button("select all"))
+    if (style::button("Scan again")) rescan();
+    ImGui::SameLine();
+    if (style::button("Select all", {.tip = "The \"not sure\" ones too: look at each before cleaning."}))
         for (std::size_t i = 0; i < s_window.list.size(); ++i) s_window.checked[i] = 1;
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("the \"not sure\" ones too: look at each before cleaning");
-    flow_button("only the sure ones");
-    if (ImGui::Button("only the sure ones"))
+    ImGui::SameLine();
+    if (style::button("Only the sure ones"))
         for (std::size_t i = 0; i < s_window.list.size(); ++i) s_window.checked[i] = s_window.list[i].sure ? 1 : 0;
-    flow_button("none");
-    if (ImGui::Button("none")) std::fill(s_window.checked.begin(), s_window.checked.end(), 0);
+    ImGui::SameLine();
+    if (style::button("None")) std::fill(s_window.checked.begin(), s_window.checked.end(), 0);
     std::size_t count = 0;
     std::uintmax_t bytes = 0, all_bytes = 0;
     for (std::size_t i = 0; i < s_window.list.size(); ++i) {
@@ -278,15 +277,15 @@ void draw_unused_window() {
     }
     const float below = ImGui::GetFrameHeightWithSpacing() * 3.2f;
     if (s_window.list.empty()) {
-        text_disabled_wrapped("nothing unused: every model file of the mod is named somewhere");
+        style::note("Nothing unused: every model file of the mod is named somewhere");
     } else if (ImGui::BeginTable("unused", 4,
                                  ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV |
                                      ImGuiTableFlags_Resizable,
                                  ImVec2(0, -below))) {
-        ImGui::TableSetupColumn("file", ImGuiTableColumnFlags_WidthStretch, 3.0f);
-        ImGui::TableSetupColumn("size", ImGuiTableColumnFlags_WidthStretch, 0.7f);
-        ImGui::TableSetupColumn("changed", ImGuiTableColumnFlags_WidthStretch, 1.2f);
-        ImGui::TableSetupColumn("why", ImGuiTableColumnFlags_WidthStretch, 4.0f);
+        ImGui::TableSetupColumn("File", ImGuiTableColumnFlags_WidthStretch, 3.0f);
+        ImGui::TableSetupColumn("Size", ImGuiTableColumnFlags_WidthStretch, 0.7f);
+        ImGui::TableSetupColumn("Changed", ImGuiTableColumnFlags_WidthStretch, 1.2f);
+        ImGui::TableSetupColumn("Why", ImGuiTableColumnFlags_WidthStretch, 4.0f);
         ImGui::TableSetupScrollFreeze(0, 1);
         ImGui::TableHeadersRow();
         list_begin(true);
@@ -298,14 +297,14 @@ void draw_unused_window() {
                 head = true;
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
-                ImGui::TextColored(ImVec4(1.0f, 0.9f, 0.3f, 1.0f), "%s",
+                ImGui::TextColored(style::vec(m.sure ? style::kText : style::kWarning), "%s",
                                    m.sure ? "Unused (the editor left them)" : "Not sure (look first)");
             }
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             ImGui::PushID(static_cast<int>(i));
             bool on = s_window.checked[i] != 0;
-            if (ImGui::Checkbox("##on", &on)) s_window.checked[i] = on ? 1 : 0;
+            if (style::checkbox("##on", &on)) s_window.checked[i] = on ? 1 : 0;
             ImGui::SameLine();
             const std::string label =
                 m.file + (m.editor_made ? (m.has_glb ? "  + .mesh.json" : "  (.mesh.json only)") : "");
@@ -336,10 +335,13 @@ void draw_unused_window() {
         (void)list_end();
         ImGui::EndTable();
     }
-    ImGui::TextWrapped("%zu models listed, %s; checked: %zu files, %s", s_window.list.size(),
-                       size_text(all_bytes).c_str(), count, size_text(bytes).c_str());
-    ImGui::BeginDisabled(count == 0);
-    if (ImGui::Button("clean the checked (moves them to the backups)")) {
+    style::note("%zu models listed, %s; checked: %zu files, %s", s_window.list.size(), size_text(all_bytes).c_str(),
+                count, size_text(bytes).c_str());
+    if (style::button("Move the checked to the backups",
+                      {.weight = style::Weight::Primary,
+                       .icon = Icon::Delete,
+                       .tip = "Nothing is deleted: Backups in the Mod panel puts them back.",
+                       .blocked = count == 0 ? "Check some files first." : nullptr})) {
         std::vector<std::string> files;
         for (std::size_t i = 0; i < s_window.list.size(); ++i)
             if (s_window.checked[i] != 0) files.push_back(s_window.list[i].file);
@@ -350,7 +352,6 @@ void draw_unused_window() {
             rescan();
         });
     }
-    ImGui::EndDisabled();
     if (!s_window.said.empty()) ImGui::TextWrapped("%s", s_window.said.c_str());
     ImGui::End();
 }

@@ -9,10 +9,12 @@
 
 #include <array>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -22,6 +24,8 @@
 #include "formats/common/json.h"
 #include "engine/devtools/mcp_server.h"
 #include "engine/devtools/mesh_edit.h"
+#include "engine/devtools/undo_order.h"
+#include "features/tools/editor_style.h"
 #include "features/tools/tools.h"
 #include "features/tools/tools_internal.h"
 
@@ -34,6 +38,8 @@ namespace sh::tools::mapedit {
 namespace me = sh::devtools::mapedit;
 
 namespace mesh = sh::devtools::meshedit;
+using sh::devtools::UndoAction;
+using sh::devtools::UndoOrder;
 
 // The colours things are drawn in; the Layers panel and the help show the same ones.
 inline constexpr Color kSelected{1.0f, 0.9f, 0.2f, 1.0f};
@@ -175,13 +181,14 @@ struct State {
     std::string selection_made;    // the model the last separate made (the panels and keys select it)
     bool ask_names = true;         // a new mesh asks for its name in a window first (off: the suggestion is taken)
     bool pick_game = true;         // a click may select the game's own pieces
-    int pick_filter = 0;           // the "Select:" bar: what clicks take (0 all; pick_kind_name)
+    int pick_filter = 0;           // the "Select" filter: what clicks take (0 all; pick_kind_name)
     int keep_backups = 20;
     std::vector<Piece> pieces;
     std::optional<me::Vec3> cursor;  // the 3D cursor: what "about the cursor" means; none until it is put
     std::vector<ClipItem> clipboard;
     std::optional<me::ModelSource> placing;  // the next click on the world places this model
     std::string status;
+    std::string failure;  // the status that says what went wrong, in the words of `status`: shown in red
     float lens = 1.0f;  // the view's projection distance over the game's
 
     Layers layers;
@@ -222,12 +229,22 @@ struct State {
 };
 
 State& state();
+// The status line says what went wrong, in red; tell() is red only when `well` is false.
+void tell_failed(const std::string& what);
+void tell(bool well, const std::string& what);
 // The document of the loaded map; null while no mod is chosen.
 me::Document* doc();
 
 // --- actions (each a step of the undo list; the result's text says what happened) ---
 
-Result<void> choose_mod(const std::string& id);
+// Fails while something waits for a save, unless it may be dropped; the mod edited already is kept as it is.
+Result<void> choose_mod(const std::string& id, bool discard = false);
+// Does `act` at once when nothing waits for a save, else after the window's question (save, discard, cancel). `what`:
+// the sentence that says what would drop the work.
+void when_work_is_kept(const std::string& what, std::function<void()> act);
+void draw_unsaved_window();
+// "convert/models/<file>" of the edited mod is on the disk.
+bool model_on_disk(const std::string& file);
 void select(std::vector<std::string> keys);
 // Saves every changed document; `reload` reads the mods again so the running map takes the files.
 Result<std::string> save_all(bool reload);
@@ -260,7 +277,17 @@ void set_view(const std::string& name);
 void play_from(const me::Vec3& point, bool camera_shot = false);
 // The two switches of a play, drawn in both tabs.
 void play_switches(bool camera_shot);
+// One thing waits for a click at a time: the tool chosen last ends whatever else was waiting (a model to be put, a
+// corner of a zone, the other edge of a match).
 void set_tool(Tool tool);
+// Before something that is no tool waits for a click: the tools that take clicks are put away, the hand's stay.
+void put_tool_away();
+// The next click on the world puts this model there.
+void start_placing(const me::ModelSource& source);
+// A row of the Models panel is chosen: `name` is one of models_of_map(map), `area` that map's area file.
+void choose_model(const std::string& map, const std::string& area, const std::string& name);
+// The chosen model as a source of the mod; an empty model when none is chosen.
+me::ModelSource chosen_model();
 // One line: what the current tool expects of the pointer.
 std::string tool_hint();
 
@@ -346,6 +373,8 @@ Result<std::string> move_corner_to(const std::vector<std::string>& keys, const m
 json::Value seams_report(const std::string& key, double tolerance);
 void draw_seams(Draw3D& d);
 void draw_snap_rows();
+// Dropping to the floor and lining up what is selected.
+void draw_align_rows();
 // Laying an edge of the edited mesh on an edge of another thing: the next click names that edge.
 void match_edge_wait(const std::string& key, const mesh::Edge& edge);
 bool match_edge_waiting();
@@ -365,6 +394,74 @@ Result<std::string> uv_continue_from(const std::string& key, int from, std::vect
 Result<std::string> uv_reset(const std::string& key, std::vector<int> faces);
 // Opens the selected model's faces for the Uv tool (all of them when none is selected).
 void start_uv_tool();
+// The size of the picture a face shows (256 x 256 when it has none that is loaded).
+void picture_size_of(const mesh::Mesh& m, int face, int* width, int* height);
+// The number of the next drag, whose changes fold into one step of the undo list (mesh::History::edit).
+int next_mesh_gesture();
+// A drag of the picture goes by whole steps now (V held turns snapping round).
+bool uv_snaps();
+
+// --- the picture on the faces: stretch, fit, mirror, repeat (map_editor_uv.cpp) ---
+
+// What the Uv tool and the view of the Textures panel share.
+struct UvShared {
+    bool snap = true;  // a drag goes by whole steps; its own switch, the grid's is about metres
+    int step = 1;      // texels of a step
+    int active = -1;   // the face touched last: whose picture is shown, and what "continue" continues from
+};
+UvShared& uv_shared();
+// A rectangle of the picture in texels as they are seen, from its left and top edge.
+struct UvRect {
+    mesh::Uv lo{0, 0}, hi{0, 0};
+    bool operator==(const UvRect&) const = default;
+};
+struct UvRepeatAsk {
+    mesh::Uv count{2.0, 2.0};
+    double density = 0.0;  // above 0: as often as the part goes at so many texels a metre, instead of `count`
+    bool mirror_u = false, mirror_v = false;
+    std::optional<UvRect> part;  // none: the chosen one, else what the faces show
+    bool operator==(const UvRepeatAsk&) const = default;
+};
+// Faces whose coordinates run past the picture's edge get a material that repeats it: one that shows a part of a page
+// draws nothing but the page's last texels there. How many faces.
+std::size_t uv_settle(mesh::Mesh& m, const std::vector<int>& faces);
+// The brush's part as coordinates of its material.
+void uv_brush_part(mesh::Uv* lo, mesh::Uv* hi);
+// The part of the picture fit, align and repeat go by; none: forgotten. `faces` empty in all of these: the selected.
+Result<std::string> uv_choose_part(const std::string& key, std::vector<int> faces, const std::optional<UvRect>& part);
+// The picture `times` larger on the faces along u and v, about a texel of it (none: the middle of the faces' box).
+Result<std::string> uv_stretch_by(const std::string& key, std::vector<int> faces, const mesh::Uv& times,
+                                  const std::optional<mesh::Uv>& about);
+// The rectangle of the picture the faces cover together.
+Result<std::string> uv_set_box(const std::string& key, std::vector<int> faces, const UvRect& to);
+// Single corners (face, corner of it) moved on the picture.
+Result<std::string> uv_move_points(const std::string& key, const std::vector<std::pair<int, int>>& corners,
+                                   const mesh::Uv& texels, int gesture = 0);
+// One of the buttons: uv_wider, uv_narrower, uv_taller, uv_lower, uv_square, uv_density, uv_turn, uv_turn_back,
+// uv_mirror_u, uv_mirror_v, uv_fit_piece, uv_fit_u, uv_fit_v, uv_align_left, _right, _top, _bottom, _middle. Faces
+// that touch are one piece.
+Result<std::string> uv_piece(const std::string& key, std::vector<int> faces, const std::string& what,
+                             const std::optional<UvRect>& part);
+// The part repeated over the faces, which are cut where it begins anew. `preview`: only says what it would make.
+Result<std::string> uv_repeat_faces(const std::string& key, std::vector<int> faces, const UvRepeatAsk& ask,
+                                    bool preview, std::vector<int>* made = nullptr);
+// The faces an undo or a redo of a repeat leaves selected; called round the step (`before` it, then after it).
+void uv_repeat_undone(MeshSession& session, bool before);
+inline constexpr double kMostTexels = 1e6;  // a move of the picture beyond it is a mistake
+// The actions of mesh_action() that begin with "uv_".
+Result<void> uv_action(const std::string& name);
+// The section of the Textures panel, and whether a drag on its picture holds the pointer.
+void draw_uv_section();
+bool uv_view_busy();
+// The view for the automation: sets what is given, answers where it is on the screen.
+struct UvViewPlace {
+    std::string mode;
+    mesh::Uv at{}, size{}, centre{};  // pixels of the window; the texel in the middle
+    double zoom = 1.0;                // pixels a texel
+    std::size_t points = 0;
+};
+Result<UvViewPlace> uv_view(const std::string& mode, const std::string& fit, double zoom,
+                            const std::optional<std::vector<std::pair<int, int>>>& points);
 // The mesh being edited where it stands, point for point (edges are the faces' own).
 std::shared_ptr<const WorldMesh> session_world_mesh(const std::string& key);
 // Turns and moves the whole mesh so that its edge lies on the line from `a` to `b`, its first end on `a`.
@@ -389,7 +486,11 @@ Result<std::string> make_editable(const std::string& key);
 Result<void> edit_mesh(const std::string& key, Element element);
 void leave_mesh();
 // Writes every changed mesh (glb and source), what they replace backed up first; the paths written.
-Result<std::vector<std::string>> save_meshes();
+struct SavedMeshes {
+    std::vector<std::string> written;        // below the mod's folder
+    std::vector<std::string> without_faces;  // meshes left out: the game cannot read a model without faces
+};
+Result<SavedMeshes> save_meshes();
 bool meshes_dirty();
 void forget_meshes();
 // Draws the open sessions' meshes; the keys it drew (their files are not drawn by the usual way).
@@ -402,13 +503,16 @@ void mesh_select_rectangle(float x0, float y0, float x1, float y1, bool add, boo
 void mesh_keys();
 // Ends a tool of several clicks with the points clicked so far (Enter, or a double click).
 void finish_shape();
-// Undo or redo of the mesh being edited, else of the map's things; a step that changed both (separate, join) is
-// taken back on both sides. The step's label.
+// Undo or redo of the last action, whatever it changed: the map's things, a mesh, or both. The step's label.
 std::string editor_undo(bool redo);
-std::string mesh_undo();
-std::string mesh_redo();
+// The order of the undo list over the documents of every map and every mesh.
+UndoOrder undo_order();
 // Mesh actions the panels, the keys and the automation share. Each fails with a reason when nothing fits.
 Result<void> mesh_action(const std::string& name);
+// The faces and points of the mesh `key` (`m`, its mesh in a step of its history) mirrored as one part along a world
+// axis about the middle of their box, however the model is turned (mesh::mirror_part).
+Result<std::map<int, int>> mirror_mesh_part(const std::string& key, mesh::Mesh& m, std::set<int> faces,
+                                            const std::set<int>& points, int axis);
 // Faces between meshes and maps. The copied faces keep their places in the world, their pictures and coordinates;
 // a paste puts their middle on the ground at `at`, into the mesh `key` or, with no key, as a new mesh of the mod.
 // Each answers with a line for the status bar.
@@ -463,20 +567,106 @@ void take_brush(const me::Vec3& origin, const me::Vec3& direction);
 // Every picture file below convert/textures of the game's data and the mod (the directories are read once).
 const std::vector<std::string>& picture_files();
 void draw_mesh_panel();
+
+// The numbers the mesh actions work with, as the Mesh panel and the mesh bar show them.
+struct MeshNumbers {
+    double move[3] = {0.0, 0.0, 0.0};
+    double turn = 90.0;
+    int turn_axis = 1;
+    double size[3] = {1.0, 1.0, 1.0};
+    double extrude = 0.5;
+    double weld = 0.001;  // the weld distance, metres: the Weld tool's and the weld button's
+    int weld_at = 0;      // 0: the points meet in their middle, 1: where the first of them stood
+    int cuts = 1;
+    char name[40] = "mesh";
+    char filter[64] = "";
+    bool all_listed = false;
+    std::vector<std::string> all;  // every picture below convert/textures of the game and the mod
+};
+MeshNumbers& mesh_numbers();
+// How many places the Weld tool marks now.
+std::size_t weld_places();
+// The last split of the open mesh whose sides "other side" goes through; 0 when there is none, or the mesh has been
+// cut or joined since. `side` counts from 1; 0 while the parts of every side are selected.
+int split_sides(int* side = nullptr);
+// The next click names the model the selected faces go into.
+void merge_by_click();
+
+// --- the operations of an open mesh (map_editor_ops.cpp) ---
+
+enum class OpGroup { Selection, SplitJoin, Shape, Texture, Copy };
+// One table feeds the mesh bar, the menu of a right click, the Mesh panel and the help.
+struct MeshOp {
+    const char* id;  // of mesh_action(), or of a tool
+    OpGroup group;
+    unsigned parts;  // where the bar and the menu show it: 1 points, 2 edges, 4 faces
+    bool in_menu;    // on the bar and in the menu; the panel has all of them
+    Icon icon;
+    const char* word;
+    const char* key;
+    const char* tip;
+};
+std::span<const MeshOp> mesh_ops();
+// Its word and its key, as the help lists it.
+std::string op_title(const MeshOp& op);
+// Why it cannot be done with what is selected; empty: it can.
+std::string op_blocked(const MeshOp& op);
+void run_op(const MeshOp& op);
+// The items of the menu of a right click.
+void draw_op_menu();
+// The fields of the Weld tool.
+void draw_weld_rows();
+// The bar of the open mesh under the toolbar.
+inline constexpr const char* kMeshBar = "mapedit.meshbar";
+void draw_mesh_bar();
 void draw_texture_panel();
+
+// --- the bars round the picture (map_editor_bars.cpp) ---
+
+struct ToolInfo {
+    Tool tool;
+    const char* name;
+    const char* key;   // shown in the tooltip and the help
+    const char* hint;  // what it expects of the pointer
+};
+std::span<const ToolInfo> tool_infos();
+// The toolbar, the status line, the strip of tools at the left edge and the bar of the open mesh, in this order, and
+// the axes in the corner of the picture.
+void draw_bars();
+// Window flags and style of a bar at an edge; every bar is made between these two.
+bool begin_bar(const char* id, int dir, float height);
+void end_bar();
+// A popup of a bar: opened by the button before it, with the padding of a menu.
+bool begin_bar_popup(const char* id);
+void end_bar_popup();
+// The first items of the menu "View", and of "Edit" the mesh tools.
+void draw_view_items();
+void draw_tool_items();
+// What the buttons and the menus share (map_editor.cpp).
+bool unsaved();                     // something of the mod waits for a save
+std::string undo_label(bool redo);  // of the next undo (or redo); empty: none
+void play_here();                   // from the last clicked point, else under the camera
+void reload_documents();            // the mod's files read again, the unsaved edits dropped
+void delete_selected();             // the selected parts of the mesh, or the selected things
+void set_parts(Element element);    // Object leaves the mesh; the others open the selected model's
+void mirror_items();                // the rows of a Mirror menu for whole things
+
+bool& mirror_at_cursor();  // a mirror goes about the 3D cursor instead of the selection's middle
+// The point the handles of these things stand at and a turn goes about.
+me::Vec3 selection_pivot(const std::vector<std::string>& keys);
+
+// --- the Inspector (map_editor_inspector.cpp) ---
+
+void draw_inspector_panel();
 
 // --- the editor's own windows (map_editor_ui.cpp) ---
 
-void draw_toolbar();
-// The bar along the top of the picture, beside the tool strip: "Select:" (what a click may take) and later actions.
-void draw_select_bar();
-// Its height, 0 while the editor is off: the panels placed at the top stand below it.
-float select_bar_height();
-// The kinds of the "Select:" filter: 0 "all", then one kind of thing each. A click, an Alt+click and the selection
-// rectangle take only things of the chosen kind; hidden layers take nothing in any case.
+// The kinds of the toolbar's "Select" filter: 0 "all", then one kind of thing each. A click, an Alt+click and the
+// selection rectangle take only things of the chosen kind; hidden layers take nothing in any case.
 int pick_kind_count();
 const char* pick_kind_id(int kind);    // as saved: "all", "models", ...
 const char* pick_kind_name(int kind);  // as shown
+const char* pick_kind_hint(int kind);
 int pick_kind_of_id(const std::string& id);  // 0 for an unknown one
 // The kind of a selectable key ("model:..", "game:..", "map:door:3", "player:preview", ...); -1: none of them.
 int pick_kind_of_key(const std::string& key);
@@ -485,6 +675,9 @@ bool pick_allows(const std::string& key);
 // A panel that renames by F2 asks for the key each frame it could (its window has the keyboard); f2_kept answers the
 // host, which otherwise leaves the editor on F2.
 void keep_f2_this_frame();
+// A panel took F2 for a rename of its own this frame or the last.
+bool f2_kept_by_panel();
+void keep_f2_for_picture();
 bool f2_kept();
 // Fields of a vector of `count` (2 or 3) numbers, each in its axis's colour with its letter (`plan`: x and z). A field
 // whose bit is set in `mixed` shows "—" in place of its number (the selected things differ in it).
@@ -493,14 +686,10 @@ bool drag_axes(const char* label, double* values, int count, float speed, const 
 // Sets the filter, with a word in the status line.
 void set_pick_filter(int kind);
 inline constexpr int kPickCameraZones = 6;  // the kind "camera zones" (the Cameras tab's button sets it)
-void draw_status_bar();
 void draw_layers_panel();
 void draw_help_panel();
-float toolbar_width();
-// Where a panel stands when it first shows: beside the lists at the left (0), or at the lower right (1) with a size.
-void place_panel(int column, float width, float height);
 // Puts the files of a backup of the mod back (what they replace is backed up first) and reads them.
-Result<void> restore_backup(const std::string& name);
+Result<void> restore_backup(const std::string& name, bool discard = false);
 
 // Where things are, for picking and for the tools' answers.
 struct Box {
@@ -544,6 +733,11 @@ void set_item_hidden(const std::vector<std::string>& keys, bool hidden, bool loc
 // A group of the author's made of `keys`; and one taken away (its things stay). For scripted runs.
 std::string outliner_group(const std::string& name, const std::vector<std::string>& keys);
 bool outliner_ungroup(const std::string& name);
+// A new group with the selected things, its name being typed.
+void outliner_new_group();
+// The name of a thing as a field in its row of the Scene panel.
+bool can_rename_thing(const std::string& key);
+void rename_thing_in_tree(const std::string& key);
 // The author's group whose things are the selection, exactly (-1 none); its name, given another name.
 int outliner_selected_group();
 std::string outliner_group_name(int group);
@@ -610,10 +804,6 @@ void draw_unique_window();
 bool shared_mesh_gate(const std::string& key, std::function<void()> enter);
 // "this mesh is used by N objects", a button that selects them and one that makes the selected its own.
 void draw_mesh_users_rows(const std::string& key);
-// Called inside each of the editor's windows every frame: puts the window where the user left it in an earlier run
-// and keeps where he moves or sizes it now. True: the window has a place of the user's, the default placing is not
-// to touch it.
-bool remember_window();
 // The story and the start commands of the chosen mod are applied: the map loads again in the story.
 void apply_story();
 // The event flags the story's view begins with (mod.json "editor_flags") set in the running game; false: it has none.
@@ -657,6 +847,8 @@ std::uint64_t depth_generation();
 void draw_pulse_options();
 // The panels at their default sides: the layout "Reset layout" builds, and with `rebuild` the one built now.
 void dock_default(bool rebuild);
+// The panels the editor opens with; the lists of the left side only where there is room for them.
+void open_default_panels();
 // At the editor's start: the panels open as the last run left them, and the default docks on a first run.
 void apply_saved_panels();
 // Once a second: the interface settings are written when they have changed.
@@ -754,6 +946,8 @@ void colgen_open();
 bool colgen_overlay(Draw3D& d);
 // The rows of the Collision panel while models are selected, and the mark of a floor or wall made from a model.
 void colgen_rows();
+// Something it can read is selected, or what it found is shown.
+bool colgen_ready();
 void colgen_keep_row(const me::Item& it);
 
 // Room areas and weather zones (map_editor_weather.cpp).
@@ -761,12 +955,16 @@ void colgen_keep_row(const me::Item& it);
 void ask_room_area(const me::Point& at);
 // The next two clicks on the map are the corners of a new weather zone; its name is asked then.
 void arm_weather_zone();
+void weather_disarm();
 // What the waiting clicks of a weather zone or an opening are for; nullptr when none waits.
 const char* weather_waiting();
 // true: the click was a corner of a new zone or an end of an opening.
 bool weather_pick(const Pick& pick);
 void weather_overlay(Draw3D& d);
 // A room area or a weather zone as a box with its name.
+// The floor under a rectangle, asked twice a second: where a thing without a height of its own is drawn and clicked. It
+// does not follow the clicks: a click on a roof must not lift the marks.
+double area_ground(const std::string& key, const me::Point& a, const me::Point& b);
 void draw_area_item(Draw3D& d, const me::Item& it, bool selected, const Color& colour);
 void draw_weather_item(Draw3D& d, const me::Item& it, bool selected);
 // The rows of the selected room area or weather zone: name, room or kind, edges, heights, flags, openings.
@@ -799,14 +997,59 @@ std::vector<GameCameraRow> game_camera_rows();
 Result<std::string> copy_game_camera(int index, const std::optional<me::Point>& to, const std::string& name);
 // The next two clicks on the map are the corners of a new zone; a window then asks its name and its preset.
 void arm_camera_zone();
+void camera_disarm();
 bool camera_pick(const Pick& pick);
 // A zone, a path, a box or a walk of the Cameras tab is being drawn by clicks: a drag is not a selection rectangle.
 bool camera_drawing();
+// The ground a corner of a zone means under the pointer; `corners`: those clicked so far, the first gives the level.
+std::optional<me::Vec3> zone_corner_point(const std::vector<me::Vec3>& corners);
+// Two corners that make no area: the second is taken back, the first waits on, the status says so.
+bool zone_too_thin(std::vector<me::Vec3>& corners, const char* what);
 // The corners of a new camera zone are waited for.
 bool camera_zone_armed();
 // The window, the corners clicked so far and the handles of the selected zone; true: a handle took the click.
 bool camera_overlay(Draw3D& d);
 void draw_camera_item(Draw3D& d, const me::Item& it, bool selected);
+
+// Where a camera of any kind stands and how it looks. Degrees; the turn is 0 to +z and 90 to +x, the tilt + looks up.
+struct CameraPose {
+    me::Vec3 eye{};  // of a path: the point last touched, else the middle of its points
+    double turn = 0.0, tilt = 0.0;
+    double lens = 0.0;     // projection; 0: the game's, not to be changed
+    bool places = false;   // it has a place that can be moved
+    bool turns = false;    // it has a direction that can be set
+    bool coarse = false;   // the direction is held in 256 steps a turn
+    bool aims = false;     // it looks at the point `aim`
+    bool turned = false;   // the direction was given anew: it is written too
+    me::Vec3 aim{};
+    std::optional<std::array<double, 4>> box;  // the box it travels in (min x, max x, min z, max z)
+    me::Vec3 from{};                           // `eye` as it was read: what moves with the camera goes by the difference
+    double high = 0.0, low = 0.0;              // the two heights of its rule, as read
+    std::vector<me::Vec3> line;                // the path as read, and the point that is meant (-1: all)
+    int point = -1;
+};
+// Nothing for a zone whose camera goes wherever the character goes.
+std::optional<CameraPose> camera_pose(const me::Item& it);
+void camera_pose_look(CameraPose* pose, const me::Vec3& at);
+Result<void> camera_pose_put(const std::string& key, const CameraPose& pose, const char* label, int gesture);
+// A still shot of the game's kind becomes a fixed camera with the same picture.
+Result<void> camera_make_exact(const me::Item& it);
+void camera_path_choose(const std::string& key, int point);
+
+// The tools of the selected camera (map_editor_camera_tools.cpp). The arrows and rings on it; true: one is held.
+bool camera_gizmo(Draw3D& d);
+// The Move or Rotate tool holds the selected camera itself: the handles of the whole zone stay away.
+bool camera_gizmo_holds();
+void camera_tool_rows(const me::Item& it);
+// The flight as the camera: the zone follows the editor's view.
+void camera_flight_start(const std::string& key);
+void camera_flight_update();
+bool camera_flying();
+bool camera_flight_end(bool keep);  // false: none was on
+// A tool by its name: level, square, turn, turn_by, tilt, look_at, lens (degrees), place, raise, view, see, copy, paste,
+// exact, fly, rail_x, rail_z, rail_point, straighten, level_heights, even_spacing, reverse, extend.
+Result<void> camera_tool(const std::string& key, const std::string& name, double value,
+                         const std::optional<me::Vec3>& point);
 void camera_rows(const me::Item& it);
 void camera_panel_rows();
 // The behaviour list of a selected zone by script: follows, corner, rail, shot, still, line, curve, along.

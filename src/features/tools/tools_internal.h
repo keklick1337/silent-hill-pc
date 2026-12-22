@@ -125,13 +125,27 @@ bool overlay_enabled(const std::string& id);
 
 // A panel shown or closed by its id ("all": every panel); false when there is none.
 bool set_panel_open(const std::string& id, bool open);
+// The kept layout's front tabs come to the front again once the panels just opened have joined their docks.
+void front_tabs_again();
 // Every panel's id and whether it is open.
 std::vector<std::pair<std::string, bool>> panel_states();
-// The panels (ids) a tool docks at the left, the right and the bottom of the picture, tabs in this order, and
-// `right_low` under the right column: the layout "Reset layout" of the Layout menu builds, and with `rebuild` the one
-// built now.
-void dock_panels(std::vector<std::string> left, std::vector<std::string> right, std::vector<std::string> bottom,
-                 bool rebuild, std::vector<std::string> right_low = {});
+// Where the panels (ids) stand, tabs in this order: the layout that "Reset layout" of the Layout menu builds. The
+// widths are design pixels (at interface scale 1). Only `open` is shown at first; the others open in their place.
+struct DockPlan {
+    std::vector<std::string> left, right, bottom;
+    std::vector<std::string> right_low;  // under the right column
+    std::vector<std::string> open;
+    float left_width = 178.0f, right_width = 298.0f;
+    float left_wide = 260.0f;  // the left column in a wide window: whole names fit its lists
+};
+// `rebuild`: built now, not only when it is asked for. The panels' being open is then the caller's.
+void dock_panels(DockPlan plan, bool rebuild);
+// The panels docked at the left (or the right) of the picture are closed together and opened again.
+bool side_open(bool left);
+void toggle_side(bool left);
+// The part of the picture the bars and the docked panels leave free: x, y, width, height in overlay pixels; false
+// while it is not known.
+bool free_area(float out[4]);
 // The view is drawn into the part of the picture the docked panels leave free (a tool asks for it every frame it
 // wants it; off: the whole picture).
 void fit_view_to_free_area(bool fit);
@@ -139,7 +153,8 @@ void fit_view_to_free_area(bool fit);
 void show_panel(const std::string& id);
 // A list of a tool has the keyboard (its arrows and pages move its rows): the map and room keys wait.
 bool list_has_keys();
-// True when this run found a layout kept by an earlier one.
+// True when this run found a layout kept by an earlier one. One of an older arrangement of the editor does not count:
+// it is kept as the named layout "Before the new look" and the default one is built once.
 bool layout_restored();
 // The editor opens again by itself once the map is in play: after a reload of the map's data closed it.
 void reopen_after_load();

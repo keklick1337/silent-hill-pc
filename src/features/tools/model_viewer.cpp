@@ -7,9 +7,11 @@
 // for a character its animation file's clips on a timeline (the ANM keyframes posed with the file's own arithmetic,
 // formats/convert/anim) with the skeleton drawn over the picture. Read only: nothing of the game is posed or moved.
 
+#include "features/tools/editor_style.h"
 #include "features/tools/combo_row.h"
 #include "features/tools/flow.h"
 #include "features/tools/asset_views.h"
+#include "features/tools/map_editor_internal.h"
 #include "features/tools/tools.h"
 
 #include <imgui.h>
@@ -53,6 +55,7 @@ namespace fs = std::filesystem;
 namespace anim = sh::convert::anim;
 
 constexpr float kFovDeg = 40.0f;
+constexpr float kTurnSpeed = 30.0f;  // degrees a second
 
 // --- the characters' models, shared with the world inspector ---
 
@@ -193,6 +196,8 @@ struct Viewer {
     bool library_pending = false;
     std::uint32_t library_epoch = 0;
     float yaw = 210.0f, pitch = -12.0f, zoom = 1.0f;
+    bool turning = true;  // the model turns by itself
+    bool held = false;    // turned by hand: it stays there until another model is chosen
     bool lit = true, wireframe = false, skeleton = false;
     int clip = -1;          // index into the character's clips, -1: the whole file
     float keyframe = 0.0f;  // within the clip
@@ -200,6 +205,8 @@ struct Viewer {
     float speed = 1.0f;
     std::vector<std::uint8_t> parts_off;  // per SkinGroup
     Picture picture;
+    std::array<float, 2> middle{0.5f, 0.5f};  // of the picture on the screen, fractions: where a script drags
+    std::array<float, 2> row{};  // of the chosen row, the same way
     int picture_w = 0, picture_h = 0;
     char filter[64] = "";
     std::string group = "all";  // "all", "chara", "model" or a model file's folder
@@ -498,8 +505,7 @@ void request_picture(Viewer& v, int w, int h, std::string* why) {
 }
 
 void draw_sources(Viewer& v) {
-    ImGui::SetNextItemWidth(-FLT_MIN);
-    input_with_hint("##modelfilter", "filter characters and loaded models", v.filter, sizeof(v.filter));
+    (void)style::search("##modelfilter", "Search characters and loaded models", v.filter, sizeof(v.filter));
     // Groups: everything, the characters, the loaded models, or the models of one folder.
     auto folder_of = [](const std::string& file) {
         const std::size_t cut = file.find_last_of('/');
@@ -514,13 +520,15 @@ void draw_sources(Viewer& v) {
     if (v.group != "all" && v.group != "chara" && v.group != "model" &&
         std::find(folders.begin(), folders.end(), v.group) == folders.end())
         v.group = "all";
-    for (const char* g : {"all", "chara", "model"}) {
-        if (ImGui::RadioButton(g, v.group == g)) v.group = g;
-        ImGui::SameLine();
-    }
-    ImGui::SetNextItemWidth(-FLT_MIN);
+    static constexpr const char* kGroups[] = {"all", "chara", "model"};
+    static constexpr style::Segment kNames[] = {{"All"}, {"Characters"}, {"Models"}};
+    int group = -1;
+    for (int g = 0; g < 3; ++g)
+        if (v.group == kGroups[g]) group = g;
+    if (const int hit = style::segmented("##group", kNames, group); hit >= 0) v.group = kGroups[hit];
     const bool in_folder = v.group != "all" && v.group != "chara" && v.group != "model";
-    if (ImGui::BeginCombo("##modelfolder", in_folder ? v.group.c_str() : "model folder...")) {
+    style::row("Folder", "Only the loaded models of one folder.");
+    if (ImGui::BeginCombo("##modelfolder", in_folder ? v.group.c_str() : "Every folder")) {
         for (const std::string& f : folders)
             if (sh::tools::combo_row(f.c_str(), v.group == f)) v.group = f;
         ImGui::EndCombo();
@@ -532,6 +540,18 @@ void draw_sources(Viewer& v) {
     // The bottom edge can also be dragged.
     const float height = std::max(row * 10, ImGui::GetContentRegionAvail().y - v.below_list);
     if (ImGui::BeginChild("models", ImVec2(0, height), ImGuiChildFlags_Borders | ImGuiChildFlags_ResizeY)) {
+        mapedit::list_begin(true);
+        // The keys walk the rows as a click chooses them, and stay with the list.
+        const auto taken = [&v](const std::string& label, const std::string& name, bool selected) {
+            const bool clicked = ImGui::Selectable(label.c_str(), selected);
+            if (selected) {
+                const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax(), all = ImGui::GetIO().DisplaySize;
+                v.row = {(lo.x + hi.x) * 0.5f / all.x, (lo.y + hi.y) * 0.5f / all.y};
+            }
+            const bool walked = mapedit::list_row(selected, name);
+            if (clicked || walked) mapedit::list_keep_focus();
+            return clicked || walked;
+        };
         auto matches = [&v](const std::string& s) {
             if (v.filter[0] == '\0') return true;
             std::string a = s, b = v.filter;
@@ -543,7 +563,7 @@ void draw_sources(Viewer& v) {
             for (const sh::chara::CharacterDef& def : lib->characters()) {
                 if (def.model.empty() || !matches(def.folder)) continue;
                 const std::string label = "chara  " + def.folder + "##c" + def.folder;
-                if (ImGui::Selectable(label.c_str(), v.source == Source::Character && v.folder == def.folder))
+                if (taken(label, def.folder, v.source == Source::Character && v.folder == def.folder))
                     view_character(def.folder);
             }
         }
@@ -552,22 +572,26 @@ void draw_sources(Viewer& v) {
             const std::string text = lm.model->name + "  (" + lm.file + ")";
             if (!show_models || (in_folder && folder_of(lm.file) != v.group) || !matches(text)) continue;
             const std::string label = "model  " + text + "##m" + std::to_string(i++);
-            if (ImGui::Selectable(label.c_str(), v.source == Source::Library && v.file == lm.file && v.name == lm.model->name))
+            if (taken(label, lm.model->name, v.source == Source::Library && v.file == lm.file && v.name == lm.model->name))
                 view_library_model(lm.file, lm.model->name);
         }
+        (void)mapedit::list_end();
     }
     ImGui::EndChild();
 }
 
 void draw_timeline(Viewer& v, CharaEntry& e) {
     if (!e.anm) return;
-    ImGui::SeparatorText("Animation");
-    ImGui::TextDisabled("%s: %zu keyframes, %zu clips", e.anm_path.c_str(), e.anm->keyframes().size(), e.clips.size());
+    if (!style::section("Animation")) return;
+    style::path_row("File", e.anm_path);
+    style::value_row("Holds", std::to_string(e.anm->keyframes().size()) + " keyframes, " +
+                                  std::to_string(e.clips.size()) + " clips");
     const std::string current = v.clip >= 0 && static_cast<std::size_t>(v.clip) < e.clips.size()
                                     ? e.clips[static_cast<std::size_t>(v.clip)].name
-                                    : std::string("(whole file)");
-    if (ImGui::BeginCombo("clip", current.c_str())) {
-        if (sh::tools::combo_row("(whole file)", v.clip < 0)) {
+                                    : std::string("The whole file");
+    style::row("Clip");
+    if (ImGui::BeginCombo("##clip", current.c_str())) {
+        if (sh::tools::combo_row("The whole file", v.clip < 0)) {
             v.clip = -1;
             v.keyframe = 0;
         }
@@ -590,74 +614,72 @@ void draw_timeline(Viewer& v, CharaEntry& e) {
         v.keyframe += static_cast<float>(ImGui::GetIO().DeltaTime * fps * v.speed);
         if (v.keyframe > span) v.keyframe = std::fmod(v.keyframe, span);
     }
-    if (ImGui::Button(v.playing ? "pause" : "play")) v.playing = !v.playing;
+    if (style::button(v.playing ? "Pause###play" : "Play###play", {.icon = Icon::Play, .on = v.playing}))
+        v.playing = !v.playing;
     ImGui::SameLine();
     ImGui::SetNextItemWidth(-FLT_MIN);
     char fmt[48];
-    std::snprintf(fmt, sizeof(fmt), "keyframe %d + %%.2f", start);
+    std::snprintf(fmt, sizeof(fmt), "Keyframe %d + %%.2f", start);
     if (ImGui::SliderFloat("##scrub", &v.keyframe, 0.0f, span, fmt)) v.playing = false;
-    ImGui::SetNextItemWidth(120);
-    ImGui::SliderFloat("speed", &v.speed, 0.1f, 2.0f, "%.2fx");
-    ImGui::SameLine();
-    text_disabled_wrapped("%.0f keyframes/s", fps);
+    style::row("Speed");
+    ImGui::SliderFloat("##speed", &v.speed, 0.1f, 2.0f, "%.2fx");
+    char rate[32];
+    std::snprintf(rate, sizeof(rate), "%.0f keyframes a second", fps);
+    style::value_row("Rate", rate);
 }
 
 void draw_parts(Viewer& v, const sh::assets::SkinModel& model) {
-    if (model.groups.empty() || !ImGui::TreeNode("Mesh nodes")) return;
+    if (model.groups.empty() || !style::section("Mesh nodes", false)) return;
     if (v.parts_off.size() != model.groups.size()) v.parts_off.assign(model.groups.size(), 0);
     for (std::size_t i = 0; i < model.groups.size(); ++i) {
         bool on = v.parts_off[i] == 0;
         char label[160];
         std::snprintf(label, sizeof(label), "%s  (material %d, %zu tris)##g%zu", model.groups[i].node.c_str(),
                       model.groups[i].material, model.groups[i].indices.size() / 3, i);
-        if (ImGui::Checkbox(label, &on)) v.parts_off[i] = on ? 0 : 1;
+        if (checkbox_wrapped(label, &on)) v.parts_off[i] = on ? 0 : 1;
     }
-    ImGui::TreePop();
 }
 
-void draw_viewer_panel() {
-    static bool s_placed = false;
-    if (!s_placed) {
-        // A first size and place, once: the host opens a user-sized panel with no height.
-        s_placed = true;
-        const ImVec2 screen = ImGui::GetMainViewport()->Size;
-        const float scale = std::max(1.0f, screen.y / 720.0f);
-        ImGui::SetWindowSize(ImVec2(std::min(560.0f * scale, screen.x * 0.62f), screen.y * 0.9f), ImGuiCond_Always);
-        ImGui::SetWindowPos(ImVec2(screen.x - std::min(560.0f * scale, screen.x * 0.62f) - 8.0f, screen.y * 0.05f),
-                            ImGuiCond_Always);
-    }
-    Viewer& v = viewer_state();
-    if (ImGui::Button("reload textures/models from disk")) reload_from_disk();
-    draw_sources(v);
-    // Measured to the end of the panel, for the list's height next frame.
-    const float below_from = ImGui::GetCursorPosY();
-    struct Measure {
-        Viewer& v;
-        float from;
-        ~Measure() { v.below_list = ImGui::GetCursorPosY() - from; }
-    } measure{v, below_from};
+// The chosen character or model. `wide`: beside the list, where its height is the bound of the picture.
+void draw_shown(Viewer& v, bool wide) {
     if (v.source == Source::None) {
-        text_disabled_wrapped("Pick a character or a model (or click one in the world, then Open in model viewer).");
+        style::empty_state(
+            "Pick a character or a model, or click one in the world and press Open in the Model viewer in "
+            "the World inspector.");
         return;
     }
-    ImGui::Text("%s", v.source == Source::Character ? ("Character " + v.folder).c_str() : (v.name + "  " + v.file).c_str());
-    ImGui::Checkbox("Lit", &v.lit);
+    {
+        const style::Font strong(style::Face::Strong);
+        ImGui::TextWrapped("%s", v.source == Source::Character ? v.folder.c_str() : v.name.c_str());
+    }
+    if (v.source != Source::Character) style::path_row("File", v.file);
+    style::checkbox("Lit", &v.lit);
     flow_checkbox("Wireframe");
-    ImGui::Checkbox("Wireframe", &v.wireframe);
+    style::checkbox("Wireframe", &v.wireframe);
     if (v.source == Source::Character) {
         flow_checkbox("Skeleton");
-        ImGui::Checkbox("Skeleton", &v.skeleton);
+        style::checkbox("Skeleton", &v.skeleton);
     }
-    flow_button("reset view");
-    if (ImGui::SmallButton("reset view")) {
+    if (style::flow("Reset the view", {.icon = Icon::Reset})) {
         v.yaw = 210.0f;
         v.pitch = -12.0f;
         v.zoom = 1.0f;
+        v.held = false;
     }
+    const bool turns = v.turning && !v.held;
+    if (style::flow(turns ? "Stop turning###turning" : "Keep turning###turning",
+                    {.icon = turns ? Icon::Pause : Icon::Play,
+                     .tip = "The model turns by itself. A drag in the picture stops it until another model is chosen."})) {
+        v.turning = !turns;
+        v.held = false;
+    }
+    if (v.turning && !v.held) v.yaw += kTurnSpeed * std::min(ImGui::GetIO().DeltaTime, 0.1f);
 
     const float avail = std::max(ImGui::GetContentRegionAvail().x, 64.0f);
-    const int w = std::clamp(static_cast<int>(avail), 64, 1024);
-    const int h = std::clamp(static_cast<int>(avail * 0.62f), 48, 768);
+    const float shown =
+        !wide ? avail : std::min(avail, std::max(style::px(200), ImGui::GetWindowHeight() * 0.8f) / 0.62f);
+    const int w = std::clamp(static_cast<int>(shown), 64, 1024);
+    const int h = std::clamp(static_cast<int>(shown * 0.62f), 48, 768);
     std::string why;
     request_picture(v, w, h, &why);
     std::vector<std::uint8_t> rgba;
@@ -667,16 +689,23 @@ void draw_viewer_panel() {
         v.picture_w = pw;
         v.picture_h = ph;
     }
-    if (!why.empty()) ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "%s", why.c_str());
+    if (!why.empty()) style::warning("%s", why.c_str());
     const ImVec2 size(static_cast<float>(w), static_cast<float>(h));
     if (v.picture.valid()) {
         const ImVec2 p0 = ImGui::GetCursorScreenPos();
-        ImGui::Image(ImTextureRef(v.picture.id()), size);
+        // A button, not an image: only an item with an id becomes active, and a drag is read from the active item.
+        ImGui::InvisibleButton("##picture", size);
+        const ImVec2 screen = ImGui::GetIO().DisplaySize;
+        v.middle = {(p0.x + size.x * 0.5f) / screen.x, (p0.y + size.y * 0.5f) / screen.y};
+        ImGui::GetWindowDrawList()->AddImage(ImTextureRef(v.picture.id()), p0, ImVec2(p0.x + size.x, p0.y + size.y));
+        ImGui::SetItemKeyOwner(ImGuiKey_MouseWheelY);
+        if (ImGui::IsItemHovered() || ImGui::IsItemActive()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         if (ImGui::IsItemHovered()) {
             const ImGuiIO& io = ImGui::GetIO();
             if (io.MouseWheel != 0.0f) v.zoom = std::clamp(v.zoom * (io.MouseWheel > 0 ? 1.1f : 1.0f / 1.1f), 0.1f, 20.0f);
         }
-        if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0.0f)) {
+        if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
+            v.held = true;
             const ImVec2 d = ImGui::GetIO().MouseDelta;
             v.yaw -= d.x * 0.5f;
             v.pitch = std::clamp(v.pitch - d.y * 0.5f, -89.0f, 89.0f);
@@ -693,35 +722,74 @@ void draw_viewer_panel() {
     } else {
         ImGui::Dummy(size);
     }
-    ImGui::TextDisabled("drag: orbit   wheel: zoom");
-    ImGui::SetNextItemWidth(160);
-    ImGui::SliderFloat("yaw", &v.yaw, 0.0f, 360.0f, "%.0f");
-    same_line_if_fits(160);
-    ImGui::SetNextItemWidth(160);
-    ImGui::SliderFloat("pitch", &v.pitch, -89.0f, 89.0f, "%.0f");
+    v.yaw = std::fmod(std::fmod(v.yaw, 360.0f) + 360.0f, 360.0f);
+    style::note("Drag: turn and tilt. Wheel: zoom.");
+    style::row("Turn");
+    if (ImGui::SliderFloat("##yaw", &v.yaw, 0.0f, 360.0f, "%.0f\xC2\xB0")) v.held = true;
+    style::row("Tilt");
+    if (ImGui::SliderFloat("##pitch", &v.pitch, -89.0f, 89.0f, "%.0f\xC2\xB0")) v.held = true;
 
     if (v.source == Source::Character) {
         if (CharaEntry* e = chara_entry(v.folder); e != nullptr && e->model) {
-            ImGui::TextDisabled("%s", e->host.c_str());
+            style::path_row("Model file", e->host);
             draw_timeline(v, *e);
             draw_parts(v, *e->model);
         }
     } else if (v.library) {
         const scene::CellMesh& m = v.library->mesh;
-        text_disabled_wrapped("%zu vertices, %zu triangles, %zu materials", m.vertices.size(), m.indices.size() / 3,
-                              m.materials.size());
-        if (ImGui::TreeNode("Materials")) {
+        style::note("%zu vertices, %zu triangles, %zu materials", m.vertices.size(), m.indices.size() / 3,
+                    m.materials.size());
+        if (style::section("Materials")) {
             for (std::size_t i = 0; i < m.materials.size(); ++i) {
                 const std::string& t = m.materials[i].texture;
                 ImGui::PushID(static_cast<int>(i));
-                if (!t.empty() && ImGui::SmallButton("browse")) browse_texture(t, m.materials[i].palette);
+                const float side = ImGui::GetFrameHeight();
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextUnformatted(style::shortened(t.empty() ? "No texture" : t,
+                                                        ImGui::GetContentRegionAvail().x - side - style::px(6), true)
+                                           .c_str());
+                style::item_tip(t.c_str());
                 ImGui::SameLine();
-                ImGui::TextWrapped("%s", t.empty() ? "(untextured)" : t.c_str());
+                ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - side));
+                if (!t.empty() && style::icon_button("##browse", Icon::Search, false, "Show it in the Texture browser"))
+                    browse_texture(t, m.materials[i].palette);
+                else if (t.empty())
+                    ImGui::NewLine();
                 ImGui::PopID();
             }
-            ImGui::TreePop();
         }
     }
+}
+
+void draw_viewer_panel() {
+    static bool s_placed = false;
+    if (!s_placed) {
+        // A first size and place, once: the host opens a user-sized panel with no height.
+        s_placed = true;
+        const ImVec2 screen = ImGui::GetMainViewport()->Size;
+        const float scale = std::max(1.0f, screen.y / 720.0f);
+        ImGui::SetWindowSize(ImVec2(std::min(560.0f * scale, screen.x * 0.62f), screen.y * 0.9f), ImGuiCond_Always);
+        ImGui::SetWindowPos(ImVec2(screen.x - std::min(560.0f * scale, screen.x * 0.62f) - 8.0f, screen.y * 0.05f),
+                            ImGuiCond_Always);
+    }
+    Viewer& v = viewer_state();
+    if (style::button("Read the files again",
+                      {.icon = Icon::Reset, .tip = "The textures and models of the game and the mods, from the disk."}))
+        reload_from_disk();
+    if (ImGui::GetContentRegionAvail().x > style::px(640)) {
+        v.below_list = 0.0f;
+        if (ImGui::BeginChild("##sources", ImVec2(style::px(300), 0.0f))) draw_sources(v);
+        ImGui::EndChild();
+        ImGui::SameLine();
+        if (ImGui::BeginChild("##shown")) draw_shown(v, true);
+        ImGui::EndChild();
+        return;
+    }
+    draw_sources(v);
+    // Measured to the end of the panel, for the list's height next frame.
+    const float from = ImGui::GetCursorPosY();
+    draw_shown(v, false);
+    v.below_list = ImGui::GetCursorPosY() - from;
 }
 
 void register_model_commands() {
@@ -731,9 +799,9 @@ void register_model_commands() {
     cmd.name = "editormodel";
     cmd.group = "debug";
     cmd.help = "drive the editor's model viewer: chara <folder> | model <file> <name> | clip <index> [keyframe] | "
-               "view <yaw> <pitch> [zoom] | opt <lit|wireframe|skeleton|play> <0|1>";
-    cmd.args = {ArgSpec{"what", ArgType::Enum, false, "what to set", {"chara", "model", "clip", "view", "opt"}, {}},
-                ArgSpec{"a", ArgType::String, false, "", {}, {}}, ArgSpec{"b", ArgType::String, true, "", {}, {}},
+               "view <yaw> <pitch> [zoom] | opt <lit|wireframe|skeleton|play|turn> <0|1> | state";
+    cmd.args = {ArgSpec{"what", ArgType::Enum, false, "what to set", {"chara", "model", "clip", "view", "opt", "state"}, {}},
+                ArgSpec{"a", ArgType::String, true, "", {}, {}}, ArgSpec{"b", ArgType::String, true, "", {}, {}},
                 ArgSpec{"c", ArgType::String, true, "", {}, {}}};
     cmd.run = [](sh::console::Context& ctx, const sh::console::Args& args) -> Result<void> {
         Viewer& v = viewer_state();
@@ -741,18 +809,27 @@ void register_model_commands() {
         auto num = [&args](std::size_t i, double fallback) {
             return args.has(i) ? std::strtod(args.str(i).c_str(), nullptr) : fallback;
         };
-        if (what == "chara") {
+        if (what == "chara" && args.has(1)) {
             view_character(args.str(1));
-        } else if (what == "model") {
+        } else if (what == "model" && args.has(2)) {
             view_library_model(args.str(1), args.str(2));
         } else if (what == "clip") {
             v.clip = static_cast<int>(num(1, -1));
             v.keyframe = static_cast<float>(num(2, 0));
             if (args.has(2)) v.playing = false;
         } else if (what == "view") {
+            v.held = true;
             v.yaw = static_cast<float>(num(1, v.yaw));
             v.pitch = static_cast<float>(num(2, v.pitch));
             v.zoom = static_cast<float>(num(3, v.zoom));
+        } else if (what == "state") {
+            char line[256];
+            std::snprintf(line, sizeof(line), "%.2f %.2f %.3f %d %.4f %.4f %.4f %.4f %s", v.yaw, v.pitch, v.zoom,
+                          v.turning && !v.held ? 1 : 0, v.middle[0], v.middle[1], v.row[0],
+                          v.row[1], v.source == Source::Character ? v.folder.c_str() : v.name.c_str());
+            ctx.out.info(line);
+        } else if (!args.has(1)) {
+            ctx.out.error("editormodel " + what + ": what?");
         } else {
             const bool on = num(2, 1) != 0.0;
             const std::string& o = args.str(1);
@@ -760,7 +837,8 @@ void register_model_commands() {
             else if (o == "wireframe") v.wireframe = on;
             else if (o == "skeleton") v.skeleton = on;
             else if (o == "play") v.playing = on;
-            else ctx.out.error("editormodel opt: lit, wireframe, skeleton or play");
+            else if (o == "turn") v.turning = on, v.held = false;
+            else ctx.out.error("editormodel opt: lit, wireframe, skeleton, play or turn");
         }
         return Result<void>::ok();
     };
@@ -839,6 +917,7 @@ void view_character(const std::string& folder) {
         v.clip = -1;
         v.keyframe = 0;
         v.parts_off.clear();
+        v.held = false;
     }
     v.source = Source::Character;
     v.folder = folder;
@@ -847,10 +926,12 @@ void view_character(const std::string& folder) {
 
 void view_library_model(const std::string& file, const std::string& name) {
     Viewer& v = viewer_state();
+    const bool other = v.source != Source::Library || v.file != file || v.name != name;
     v.source = Source::Library;
-    if (v.file != file || v.name != name) {
+    if (other) {
         v.library.reset();
         v.library_pending = false;
+        v.held = false;
     }
     v.file = file;
     v.name = name;

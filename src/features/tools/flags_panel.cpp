@@ -6,6 +6,7 @@
 // current map (maps/<map>/map_vars.json, config/map_vars.json) read and written through the scripts' sh.map.get /
 // sh.map.set. Console `flagpanel` drives it for scripted runs.
 
+#include "features/tools/editor_style.h"
 #include "features/tools/tools.h"
 #include "features/tools/flow.h"
 
@@ -181,15 +182,12 @@ void draw_flags_tab() {
     State& s = st();
     if (!s.flags_valid) load_flags();
     if (gs::save_event_flags() == nullptr) {
-        text_disabled_wrapped("No game is running yet: the flags live in the save.");
+        style::empty_state("No game is running yet: the flags live in the save.");
         return;
     }
-    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14);
-    input_with_hint("##flagfilter", "filter (M1S03, Shotgun, mymod:)", s.filter, sizeof(s.filter));
-    flow_checkbox("only set");
-    ImGui::Checkbox("only set", &s.only_set);
-    flow_button("reload names");
-    if (ImGui::Button("reload names")) load_flags();
+    (void)style::search("##flagfilter", "Name: M1S03, Shotgun, mymod:", s.filter, sizeof(s.filter));
+    style::checkbox("Only set", &s.only_set);
+    if (style::flow("Read the names again", {.icon = Icon::Reset})) load_flags();
     const std::string f = lower(s.filter);
     std::vector<const FlagRow*> rows;
     int set_count = 0;
@@ -198,8 +196,8 @@ void draw_flags_tab() {
         set_count += on ? 1 : 0;
         if ((!s.only_set || on) && (f.empty() || r.lower.find(f) != std::string::npos)) rows.push_back(&r);
     }
-    text_disabled_wrapped("%d named flags, %d set; %d shown. A click sets or clears one now.",
-                          static_cast<int>(s.flags.size()), set_count, static_cast<int>(rows.size()));
+    style::note("%d named flags, %d set; %d shown. A click sets or clears one now.", static_cast<int>(s.flags.size()),
+                set_count, static_cast<int>(rows.size()));
     ImGui::BeginChild("##flags", ImVec2(0, 0), ImGuiChildFlags_Borders);
     ImGuiListClipper clip;
     clip.Begin(static_cast<int>(rows.size()));
@@ -208,9 +206,14 @@ void draw_flags_tab() {
             const FlagRow& r = *rows[static_cast<std::size_t>(i)];
             bool on = gs::event_flag(r.bit);
             ImGui::PushID(r.bit);
-            if (ImGui::Checkbox(r.name.c_str(), &on)) set_flag(r.name, r.bit, on);
+            if (style::checkbox(r.name.c_str(), &on)) set_flag(r.name, r.bit, on);
+            char bit[24];
+            std::snprintf(bit, sizeof(bit), "bit %d", r.bit);
             ImGui::SameLine();
-            text_disabled_wrapped("bit %d", r.bit);
+            const float at = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(bit).x;
+            ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), at));
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextDisabled("%s", bit);
             ImGui::PopID();
         }
     }
@@ -222,17 +225,17 @@ void draw_vars_tab() {
     const std::string map = map_now();
     if (map != s.vars_map) load_vars(map);
     if (s.vars.empty()) {
-        text_disabled_wrapped("%s has no map variables (maps/%s/map_vars.json, config/map_vars.json).",
-                              map.empty() ? "No map" : map.c_str(), map.c_str());
+        const std::string at = map.empty() ? "<map>" : map;
+        style::empty_state(((map.empty() ? "No map" : map) + " has no map variables (maps/" + at +
+                            "/map_vars.json, config/map_vars.json).")
+                               .c_str());
         return;
     }
     if (std::chrono::steady_clock::now() - s.read_at > std::chrono::milliseconds(500)) read_values();
-    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14);
-    input_with_hint("##varfilter", "filter", s.var_filter, sizeof(s.var_filter));
-    ImGui::SameLine();
-    text_disabled_wrapped("%s: %d variables. Enter in a value writes it (sh.map.set).", map.c_str(),
-                          static_cast<int>(s.vars.size()));
-    if (!s.var_status.empty()) ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.45f, 1.0f), "%s", s.var_status.c_str());
+    (void)style::search("##varfilter", "Search", s.var_filter, sizeof(s.var_filter));
+    style::note("%s: %d variables. Enter in a value writes it (sh.map.set).", map.c_str(),
+                static_cast<int>(s.vars.size()));
+    if (!s.var_status.empty()) style::problem("%s", s.var_status.c_str());
     const std::string f = lower(s.var_filter);
     ImGui::BeginChild("##vars", ImVec2(0, 0), ImGuiChildFlags_Borders);
     if (ImGui::BeginTable("##vartable", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
@@ -273,7 +276,7 @@ void draw_vars_tab() {
             if (v.count > kMaxElements && shown) {
                 ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
-                ImGui::TextDisabled("  ... %d more elements of %s", v.count - kMaxElements, v.name.c_str());
+                ImGui::TextDisabled("  %d more elements of %s", v.count - kMaxElements, v.name.c_str());
             }
         }
         ImGui::EndTable();

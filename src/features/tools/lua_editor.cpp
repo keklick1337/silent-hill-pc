@@ -15,6 +15,7 @@
 // Layout: the panel's window never scrolls. Everything is in one child of the window's size; the file list, the
 // API list and the code take the height that is left and are the only regions the wheel scrolls.
 
+#include "features/tools/editor_style.h"
 #include "features/tools/combo_row.h"
 #include "features/tools/flow.h"
 #include "features/tools/tools.h"
@@ -1193,6 +1194,7 @@ void draw_signature(const ImVec2& caret, float line_h) {
 
 void draw_code(float height) {
     Editor& e = ed();
+    const style::Font mono(style::Face::Mono);
     if (e.layout_dirty) relayout();
     const float lh = ImGui::GetTextLineHeight();
     const float cw = ImGui::CalcTextSize("M").x;
@@ -1383,15 +1385,17 @@ ImVec2 rest_of_cell() { return ImVec2(0, -ImGui::GetStyle().CellPadding.y - 1.0f
 
 void draw_browser() {
     Editor& e = ed();
-    if (!e.rows_valid) {
+    static std::string scanned_for;  // the map whose files stand first
+    if (!e.rows_valid || scanned_for != current_map()) {
+        scanned_for = current_map();
         e.rows = scan_files();
         e.rows_valid = true;
     }
-    if (ImGui::Button("new script...")) e.new_request = true;
-    flow_button("refresh");
-    if (ImGui::Button("refresh")) e.rows_valid = false;
-    ImGui::SetNextItemWidth(-1);
-    input_with_hint("##filter", "filter", e.filter, sizeof(e.filter));
+    if (style::button("New script...", {.icon = Icon::Add})) e.new_request = true;
+    const style::ButtonLook again{.tip = "Reads the list of files again."};
+    same_line_if_fits(style::button_width("Refresh", again));
+    if (style::button("Refresh", again)) e.rows_valid = false;
+    style::search("##filter", "Search", e.filter, sizeof(e.filter));
     ImGui::BeginChild("##files", rest_of_cell(), ImGuiChildFlags_Borders);
     const std::string f = lower(e.filter);
     bool map_header = false, rest_header = false;
@@ -1399,24 +1403,32 @@ void draw_browser() {
     for (const FileRow& r : e.rows) {
         if (!f.empty() && lower(r.rel).find(f) == std::string::npos && lower(r.mod).find(f) == std::string::npos) continue;
         if (r.current_map && !map_header) {
-            ImGui::SeparatorText(("map " + current_map()).c_str());
+            ImGui::SeparatorText(("Map " + current_map()).c_str());
             map_header = true;
         } else if (!r.current_map && !rest_header) {
-            ImGui::SeparatorText("all");
+            ImGui::SeparatorText("All");
             rest_header = true;
         }
         ImGui::PushID(i++);
         const bool open = r.rel == e.rel && r.mod == e.source_mod;
-        if (ImGui::Selectable(r.rel.c_str(), open)) {
+        const std::string from = r.mod.empty() ? "base" : r.mod;
+        // The mod stands at the right end, the path gives way.
+        const float whole = ImGui::GetContentRegionAvail().x;
+        const float tag = std::min(ImGui::CalcTextSize(from.c_str()).x, whole * 0.4f), left = ImGui::GetCursorPosX();
+        const std::string shown = style::shortened(r.current_map ? r.rel.substr(r.rel.rfind('/') + 1) : r.rel,
+                                                   whole - tag - style::px(8), true) +
+                                  "###row";
+        if (ImGui::Selectable(shown.c_str(), open)) {
             const std::string rel = r.rel, mod = r.mod;
             auto res = open_file(rel, mod);
             if (!res) set_status(res.error(), true);
             ImGui::PopID();
             break;  // open_file may rescan; the rows are not touched after it
         }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\n%s", r.layer.c_str(), r.path.generic_string().c_str());
-        ImGui::SameLine();
-        text_disabled_wrapped("[%s]", r.mod.empty() ? "base" : r.mod.c_str());
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("%s\n%s\n%s", r.rel.c_str(), r.layer.c_str(), r.path.generic_string().c_str());
+        ImGui::SameLine(left + whole - tag);
+        ImGui::TextDisabled("%s", style::shortened(from, tag + 1.0f).c_str());
         ImGui::PopID();
     }
     e.scroll_files = ImGui::GetScrollY();
@@ -1542,14 +1554,15 @@ void draw_new_script() {
         s_charas = data_folders("chara");
         ImGui::OpenPopup("New script");
     }
-    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    style::centre_next_dialog();
     if (!ImGui::BeginPopupModal("New script", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
     const auto kinds = dt::new_script_kinds();
     e.new_kind = std::clamp(e.new_kind, 0, static_cast<int>(kinds.size()) - 1);
     const dt::NewScriptKind& kind = kinds[static_cast<std::size_t>(e.new_kind)];
     const float wide = ImGui::GetFontSize() * 26;
-    ImGui::SetNextItemWidth(wide);
-    if (ImGui::BeginCombo("kind", std::string(kind.label).c_str())) {
+    ImGui::Dummy(ImVec2(wide, 0.0f));
+    style::row("Kind");
+    if (ImGui::BeginCombo("##kind", std::string(kind.label).c_str())) {
         for (int i = 0; i < static_cast<int>(kinds.size()); ++i)
             if (sh::tools::combo_row(std::string(kinds[static_cast<std::size_t>(i)].label).c_str(), i == e.new_kind)) {
                 e.new_kind = i;
@@ -1557,67 +1570,67 @@ void draw_new_script() {
             }
         ImGui::EndCombo();
     }
-    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + wide + ImGui::GetFontSize() * 6);
-    ImGui::TextDisabled("%s", std::string(kind.description).c_str());
-    ImGui::PopTextWrapPos();
+    style::note("%s", std::string(kind.description).c_str());
     if (kind.subject == "map" || kind.subject == "chara") {
         const std::vector<std::string>& known = kind.subject == "map" ? s_maps : s_charas;
         if (e.new_subject[0] == '\0' && kind.subject == "map")
             std::snprintf(e.new_subject, sizeof(e.new_subject), "%s", current_map().c_str());
-        ImGui::SetNextItemWidth(wide);
-        if (ImGui::BeginCombo(kind.subject == "map" ? "map" : "character", e.new_subject)) {
+        style::row(kind.subject == "map" ? "Map" : "Character");
+        if (ImGui::BeginCombo("##subject", e.new_subject)) {
             for (const std::string& name : known)
                 if (sh::tools::combo_row(name.c_str(), name == e.new_subject))
                     std::snprintf(e.new_subject, sizeof(e.new_subject), "%s", name.c_str());
             ImGui::EndCombo();
         }
     } else if (kind.subject == "name") {
-        ImGui::SetNextItemWidth(wide);
-        input_with_hint("name", "file name without .lua", e.new_subject, sizeof(e.new_subject));
+        style::row("Name");
+        input_with_hint("##name", "file name without .lua", e.new_subject, sizeof(e.new_subject));
     }
-    mod_combo("mod", &e.new_mod_index, e.new_mod_id, sizeof(e.new_mod_id));
+    style::row("Mod");
+    mod_combo("##mod", &e.new_mod_index, e.new_mod_id, sizeof(e.new_mod_id));
     const std::string mod = chosen_mod(e.new_mod_index, e.new_mod_id);
     const auto plan = dt::new_script(kind.id, e.new_subject, mod);
-    if (plan) ImGui::Text("writes mods/%s/%s", mod.c_str(), plan.value().relative.c_str());
-    else ImGui::TextDisabled("%s", plan.error().c_str());
-    if (!e.new_error.empty()) ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.4f, 1.0f), "%s", e.new_error.c_str());
-    ImGui::BeginDisabled(!plan);
-    if (ImGui::Button("create")) {
+    if (plan) style::path_row("Writes", "mods/" + mod + "/" + plan.value().relative);
+    if (!e.new_error.empty()) style::problem("%s", e.new_error.c_str());
+    // The plan is a temporary of this frame: its message outlives the button.
+    const std::string blocked = plan ? std::string() : plan.error();
+    const style::Answer answer = style::dialog_buttons(
+        "Create", {.weight = style::Weight::Primary, .blocked = plan ? nullptr : blocked.c_str()});
+    if (answer == style::Answer::Accept) {
         auto r = create_script(mod, std::string(kind.id), e.new_subject);
         if (r) ImGui::CloseCurrentPopup();
         else e.new_error = r.error();
     }
-    ImGui::EndDisabled();
-    flow_button("cancel");
-    if (ImGui::Button("cancel")) ImGui::CloseCurrentPopup();
+    if (answer == style::Answer::Cancel) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
 }
 
 void draw_save_bar() {
     Editor& e = ed();
+    const auto next = [](const char* label, const style::ButtonLook& look) {
+        same_line_if_fits(style::button_width(label, look));
+        return style::button(label, look);
+    };
     mod_combo("##mod", &e.target_mod, e.new_mod, sizeof(e.new_mod));
-    flow_button("save to mod");
-    if (ImGui::Button("save to mod")) {
+    if (next("Save to mod", {.weight = style::Weight::Primary, .key = "Ctrl+S"})) {
         auto r = save_to_mod(chosen_mod(e.target_mod, e.new_mod), e.replace_whole);
         if (!r) set_status(r.error(), true);
     }
-    flow_checkbox("replace whole");
-    ImGui::Checkbox("replace whole", &e.replace_whole);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("Lists the path in mod.json \"replace\": the mod's copy runs instead of the base file,\n"
-                          "not as an extension after it (docs/modding/scripting.md).");
-    flow_button("save over");
-    ImGui::BeginDisabled(!e.source_writable);
-    if (ImGui::Button("save over")) {
+    if (next("Save over",
+             {.tip = "Writes the open file of the mod itself.",
+              .blocked = e.source_writable ? nullptr : "The open file is not a mod's: save it to a mod."})) {
         auto r = save_over();
         if (!r) set_status(r.error(), true);
     }
-    ImGui::EndDisabled();
-    flow_button("check");
-    if (ImGui::Button("check")) check_syntax();
-    if (ImGui::Button("reload (mods reload)")) reload_mods();
-    flow_button("re-run map script");
-    if (ImGui::Button("re-run map script")) reload_map_script();
+    flow_checkbox("Replace whole");
+    style::checkbox("Replace whole", &e.replace_whole);
+    style::item_tip(
+        "Lists the path in mod.json \"replace\": the mod's copy runs instead of the base file, not as an extension "
+        "after "
+        "it (docs/modding/scripting.md).");
+    if (next("Check", {.tip = "Checks the syntax."})) check_syntax();
+    if (next("Reload", {.tip = "Reads the mods again (the command mods reload)."})) reload_mods();
+    if (next("Re-run map script", {})) reload_map_script();
 }
 
 // The height of the Lua line's output; the Log tab is as tall as the whole Lua tab, so the tabs never change the
@@ -1629,21 +1642,24 @@ void draw_lua_line() {
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 4.5f);
     ImGui::Combo("##target", &e.lua_target, "game\0map\0");
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(-ImGui::GetFontSize() * 4);
-    bool run = input_with_hint("##lua", "Lua: sh.player_pos()  (Enter runs)", e.lua_line, sizeof(e.lua_line),
+    ImGui::SetNextItemWidth(-style::button_width("Run", {.icon = Icon::Play}) - ImGui::GetStyle().ItemSpacing.x);
+    bool run = input_with_hint("##lua", "Lua: sh.player_pos()", e.lua_line, sizeof(e.lua_line),
                                ImGuiInputTextFlags_EnterReturnsTrue);
     if (run) ImGui::SetKeyboardFocusHere(-1);
-    flow_button("run");
-    run |= ImGui::Button("run");
+    ImGui::SameLine();
+    run |= style::button("Run", {.icon = Icon::Play, .key = "Enter"});
     if (run && e.lua_line[0] != '\0') run_lua(e.lua_target, e.lua_line);
     ImGui::BeginDisabled(e.text.empty());
     const bool part = e.sel_b > e.sel_a;
-    if (ImGui::Button(part ? "run selection" : "run file")) run_script(e.lua_target);
+    if (style::button(part ? "Run selection" : "Run file", {.key = "F5"})) run_script(e.lua_target);
     ImGui::EndDisabled();
     ImGui::SameLine();
-    text_disabled_wrapped("in the %s script's state (F5)", e.lua_target == 1 ? "map" : "game");
+    text_disabled_wrapped("in the %s script's state", e.lua_target == 1 ? "map" : "game");
     ImGui::BeginChild("##luaout", ImVec2(0, lua_out_height()), ImGuiChildFlags_Borders);
-    for (const std::string& l : e.lua_out) ImGui::TextUnformatted(l.c_str());
+    {
+        const style::Font mono(style::Face::Mono);
+        for (const std::string& l : e.lua_out) ImGui::TextUnformatted(l.c_str());
+    }
     if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 1) ImGui::SetScrollHereY(1.0f);
     ImGui::EndChild();
 }
@@ -1665,9 +1681,9 @@ void draw_tests() {
             if (sh::tools::combo_row(mods[static_cast<std::size_t>(i)].id.c_str(), i == e.test_mod)) e.test_mod = i;
         ImGui::EndCombo();
     }
-    flow_button("run tests");
+    same_line_if_fits(style::button_width("Run tests"));
     ImGui::BeginDisabled(e.tests_running);
-    if (ImGui::Button("run tests")) {
+    if (style::button("Run tests")) {
         auto r = run_tests(mods[static_cast<std::size_t>(e.test_mod)].id);
         if (!r) set_status(r.error(), true);
     }
@@ -1708,49 +1724,60 @@ void draw_log() {
 void draw_toolbar() {
     Editor& e = ed();
     if (e.rel.empty()) {
-        text_disabled_wrapped(
-            "Pick a file on the left (the current map's files are on top) or make one with \"new script...\".");
+        style::note("Pick a file on the left (the current map's files are on top) or make one with \"New script...\".");
     } else {
         const bool dirty = e.text != e.saved_text;
-        ImGui::Text("%s%s", e.rel.c_str(), dirty ? " *" : "");
+        const std::string from = e.source_mod.empty() ? "base, read only" : e.source_mod;
+        const float room = ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(from.c_str()).x - style::px(24);
+        {
+            const style::Font strong(style::Face::Strong);
+            ImGui::TextUnformatted(style::shortened(e.rel, room, true).c_str());
+        }
+        if (dirty) {
+            ImGui::SameLine(0.0f, style::px(4));
+            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(style::kWarning), "*");
+            style::item_tip("Not saved yet.");
+        }
         ImGui::SameLine();
-        text_disabled_wrapped("[%s]", e.source_mod.empty() ? "base, read-only" : e.source_mod.c_str());
+        ImGui::TextDisabled("%s", from.c_str());
     }
-    // Find, go to line, undo.
+    // Undo, find, go to line, the clicked point.
+    if (style::icon_button("##undo", Icon::Undo, false, "Undo", nullptr, nullptr,
+                           e.undo.empty() ? "Nothing to undo." : nullptr))
+        do_undo(false);
+    ImGui::SameLine(0.0f, 0.0f);
+    if (style::icon_button("##redo", Icon::Redo, false, "Redo", nullptr, nullptr,
+                           e.redo.empty() ? "Nothing to redo." : nullptr))
+        do_undo(true);
+    ImGui::SameLine();
     if (e.focus_find) {
         ImGui::SetKeyboardFocusHere();
         e.focus_find = false;
     }
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10);
-    if (input_with_hint("##find", "find (Ctrl+F)", e.find, sizeof(e.find), ImGuiInputTextFlags_EnterReturnsTrue)) {
+    if (input_with_hint("##find", "Find", e.find, sizeof(e.find), ImGuiInputTextFlags_EnterReturnsTrue)) {
         find_next(false);
         ImGui::SetKeyboardFocusHere(-1);
     }
-    flow_button("next");
-    if (ImGui::Button("next")) find_next(false);
-    ImGui::SameLine();
+    style::item_tip("Ctrl+F");
+    ImGui::SameLine(0.0f, style::px(2));
+    if (style::icon_button("##next", Icon::Down, false, "Find the next one")) find_next(false);
+    const style::ButtonLook go{.key = "Ctrl+G"};
+    same_line_if_fits(ImGui::GetFontSize() * 4 + style::button_width("Go to line", go));
     if (e.focus_goto) {
         ImGui::SetKeyboardFocusHere();
         e.focus_goto = false;
     }
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 4);
     if (ImGui::InputInt("##goto", &e.goto_line, 0, 0, ImGuiInputTextFlags_EnterReturnsTrue)) go_to_line(e.goto_line);
-    flow_button("go to line");
-    if (ImGui::Button("go to line")) go_to_line(e.goto_line);
-    flow_button("undo");
-    ImGui::BeginDisabled(e.undo.empty());
-    if (ImGui::Button("undo")) do_undo(false);
-    ImGui::EndDisabled();
-    flow_button("redo");
-    ImGui::BeginDisabled(e.redo.empty());
-    if (ImGui::Button("redo")) do_undo(true);
-    ImGui::EndDisabled();
-    flow_button("insert pick");
-    ImGui::BeginDisabled(!last_pick().hit);
-    if (ImGui::Button("insert pick")) insert_at_cursor(pick_snippet(e.snippet_form));
-    ImGui::EndDisabled();
-    same_line_if_fits(ImGui::GetFontSize() * 6);
-    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6);
+    ImGui::SameLine(0.0f, style::px(2));
+    if (style::button("Go to line", go)) go_to_line(e.goto_line);
+    const style::ButtonLook insert{.tip = "The point last clicked in the picture, in the form chosen here.",
+                                   .blocked = last_pick().hit ? nullptr : "Click the picture first."};
+    same_line_if_fits(style::button_width("Insert point", insert) + ImGui::GetFontSize() * 7);
+    if (style::button("Insert point", insert)) insert_at_cursor(pick_snippet(e.snippet_form));
+    ImGui::SameLine(0.0f, style::px(2));
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7);
     ImGui::Combo("##form", &e.snippet_form, "player pos\0vec\0spawn\0table\0json\0camera\0");
 }
 
@@ -1801,16 +1828,17 @@ void draw_panel() {
         const float rest = ImGui::GetContentRegionAvail().y - ImGui::GetStyle().CellPadding.y - 1.0f;
         draw_code(std::max(line * 3, rest - e.bottom_h));
         const float bottom_top = ImGui::GetCursorPosY();
-        draw_hint();
+        // Docked under the picture the panel is low: the code keeps the room, the description and the tabs fold.
+        const bool low = ImGui::GetWindowHeight() < style::px(400);
+        if (!low) draw_hint();
         draw_save_bar();
         if (!e.status.empty())
             ImGui::TextColored(e.status_error ? ImVec4(1.0f, 0.45f, 0.4f, 1.0f) : ImVec4(0.6f, 0.9f, 0.6f, 1.0f), "%s",
-                               e.status.c_str());
-        else
-            text_disabled_wrapped(
-                "Ctrl+S saves (over a mod's copy, else to the chosen mod); base gamedata is never written");
+                               style::shortened(e.status, ImGui::GetContentRegionAvail().x).c_str());
+        else if (!low)
+            style::note("Ctrl+S saves (over a mod's copy, else to the chosen mod); base gamedata is never written.");
         if (!e.status.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", e.status.c_str());
-        if (ImGui::BeginTabBar("##bottom")) {
+        if ((!low || style::quiet_section("Lua line, tests, log")) && ImGui::BeginTabBar("##bottom")) {
             if (ImGui::BeginTabItem("Lua")) {
                 draw_lua_line();
                 ImGui::EndTabItem();

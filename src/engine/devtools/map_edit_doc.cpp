@@ -3,6 +3,7 @@
 
 #include "engine/devtools/map_edit_doc.h"
 
+#include "engine/devtools/undo_order.h"
 #include "engine/ids/ids.h"
 
 #include <algorithm>
@@ -278,6 +279,48 @@ Point turned(const Point& p, const Point& pivot, double degrees) {
     return {c * x + s * z + pivot[0], -s * x + c * z + pivot[1]};
 }
 
+// A rectangle of the axes (two corners) turned: its middle goes round the pivot and it takes the nearest quarter turn
+// itself, so it keeps its size.
+void turn_box(std::vector<Point>& box, const Point& pivot, double degrees) {
+    const Point mid = turned(middle(box), pivot, degrees);
+    double half_x = std::abs(box[1][0] - box[0][0]) * 0.5, half_z = std::abs(box[1][1] - box[0][1]) * 0.5;
+    if (std::lround(std::remainder(degrees, 360.0) / 90.0) % 2 != 0) std::swap(half_x, half_z);
+    box = {{mid[0] - half_x, mid[1] - half_z}, {mid[0] + half_x, mid[1] + half_z}};
+}
+
+// The camera's box (min x, max x, min z, max z) as two corners, and back.
+std::vector<Point> road_of(const Value& r) {
+    const Value* road = r.find("road_area");
+    if (road == nullptr || !road->is_array()) return {};
+    return {{number_at(road, 0), number_at(road, 2)}, {number_at(road, 1), number_at(road, 3)}};
+}
+
+void write_road(Value& r, const std::vector<Point>& p) {
+    Value list = Value::empty_array();
+    for (const double v : {std::min(p[0][0], p[1][0]), std::max(p[0][0], p[1][0]), std::min(p[0][1], p[1][1]),
+                           std::max(p[0][1], p[1][1])})
+        list.array_mut().push_back(num(v));
+    r.set("road_area", std::move(list));
+}
+
+// The ends of a weather zone's openings, each through `fn`.
+template <typename Fn>
+void change_openings(Value& r, Fn fn) {
+    Value* openings = r.find_mut("openings");
+    if (openings == nullptr || !openings->is_array()) return;
+    for (Value& line : openings->array_mut())
+        if (line.is_array())
+            for (Value& end : line.array_mut()) {
+                const Point p = fn(Point{number_at(&end, 0), number_at(&end, 1)});
+                end = pair_of(p[0], p[1]);
+            }
+}
+
+// The way a fixed-angle zone's shot looks: 1/256 turns, 0 along +z.
+void set_view_turn(Value& r, int turn) {
+    r.set("fix_angle_y", Value::from_integer(static_cast<std::int8_t>(turn & 0xFF)));
+}
+
 void write_inline(const Value& v, std::string& out) {
     if (v.is_array()) {
         out += '[';
@@ -345,6 +388,8 @@ Result<void> write_text(const fs::path& path, const std::string& text) {
     {
         std::ofstream out(part, std::ios::binary | std::ios::trunc);
         out.write(text.data(), static_cast<std::streamsize>(text.size()));
+        // A full disk shows when the last bytes go out, before the good file is replaced.
+        out.close();
         if (!out) return Result<void>::fail("cannot write " + part.generic_string());
     }
     fs::rename(part, path, ec);
@@ -355,6 +400,60 @@ Result<void> write_text(const fs::path& path, const std::string& text) {
 bool plain_name(std::string_view name) {
     return !name.empty() && name.find('/') == std::string_view::npos && name.find('\\') == std::string_view::npos &&
            name.find("..") == std::string_view::npos;
+}
+
+bool finite(const Value& v) {
+    if (v.is_number()) return std::isfinite(v.number());
+    if (v.is_array()) return std::all_of(v.array().begin(), v.array().end(), finite);
+    return !v.is_object() || std::all_of(v.members().begin(), v.members().end(),
+                                         [](const auto& member) { return finite(member.second); });
+}
+
+// What the game's readers would refuse in the record, empty when nothing: one bad record costs the mod the whole file.
+std::string refused(const Value& r, Kind kind) {
+    if (!finite(r)) return "a number is not finite";
+    const auto outside = [&r](const char* key, double least, double most) {
+        const Value* v = r.find(key);
+        return v != nullptr && v->is_number() && (v->number() < least || v->number() > most);
+    };
+    constexpr double kFar = 2000.0, kHigh = 100.0, kThin = 0.001;
+    const std::vector<Point> points = points_of(r, kind);
+    for (const Point& p : points)
+        if (std::abs(p[0]) > kFar || std::abs(p[1]) > kFar) return "a place is within 2000 m of the map's origin";
+    if (kind != Kind::Wall && points.size() == 2 &&
+        (points[1][0] - points[0][0] < kThin || points[1][1] - points[0][1] < kThin))
+        return "it needs a width and a depth";
+    switch (kind) {
+        case Kind::Model: {
+            const double scale = source_of(r).scale;
+            if (!(scale > 0.0) || scale > 1000.0) return "a scale is above 0 and 1000 at most";
+            for (const double v : triple_of(r.find("position")))
+                if (std::abs(v) > kFar) return "a place is within 2000 m of the map's origin";
+            break;
+        }
+        case Kind::Floor:
+            if (outside("y", -kHigh, kHigh)) return "a floor's height is within 100 m";
+            if (outside("ground", 0, 11)) return "a ground material is 0 to 11";
+            if (const Value* c = r.find("ceiling");
+                c != nullptr && c->is_number() && c->number() >= member_number(r, "y"))
+                return "a ceiling is above its floor (less than its y)";
+            if (const Value* slope = r.find("slope");
+                std::abs(number_at(slope, 0)) > 4.0 || std::abs(number_at(slope, 1)) > 4.0)
+                return "a ramp climbs 4 m per metre at most";
+            break;
+        case Kind::Wall:
+            if (outside("top", -kHigh, kHigh)) return "a wall's top is within 100 m";
+            break;
+        case Kind::Foliage:
+            if (outside("kind", 0, 1)) return "a foliage kind is 0 or 1";
+            break;
+        case Kind::Room:
+            if (outside("room", 1, 255)) return "a room number is 1..255";
+            break;
+        default:
+            break;
+    }
+    return {};
 }
 
 Result<void> no_such(std::string_view key) { return Result<void>::fail("no such thing: " + std::string(key)); }
@@ -374,7 +473,11 @@ std::string write_pretty(const Value& value) {
     return out;
 }
 
-std::int32_t to_q12(double metres) { return static_cast<std::int32_t>(static_cast<float>(metres) * 4096.0f); }
+std::int32_t to_q12(double metres) {
+    const float raw = static_cast<float>(metres) * 4096.0f;
+    if (std::isnan(raw)) return 0;
+    return static_cast<std::int32_t>(std::clamp(raw, -2147483648.0f, 2147483520.0f));
+}
 
 double snapped(double value, double step) { return step > 0.0 ? std::round(value / step) * step : value; }
 
@@ -415,7 +518,6 @@ Result<void> Document::open(const fs::path& mod_root, std::string mod_id, std::s
         if (list != nullptr && !list->is_array())
             return Result<void>::fail(path.generic_string() + ": \"" + kLists[i] + "\" is not a list");
         files[static_cast<std::size_t>(i)].root = std::move(parsed.value());
-        files[static_cast<std::size_t>(i)].on_disk = true;
     }
     root_ = mod_root;
     mod_id_ = std::move(mod_id);
@@ -423,20 +525,28 @@ Result<void> Document::open(const fs::path& mod_root, std::string mod_id, std::s
     files_ = std::move(files);
     steps_.clear();
     at_ = 0;
-    open_step_ = step_used_ = false;
+    forgotten_ = 0;
+    for (File& f : files_) f.saved = f.root;
+    open_step_ = step_used_ = group_ = false;
     ++revision_;
     return Result<void>::ok();
 }
 
+namespace {
+Value fresh_root(int file) {
+    Value root = Value::empty_object();
+    if (file == 0) {
+        root.set("format", Value::from_string("sh-map-world-objects"));
+        root.set("version", Value::from_integer(2));
+    }
+    root.set(kLists[file], Value::empty_array());
+    return root;
+}
+}  // namespace
+
 std::vector<Value>& Document::list(int file) {
     File& f = files_[static_cast<std::size_t>(file)];
-    if (!f.root) {
-        f.root = Value::empty_object();
-        if (file == 0) {
-            f.root->set("format", Value::from_string("sh-map-world-objects"));
-            f.root->set("version", Value::from_integer(2));
-        }
-    }
+    if (!f.root) f.root = fresh_root(file);
     Value* found = f.root->find_mut(kLists[file]);
     if (found == nullptr) found = &f.root->set(kLists[file], Value::empty_array());
     return found->array_mut();
@@ -632,7 +742,7 @@ void Document::commit() {
     if (!step_used_) return;
     for (int i = 0; i < kFiles; ++i)
         if (pending_.before[static_cast<std::size_t>(i)])
-            pending_.after[static_cast<std::size_t>(i)] = files_[static_cast<std::size_t>(i)];
+            pending_.after[static_cast<std::size_t>(i)] = Root{files_[static_cast<std::size_t>(i)].root};
     // A drag: the step before it is the same gesture, which keeps its first state and takes this one's last.
     if (pending_.gesture != 0 && at_ > 0 && at_ == steps_.size() && steps_.back().gesture == pending_.gesture) {
         Step& last = steps_.back();
@@ -644,40 +754,71 @@ void Document::commit() {
         return;
     }
     steps_.resize(at_);
+    pending_.action = stamp_undo_step(pending_.label);
     steps_.push_back(std::move(pending_));
-    if (steps_.size() > kMaxSteps) steps_.erase(steps_.begin());
     at_ = steps_.size();
+    if (steps_.size() > kMaxSteps) forget_action(steps_.front().action);
+}
+
+void Document::collect_actions(std::set<std::uint64_t>& actions) const {
+    for (std::size_t i = 0; i < at_; ++i) actions.insert(steps_[i].action);
+}
+
+void Document::forget_action(std::uint64_t action) {
+    while (at_ > 0 && steps_.front().action == action) {
+        steps_.erase(steps_.begin());
+        --at_;
+        forgotten_ = action;
+    }
 }
 
 void Document::touch(int file) {
     const std::size_t i = static_cast<std::size_t>(file);
-    if (!pending_.before[i]) pending_.before[i] = files_[i];
+    if (!pending_.before[i]) pending_.before[i] = Root{files_[i].root};
     step_used_ = true;
 }
 
-void Document::changed() { ++revision_; }
+void Document::changed(int file) {
+    File& f = files_[static_cast<std::size_t>(file)];
+    // A file that is not there and one that lists nothing are the same to the game.
+    const Value none = fresh_root(file);
+    f.dirty = (f.root ? *f.root : none) != (f.saved ? *f.saved : none);
+    ++revision_;
+}
+
+Result<std::string> Document::add_record(int file, std::string label, std::string key, Value record) {
+    bool placed = false;
+    if (const std::string bad = refused(record, kind_of(file, record, &placed)); !bad.empty())
+        return Result<std::string>::fail(bad);
+    const bool own_step = !open_step_;
+    if (own_step) begin(std::move(label));
+    touch(file);
+    list(file).push_back(std::move(record));
+    changed(file);
+    if (own_step) commit();
+    return Result<std::string>::ok(std::move(key));
+}
 
 Result<void> Document::edit(std::string_view key, const char* label,
                             const std::function<Result<void>(Value&, Kind)>& fn) {
-    const bool own_step = !open_step_;
-    if (own_step) begin(label);
     Ref ref;
     Value* r = record(key, &ref);
-    Result<void> done = no_such(key);
-    if (r != nullptr) {
-        touch(ref.file);
-        bool placed = false;
-        Value as_it_was = *r;
-        done = fn(*r, kind_of(ref.file, *r, &placed));
-        if (done) {
-            files_[static_cast<std::size_t>(ref.file)].dirty = true;
-        } else {
-            *r = std::move(as_it_was);
-        }
-        changed();
-    }
+    if (r == nullptr) return no_such(key);
+    // Tried on a copy: an edit that fails or changes nothing is no step, and what could be done again stays.
+    bool placed = false;
+    const Kind kind = kind_of(ref.file, *r, &placed);
+    Value next = *r;
+    if (Result<void> done = fn(next, kind); !done) return done;
+    if (next == *r) return Result<void>::ok();
+    if (const std::string bad = refused(next, kind); !bad.empty() && (!finite(next) || refused(*r, kind).empty()))
+        return Result<void>::fail(bad);
+    const bool own_step = !open_step_;
+    if (own_step) begin(label);
+    touch(ref.file);
+    *r = std::move(next);
+    changed(ref.file);
     if (own_step) commit();
-    return done;
+    return Result<void>::ok();
 }
 
 std::string Document::free_id(Kind kind, const std::string& base) const {
@@ -727,18 +868,18 @@ std::string Document::model_name_for(const ModelSource& source) const {
     }
 }
 
-Result<std::string> Document::add_model(const ModelSource& source, const Vec3& position, const Vec3& rotation) {
+Result<std::string> Document::add_model(const ModelSource& asked, const Vec3& position, const Vec3& rotation) {
     if (!is_open()) return Result<std::string>::fail("no document is open");
+    ModelSource source = asked;
     if (source.plain.empty() && source.file.empty() && (source.map.empty() || source.model.empty()))
         return Result<std::string>::fail("a model needs a map and a model name, a glb file or a model of this map");
+    // As the record will hold it: the same mesh at the same size shares its name.
+    source.scale = tidy(source.scale);
     std::string stem = !source.model.empty() ? source.model : !source.plain.empty() ? source.plain : source.file;
     if (const std::size_t slash = stem.find_last_of('/'); slash != std::string::npos) stem = stem.substr(slash + 1);
     if (const std::size_t dot = stem.find('.'); dot != std::string::npos) stem = stem.substr(0, dot);
     const std::string id = free_id(Kind::Model, "Ed_" + stem);
     const std::string model = model_name_for(source);
-    const bool own_step = !open_step_;
-    if (own_step) begin("add " + id);
-    touch(0);
     Value r = Value::empty_object();
     r.set("name", Value::from_string(id));
     r.set("model", Value::from_string(model));
@@ -758,25 +899,21 @@ Result<std::string> Document::add_model(const ModelSource& source, const Vec3& p
     }
     r.set("position", triple(position));
     r.set("rotation", triple(rotation));
-    list(0).push_back(std::move(r));
-    files_[0].dirty = true;
-    changed();
-    if (own_step) commit();
-    return Result<std::string>::ok("model:" + id);
+    return add_record(0, "add " + id, "model:" + id, std::move(r));
 }
 
 Result<void> Document::set_model_file(std::string_view key, const std::string& file, bool keep_scale) {
     ModelSource source;
     source.file = file;
+    if (const Item* it = keep_scale ? find(key) : nullptr; it != nullptr && !it->source.file.empty())
+        source.scale = tidy(it->source.scale);
     const std::string model = model_name_for(source);
     return edit(key, "editable copy", [&](Value& r, Kind kind) {
         if (kind != Kind::Model) return Result<void>::fail("not a placed model");
         r.erase("map_model");
-        const Value* was = r.find("item_model");
-        const Value* scale = keep_scale && was != nullptr && was->is_object() ? was->find("scale") : nullptr;
         Value m = Value::empty_object();
         m.set("file", Value::from_string(file));
-        m.set("scale", scale != nullptr && scale->is_number() ? num(scale->number()) : num(1.0));
+        m.set("scale", num(source.scale));
         r.set("item_model", std::move(m));
         r.set("model", Value::from_string(model));
         return Result<void>::ok();
@@ -786,57 +923,94 @@ Result<void> Document::set_model_file(std::string_view key, const std::string& f
 Result<std::string> Document::add_floor(const Point& a, const Point& b, double y) {
     if (!is_open()) return Result<std::string>::fail("no document is open");
     const std::string id = free_id(Kind::Floor, mod_id_ + ":floor");
-    const bool own_step = !open_step_;
-    if (own_step) begin("add " + id);
-    touch(1);
     Value r = Value::empty_object();
     r.set("id", Value::from_string(id));
     write_points(r, Kind::Floor, {a, b});
     r.set("y", num(y));
-    list(1).push_back(std::move(r));
-    files_[1].dirty = true;
-    changed();
-    if (own_step) commit();
-    return Result<std::string>::ok("floor:" + id);
+    return add_record(1, "add " + id, "floor:" + id, std::move(r));
 }
 
 Result<std::string> Document::add_wall(const std::vector<Point>& line, double top, const std::string& name) {
     if (!is_open()) return Result<std::string>::fail("no document is open");
     if (line.size() < 2 || line.size() > kMaxWallPoints)
         return Result<std::string>::fail("a wall is a line of 2 to 64 points");
+    if (std::all_of(line.begin(), line.end(), [&line](const Point& p) { return p == line.front(); }))
+        return Result<std::string>::fail("all the points of the wall are the same");
     if (!name.empty() && !ids::valid_id(mod_id_ + ":" + name))
         return Result<std::string>::fail("a name is small Latin letters, digits and _");
     const std::string id = free_id(Kind::Wall, mod_id_ + ":" + (name.empty() ? "wall" : name));
-    const bool own_step = !open_step_;
-    if (own_step) begin("add " + id);
-    touch(1);
     Value r = Value::empty_object();
     r.set("id", Value::from_string(id));
     write_points(r, Kind::Wall, line);
     r.set("top", num(top));
-    list(1).push_back(std::move(r));
-    files_[1].dirty = true;
-    changed();
-    if (own_step) commit();
-    return Result<std::string>::ok("wall:" + id);
+    return add_record(1, "add " + id, "wall:" + id, std::move(r));
 }
 
 Result<std::string> Document::add_foliage(const Vec3& point, int kind) {
     if (!is_open()) return Result<std::string>::fail("no document is open");
     const std::string id = free_id(Kind::Foliage, mod_id_ + ":foliage");
-    const bool own_step = !open_step_;
-    if (own_step) begin("add " + id);
-    touch(1);
     Value r = Value::empty_object();
     r.set("id", Value::from_string(id));
     r.set("glow", triple(point));
     r.set("kind", Value::from_integer(kind));
-    list(1).push_back(std::move(r));
-    files_[1].dirty = true;
-    changed();
-    if (own_step) commit();
-    return Result<std::string>::ok("foliage:" + id);
+    return add_record(1, "add " + id, "foliage:" + id, std::move(r));
 }
+
+namespace {
+Result<void> moved_by(Value& r, Kind kind, const Vec3& d) {
+    const auto shift = [&r, &d](const char* member) {
+        if (const Value* at = r.find(member)) {
+            const Vec3 p = triple_of(at);
+            r.set(member, triple({p[0] + d[0], p[1] + d[1], p[2] + d[2]}));
+        }
+    };
+    std::vector<Point> points = points_of(r, kind);
+    for (Point& p : points) p = {p[0] + d[0], p[1] + d[2]};
+    if (!points.empty()) write_points(r, kind, points);
+    switch (kind) {
+        case Kind::Model:
+            shift("position");
+            break;
+        case Kind::Floor:
+            r.set("y", num(member_number(r, "y") + d[1]));
+            if (const Value* c = r.find("ceiling"); c != nullptr && c->is_number())
+                r.set("ceiling", num(c->number() + d[1]));
+            if (std::vector<Vec3> o = outline_of(r); !o.empty()) {
+                for (Vec3& c : o) c = {c[0] + d[0], c[1] + d[1], c[2] + d[2]};
+                write_outline(r, o);
+            }
+            break;
+        case Kind::Wall:
+            r.set("top", num(member_number(r, "top", -2.5) + d[1]));
+            break;
+        case Kind::Foliage:
+            shift("glow");
+            break;
+        case Kind::Camera:
+            shift("position");
+            shift("look_at");
+            change_path(r, [&d](Vec3& c) { c = {c[0] + d[0], c[1] + d[1], c[2] + d[2]}; });
+            if (std::vector<Point> road = road_of(r); !road.empty()) {
+                for (Point& p : road) p = {p[0] + d[0], p[1] + d[2]};
+                write_road(r, road);
+            }
+            break;
+        case Kind::Weather:
+            change_openings(r, [&d](const Point& p) { return Point{p[0] + d[0], p[1] + d[2]}; });
+            break;
+        case Kind::Room:
+        case Kind::Hidden:
+            break;
+        case Kind::Event:
+            if (r.find("x") == nullptr || r.find("z") == nullptr)
+                return Result<void>::fail("the event stands at a point of the map: give it \"x\" and \"z\" to move it");
+            r.set("x", num(member_number(r, "x") + d[0]));
+            r.set("z", num(member_number(r, "z") + d[2]));
+            break;
+    }
+    return Result<void>::ok();
+}
+}  // namespace
 
 Result<std::string> Document::duplicate(std::string_view key, const Vec3& offset) {
     Ref ref;
@@ -854,16 +1028,17 @@ Result<std::string> Document::duplicate(std::string_view key, const Vec3& offset
         base.resize(cut);
     const std::string id = free_id(kind, base);
     const std::string new_key = std::string(kind_name(kind)) + ":" + id;
+    copy.set(kIdKeys[ref.file], Value::from_string(id));
+    if (const Result<void> moved = moved_by(copy, kind, offset); !moved)
+        return Result<std::string>::fail(moved.error());
+    if (const std::string bad = refused(copy, kind); !bad.empty() && (!finite(copy) || refused(*found, kind).empty()))
+        return Result<std::string>::fail(bad);
     const bool own_step = !open_step_;
     if (own_step) begin("duplicate " + std::string(key));
     touch(ref.file);
-    copy.set(kIdKeys[ref.file], Value::from_string(id));
     list(ref.file).insert(list(ref.file).begin() + static_cast<std::ptrdiff_t>(ref.index) + 1, std::move(copy));
-    files_[static_cast<std::size_t>(ref.file)].dirty = true;
-    changed();
-    Result<void> moved = translate(new_key, offset);
+    changed(ref.file);
     if (own_step) commit();
-    if (!moved) return Result<std::string>::fail(moved.error());
     return Result<std::string>::ok(new_key);
 }
 
@@ -874,83 +1049,19 @@ Result<void> Document::remove(std::string_view key) {
     if (own_step) begin("delete " + std::string(key));
     touch(ref.file);
     list(ref.file).erase(list(ref.file).begin() + static_cast<std::ptrdiff_t>(ref.index));
-    files_[static_cast<std::size_t>(ref.file)].dirty = true;
-    changed();
+    changed(ref.file);
     if (own_step) commit();
     return Result<void>::ok();
 }
 
 Result<void> Document::translate(std::string_view key, const Vec3& d) {
-    return edit(key, "move", [&d](Value& r, Kind kind) {
-        const auto shift = [&r, &d](const char* member) {
-            if (const Value* at = r.find(member)) {
-                const Vec3 p = triple_of(at);
-                r.set(member, triple({p[0] + d[0], p[1] + d[1], p[2] + d[2]}));
-            }
-        };
-        std::vector<Point> points = points_of(r, kind);
-        for (Point& p : points) p = {p[0] + d[0], p[1] + d[2]};
-        if (!points.empty()) write_points(r, kind, points);
-        switch (kind) {
-            case Kind::Model:
-                shift("position");
-                break;
-            case Kind::Floor:
-                r.set("y", num(member_number(r, "y") + d[1]));
-                if (std::vector<Vec3> o = outline_of(r); !o.empty()) {
-                    for (Vec3& c : o) c = {c[0] + d[0], c[1] + d[1], c[2] + d[2]};
-                    write_outline(r, o);
-                }
-                break;
-            case Kind::Wall:
-                r.set("top", num(member_number(r, "top", -2.5) + d[1]));
-                break;
-            case Kind::Foliage:
-                shift("glow");
-                break;
-            case Kind::Camera:
-                shift("position");
-                shift("look_at");
-                change_path(r, [&d](Vec3& c) { c = {c[0] + d[0], c[1] + d[1], c[2] + d[2]}; });
-                if (const Value* road = r.find("road_area"); road != nullptr && road->is_array()) {
-                    Value moved = Value::empty_array();
-                    for (std::size_t i = 0; i < 4; ++i)
-                        moved.array_mut().push_back(num(number_at(road, i) + (i < 2 ? d[0] : d[2])));
-                    r.set("road_area", std::move(moved));
-                }
-                break;
-            case Kind::Weather:
-                if (const Value* o = r.find("openings"); o != nullptr && o->is_array()) {
-                    Value moved = *o;
-                    for (Value& line : moved.array_mut())
-                        if (line.is_array())
-                            for (Value& end : line.array_mut())
-                                end = pair_of(number_at(&end, 0) + d[0], number_at(&end, 1) + d[2]);
-                    r.set("openings", std::move(moved));
-                }
-                break;
-            case Kind::Room:
-            case Kind::Hidden:
-                break;
-            case Kind::Event:
-                if (r.find("x") == nullptr || r.find("z") == nullptr)
-                    return Result<void>::fail(
-                        "the event stands at a point of the map: give it \"x\" and \"z\" to move it");
-                r.set("x", num(member_number(r, "x") + d[0]));
-                r.set("z", num(member_number(r, "z") + d[2]));
-                break;
-        }
-        return Result<void>::ok();
-    });
+    return edit(key, "move", [&d](Value& r, Kind kind) { return moved_by(r, kind, d); });
 }
 
 Result<std::string> Document::add_camera(const Point& a, const Point& b, bool fixed, const Vec3& position,
                                          const Vec3& look_at) {
     if (!is_open()) return Result<std::string>::fail("no document is open");
     const std::string id = free_id(Kind::Camera, mod_id_ + (fixed ? ":camera" : ":camera_zone"));
-    const bool own_step = !open_step_;
-    if (own_step) begin("add " + id);
-    touch(2);
     Value r = Value::empty_object();
     r.set("id", Value::from_string(id));
     r.set("kind", Value::from_string(fixed ? "fixed" : "zone"));
@@ -966,11 +1077,7 @@ Result<std::string> Document::add_camera(const Point& a, const Point& b, bool fi
             road.array_mut().push_back(num(v));
         r.set("road_area", std::move(road));
     }
-    list(2).push_back(std::move(r));
-    files_[2].dirty = true;
-    changed();
-    if (own_step) commit();
-    return Result<std::string>::ok("camera:" + id);
+    return add_record(2, "add " + id, "camera:" + id, std::move(r));
 }
 
 Result<std::string> Document::add_camera_record(const json::Value& record, const std::string& name) {
@@ -989,19 +1096,12 @@ Result<std::string> Document::add_camera_record(const json::Value& record, const
     std::string id = mod_id_ + ":" + name;
     if (name.empty() || find("camera:" + id) != nullptr || !name_is_free(id))
         id = free_id(Kind::Camera, mod_id_ + ":" + (name.empty() ? "camera_zone" : name));
-    const bool own_step = !open_step_;
-    if (own_step) begin("add " + id);
-    touch(2);
     Value r = Value::empty_object();
     r.set("id", Value::from_string(id));
     if (record.find("kind") == nullptr) r.set("kind", Value::from_string("zone"));
     for (const auto& [key, value] : record.members())
         if (key != "id") r.set(key, value);
-    list(2).push_back(std::move(r));
-    files_[2].dirty = true;
-    changed();
-    if (own_step) commit();
-    return Result<std::string>::ok("camera:" + id);
+    return add_record(2, "add " + id, "camera:" + id, std::move(r));
 }
 
 Result<void> Document::set_area(std::string_view key, std::string_view field, const std::array<double, 4>& box) {
@@ -1091,18 +1191,11 @@ Result<std::string> Document::add_room(const Point& a, const Point& b, int numbe
     if (!name.empty())
         if (const Result<void> free = name_is_free(name); !free) return Result<std::string>::fail(free.error());
     std::string id = name.empty() ? free_id(Kind::Room, "room") : name;
-    const bool own_step = !open_step_;
-    if (own_step) begin("add " + id);
-    touch(3);
     Value r = Value::empty_object();
     r.set("name", Value::from_string(id));
     r.set("room", Value::from_integer(number));
     write_points(r, Kind::Room, {a, b});
-    list(3).push_back(std::move(r));
-    files_[3].dirty = true;
-    changed();
-    if (own_step) commit();
-    return Result<std::string>::ok("room:" + id);
+    return add_record(3, "add " + id, "room:" + id, std::move(r));
 }
 
 Result<void> Document::name_is_free(const std::string& name, std::string_view but) const {
@@ -1123,18 +1216,11 @@ Result<std::string> Document::add_weather(const Point& a, const Point& b, const 
     if (!is_open()) return Result<std::string>::fail("no document is open");
     if (!weather_kind(kind)) return Result<std::string>::fail("a zone's kind is none, snow, rain or weather");
     if (const Result<void> free = name_is_free(id); !free) return Result<std::string>::fail(free.error());
-    const bool own_step = !open_step_;
-    if (own_step) begin("add " + id);
-    touch(6);
     Value r = Value::empty_object();
     r.set("id", Value::from_string(id));
     r.set("kind", Value::from_string(kind));
     write_points(r, Kind::Weather, {a, b});
-    list(6).push_back(std::move(r));
-    files_[6].dirty = true;
-    changed();
-    if (own_step) commit();
-    return Result<std::string>::ok("weather:" + id);
+    return add_record(6, "add " + id, "weather:" + id, std::move(r));
 }
 
 Result<std::string> Document::rename(std::string_view key, const std::string& name) {
@@ -1248,23 +1334,16 @@ Result<void> Document::set_openings(std::string_view key, const std::vector<std:
 Result<std::string> Document::add_event(const Point& at, double half) {
     if (!is_open()) return Result<std::string>::fail("no document is open");
     const std::string id = free_id(Kind::Event, mod_id_ + ":event");
-    const bool own_step = !open_step_;
-    if (own_step) begin("add " + id);
-    touch(5);
     Value r = Value::empty_object();
     r.set("id", Value::from_string(id));
     r.set("x", num(at[0]));
     r.set("z", num(at[1]));
     r.set("shape", Value::from_string("box"));
-    const int quarters = std::clamp(static_cast<int>(std::lround(half * 4.0)), 1, 255);
+    const int quarters = static_cast<int>(std::lround(std::clamp(std::isfinite(half) ? half * 4.0 : 1.0, 1.0, 255.0)));
     r.set("half_x_q2", Value::from_integer(quarters));
     r.set("half_z_q2", Value::from_integer(quarters));
     r.set("trigger", Value::from_string("action"));
-    list(5).push_back(std::move(r));
-    files_[5].dirty = true;
-    changed();
-    if (own_step) commit();
-    return Result<std::string>::ok("event:" + id);
+    return add_record(5, "add " + id, "event:" + id, std::move(r));
 }
 
 Result<std::string> Document::add_hidden(const std::string& piece) {
@@ -1275,17 +1354,10 @@ Result<std::string> Document::add_hidden(const std::string& piece) {
     base = base.substr(0, base.find('#'));
     for (char& ch : base) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
     const std::string id = free_id(Kind::Hidden, mod_id_ + ":hide_" + base);
-    const bool own_step = !open_step_;
-    if (own_step) begin("hide " + piece);
-    touch(4);
     Value r = Value::empty_object();
     r.set("id", Value::from_string(id));
     r.set("piece", Value::from_string(piece));
-    list(4).push_back(std::move(r));
-    files_[4].dirty = true;
-    changed();
-    if (own_step) commit();
-    return Result<std::string>::ok("hidden:" + id);
+    return add_record(4, "hide " + piece, "hidden:" + id, std::move(r));
 }
 
 Result<void> Document::set_path(std::string_view key, const std::vector<Vec3>& path) {
@@ -1299,7 +1371,12 @@ Result<void> Document::set_path(std::string_view key, const std::vector<Vec3>& p
 }
 
 Result<void> Document::set_triple(std::string_view key, std::string_view field, const Vec3& value) {
-    return edit(key, "set", [&](Value& r, Kind) {
+    return edit(key, "set", [&](Value& r, Kind kind) {
+        const bool known = field == "position" ? kind == Kind::Model || kind == Kind::Camera
+                                               : (field == "look_at" && kind == Kind::Camera) ||
+                                                     (field == "rotation" && kind == Kind::Model);
+        if (!known)
+            return Result<void>::fail(std::string("a ") + kind_name(kind) + " has no \"" + std::string(field) + "\"");
         r.set(std::string(field), triple(value));
         return Result<void>::ok();
     });
@@ -1317,8 +1394,7 @@ void Document::detach_generated(int file) {
     if (own_step) begin(std::string("detach ") + kFileNames[file] + " from its generator");
     touch(file);
     f.root->erase("generated_by");
-    f.dirty = true;
-    changed();
+    changed(file);
     if (own_step) commit();
 }
 
@@ -1358,7 +1434,11 @@ Result<void> Document::rotate_y(std::string_view key, double pivot_x, double piv
             return Result<void>::ok();
         }
         std::vector<Point> points = points_of(r, kind);
-        for (Point& p : points) p = turned(p, pivot, degrees);
+        if (kind == Kind::Wall) {
+            for (Point& p : points) p = turned(p, pivot, degrees);
+        } else if (points.size() == 2) {
+            turn_box(points, pivot, degrees);
+        }
         if (!points.empty()) write_points(r, kind, points);
         if (kind == Kind::Model) {
             turn("position");
@@ -1374,13 +1454,34 @@ Result<void> Document::rotate_y(std::string_view key, double pivot_x, double piv
                 const Point q = turned({c[0], c[2]}, pivot, degrees);
                 c = {q[0], c[1], q[1]};
             });
+            if (std::vector<Point> road = road_of(r); !road.empty()) {
+                turn_box(road, pivot, degrees);
+                write_road(r, road);
+            }
+            if (const Value* view = r.find("fix_angle_y"); view != nullptr && view->is_number())
+                set_view_turn(r, static_cast<int>(view->number()) +
+                                     static_cast<int>(std::lround(std::remainder(degrees, 360.0) * 256.0 / 360.0)));
+        } else if (kind == Kind::Weather) {
+            change_openings(r, [&](const Point& p) { return turned(p, pivot, degrees); });
+        } else if (kind == Kind::Event) {
+            if (r.find("x") == nullptr || r.find("z") == nullptr)
+                return Result<void>::fail("the event stands at a point of the map: give it \"x\" and \"z\" to turn it");
+            const Point q = turned({member_number(r, "x"), member_number(r, "z")}, pivot, degrees);
+            r.set("x", num(q[0]));
+            r.set("z", num(q[1]));
+            const Value *half_x = r.find("half_x_q2"), *half_z = r.find("half_z_q2");
+            if (half_x != nullptr && half_z != nullptr && std::lround(std::remainder(degrees, 360.0) / 90.0) % 2 != 0) {
+                const Value x = *half_x, z = *half_z;
+                r.set("half_x_q2", z);
+                r.set("half_z_q2", x);
+            }
         }
         return Result<void>::ok();
     });
 }
 
 Result<void> Document::set_scale(std::string_view key, double value) {
-    if (!(value > 0.0)) return Result<void>::fail("a scale is above 0");
+    if (!(tidy(value) > 0.0) || !std::isfinite(value)) return Result<void>::fail("a scale is above 0");
     Ref ref;
     const Value* found = record(key, &ref);
     if (found == nullptr) return no_such(key);
@@ -1419,7 +1520,7 @@ Result<void> Document::set_scale(std::string_view key, double value) {
 }
 
 Result<void> Document::scale(std::string_view key, double factor, const Point& pivot) {
-    if (!(factor > 0.0)) return Result<void>::fail("a scale is above 0");
+    if (!(factor > 0.0) || !std::isfinite(factor)) return Result<void>::fail("a scale is above 0");
     const Item* it = find(key);
     if (it == nullptr) return no_such(key);
     if (it->kind == Kind::Model) return set_scale(key, it->source.scale * factor);
@@ -1431,7 +1532,16 @@ Result<void> Document::scale(std::string_view key, double factor, const Point& p
         if (std::vector<Vec3> o = kind == Kind::Floor ? outline_of(r) : std::vector<Vec3>{}; !o.empty()) {
             for (Vec3& c : o) c = {pivot[0] + (c[0] - pivot[0]) * factor, c[1], pivot[1] + (c[2] - pivot[1]) * factor};
             write_outline(r, o);
+        } else if (const Value* slope = kind == Kind::Floor ? r.find("slope") : nullptr; slope != nullptr) {
+            // A ramp keeps the heights of its ends, as an outline does.
+            r.set("slope", pair_of(number_at(slope, 0) / factor, number_at(slope, 1) / factor));
         }
+        const auto grown = [factor, &pivot](const Point& p) {
+            return Point{pivot[0] + (p[0] - pivot[0]) * factor, pivot[1] + (p[1] - pivot[1]) * factor};
+        };
+        if (std::vector<Point> road = kind == Kind::Camera ? road_of(r) : std::vector<Point>{}; !road.empty())
+            write_road(r, {grown(road[0]), grown(road[1])});
+        if (kind == Kind::Weather) change_openings(r, grown);
         return Result<void>::ok();
     });
 }
@@ -1512,7 +1622,26 @@ Result<void> Document::mirror(std::string_view key, int axis, double pivot, bool
                 break;
             }
             case Kind::Floor:
-                if (k == 1) flip_number("y", 0.0);
+                if (const Value* s = r.find("slope")) {
+                    // The height is told at the corner of the least x and z, which was the other end of the ramp.
+                    Point slope{number_at(s, 0), number_at(s, 1)};
+                    const Value* rect = r.find("floor");
+                    if (k != 1) {
+                        const double length = number_at(rect, k == 0 ? 2 : 3) - number_at(rect, k == 0 ? 0 : 1);
+                        r.set("y", num(member_number(r, "y") + slope[k / 2] * length));
+                        slope[k / 2] = -slope[k / 2];
+                    } else {
+                        slope = {-slope[0], -slope[1]};
+                    }
+                    r.set("slope", pair_of(slope[0], slope[1]));
+                }
+                if (k == 1) {
+                    const double was = member_number(r, "y");
+                    flip_number("y", 0.0);
+                    // The room over it stays as high as it was.
+                    if (const Value* c = r.find("ceiling"); c != nullptr && c->is_number())
+                        r.set("ceiling", num(c->number() + member_number(r, "y") - was));
+                }
                 if (std::vector<Vec3> o = outline_of(r); !o.empty()) {
                     for (Vec3& c : o) c[static_cast<std::size_t>(k)] = 2.0 * pivot - c[static_cast<std::size_t>(k)];
                     write_outline(r, o);
@@ -1528,27 +1657,26 @@ Result<void> Document::mirror(std::string_view key, int axis, double pivot, bool
                 flip("position");
                 flip("look_at");
                 change_path(r, [pivot, k](Vec3& c) { c[k] = 2.0 * pivot - c[k]; });
-                if (const Value* road = r.find("road_area"); k != 1 && road != nullptr && road->is_array()) {
-                    // min_x, max_x, min_z, max_z as translate moves them.
-                    double v[4] = {number_at(road, 0), number_at(road, 1), number_at(road, 2), number_at(road, 3)};
-                    const std::size_t a = k == 0 ? 0 : 2;
-                    const double lo = 2.0 * pivot - v[a + 1], hi = 2.0 * pivot - v[a];
-                    v[a] = lo;
-                    v[a + 1] = hi;
-                    Value moved = Value::empty_array();
-                    for (const double n : v) moved.array_mut().push_back(num(n));
-                    r.set("road_area", std::move(moved));
+                if (std::vector<Point> road = road_of(r); k != 1 && !road.empty()) {
+                    for (Point& p : road) p[k / 2] = 2.0 * pivot - p[k / 2];
+                    write_road(r, road);
                 }
                 // The way a fixed-angle zone's shot looks (1/256 turns, 0 along +z) is mirrored with it.
                 if (const Value* yaw = r.find("fix_angle_y"); k != 1 && yaw != nullptr && yaw->is_number()) {
                     const auto turn = static_cast<int>(yaw->number());
-                    const int mirrored = k == 0 ? -turn : 128 - turn;
-                    r.set("fix_angle_y", Value::from_integer(static_cast<std::int8_t>(mirrored & 0xFF)));
+                    set_view_turn(r, k == 0 ? -turn : 128 - turn);
                 }
                 break;
             case Kind::Event:
                 if (k == 0 && r.find("x") != nullptr) flip_number("x", 0.0);
                 if (k == 2 && r.find("z") != nullptr) flip_number("z", 0.0);
+                break;
+            case Kind::Weather:
+                if (k != 1)
+                    change_openings(r, [pivot, k](Point p) {
+                        p[k / 2] = 2.0 * pivot - p[k / 2];
+                        return p;
+                    });
                 break;
             default:
                 break;
@@ -1576,17 +1704,10 @@ Result<std::string> Document::add_floor_outline(const std::vector<Vec3>& corners
     if (!name.empty() && !ids::valid_id(mod_id_ + ":" + name))
         return Result<std::string>::fail("a name is small Latin letters, digits and _");
     const std::string id = free_id(Kind::Floor, mod_id_ + ":" + (name.empty() ? "floor" : name));
-    const bool own_step = !open_step_;
-    if (own_step) begin("add " + id);
-    touch(1);
     Value r = Value::empty_object();
     r.set("id", Value::from_string(id));
     write_outline(r, corners);
-    list(1).push_back(std::move(r));
-    files_[1].dirty = true;
-    changed();
-    if (own_step) commit();
-    return Result<std::string>::ok("floor:" + id);
+    return add_record(1, "add " + id, "floor:" + id, std::move(r));
 }
 
 Result<void> Document::set_outline(std::string_view key, const std::vector<Vec3>& corners,
@@ -1675,6 +1796,40 @@ Result<void> Document::remove_point(std::string_view key, int index) {
     });
 }
 
+namespace {
+// The numbers a record may get that it does not hold yet: with a key they do not know the game's readers refuse the
+// file. The records of the other files are read more freely.
+bool takes_number(Kind kind, std::string_view field) {
+    static constexpr std::string_view kOfFloor[] = {"y", "ground", "ceiling"};
+    static constexpr std::string_view kOfCamera[] = {
+        "flags",         "area_size",      "road_type",         "move_y",
+        "camera_move",   "road_max_y",     "road_max_y_q4",     "road_min_y",
+        "road_min_y_q4", "watch_offset_y", "watch_offset_y_q4", "lens_flare",
+        "fix_angle_x",   "fix_angle_y",    "priority",          "behind",
+        "speed",         "follow",         "projection"};
+    const auto one_of = [field](auto& list) {
+        return std::find(std::begin(list), std::end(list), field) != std::end(list);
+    };
+    switch (kind) {
+        case Kind::Floor:
+            return one_of(kOfFloor);
+        case Kind::Wall:
+            return field == "top";
+        case Kind::Foliage:
+            return field == "kind";
+        case Kind::Room:
+            return field == "room";
+        case Kind::Camera:
+            return one_of(kOfCamera);
+        case Kind::Hidden:
+        case Kind::Weather:
+            return false;
+        default:
+            return true;
+    }
+}
+}  // namespace
+
 Result<void> Document::set_number(std::string_view key, std::string_view field, double value) {
     static constexpr std::string_view kWhole[] = {"room",        "ground",      "kind",        "flags",
                                                   "road_type",   "projection",  "area_size",   "move_y",
@@ -1683,9 +1838,13 @@ Result<void> Document::set_number(std::string_view key, std::string_view field, 
     static constexpr std::string_view kLocked[] = {"name", "id", "model", "version", "format"};
     if (std::find(std::begin(kLocked), std::end(kLocked), field) != std::end(kLocked))
         return Result<void>::fail("\"" + std::string(field) + "\" is not a number of the record");
-    return edit(key, "set", [field, value](Value& r, Kind) {
+    return edit(key, "set", [field, value](Value& r, Kind kind) {
         const Value* was = r.find(field);
         if (was != nullptr && !was->is_number()) return Result<void>::fail("that key does not hold a number");
+        if (was == nullptr && !takes_number(kind, field))
+            return Result<void>::fail(std::string("a ") + kind_name(kind) + " has no number \"" + std::string(field) +
+                                      "\"");
+        if (!std::isfinite(value) || std::abs(value) > 2147483647.0) return Result<void>::fail("not a number to write");
         const bool whole = std::find(std::begin(kWhole), std::end(kWhole), field) != std::end(kWhole) ||
                            (was != nullptr && was->is_integer() && value == std::floor(value));
         r.set(field, whole ? Value::from_integer(static_cast<std::int64_t>(std::llround(value))) : num(value));
@@ -1700,10 +1859,9 @@ std::string Document::undo() {
     const Step& step = steps_[--at_];
     for (std::size_t i = 0; i < kFiles; ++i)
         if (step.before[i]) {
-            files_[i].root = step.before[i]->root;
-            files_[i].dirty = true;
+            files_[i].root = step.before[i]->value;
+            changed(static_cast<int>(i));
         }
-    changed();
     return step.label;
 }
 
@@ -1714,10 +1872,9 @@ std::string Document::redo() {
     const Step& step = steps_[at_++];
     for (std::size_t i = 0; i < kFiles; ++i)
         if (step.after[i]) {
-            files_[i].root = step.after[i]->root;
-            files_[i].dirty = true;
+            files_[i].root = step.after[i]->value;
+            changed(static_cast<int>(i));
         }
-    changed();
     return step.label;
 }
 
@@ -1725,31 +1882,43 @@ bool Document::dirty() const {
     return std::any_of(files_.begin(), files_.end(), [](const File& f) { return f.dirty; });
 }
 
-Result<SaveReport> Document::save(int keep_backups) {
+Result<SaveReport> Document::save(int keep_backups, const std::set<std::string>& without) {
     commit();
     SaveReport report;
+    std::array<std::vector<std::size_t>, kFiles> left_out;
+    for (const std::string& key : without) {
+        Ref ref;
+        if (record(key, &ref) != nullptr) left_out[static_cast<std::size_t>(ref.file)].push_back(ref.index);
+    }
+    std::array<std::optional<Value>, kFiles> texts;
     std::vector<std::string> replaced;
     for (int i = 0; i < kFiles; ++i) {
         const File& f = files_[static_cast<std::size_t>(i)];
+        if (!f.dirty) continue;
+        // Everything the file held was taken back: it is written with nothing in it, or it would all come back.
+        Value now = f.root ? *f.root : fresh_root(i);
+        std::vector<std::size_t>& out = left_out[static_cast<std::size_t>(i)];
+        std::sort(out.rbegin(), out.rend());
+        if (!out.empty()) {
+            std::vector<Value>& rows = now.find_mut(kLists[i])->array_mut();
+            for (const std::size_t row : out) rows.erase(rows.begin() + static_cast<std::ptrdiff_t>(row));
+            if (now == (f.saved ? *f.saved : fresh_root(i))) continue;
+        }
+        texts[static_cast<std::size_t>(i)] = std::move(now);
         std::error_code ec;
-        if (f.dirty && f.root && fs::is_regular_file(root_ / relative(i), ec)) replaced.push_back(relative(i));
+        if (fs::is_regular_file(root_ / relative(i), ec)) replaced.push_back(relative(i));
     }
     Result<std::string> kept = backup_files(root_, replaced, keep_backups);
     if (!kept) return Result<SaveReport>::fail(kept.error());
     report.backup = kept.value();
     for (int i = 0; i < kFiles; ++i) {
         File& f = files_[static_cast<std::size_t>(i)];
-        if (!f.dirty || !f.root) continue;
-        const Value* records = f.root->find(kLists[i]);
-        // A file the mod never had and that got nothing is not made.
-        if (!f.on_disk && (records == nullptr || records->array().empty())) {
-            f.dirty = false;
-            continue;
-        }
-        if (Result<void> written = write_text(root_ / relative(i), write_pretty(*f.root)); !written)
+        std::optional<Value>& now = texts[static_cast<std::size_t>(i)];
+        if (!now) continue;
+        if (Result<void> written = write_text(root_ / relative(i), write_pretty(*now)); !written)
             return Result<SaveReport>::fail(written.error());
-        f.dirty = false;
-        f.on_disk = true;
+        f.saved = std::move(now);
+        f.dirty = !left_out[static_cast<std::size_t>(i)].empty();
         report.written.push_back(relative(i));
     }
     return Result<SaveReport>::ok(std::move(report));
@@ -1783,7 +1952,7 @@ std::string fresh_backup_name(const fs::path& mod_root) {
     std::strftime(stamp, sizeof(stamp), "%Y%m%d_%H%M%S", std::localtime(&now));
     std::string name = stamp;
     for (int n = 2; fs::exists(mod_root / kBackupFolder / name, ec); ++n)
-        name = std::string(stamp) + "_" + std::to_string(n);
+        name = std::string(stamp) + (n < 10 ? "_0" : "_") + std::to_string(n);  // the names sort by age
     return name;
 }
 

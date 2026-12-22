@@ -19,6 +19,7 @@
 
 #include <imgui.h>
 
+#include "features/tools/editor_style.h"
 #include "features/tools/map_editor_internal.h"
 #include "features/tools/flow.h"
 
@@ -573,6 +574,7 @@ void draw_seams(Draw3D& d) {
 }
 
 void match_edge_wait(const std::string& key, const mesh::Edge& edge) {
+    put_tool_away();
     s_match = {true, key, edge};
     state().status = "match edge: click the edge of another thing this edge is laid on (Esc leaves)";
 }
@@ -592,7 +594,7 @@ bool match_edge_pick() {
     }
     s_match.on = false;
     const Result<std::string> done = match_edge(s_match.key, s_match.edge, hit->a, hit->b);
-    state().status = done ? done.value() : done.error();
+    tell(static_cast<bool>(done), done ? done.value() : done.error());
     return true;
 }
 
@@ -609,47 +611,70 @@ void draw_match_edge(Draw3D& d) {
 
 void draw_snap_rows() {
     State& s = state();
-    ImGui::Checkbox("grid", &s.snap);
-    flow_checkbox("corners");
-    ImGui::Checkbox("corners", &s.snap_vertex);
-    flow_checkbox("edges");
-    ImGui::Checkbox("edges", &s.snap_edge);
-    flow_checkbox("surfaces");
-    ImGui::Checkbox("surfaces", &s.snap_face);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(
-            "What a moved thing's grabbed corner is drawn to within the reach below: the corners, the\n"
-            "edges (and their middles) and the surfaces of everything else - the mod's meshes and\n"
-            "models, the game's own pieces, the mod's collision. The corner of the moved thing nearest\n"
-            "to where the drag began is the one that lands there, at exactly the same coordinates.\n"
-            "Hold V while dragging to turn this round for the drag; Ctrl does the same for the grid.");
-    ImGui::SetNextItemWidth(fit_width(90.0f * ui_scale(), "reach, pixels"));
-    ImGui::SliderInt("reach, pixels", &s.snap_pixels, 4, 40);
-    checkbox_wrapped("weld a point laid on a point of its own mesh", &s.snap_weld);
-    ImGui::Checkbox("show seams and gaps", &s.show_seams);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(
-            "Of the mesh being edited, or of the selected model: its open edges in pink, the border\n"
-            "points that sit exactly on a point of something else in green, and in red the ones that\n"
-            "are nearer than the tolerance and yet not on it - the gaps.");
-    same_line_if_fits(80.0f * ui_scale() + label_width("tolerance, m"));
-    ImGui::SetNextItemWidth(fit_width(80.0f * ui_scale(), "tolerance, m"));
-    ImGui::InputDouble("tolerance, m", &s.seam_tolerance, 0.0, 0.0, "%.3f");
-    s.seam_tolerance = std::clamp(s.seam_tolerance, 0.001, 2.0);
-    const auto run = [&s](const Result<std::string>& done) { s.status = done ? done.value() : done.error(); };
-    if (ImGui::Button("drop to the floor")) run(drop_to_floor(s.selection));
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(
-            "Moves each selected thing of the mod straight down until its lowest corner meets what is\n"
-            "below it: a surface of the map, of another model, or a collision floor of the mod.");
+    constexpr const char* kTip =
+        "What a moved thing's grabbed corner is drawn to within the reach below: the corners, the edges (and their "
+        "middles) and the surfaces of everything else - the mod's meshes and models, the game's own pieces, the mod's "
+        "collision. The corner of the moved thing nearest to where the drag began is the one that lands there, at "
+        "exactly the same coordinates. Hold V while dragging to turn this round for the drag; Ctrl does the same for "
+        "the "
+        "grid.";
+    struct Target {
+        const char* name;
+        bool* on;
+    };
+    const Target targets[] = {
+        {"Grid", &s.snap}, {"Corners", &s.snap_vertex}, {"Edges", &s.snap_edge}, {"Surfaces", &s.snap_face}};
+    style::row("Snap to", kTip);
+    float left = ImGui::GetCursorPosX();
+    for (int i = 0; i < 4; ++i) {
+        if (i == 2) {
+            ImGui::SetCursorPosX(left);
+        } else if (i != 0) {
+            ImGui::SameLine(left + std::max(style::px(84), (ImGui::GetWindowWidth() - left) * 0.45f));
+        }
+        style::checkbox(targets[i].name, targets[i].on);
+        style::item_tip(kTip);
+    }
+    style::row("Reach", "How near to the pointer, in pixels, a corner, an edge or a surface has to be.");
+    ImGui::SliderInt("##reach", &s.snap_pixels, 4, 40, "%d px");
+    style::check_row("Weld on contact", &s.snap_weld, "A point laid on a point of its own mesh becomes one with it.");
+    style::check_row(
+        "Seams and gaps", &s.show_seams,
+        "Of the mesh being edited, or of the selected model: its open edges in pink, the border points that "
+        "sit exactly on a point of something else in green, and in red the ones that are nearer than the "
+        "tolerance and yet not on it - the gaps.");
+    if (style::number_row("Gap tolerance", &s.seam_tolerance, 0.001f, "%.3f m",
+                          "Points nearer than this and yet not together are a gap."))
+        s.seam_tolerance = std::clamp(s.seam_tolerance, 0.001, 2.0);
+}
+
+void draw_align_rows() {
+    State& s = state();
+    const char* const blocked = s.selection.empty() ? "Select things of the mod first." : nullptr;
+    const auto run = [](const Result<std::string>& done) {
+        tell(static_cast<bool>(done), done ? done.value() : done.error());
+    };
+    if (style::button(
+            "Drop to the floor",
+            {.icon = Icon::Down,
+             .tip = "Moves each selected thing of the mod straight down until its lowest corner meets what is "
+                    "below it: a surface of the map, of another model, or a collision floor of the mod.",
+             .blocked = blocked,
+             .width = -1.0f}))
+        run(drop_to_floor(s.selection));
     static int axis = 0;
-    ImGui::TextUnformatted("line up to the last selected:");
-    ImGui::SetNextItemWidth(fit_width(60.0f * ui_scale(), "##align_axis"));
-    ImGui::Combo("##align_axis", &axis, "x\0y\0z\0");
-    static const char* const kModes[] = {"low side", "centre", "high side"};
+    static constexpr style::Segment kAxes[] = {{"X"}, {"Y"}, {"Z"}};
+    if (const int hit = style::choice_row("Line up along", kAxes, axis, "To the last selected thing, along this axis.");
+        hit >= 0)
+        axis = hit;
+    const float each = style::share(3);
+    static constexpr const char* kModes[] = {"Low side", "Centre", "High side"};
     for (int mode = 0; mode < 3; ++mode) {
-        ImGui::SameLine();
-        if (ImGui::Button(kModes[mode])) run(align_keys(s.selection, axis, mode));
+        if (mode > 0) ImGui::SameLine();
+        if (style::button(kModes[mode], {.tip = "The others line up to the last selected thing.",
+                                         .blocked = s.selection.size() < 2 ? "Select two things or more." : nullptr,
+                                         .width = each}))
+            run(align_keys(s.selection, axis, mode));
     }
 }
 

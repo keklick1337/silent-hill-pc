@@ -3,7 +3,7 @@
 //
 // The built-in modding tools: the editor mode (F2, console `editor`) with its Dear ImGui UI,
 // and the extension API other tool modules build on. A module adds
-//   - panels: ImGui windows listed in the editor's Panels menu (register_panel);
+//   - panels: ImGui windows listed in the editor's Layout menu (register_panel);
 //   - overlays: world-space marks drawn over the frozen world while the editor is open (register_overlay), through
 //     Draw3D (lines, boxes, circles, labels at world positions);
 //   - selection handlers: what a click on the world means (register_selection_handler), in priority order.
@@ -81,8 +81,10 @@ public:
 struct Panel {
     std::string id;        // unique, "<module>.<name>" ("tools.viewer")
     std::string title;     // window title
-    std::string menu;      // group in the Panels menu ("View", "World", "Data")
-    std::function<void()> draw;  // draws the window body; the host has opened the window with `title`
+    std::string menu;      // group in the Layout menu ("View", "World", "Data")
+    // Draws the window body; the host has opened the window with `title`. Empty: the tool draws it by itself and the
+    // host keeps only whether it is shown (a bar of the editor).
+    std::function<void()> draw;
     bool open = true;      // shown when the editor first opens
     bool auto_size = true; // the window follows its contents (false: the user sizes it; for lists and editors)
 };
@@ -91,7 +93,7 @@ bool register_panel(Panel panel);
 
 struct Overlay {
     std::string id;     // unique
-    std::string label;  // its checkbox in the Overlays menu
+    std::string label;  // its tick in View > Overlays
     std::function<void(Draw3D&)> draw;
     bool enabled = false;
 };
@@ -117,12 +119,20 @@ void defer(std::function<void()> fn);
 // Runs a console line (as typed in the console) at the next update.
 void run_command(const std::string& line);
 void copy_to_clipboard(const std::string& text);
-// More items for the "Editor" menu of the menu bar, drawn after its own (inside the open menu).
-void set_editor_menu(std::function<void()> fn);
-// A menu of its own in the menu bar, drawn after "Editor" (the map editor's "Create"); `fn` begins and ends it.
-void set_next_menu(std::function<void()> fn);
-// A bar docked under the menu bar, made every frame after it (the map editor's "Select:" bar).
-void set_under_menu(std::function<void()> fn);
+// What a tool adds to the menu bar and round the picture (the map editor's whole frame of bars).
+struct EditorBars {
+    std::function<void()> editor_items;  // the first items of the menu "Editor"
+    std::function<void()> menus;         // menus of its own after "Editor"; it begins and ends them
+    std::function<void()> view_items;    // the first items of "View"
+    std::function<void()> help_items;    // the first items of "Help"
+    // The name at the right end of the menu bar (the mod), marked when something is not saved; a click on it opens
+    // the panel `title_panel`. Empty: the camera's place stands there.
+    std::function<std::string(bool* unsaved)> title;
+    std::string title_panel;
+    std::function<bool()> takes_page_keys;  // PageUp and PageDown are its own now, not the maps'
+    std::function<void()> bars;  // bars docked under the menu bar, made every frame after it and before the panels
+};
+void set_editor_bars(EditorBars bars);
 // Asked when F2 is pressed in the editor: true keeps the key for the panel (a rename there), false leaves the editor.
 void set_f2_keeper(std::function<bool()> fn);
 // Whether the cross at the last clicked point is drawn (on by default; a tool with a cursor of its own draws that).

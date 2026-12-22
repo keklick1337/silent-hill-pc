@@ -22,6 +22,7 @@
 #include "engine/runtime/world_object_runtime.h"
 #include "engine/world/object_queue.h"
 #include "engine/world/world_objects.h"
+#include "features/tools/editor_style.h"
 #include "features/tools/tools.h"
 #include "features/tools/flow.h"
 #include "features/tools/tools_internal.h"
@@ -135,10 +136,8 @@ void nudge_keys() {
 }
 
 void draw_panel() {
-    ImGui::Checkbox("click sets the point", &s.armed);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("The next left clicks on the world put the point where they hit.");
-    flow_button("at player");
-    if (ImGui::SmallButton("at player")) {
+    style::check_row("Click sets it", &s.armed, "The next left clicks on the world put the point where they hit.");
+    if (style::button("At the player", {.icon = Icon::WalkHere, .tip = "The point at the player's place."})) {
         const sh::entities::Vec3 p = gs::chara_position(0);
         s.pos[0] = metres(p.x);
         s.pos[1] = metres(p.y);
@@ -146,46 +145,50 @@ void draw_panel() {
         s.have_point = true;
     }
     if (!s.have_point) {
-        text_disabled_wrapped("Click the world (with the box ticked) or take the player's place.");
+        style::empty_state("No point yet. Click the world (with the box ticked) or take the player's place.");
         return;
     }
     nudge_keys();
-    ImGui::SeparatorText("Point (metres, y grows down)");
-    ImGui::DragScalarN("x y z", ImGuiDataType_Double, s.pos, 3, 0.01f, nullptr, nullptr, "%.3f");
-    ImGui::SliderFloat("arrow step (m)", &s.step, 0.005f, 1.0f, "%.3f", ImGuiSliderFlags_Logarithmic);
-    if (ImGui::SmallButton("snap to ground")) snap_to_ground();
-    flow_button("player here");
-    if (ImGui::SmallButton("player here")) {
-        const double x = s.pos[0], z = s.pos[2];
-        run_command("tp " + fmt(x) + " " + fmt(z));
+    if (style::section("Point", true, Icon::Nothing, Icon::Help,
+                       "The arrow keys move it along x and z, Shift with Up and Down up and down.")) {
+        (void)style::vector_row("Position", s.pos, 3, 0.01f, "%.3f", false, 0, "Metres; Y grows downward.");
+        style::row("Arrow step", "How far a press of an arrow key moves the point.");
+        ImGui::SliderFloat("##step", &s.step, 0.005f, 1.0f, "%.3f m", ImGuiSliderFlags_Logarithmic);
+        const int cx = static_cast<int>(std::floor(s.pos[0] / 40.0)),
+                  cz = static_cast<int>(std::floor(s.pos[2] / 40.0));
+        style::value_row("Cell", std::to_string(cx) + ", " + std::to_string(cz),
+                         "The 40 m cell of the point: the zone of a world object is {\"x\": ..., \"z\": ...}.");
+        style::value_row("Player's room", std::to_string(gs::save_room()));
+        if (style::flow("Snap to the ground", {}, true)) snap_to_ground();
+        if (style::flow("Player here")) run_command("tp " + fmt(s.pos[0]) + " " + fmt(s.pos[2]));
     }
-    const int cx = static_cast<int>(std::floor(s.pos[0] / 40.0)), cz = static_cast<int>(std::floor(s.pos[2] / 40.0));
-    ImGui::TextWrapped("cell x %d, z %d  (zone {\"x\": %d, \"z\": %d});  the player's room %d", cx, cz, cx, cz,
-                       gs::save_room());
-    text_disabled_wrapped("Arrows move along x and z, Shift+Up/Down up and down.");
-
-    ImGui::SeparatorText("Try a model here");
-    input_with_hint("model", "BULLET_N, ITEM/UNQ41.TMD, mymod/prop.glb", s.model, sizeof(s.model));
-    ImGui::Checkbox("draw it", &s.preview);
-    ImGui::DragFloat3("rotation (deg)", s.rot, 0.5f, -360.0f, 360.0f, "%.1f");
-    for (int i = 0; i < 3; ++i) {
-        ImGui::PushID(i);
-        if (i) ImGui::SameLine();
-        static const char* kAxes[] = {"x", "y", "z"};
-        if (ImGui::SmallButton((std::string(kAxes[i]) + " -90").c_str())) s.rot[i] -= 90.0f;
-        ImGui::SameLine();
-        if (ImGui::SmallButton((std::string(kAxes[i]) + " +90").c_str())) s.rot[i] += 90.0f;
-        ImGui::PopID();
+    if (style::section("Try a model here")) {
+        (void)style::text_row("Model", s.model, sizeof(s.model), "BULLET_N",
+                              "A model of the game, a file or a mod's: BULLET_N, ITEM/UNQ41.TMD, mymod/prop.glb.");
+        style::check_row("Draw it", &s.preview);
+        double rot[3] = {s.rot[0], s.rot[1], s.rot[2]};
+        if (style::vector_row("Rotation", rot, 3, 0.5f, "%.1f\xC2\xB0", false, 0, "Degrees."))
+            for (int i = 0; i < 3; ++i) s.rot[i] = static_cast<float>(std::clamp(rot[i], -360.0, 360.0));
+        const float each = style::share(3);
+        for (const float turn : {-90.0f, 90.0f})
+            for (int i = 0; i < 3; ++i) {
+                static const char* kAxes[] = {"X", "Y", "Z"};
+                if (i != 0) ImGui::SameLine();
+                if (style::button((std::string(kAxes[i]) + (turn < 0.0f ? " -" : " +")).c_str(),
+                                  {.tip = turn < 0.0f ? "A quarter turn back." : "A quarter turn.", .width = each}))
+                    s.rot[i] += turn;
+            }
+        if (item_file(s.model)) {
+            style::row("Scale");
+            ImGui::DragFloat("##scale", &s.scale, 0.01f, 0.01f, 20.0f, "%.3f");
+        }
     }
-    if (item_file(s.model)) ImGui::DragFloat("scale", &s.scale, 0.01f, 0.01f, 20.0f, "%.3f");
-
-    ImGui::SeparatorText("Copy");
-    if (ImGui::Button("world_objects.json")) copy_to_clipboard(object_snippet());
-    flow_button("pickup_create");
-    if (ImGui::Button("pickup_create")) copy_to_clipboard(pickup_snippet());
-    flow_button("Lua { x, z }");
-    if (ImGui::Button("Lua { x, z }")) copy_to_clipboard(lua_row());
-    ImGui::TextWrapped("%s", object_snippet().c_str());
+    if (!style::section("Copy as")) return;
+    if (style::flow("world_objects.json", {.icon = Icon::Copy}, true)) copy_to_clipboard(object_snippet());
+    if (style::flow("pickup_create", {.icon = Icon::Copy})) copy_to_clipboard(pickup_snippet());
+    if (style::flow("Lua { x, z }", {.icon = Icon::Copy})) copy_to_clipboard(lua_row());
+    const style::Font mono(style::Face::Mono);
+    style::note("%s", object_snippet().c_str());
 }
 
 // `placement <x> <y> <z> [model] [rx] [ry] [rz] [scale]`: the panel's point and try-out for scripted runs.

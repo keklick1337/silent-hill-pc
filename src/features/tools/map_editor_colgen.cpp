@@ -19,6 +19,7 @@
 #include <imgui.h>
 
 #include "engine/devtools/collision_from_mesh.h"
+#include "features/tools/editor_style.h"
 #include "features/tools/map_editor_internal.h"
 #include "features/tools/flow.h"
 #include "features/tools/tools_internal.h"
@@ -43,6 +44,7 @@ struct Source {
 
 enum PieceKind { kFloors, kRamps, kWalls, kColumns, kKinds };
 constexpr const char* kKindName[kKinds] = {"floors", "ramps and stairs", "walls", "columns"};
+constexpr const char* kKindTitle[kKinds] = {"Floors", "Ramps and stairs", "Walls", "Columns"};
 
 // The ticks of one model, as they stood when its collision was made: the next update starts from them.
 struct Choice {
@@ -120,8 +122,8 @@ Result<cg::Generated> generate(const Source& source, cg::Options options) {
         for (const me::Vec3& p : m.points) points.push_back(frame_to_world(frame, p));
         for (const int f : source.faces) {
             if (f < 0 || static_cast<std::size_t>(f) >= m.faces.size()) continue;
-            const std::vector<int>& v = m.faces[static_cast<std::size_t>(f)].v;
-            for (std::size_t i = 1; i + 1 < v.size(); ++i) triangles.push_back({v[0], v[i], v[i + 1]});
+            for (const std::array<int, 3>& t : mesh::triangulate(m, m.faces[static_cast<std::size_t>(f)]))
+                triangles.push_back(t);
         }
     } else {
         for (const std::string& key : source.keys) {
@@ -613,7 +615,7 @@ void piece_list() {
         ImGui::PushStyleColor(ImGuiCol_Text,
                               ImVec4(color_of(static_cast<PieceKind>(kind)).r, color_of(static_cast<PieceKind>(kind)).g,
                                      color_of(static_cast<PieceKind>(kind)).b, 1.0f));
-        const bool open = ImGui::TreeNodeEx(kKindName[kind], ImGuiTreeNodeFlags_DefaultOpen, "%s: %d", kKindName[kind],
+        const bool open = ImGui::TreeNodeEx(kKindName[kind], ImGuiTreeNodeFlags_DefaultOpen, "%s: %d", kKindTitle[kind],
                                             all.kind[static_cast<std::size_t>(kind)]);
         ImGui::PopStyleColor();
         if (!open) continue;
@@ -623,7 +625,7 @@ void piece_list() {
             // The piece under the pointer in the picture: its row is lit and brought into view.
             const bool picked = (mark == 'w' ? s_shown.pick_wall : s_shown.pick_floor) == static_cast<int>(i);
             if (picked) ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 0.3f, 1.0f));
-            if (ImGui::Checkbox(text.c_str(), &ticked)) on[i] = ticked ? 1 : 0;
+            if (checkbox_wrapped(text.c_str(), &ticked)) on[i] = ticked ? 1 : 0;
             if (picked) {
                 ImGui::PopStyleColor();
                 if (!ImGui::IsItemVisible()) ImGui::SetScrollHereY(0.5f);
@@ -645,28 +647,26 @@ void piece_list() {
 // The numbers of the search, for the model the defaults do not fit.
 bool fine_tuning() {
     bool changed = false;
-    changed |= checkbox_wrapped("a flight of steps as one ramp", &s_options.stairs);
-    changed |=
-        checkbox_wrapped("\"drop\" on the sides of ramps and the free edges of raised floors", &s_options.drop_edges);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(
-            "A walker falls off such an edge and is stopped below it,\n"
-            "instead of being lifted onto the higher floor from its side.");
-    changed |= checkbox_wrapped("also find floors no walk reaches (roofs, table tops)", &s_options.unreachable);
-    const auto drag = [&changed](const char* label, double* value, double lo, double hi, float speed, const char* tip) {
-        ImGui::SetNextItemWidth(fit_width(110 * ui_scale(), ""));
-        if (ImGui::DragScalar(label, ImGuiDataType_Double, value, speed, &lo, &hi, "%.3f")) changed = true;
+    changed |= style::check_row("Stairs as a ramp", &s_options.stairs, "A flight of steps becomes one ramp.");
+    changed |= style::check_row("Drop edges", &s_options.drop_edges,
+                                "\"Drop\" on the sides of ramps and the free edges of raised floors: a walker falls "
+                                "off such an edge and is stopped below it, instead of being lifted onto the higher "
+                                "floor from its side.");
+    changed |= style::check_row("Unreachable floors", &s_options.unreachable,
+                                "Also finds floors no walk reaches: roofs, table tops.");
+    const auto drag = [&changed](const char* label, double* value, double lo, double hi, float speed,
+                                 const char* format, const char* tip) {
+        if (style::number_row(label, value, speed, format, tip)) changed = true;
         *value = std::clamp(*value, lo, hi);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
     };
-    drag("tolerance, m", &s_options.tolerance, 0.002, 0.5, 0.002f,
-         "How far a simplified outline or wall line may leave the faces:\nmore gives fewer corners and pieces.");
-    drag("steepest ground, degrees", &s_options.max_slope_degrees, 5.0, 75.0, 0.5f,
+    drag("Tolerance", &s_options.tolerance, 0.002, 0.5, 0.002f, "%.3f m",
+         "How far a simplified outline or wall line may leave the faces: more gives fewer corners and pieces.");
+    drag("Steepest ground", &s_options.max_slope_degrees, 5.0, 75.0, 0.5f, "%.1f\xC2\xB0",
          "A steeper face is no ground: it is cut for walls instead.");
-    drag("least floor, m2", &s_options.min_area, 0.0, 10.0, 0.01f, "A smaller flat piece is left out.");
-    drag("join thin walls, m", &s_options.thin_walls, 0.0, 1.0, 0.01f,
-         "Of two wall lines side by side nearer than this (the two faces of a partition)\n"
-         "only the longer stays. 0: both.");
+    drag("Least floor", &s_options.min_area, 0.0, 10.0, 0.01f, "%.2f m2", "A smaller flat piece is left out.");
+    drag("Join thin walls", &s_options.thin_walls, 0.0, 1.0, 0.01f, "%.2f m",
+         "Of two wall lines side by side nearer than this (the two faces of a partition) only the longer stays. 0: "
+         "both.");
     return changed;
 }
 
@@ -700,7 +700,7 @@ cg::Options& collision_options() { return s_options; }
 void colgen_open() {
     show_panel("mapedit.collision");
     const Result<void> found = preview(current_source(), true);
-    if (!found) state().status = found.error();
+    if (!found) tell_failed(found.error());
 }
 
 bool colgen_overlay(Draw3D& d) {
@@ -717,12 +717,20 @@ bool colgen_overlay(Draw3D& d) {
     return draw_shown(d, s_shown);
 }
 
+bool colgen_ready() {
+    if (doc() == nullptr) return false;
+    const Source source = s_shown.on ? s_shown.source : current_source();
+    return !source.keys.empty() && doc()->find(source.keys[0]) != nullptr;
+}
+
 void colgen_rows() {
-    State& s = state();
+    if (!colgen_ready()) return;
     const Source now = current_source();
     const Source source = s_shown.on ? s_shown.source : now;
-    if (doc() == nullptr || source.keys.empty() || doc()->find(source.keys[0]) == nullptr) return;
-    if (!ImGui::CollapsingHeader("Collision from the model", ImGuiTreeNodeFlags_DefaultOpen)) return;
+    if (!style::section("Collision from the model", true, Icon::Nothing, Icon::Help,
+                        "Floors, stairs, walls and columns are found on the faces of the selected models, or of the "
+                        "selected faces of the open mesh, and shown; you choose which of them become collision."))
+        return;
     const Names names = names_of(source);
     int old = 0, kept = 0;
     for (const me::Item& it : doc()->items()) {
@@ -730,70 +738,65 @@ void colgen_rows() {
         old += it.id.starts_with(names.replaced) ? 1 : 0;
         kept += it.id.starts_with(names.held) ? 1 : 0;
     }
-    const auto failed = [&s](const auto& done) {
-        if (!done) s.status = done.error();
+    const auto failed = [](const auto& done) {
+        if (!done) tell_failed(done.error());
     };
     if (!s_shown.on) {
-        if (source.faces.empty()) {
-            ImGui::TextWrapped(
-                "%zu model(s) selected: floors, stairs, walls and columns are found on their faces "
-                "and shown; you choose which of them become collision.",
-                source.keys.size());
-        } else {
-            ImGui::TextWrapped("%zu selected face(s) of the open mesh: only they are read.", source.faces.size());
+        style::value_row("Read from", source.faces.empty() ? std::to_string(source.keys.size()) +
+                                                                 (source.keys.size() == 1 ? " model" : " models")
+                                                           : std::to_string(source.faces.size()) + " selected faces");
+        if (old > 0 || kept > 0)
+            style::value_row("Made earlier", std::to_string(old + kept) + ", " + std::to_string(kept) + " kept");
+        if (style::button("Find floors and walls", {.weight = old > 0 ? style::Weight::Normal : style::Weight::Primary,
+                                                    .icon = Icon::CollisionFloor,
+                                                    .width = -1.0f}))
+            failed(preview(source, true));
+        if (old > 0 &&
+            style::button("Update its collision",
+                          {.weight = style::Weight::Primary,
+                           .tip = "Finds them again and makes the same kinds and pieces as the last time, in "
+                                  "place of what this model gave before.",
+                           .width = -1.0f})) {
+            const Result<void> found = preview(source, true);
+            failed(found);
+            if (found) failed(make_shown());
         }
-        if (ImGui::Button("find floors and walls")) failed(preview(source, true));
-        if (old > 0) {
-            flow_button("update the collision of this model");
-            if (ImGui::Button("update the collision of this model")) {
-                const Result<void> found = preview(source, true);
-                failed(found);
-                if (found) failed(make_shown());
-            }
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip(
-                    "Finds them again and makes the same kinds and pieces as the last time,\n"
-                    "in place of what this model gave before.");
-        }
-        if (old > 0 || kept > 0) text_disabled_wrapped("%d made earlier, %d of them marked as kept", old + kept, kept);
         return;
     }
     // In the mesh editor another choice of faces is taken with the button, not by itself.
     if (!source.faces.empty() && !(now == source)) {
-        if (ImGui::SmallButton("read the faces selected now")) failed(preview(now, true));
+        if (style::button("Read the faces selected now", {.width = -1.0f})) failed(preview(now, true));
     }
     for (int kind = 0; kind < kKinds; ++kind) {
         bool on = s_kinds[static_cast<std::size_t>(kind)];
-        if (ImGui::Checkbox(kKindName[kind], &on)) set_kind(static_cast<PieceKind>(kind), on);
-        if (kind == kFloors || kind == kWalls) ImGui::SameLine();
+        if (kind > 0) flow_checkbox(kKindTitle[kind]);
+        if (style::checkbox(kKindTitle[kind], &on)) set_kind(static_cast<PieceKind>(kind), on);
     }
     const auto all = [](bool on) {
         // Every piece, whatever its kind's tick says; the ticks of the kinds follow.
         for (int kind = 0; kind < kKinds; ++kind) set_kind(static_cast<PieceKind>(kind), on);
     };
-    if (ImGui::SmallButton("select all")) all(true);
-    flow_button("deselect all");
-    if (ImGui::SmallButton("deselect all")) all(false);
-    flow_button("floors only");
-    if (ImGui::SmallButton("floors only")) {
+    if (style::flow("All", {.tip = "Ticks every piece."}, true)) all(true);
+    if (style::flow("None", {.tip = "Unticks every piece."})) all(false);
+    if (style::flow("Floors only")) {
         for (int kind = 0; kind < kKinds; ++kind) set_kind(static_cast<PieceKind>(kind), kind == kFloors);
     }
-    text_disabled_wrapped("click a piece in the picture to switch it (hold and sweep: several); grey is off");
+    ImGui::SameLine();
+    style::help_mark("A click on a piece in the picture switches it; hold and sweep: several. Grey is off.");
     piece_list();
     const cg::Generated chosen = ticked(s_shown);
-    ImGui::TextWrapped("will be made: %s", words(chosen).c_str());
-    ImGui::TextDisabled("%s", left_out(s_shown.made).c_str());
-    if (ImGui::Button(old > 0 ? "update the collision of this model" : "make the collision")) failed(make_shown());
-    flow_button("cancel");
-    if (ImGui::Button("cancel")) s_shown = Shown{};
+    ImGui::TextWrapped("Will be made: %s", words(chosen).c_str());
+    style::note("%s", left_out(s_shown.made).c_str());
     if (old > 0 || kept > 0)
-        ImGui::TextDisabled(source.faces.empty() ? "%d made earlier will be replaced, %d marked as kept stay"
-                                                 : "of %d made earlier those lying here are replaced, %d kept stay",
-                            old, kept);
-    if (s_shown.on && ImGui::TreeNode("fine tuning")) {
+        style::note(source.faces.empty() ? "%d made earlier will be replaced, %d marked as kept stay."
+                                         : "Of %d made earlier those lying here are replaced, %d kept stay.",
+                    old, kept);
+    if (style::flow(old > 0 ? "Update its collision" : "Make the collision",
+                    {.weight = style::Weight::Primary, .icon = Icon::CollisionFloor}, true))
+        failed(make_shown());
+    if (style::flow("Cancel")) s_shown = Shown{};
+    if (s_shown.on && style::quiet_section("Fine tuning"))
         if (fine_tuning()) failed(preview(source, false));
-        ImGui::TreePop();
-    }
 }
 
 void colgen_keep_row(const me::Item& it) {
@@ -801,9 +804,11 @@ void colgen_keep_row(const me::Item& it) {
     if (made == std::string::npos && held == std::string::npos) return;
     const bool keep = held != std::string::npos;
     const std::size_t at = keep ? held : made;
-    ImGui::TextDisabled(keep ? "made from a model, kept: an update of the model's collision leaves it"
-                             : "made from a model: an update of the model's collision replaces it");
-    if (!ImGui::Button(keep ? "let the update replace it" : "keep it on update")) return;
+    bool stays = keep;
+    if (!style::check_row("Keep on update", &stays,
+                          "It was made from a model. On: an update of the model's collision leaves it as it is; off: "
+                          "the update replaces it."))
+        return;
     // The other mark and, where that name is taken, the next free number.
     const std::string stem = it.id.substr(0, at) + (keep ? kAuto : kKept);
     std::string rest = it.id.substr(at + 6);
@@ -813,7 +818,7 @@ void colgen_keep_row(const me::Item& it) {
         Result<std::string> renamed = doc()->rename(key, stem + rest);
         for (int n = 2; !renamed && n < 100; ++n) renamed = doc()->rename(key, stem + rest + "_" + std::to_string(n));
         if (!renamed) {
-            state().status = renamed.error();
+            tell_failed(renamed.error());
             return;
         }
         select({renamed.value()});

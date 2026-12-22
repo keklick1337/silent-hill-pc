@@ -7,11 +7,13 @@
 // console commands `editor` and `editorshot`.
 
 #include "audio/game/game_sound_driver.h"
+#include "engine/desktop/clipboard.h"
 #include "engine/devtools/free_camera_api.h"
 #include "engine/devtools/map_editor_start.h"
 #include "engine/runtime/world_object_runtime.h"
-#include "features/tools/tools.h"
+#include "features/tools/editor_style.h"
 #include "features/tools/flow.h"
+#include "features/tools/tools.h"
 #include "features/tools/tools_internal.h"
 
 #include <SDL3/SDL.h>
@@ -94,14 +96,18 @@ struct HandlerEntry {
 
 struct Host {
     bool imgui_ready = false;
-    bool font_loaded = false;
     float ui_scale = 0.0f;  // the style's scale, set at the first draw
-    float ui_scale_edit = 0.0f;  // the menu bar's slider while it is dragged (applied on release)
+    float ui_scale_edit = 0.0f;  // the View menu's slider while it is dragged (applied on release)
     // Docking: the panels a tool wants along the sides (ids), built when asked for; the layout itself is ImGui's
     // settings file beside the executable.
     std::string layout_path;
     bool layout_restored = false;
-    std::vector<std::string> dock_left, dock_right, dock_bottom, dock_right_low;
+    // Each dock's front tab as the kept layout has it: every window that appears takes the front from the one before.
+    std::vector<std::pair<ImGuiID, ImGuiID>> front_tabs;
+    bool read_front_tabs = false;
+    int front_tabs_frames = 0;
+    DockPlan plan;
+    std::vector<std::string> closed_side[2];  // what toggle_side closed at the left (0) and the right (1)
     bool dock_build = false;
     int dock_focus_frames = 0;
     bool fit_view = false;      // the view keeps to the free middle of the dock area
@@ -118,9 +124,7 @@ struct Host {
     int shot_frames = 0;
     bool shot_window = false;  // the window form (shotwin)  // frames until the capture (the UI must be drawn, or left out, in a whole frame first)
     bool hide_ui_this_frame = false;
-    std::function<void()> editor_menu;  // more items of the menu bar's "Editor"
-    std::function<void()> next_menu;    // a menu after "Editor"
-    std::function<void()> under_menu;   // a bar of the editor's under the menu bar (docked before the panels)
+    EditorBars bars;
     std::function<bool()> keeps_f2;     // true: F2 renames in a panel now instead of leaving the editor
     bool pick_marker = true;
     bool scripted_pick = false;
@@ -287,6 +291,8 @@ void submit_draw_data(ImDrawData* data) {
     list.clear_scissor();
 }
 
+bool keep_old_layout(bool found);
+
 void init_imgui() {
     Host& h = host();
     if (h.imgui_ready || g_window == nullptr) return;
@@ -295,7 +301,7 @@ void init_imgui() {
     ImGuiIO& io = ImGui::GetIO();
     // The layout of the panels (docked, floating, tab order, sizes) is kept between runs beside the executable.
     h.layout_path = std::string(PcPaths_ExeDir()) + "/editor_layout.ini";
-    h.layout_restored = SDL_GetPathInfo(h.layout_path.c_str(), nullptr);
+    h.layout_restored = h.read_front_tabs = keep_old_layout(SDL_GetPathInfo(h.layout_path.c_str(), nullptr));
     io.IniFilename = h.layout_path.c_str();
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     io.ConfigWindowsMoveFromTitleBarOnly = true;
@@ -305,16 +311,20 @@ void init_imgui() {
     io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;  // the engine owns the OS pointer (hidden)
     io.MouseDrawCursor = true;                               // the pointer is drawn with the UI
     ImGui_ImplSDL3_InitForOther(g_window);
+    // The text fields copy and paste through the same cleaning as the tools' own copies.
+    ImGuiPlatformIO& platform = ImGui::GetPlatformIO();
+    platform.Platform_SetClipboardTextFn = [](ImGuiContext*, const char* text) {
+        (void)sh::desktop::clipboard_put(text != nullptr ? text : "");
+    };
+    platform.Platform_GetClipboardTextFn = [](ImGuiContext*) -> const char* {
+        static std::string held;
+        held = sh::desktop::clipboard_get();
+        return held.c_str();
+    };
     ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, nullptr, 0);
     io.BackendRendererName = "sh_overlay";
     io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
-    ImGui::StyleColorsDark();
-    // The console's bundled font (third_party/fonts/jetbrains-mono, OFL); ImGui's own when it is missing. Read here,
-    // in the update, never from the draw hook.
-    char path[1024];
-    std::snprintf(path, sizeof(path), "%s/fonts/JetBrainsMonoNL-Regular.ttf", PcPaths_ExeDir());
-    if (SDL_GetPathInfo(path, nullptr)) h.font_loaded = io.Fonts->AddFontFromFileTTF(path, 15.0f) != nullptr;
-    if (!h.font_loaded) io.Fonts->AddFontDefault();
+    style::load_fonts();
     h.imgui_ready = true;
 }
 
@@ -461,6 +471,8 @@ void enter_editor() {
         }
     }
     apply_viewer();
+    // The first run: the panels go to their places instead of lying over the picture.
+    if (static bool s_first = true; std::exchange(s_first, false) && !host().layout_restored) host().dock_build = true;
     if (ImGui::GetCurrentContext() != nullptr) ImGui::GetIO().ClearInputKeys();
     SH_LOG("[EDITOR] on -- F2 or `editor off` leaves; right mouse button looks, WASD/QE fly");
 }
@@ -556,17 +568,59 @@ std::vector<std::pair<std::string, bool>> panel_states() {
     return out;
 }
 
-void dock_panels(std::vector<std::string> left, std::vector<std::string> right, std::vector<std::string> bottom,
-                 bool rebuild, std::vector<std::string> right_low) {
+void dock_panels(DockPlan plan, bool rebuild) {
+    host().plan = std::move(plan);
+    if (rebuild) host().dock_build = true;
+}
+
+bool free_area(float out[4]) {
+    const Host& h = host();
+    std::copy(std::begin(h.free_area), std::end(h.free_area), out);
+    return out[2] > 0.0f && out[3] > 0.0f;
+}
+
+namespace {
+
+// Where a panel stands now: 0 docked at the left of the picture, 1 at the right, -1 neither.
+int side_of(const PanelEntry& e) {
+    const Host& h = host();
+    const ImGuiWindow* w = ImGui::FindWindowByName(e.panel.title.c_str());
+    if (w == nullptr || w->DockNode == nullptr || h.free_area[2] <= 0.0f) return -1;
+    ImGuiDockNode* node = w->DockNode;
+    if (ImGui::DockNodeGetRootNode(node)->CentralNode == nullptr) return -1;  // a group that floats
+    if (node->Pos.x + node->Size.x <= h.free_area[0] + 1.0f) return 0;
+    return node->Pos.x >= h.free_area[0] + h.free_area[2] - 1.0f ? 1 : -1;
+}
+
+}  // namespace
+
+bool side_open(bool left) {
+    for (const PanelEntry& e : host().panels)
+        if (e.open && e.panel.draw && side_of(e) == (left ? 0 : 1)) return true;
+    return false;
+}
+
+void toggle_side(bool left) {
     Host& h = host();
-    h.dock_left = std::move(left);
-    h.dock_right = std::move(right);
-    h.dock_bottom = std::move(bottom);
-    h.dock_right_low = std::move(right_low);
-    if (rebuild) h.dock_build = true;
+    std::vector<std::string>& closed = h.closed_side[left ? 0 : 1];
+    if (side_open(left)) {
+        closed.clear();
+        for (PanelEntry& e : h.panels)
+            if (e.open && e.panel.draw && side_of(e) == (left ? 0 : 1)) e.open = false, closed.push_back(e.panel.id);
+        return;
+    }
+    std::vector<std::string> wanted = closed;
+    if (wanted.empty())
+        for (const std::string& id : left ? h.plan.left : h.plan.right)
+            if (std::find(h.plan.open.begin(), h.plan.open.end(), id) != h.plan.open.end()) wanted.push_back(id);
+    // The left side can be one the default opens nothing of.
+    if (wanted.empty()) wanted = left ? h.plan.left : h.plan.right;
+    for (const std::string& id : wanted) (void)set_panel_open(id, true);
 }
 
 bool layout_restored() { return host().layout_restored; }
+
+void front_tabs_again() { host().front_tabs_frames = 6; }
 
 void fit_view_to_free_area(bool fit) { host().fit_view = fit; }
 
@@ -712,15 +766,16 @@ void run_command(const std::string& line) {
     defer([line] { run_command_now(line); });
 }
 
-void set_editor_menu(std::function<void()> fn) { host().editor_menu = std::move(fn); }
-void set_next_menu(std::function<void()> fn) { host().next_menu = std::move(fn); }
-void set_under_menu(std::function<void()> fn) { host().under_menu = std::move(fn); }
+void set_editor_bars(EditorBars bars) { host().bars = std::move(bars); }
 void set_f2_keeper(std::function<bool()> fn) { host().keeps_f2 = std::move(fn); }
 void set_pick_marker(bool shown) { host().pick_marker = shown; }
 
 void copy_to_clipboard(const std::string& text) {
-    SDL_SetClipboardText(text.c_str());
-    SH_LOG("[EDITOR] copied: %s", text.c_str());
+    if (sh::desktop::clipboard_put(text)) {
+        SH_LOG("[EDITOR] copied: %s", text.c_str());
+    } else {
+        SH_LOG("[EDITOR] NOT copied (the clipboard did not take it): %s", text.c_str());
+    }
 }
 
 const Pick& last_pick() { return host().pick; }
@@ -1195,15 +1250,10 @@ void run_pick(int button, ImVec2 mouse) {
         if (e.fn && e.fn(p)) break;
 }
 
-// The style at a scale: from ImGui's defaults each time, so a change never compounds.
 void apply_ui_scale(float scale) {
     Host& h = host();
     h.ui_scale = std::clamp(scale, 0.5f, 3.0f);
-    ImGuiStyle style;
-    ImGui::StyleColorsDark(&style);
-    style.ScaleAllSizes(h.ui_scale);
-    style.FontScaleDpi = h.ui_scale;
-    ImGui::GetStyle() = style;
+    style::apply(h.ui_scale);
     h.ui_scale_edit = h.ui_scale;
 }
 
@@ -1227,8 +1277,7 @@ int neighbour_map(int current, int step) {
 }
 
 // The map list by area (the name up to its first '_'), one submenu each, the current map ticked.
-void draw_maps_menu() {
-    if (!ImGui::BeginMenu("Maps")) return;
+void draw_maps_items() {
     const int here = gs::current_map();
     std::string group;
     bool open = false;
@@ -1242,16 +1291,13 @@ void draw_maps_menu() {
             group = g;
             const int here_in = here >= 0 && gs::map_name(here) != nullptr &&
                                 std::string(gs::map_name(here)).rfind(g + "_", 0) == 0;
-            open = ImGui::BeginMenu(here_in ? (g + "  *").c_str() : g.c_str());
+            open = ImGui::BeginMenu((g + (here_in ? "  \xE2\x97\x8F" : "") + "###" + g).c_str());
         }
         if (!open) continue;
         const char* d = gs::map_description(i);
         if (ImGui::MenuItem(n, d, i == here)) warp_to_map(name);
     }
     if (open) ImGui::EndMenu();
-    ImGui::Separator();
-    ImGui::TextDisabled("PageUp / PageDown: previous / next map");
-    ImGui::EndMenu();
 }
 
 // The story the maps are shown and warped to in: only with a mod that declares one.
@@ -1295,8 +1341,13 @@ struct LayoutPreset {
     std::vector<std::pair<std::string, bool>> panels;
 };
 
+// The arrangement of the bars and docks a kept layout was made for: one of an older number is put aside once.
+constexpr int kLayoutVersion = 2;
+constexpr const char* kOldLayout = "Before the new look";
+
 struct Layouts {
     bool read = false;
+    int version = 0;
     std::vector<LayoutPreset> presets;
     std::string current = kDefaultLayout;
     std::optional<LayoutPreset> pending;  // applied before a frame begins (ImGui reads settings outside one)
@@ -1323,6 +1374,8 @@ void read_layouts() {
         SH_WARN("[EDITOR] %s: not read", layouts_path().c_str());
         return;
     }
+    if (const json::Value* v = root.value().find("version"); v != nullptr && v->is_number())
+        l.version = static_cast<int>(v->number());
     if (const json::Value* c = root.value().find("current"); c != nullptr && c->is_string()) l.current = c->string();
     if (const json::Value* list = root.value().find("presets"); list != nullptr && list->is_array()) {
         for (const json::Value& v : list->array()) {
@@ -1343,6 +1396,7 @@ void write_layouts() {
     const Layouts& l = s_layouts;
     json::Value root = json::Value::empty_object();
     root.set("description", json::Value::from_string("The map editor's named layouts of panels (Layout menu)."));
+    root.set("version", json::Value::from_integer(kLayoutVersion));
     root.set("current", json::Value::from_string(l.current));
     json::Value list = json::Value::empty_array();
     for (const LayoutPreset& p : l.presets) {
@@ -1385,6 +1439,35 @@ bool save_layout(const std::string& name) {
     s_layouts.current = name;
     write_layouts();
     return true;
+}
+
+// At the start, before ImGui reads its settings file: `found` says there is one. False: the default is to be built.
+bool keep_old_layout(bool found) {
+    read_layouts();
+    Layouts& l = s_layouts;
+    if (l.version >= kLayoutVersion) return found;
+    if (found) {
+        std::ifstream in(host().layout_path, std::ios::binary);
+        LayoutPreset p{kOldLayout, {(std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()}, {}};
+        if (!p.ini.empty() && find_layout(kOldLayout) == nullptr) {
+            // Which panels were open then stands in the map editor's own settings.
+            std::ifstream kept(std::string(PcPaths_ExeDir()) + "/map_editor.json", std::ios::binary);
+            const std::string text((std::istreambuf_iterator<char>(kept)), std::istreambuf_iterator<char>());
+            if (const Result<json::Value> root = json::parse(text); root && root.value().is_object()) {
+                const json::Value* ui = root.value().find("interface");
+                const json::Value* open = ui != nullptr && ui->is_object() ? ui->find("panels") : nullptr;
+                if (open != nullptr && open->is_object())
+                    for (const auto& [id, on] : open->members())
+                        if (on.is_bool()) p.panels.emplace_back(id, on.boolean());
+            }
+            l.presets.push_back(std::move(p));
+            SH_LOG("[EDITOR] the panels stand in the new default layout; the old one is Layout > %s", kOldLayout);
+        }
+    }
+    l.version = kLayoutVersion;
+    l.current = kDefaultLayout;
+    write_layouts();
+    return false;
 }
 
 bool use_layout(const std::string& name) {
@@ -1430,17 +1513,20 @@ void apply_pending_layout() {
     if (l.pending_default) {
         l.pending_default = false;
         for (PanelEntry& e : h.panels) {
-            bool wanted = false;
-            for (const std::vector<std::string>* ids : {&h.dock_left, &h.dock_right, &h.dock_bottom, &h.dock_right_low})
-                wanted = wanted || std::find(ids->begin(), ids->end(), e.panel.id) != ids->end();
-            e.open = wanted;
+            if (!e.panel.draw) {
+                e.open = e.panel.open;
+                continue;
+            }
+            e.open = std::find(h.plan.open.begin(), h.plan.open.end(), e.panel.id) != h.plan.open.end();
         }
         h.dock_build = true;
+        h.front_tabs.clear();
     }
     if (!l.pending) return;
     const LayoutPreset p = std::move(*l.pending);
     l.pending.reset();
     ImGui::LoadIniSettingsFromMemory(p.ini.c_str(), p.ini.size());
+    h.read_front_tabs = true;
     for (PanelEntry& e : h.panels) {
         e.settle = 0;
         for (const auto& [id, on] : p.panels)
@@ -1448,13 +1534,42 @@ void apply_pending_layout() {
     }
 }
 
+// The panels by the tool they belong to: the first tool's own in the menu itself, the rest a step deeper.
+void draw_panel_items() {
+    Host& h = host();
+    if (ImGui::MenuItem("Left panels", nullptr, side_open(true))) toggle_side(true);
+    if (ImGui::MenuItem("Right panels", nullptr, side_open(false))) toggle_side(false);
+    const auto items = [&h](const std::string& menu) {
+        for (PanelEntry& e : h.panels) {
+            if (e.panel.menu != menu) continue;
+            const bool was = e.open;
+            ImGui::MenuItem(e.panel.title.c_str(), nullptr, &e.open);
+            if (!was && e.open) e.front_frames = 2;
+        }
+    };
+    constexpr const char* kOwn = "Map editor";
+    ImGui::SeparatorText(kOwn);
+    items(kOwn);
+    if (!ImGui::BeginMenu("Other tools")) return;
+    std::vector<std::string> menus;
+    for (const PanelEntry& e : h.panels)
+        if (e.panel.menu != kOwn && std::find(menus.begin(), menus.end(), e.panel.menu) == menus.end())
+            menus.push_back(e.panel.menu);
+    for (const std::string& m : menus) {
+        ImGui::SeparatorText(m.empty() ? "Other" : m.c_str());
+        items(m);
+    }
+    ImGui::EndMenu();
+}
+
 void draw_layout_menu() {
     read_layouts();
     Layouts& l = s_layouts;
     if (!ImGui::BeginMenu("Layout")) return;
-    if (ImGui::MenuItem("Reset layout")) (void)use_layout(kDefaultLayout);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("the panels where the editor puts them first (the Default layout)");
+    draw_panel_items();
     ImGui::SeparatorText("Layouts");
+    if (ImGui::MenuItem("Reset layout")) (void)use_layout(kDefaultLayout);
+    style::item_tip("The panels where the editor puts them first (the Default layout).");
     if (ImGui::MenuItem(kDefaultLayout, nullptr, l.current == kDefaultLayout)) (void)use_layout(kDefaultLayout);
     std::string chosen;
     for (const LayoutPreset& p : l.presets)
@@ -1495,31 +1610,37 @@ void draw_layout_dialogs() {
                         : l.ask == Layouts::Ask::Rename ? "Rename layout###sh.layout.ask"
                                                         : "Delete layout###sh.layout.ask";
     if (!ImGui::IsPopupOpen("###sh.layout.ask")) ImGui::OpenPopup("###sh.layout.ask");
-    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    style::centre_next_dialog();
     if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
     bool done = false;
     if (l.ask == Layouts::Ask::Delete) {
         ImGui::Text("Delete the layout \"%s\"?", l.target.c_str());
-        if (ImGui::Button("delete")) done = delete_layout(l.target) || true;
+        ImGui::Spacing();
+        if (style::button("Delete", {.weight = style::Weight::Danger, .icon = Icon::Delete}))
+            done = delete_layout(l.target) || true;
     } else {
         if (l.focus) ImGui::SetKeyboardFocusHere(), l.focus = false;
-        ImGui::SetNextItemWidth(240 * host().ui_scale);
-        const bool enter = ImGui::InputText("name", l.name, sizeof(l.name), ImGuiInputTextFlags_EnterReturnsTrue);
+        ImGui::TextDisabled("Name");
+        ImGui::SetNextItemWidth(style::px(280));
+        const bool enter = ImGui::InputText("##name", l.name, sizeof(l.name), ImGuiInputTextFlags_EnterReturnsTrue);
         const std::string name = l.name;
         const bool taken = find_layout(name) != nullptr && !(l.ask == Layouts::Ask::Rename && name == l.target);
         const bool usable = !name.empty() && name != kDefaultLayout;
-        if (!usable) ImGui::TextDisabled("a name, not \"%s\"", kDefaultLayout);
-        if (usable && taken) ImGui::TextDisabled(l.ask == Layouts::Ask::SaveAs ? "a layout of this name is overwritten"
-                                                                                : "a layout of this name exists");
+        if (!usable) ImGui::TextDisabled("Any name but \"%s\"", kDefaultLayout);
+        if (usable && taken)
+            style::warning("%s", l.ask == Layouts::Ask::SaveAs ? "The layout of this name is overwritten"
+                                                               : "A layout of this name exists");
+        ImGui::Spacing();
         ImGui::BeginDisabled(!usable || (taken && l.ask == Layouts::Ask::Rename));
-        if (ImGui::Button(l.ask == Layouts::Ask::SaveAs ? "save" : "rename") || (enter && usable)) {
+        if (style::button(l.ask == Layouts::Ask::SaveAs ? "Save" : "Rename", {.weight = style::Weight::Primary}) ||
+            (enter && usable)) {
             done = l.ask == Layouts::Ask::SaveAs ? save_layout(name)
                                                  : (name == l.target || rename_layout(l.target, name));
         }
         ImGui::EndDisabled();
     }
-    flow_button("cancel (Esc)");
-    if (ImGui::Button("cancel (Esc)") || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) done = true;
+    ImGui::SameLine();
+    if (style::button("Cancel", {.key = "Esc"}) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) done = true;
     if (done) {
         l.ask = Layouts::Ask::None;
         ImGui::CloseCurrentPopup();
@@ -1527,111 +1648,176 @@ void draw_layout_dialogs() {
     ImGui::EndPopup();
 }
 
-void draw_menu_bar() {
-    Host& h = host();
-    if (!ImGui::BeginMainMenuBar()) return;
-    if (ImGui::BeginMenu("Editor")) {
-        if (ImGui::MenuItem("Leave editor", "F2")) defer([] { leave_editor(); });
-        if (ImGui::MenuItem("Screenshot with UI")) request_shot("editor_shot.png", true);
-        if (ImGui::MenuItem("Screenshot without UI")) request_shot("editor_shot.png", false);
-        if (h.editor_menu) h.editor_menu();
-        ImGui::EndMenu();
-    }
-    if (h.next_menu) h.next_menu();
-    if (ImGui::BeginMenu("Panels")) {
-        std::vector<std::string> menus;
-        for (const PanelEntry& e : h.panels)
-            if (std::find(menus.begin(), menus.end(), e.panel.menu) == menus.end()) menus.push_back(e.panel.menu);
-        for (const std::string& m : menus) {
-            ImGui::SeparatorText(m.empty() ? "Other" : m.c_str());
-            for (PanelEntry& e : h.panels)
-                if (e.panel.menu == m) ImGui::MenuItem(e.panel.title.c_str(), nullptr, &e.open);
-        }
-        ImGui::EndMenu();
-    }
-    draw_layout_menu();
-    if (ImGui::BeginMenu("Overlays")) {
-        for (OverlayEntry& e : h.overlays) ImGui::MenuItem(e.overlay.label.c_str(), nullptr, &e.overlay.enabled);
-        if (h.overlays.empty()) ImGui::TextDisabled("none registered");
-        ImGui::EndMenu();
-    }
-    draw_story_menu();
-    draw_maps_menu();
-
-    // The current map with its neighbours one click away.
+// The current map and room with their neighbours one click away; the names open the lists.
+void draw_place_controls() {
     const int here = gs::current_map();
-    if (ImGui::ArrowButton("##prev_map", ImGuiDir_Left)) warp_to_map(gs::map_name(neighbour_map(here, -1)));
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("previous map (PageUp)");
     const char* here_name = here >= 0 ? gs::map_name(here) : nullptr;
-    ImGui::TextUnformatted(here_name != nullptr ? here_name : "?");
-    if (here_name != nullptr && ImGui::IsItemHovered()) {
-        const char* d = gs::map_description(here);
-        if (d != nullptr) ImGui::SetTooltip("%s", d);
+    const auto warp = [here](int by) {
+        if (const char* name = gs::map_name(neighbour_map(here, by)); name != nullptr) warp_to_map(name);
+    };
+    // The map editor steps its rooms by these keys.
+    const EditorBars& bars = host().bars;
+    const bool keys = !(bars.takes_page_keys && bars.takes_page_keys());
+    if (style::icon_button("##prev_map", Icon::Left, false, "Previous map", keys ? "PageUp" : nullptr)) warp(-1);
+    if (ImGui::BeginMenu((std::string(here_name != nullptr ? here_name : "no map") + "###map").c_str())) {
+        draw_maps_items();
+        ImGui::EndMenu();
+    } else if (here_name != nullptr) {
+        style::item_tip(gs::map_description(here));
     }
-    if (ImGui::ArrowButton("##next_map", ImGuiDir_Right)) warp_to_map(gs::map_name(neighbour_map(here, 1)));
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("next map (PageDown)");
-    if (!ImGui::GetIO().WantTextInput && !ImGui::GetIO().KeyShift && !list_has_keys()) {
-        if (ImGui::IsKeyPressed(ImGuiKey_PageUp, false)) warp_to_map(gs::map_name(neighbour_map(here, -1)));
-        if (ImGui::IsKeyPressed(ImGuiKey_PageDown, false)) warp_to_map(gs::map_name(neighbour_map(here, 1)));
+    if (style::icon_button("##next_map", Icon::Right, false, "Next map", keys ? "PageDown" : nullptr)) warp(1);
+    if (keys && !ImGui::GetIO().WantTextInput && !ImGui::GetIO().KeyShift && !list_has_keys()) {
+        if (ImGui::IsKeyPressed(ImGuiKey_PageUp, false)) warp(-1);
+        if (ImGui::IsKeyPressed(ImGuiKey_PageDown, false)) warp(1);
     }
 
     // The rooms of the map (or its map points), stepped the same way: the player is put there.
     const std::vector<RoomStop> stops = room_stops();
-    if (!stops.empty()) {
-        const int at = current_room_stop(stops);
-        const int n = static_cast<int>(stops.size());
-        auto step = [&stops, at, n](int by) { go_to_room_stop(stops[static_cast<std::size_t>(((at + by) % n + n) % n)]); };
-        ImGui::Separator();
-        if (ImGui::ArrowButton("##prev_room", ImGuiDir_Left)) step(-1);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("previous room (Shift+PageUp)");
-        char label[48];
-        const RoomStop& here_stop = stops[static_cast<std::size_t>(std::max(at, 0))];
-        if (here_stop.room != 0)
-            std::snprintf(label, sizeof(label), "room %d (%d/%d)", here_stop.room, at + 1, n);
-        else
-            std::snprintf(label, sizeof(label), "point %d (%d/%d)", here_stop.point, at + 1, n);
-        if (ImGui::BeginMenu(label)) {
-            for (int i = 0; i < n; ++i) {
-                const RoomStop& s = stops[static_cast<std::size_t>(i)];
-                char item[96];
-                if (s.room != 0)
-                    std::snprintf(item, sizeof(item), "room %d   point %d   %.1f, %.1f m", s.room, s.point, s.x, s.z);
-                else
-                    std::snprintf(item, sizeof(item), "point %d   %.1f, %.1f m", s.point, s.x, s.z);
-                if (ImGui::MenuItem(item, nullptr, i == at)) go_to_room_stop(s);
-            }
-            ImGui::EndMenu();
-        }
-        if (ImGui::ArrowButton("##next_room", ImGuiDir_Right)) step(1);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("next room (Shift+PageDown)");
-        if (!ImGui::GetIO().WantTextInput && ImGui::GetIO().KeyShift && !list_has_keys()) {
-            if (ImGui::IsKeyPressed(ImGuiKey_PageUp, false)) step(-1);
-            if (ImGui::IsKeyPressed(ImGuiKey_PageDown, false)) step(1);
-        }
-    }
-
-    // The UI scale: dragged freely, applied when let go (the bar itself is resized by it).
+    if (stops.empty()) return;
+    const int at = current_room_stop(stops);
+    const int n = static_cast<int>(stops.size());
+    auto step = [&stops, at, n](int by) { go_to_room_stop(stops[static_cast<std::size_t>(((at + by) % n + n) % n)]); };
     ImGui::Separator();
-    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7.0f);
-    ImGui::SliderFloat("##ui_scale", &h.ui_scale_edit, 0.5f, 3.0f, "UI %.2fx");
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("interface scale (saved to config.cfg, editor_ui_scale)");
-    if (ImGui::IsItemDeactivatedAfterEdit()) {
-        const float scale = h.ui_scale_edit;
+    if (style::icon_button("##prev_room", Icon::Left, false, "Previous room", "Shift+PageUp")) step(-1);
+    char label[64];
+    const RoomStop& here_stop = stops[static_cast<std::size_t>(std::max(at, 0))];
+    if (here_stop.room != 0)
+        std::snprintf(label, sizeof(label), "Room %d  (%d/%d)###room", here_stop.room, at + 1, n);
+    else
+        std::snprintf(label, sizeof(label), "Point %d  (%d/%d)###room", here_stop.point, at + 1, n);
+    if (ImGui::BeginMenu(label)) {
+        for (int i = 0; i < n; ++i) {
+            const RoomStop& s = stops[static_cast<std::size_t>(i)];
+            char item[96];
+            if (s.room != 0)
+                std::snprintf(item, sizeof(item), "Room %d   point %d   %.1f, %.1f m", s.room, s.point, s.x, s.z);
+            else
+                std::snprintf(item, sizeof(item), "Point %d   %.1f, %.1f m", s.point, s.x, s.z);
+            if (ImGui::MenuItem(item, nullptr, i == at)) go_to_room_stop(s);
+        }
+        ImGui::EndMenu();
+    }
+    if (style::icon_button("##next_room", Icon::Right, false, "Next room", "Shift+PageDown")) step(1);
+    if (!ImGui::GetIO().WantTextInput && ImGui::GetIO().KeyShift && !list_has_keys()) {
+        if (ImGui::IsKeyPressed(ImGuiKey_PageUp, false)) step(-1);
+        if (ImGui::IsKeyPressed(ImGuiKey_PageDown, false)) step(1);
+    }
+}
+
+void draw_scale_menu() {
+    Host& h = host();
+    if (!ImGui::BeginMenu("Interface scale")) return;
+    const auto set = [](float scale) {
         defer([scale] {
             apply_ui_scale(scale);
             save_ui_scale();
         });
+    };
+    for (const float preset : {1.0f, 1.25f, 1.5f, 1.75f, 2.0f}) {
+        char label[16];
+        std::snprintf(label, sizeof(label), "%.0f%%", static_cast<double>(preset * 100.0f));
+        if (ImGui::MenuItem(label, nullptr, std::abs(h.ui_scale - preset) < 0.005f)) set(preset);
     }
-    ImGui::Separator();
-    const Vec3 cam = camera_position();
-    char where[64];
-    std::snprintf(where, sizeof where, "  camera %.2f %.2f %.2f m", cam.x, cam.y, cam.z);
-    constexpr const char* kKeys = "   |   hold RMB: look, W A S D fly, Q down, E up; wheel: speed; LMB pick";
-    // The keys only where the bar has room for them: a narrow window keeps the camera's place readable.
-    const bool room = ImGui::CalcTextSize(where).x + ImGui::CalcTextSize(kKeys).x <= ImGui::GetContentRegionAvail().x;
-    ImGui::TextDisabled("%s%s", where, room ? kKeys : "");
-    if (!room && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", kKeys + 7);
-    ImGui::EndMainMenuBar();
+    // Dragged freely, applied when let go: the menu itself is resized by it.
+    ImGui::SetNextItemWidth(style::px(120));
+    ImGui::SliderFloat("##ui_scale", &h.ui_scale_edit, 0.5f, 3.0f, "%.2f");
+    const bool changed = ImGui::IsItemDeactivatedAfterEdit();
+    style::item_tip("Saved to config.cfg as editor_ui_scale.");
+    if (changed) set(h.ui_scale_edit);
+    ImGui::EndMenu();
+}
+
+// The right end of the bar: the mod and whether it is saved (else the camera's place), and the switches of the sides.
+void draw_menu_end() {
+    Host& h = host();
+    const float side = ImGui::GetFrameHeight(), gap = ImGui::GetStyle().ItemSpacing.x;
+    const float right = ImGui::GetWindowWidth() - 2.0f * side - style::px(4);
+    const float from = ImGui::GetCursorPosX() + gap;
+    bool unsaved = false;
+    std::string text = h.bars.title ? h.bars.title(&unsaved) : std::string();
+    const bool mod = !text.empty();
+    if (!mod) {
+        const Vec3 cam = camera_position();
+        char where[64];
+        std::snprintf(where, sizeof where, "%.2f  %.2f  %.2f m", cam.x, cam.y, cam.z);
+        text = where;
+    }
+    const float mark = unsaved ? style::px(12) : 0.0f, room = right - gap - from - mark - style::px(12);
+    if (room > style::px(30)) {
+        const style::Font face(mod ? style::Face::Strong : style::Face::Mono);
+        const std::string shown = style::shortened(text, room);
+        const float width = ImGui::CalcTextSize(shown.c_str()).x + mark + style::px(12);
+        ImGui::SetCursorPosX(right - gap - width);
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const bool pressed = ImGui::InvisibleButton("##title", ImVec2(width, side)) && mod;
+        ImDrawList* list = ImGui::GetWindowDrawList();
+        if (mod && ImGui::IsItemHovered())
+            list->AddRectFilled(at, ImVec2(at.x + width, at.y + side), style::kHover, style::px(3));
+        const float middle = at.y + side * 0.5f;
+        if (unsaved) list->AddCircleFilled(ImVec2(at.x + style::px(9), middle), style::px(3.5f), style::kWarning, 16);
+        list->AddText(ImVec2(at.x + mark + style::px(6), middle - ImGui::GetFontSize() * 0.5f),
+                      mod ? style::kText : style::kSecondary, shown.c_str());
+        style::item_tip(!mod      ? "Where the camera stands. Hold the right button to look, W A S D to fly, Q down, "
+                                    "E up; the wheel sets the speed."
+                        : unsaved ? "The mod being edited: it has changes that are not saved (Ctrl+S)."
+                                  : "The mod being edited. All of it is saved.");
+        if (pressed) show_panel(h.bars.title_panel);
+    }
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
+    ImGui::SetCursorPosX(right);
+    if (style::icon_button("##left_side", Icon::SideLeft, false,
+                           side_open(true) ? "Close the left panels" : "Open the left panels"))
+        toggle_side(true);
+    if (style::icon_button("##right_side", Icon::SideRight, false,
+                           side_open(false) ? "Close the right panels" : "Open the right panels"))
+        toggle_side(false);
+    ImGui::PopStyleVar();
+}
+
+void draw_menu_bar() {
+    Host& h = host();
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(style::px(6), style::px(4)));
+    if (ImGui::BeginMainMenuBar()) {
+        if (ImGui::BeginMenu("Editor")) {
+            if (h.bars.editor_items) h.bars.editor_items();
+            if (ImGui::MenuItem("Screenshot with UI")) request_shot("editor_shot.png", true);
+            if (ImGui::MenuItem("Screenshot without UI")) request_shot("editor_shot.png", false);
+            ImGui::Separator();
+            if (ImGui::MenuItem("Leave editor", "F2")) defer([] { leave_editor(); });
+            ImGui::EndMenu();
+        }
+        if (h.bars.menus) h.bars.menus();
+        if (ImGui::BeginMenu("View")) {
+            if (h.bars.view_items) h.bars.view_items();
+            if (ImGui::BeginMenu("Overlays")) {
+                for (OverlayEntry& e : h.overlays)
+                    ImGui::MenuItem(e.overlay.label.c_str(), nullptr, &e.overlay.enabled);
+                ImGui::EndMenu();
+            }
+            draw_scale_menu();
+            ImGui::EndMenu();
+        }
+        draw_layout_menu();
+        if (ImGui::BeginMenu("Maps")) {
+            draw_story_menu();
+            draw_maps_items();
+            ImGui::EndMenu();
+        }
+        if (ImGui::BeginMenu("Help")) {
+            if (h.bars.help_items) h.bars.help_items();
+            ImGui::SeparatorText("Flying");
+            for (const auto& [what, key] :
+                 {std::pair{"Look around", "hold the right button"}, std::pair{"Fly", "W A S D"},
+                  std::pair{"Down, up", "Q, E"}, std::pair{"Speed", "wheel"}})
+                ImGui::MenuItem(what, key, false, false);
+            ImGui::EndMenu();
+        }
+        ImGui::Separator();
+        draw_place_controls();
+        draw_menu_end();
+        ImGui::EndMainMenuBar();
+    }
+    ImGui::PopStyleVar();
 }
 
 // The camera draws into the free middle: its projection centre goes to the middle of that rectangle and the picture
@@ -1679,16 +1865,27 @@ void draw_dock_space() {
             put(ids, node);
             return node;
         };
-        side(h.dock_left, ImGuiDir_Left, 0.21f);
-        if (const ImGuiID right = side(h.dock_right, ImGuiDir_Right, 0.30f); right != 0 && !h.dock_right_low.empty()) {
+        const DockPlan& plan = h.plan;
+        // Sizes in design pixels; a side never takes more than a third of a small window.
+        const float whole = std::max(1.0f, view->WorkSize.x),
+                    left_px = style::px(whole >= style::px(1500) ? plan.left_wide : plan.left_width),
+                    left = std::min(left_px / whole, 0.33f);
+        side(plan.left, ImGuiDir_Left, left);
+        const float right_share = std::min(style::px(plan.right_width) / (whole * (1.0f - left)), 0.4f);
+        if (const ImGuiID right = side(plan.right, ImGuiDir_Right, right_share);
+            right != 0 && !plan.right_low.empty()) {
             ImGuiID upper = right;
-            put(h.dock_right_low, ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.36f, nullptr, &upper));
+            put(plan.right_low, ImGui::DockBuilderSplitNode(right, ImGuiDir_Down, 0.4f, nullptr, &upper));
         }
-        side(h.dock_bottom, ImGuiDir_Down, 0.25f);
+        side(plan.bottom, ImGuiDir_Down, 0.42f);
         ImGui::DockBuilderFinish(dock);
         h.dock_focus_frames = 4;
     }
+    // Tabs stand closer than buttons: the names of a side's panels are then shown whole.
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(style::px(3), style::px(4)));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemInnerSpacing, ImVec2(style::px(1), style::px(4)));
     ImGui::DockSpaceOverViewport(dock, ImGui::GetMainViewport(), flags);
+    ImGui::PopStyleVar(2);
     if (const ImGuiDockNode* middle = ImGui::DockBuilderGetCentralNode(dock)) {
         h.free_area[0] = middle->Pos.x;
         h.free_area[1] = middle->Pos.y;
@@ -1698,7 +1895,7 @@ void draw_dock_space() {
     apply_free_area();
     if (h.dock_focus_frames > 0 && --h.dock_focus_frames == 0) {
         // The first tab of each side is the one in front.
-        for (const std::vector<std::string>* ids : {&h.dock_left, &h.dock_right, &h.dock_bottom, &h.dock_right_low})
+        for (const std::vector<std::string>* ids : {&h.plan.left, &h.plan.right, &h.plan.bottom, &h.plan.right_low})
             for (PanelEntry& e : h.panels)
                 if (!ids->empty() && e.panel.id == ids->front() && e.open) e.front_frames = 1;
     }
@@ -1708,7 +1905,7 @@ void draw_dock_space() {
 // side instead of floating over the picture: the dock of the first of them that has one.
 ImGuiID dock_of_new_panel(const PanelEntry& entry) {
     Host& h = host();
-    for (const std::vector<std::string>* ids : {&h.dock_left, &h.dock_right, &h.dock_bottom, &h.dock_right_low}) {
+    for (const std::vector<std::string>* ids : {&h.plan.left, &h.plan.right, &h.plan.bottom, &h.plan.right_low}) {
         if (std::find(ids->begin(), ids->end(), entry.panel.id) == ids->end()) continue;
         for (const std::string& id : *ids)
             for (const PanelEntry& e : h.panels) {
@@ -1740,6 +1937,26 @@ void settle_new_panel(PanelEntry& e) {
     if (const ImGuiID home = dock_of_new_panel(e); home != 0) ImGui::SetNextWindowDockID(home, ImGuiCond_Always);
 }
 
+// The menu of a docked panel's tab, called right after its Begin.
+void draw_tab_menu(PanelEntry& e) {
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    if (!window->DockIsActive || window->DockNode == nullptr || window->DockNode->TabBar == nullptr) return;
+    const bool over =
+        ImGui::IsMouseHoveringRect(window->DC.DockTabItemRect.Min, window->DC.DockTabItemRect.Max, false) &&
+        ImGui::GetCurrentContext()->HoveredWindow != nullptr &&
+        ImGui::GetCurrentContext()->HoveredWindow->RootWindowDockTree == window->RootWindowDockTree;
+    if (over && ImGui::IsMouseClicked(ImGuiMouseButton_Middle)) e.open = false;
+    ImGui::PushOverrideID(ImHashStr(e.panel.id.c_str()));
+    if (over && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) ImGui::OpenPopup("##tab");
+    if (ImGui::BeginPopup("##tab")) {
+        ImGui::TextDisabled("%s", e.panel.title.c_str());
+        if (ImGui::MenuItem("Close", "middle click")) e.open = false;
+        if (ImGui::MenuItem("Float")) ImGui::DockContextQueueUndockWindow(ImGui::GetCurrentContext(), window);
+        ImGui::EndPopup();
+    }
+    ImGui::PopID();
+}
+
 void draw_ui() {
     Host& h = host();
     capture_view();
@@ -1755,24 +1972,27 @@ void draw_ui() {
 
     draw_menu_bar();
     draw_layout_dialogs();
-    if (h.under_menu) h.under_menu();
+    if (h.bars.bars) h.bars.bars();
     draw_dock_space();
-    // First placement: side by side under the menu bar, a new row when the target is full.
-    const float s = h.ui_scale;
-    const float width = 360 * s, gap = 8 * s, top = ImGui::GetFrameHeight() + gap;
-    const int per_row = std::max(1, static_cast<int>((io.DisplaySize.x - gap) / (width + gap)));
-    int slot = 0;
+    const float gap = style::px(8), top = ImGui::GetFrameHeight() + gap;
     for (PanelEntry& e : h.panels) {
-        const int col = slot % per_row, row = slot / per_row;
-        ++slot;
         if (!e.open || !e.panel.draw) continue;
-        ImGui::SetNextWindowPos(ImVec2(gap + col * (width + gap), top + row * 60 * s), ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowSize(ImVec2(width, 0), ImGuiCond_FirstUseEver);
+        // A panel without a dock of its own stands in the middle the first time.
+        ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_FirstUseEver,
+                                ImVec2(0.5f, 0.5f));
+        ImGui::SetNextWindowSize(ImVec2(std::min(style::px(e.panel.auto_size ? 360 : 640), io.DisplaySize.x - 2 * gap),
+                                        e.panel.auto_size ? 0.0f : std::min(style::px(560), io.DisplaySize.y * 0.8f)),
+                                 ImGuiCond_FirstUseEver);
         const ImGuiWindowFlags flags = e.panel.auto_size ? ImGuiWindowFlags_AlwaysAutoResize : 0;
         settle_new_panel(e);
         // A floating panel never grows past the screen nor sits partly off it, so its rows are not cut.
         ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), ImVec2(io.DisplaySize.x - 2 * gap, io.DisplaySize.y - top));
-        const bool shown = ImGui::Begin(e.panel.title.c_str(), &e.open, flags);
+        // A docked panel has no cross: its tab would keep room for one and cut the name. The middle button on the tab,
+        // its menu and the Layout menu close it.
+        const ImGuiWindow* before = ImGui::FindWindowByName(e.panel.title.c_str());
+        const bool docked = before != nullptr && before->DockNode != nullptr;
+        const bool shown = ImGui::Begin(e.panel.title.c_str(), docked ? nullptr : &e.open, flags);
+        if (docked) draw_tab_menu(e);
         if (!ImGui::IsWindowDocked() && !ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
             const ImVec2 pos = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
             const ImVec2 fit(std::clamp(pos.x, 0.0f, std::max(0.0f, io.DisplaySize.x - size.x)),
@@ -1782,8 +2002,11 @@ void draw_ui() {
         if (shown) e.panel.draw();
         if (e.front_frames > 0 && --e.front_frames == 0) {
             ImGuiWindow* window = ImGui::GetCurrentWindow();
-            // The focused window of a dock is the tab it shows.
+            // The focused window of a dock is the tab it shows; of two docks filled in one frame only the last has the
+            // focus, so the tab is chosen as well.
             ImGui::FocusWindow(window);
+            if (window->DockNode != nullptr && window->DockNode->TabBar != nullptr)
+                window->DockNode->TabBar->NextSelectedTabId = window->TabId;
         }
         ImGui::End();
     }
@@ -1814,6 +2037,29 @@ bool loading_shown() {
     return !sh::devtools::tool_mode().active && (sh::devtools::map_editor_start().pending || s_reenter);
 }
 
+// Right after NewFrame: the docks of a layout just read are built and no window has joined them yet.
+void keep_front_tabs() {
+    Host& h = host();
+    if (std::exchange(h.read_front_tabs, false)) {
+        h.front_tabs.clear();
+        for (const ImGuiStoragePair& pair : ImGui::GetCurrentContext()->DockContext.Nodes.Data)
+            if (const auto* node = static_cast<const ImGuiDockNode*>(pair.val_p); node != nullptr)
+                if (node->SelectedTabId != 0) h.front_tabs.emplace_back(node->ID, node->SelectedTabId);
+        front_tabs_again();
+    }
+    if (h.front_tabs_frames <= 0 || --h.front_tabs_frames > 0) return;
+    for (const auto& [id, tab] : h.front_tabs) {
+        ImGuiDockNode* node = ImGui::DockBuilderGetNode(id);
+        if (node == nullptr || node->TabBar == nullptr) continue;
+        node->TabBar->NextSelectedTabId = tab;
+        // A dock whose window has the focus shows that one whatever tab is chosen: the focus goes to the front tab.
+        const ImGuiWindow* focused = ImGui::GetCurrentContext()->NavWindow;
+        if (focused == nullptr || focused->RootWindow->DockNode != node) continue;
+        for (ImGuiWindow* window : node->Windows)
+            if (window->TabId == tab) ImGui::FocusWindow(window);
+    }
+}
+
 // One plain frame in the editor's colours with the map's name, in place of the game's loading and first frames.
 void draw_loading() {
     const overlay::Frame& frame = overlay::overlay().frame();
@@ -1827,14 +2073,14 @@ void draw_loading() {
     io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
     io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
     ImGui::NewFrame();
+    keep_front_tabs();
     const std::string& asked = sh::devtools::map_editor_start().map;
     const int here = gs::current_map();
     const char* loaded = here >= 0 ? gs::map_name(here) : nullptr;
     const std::string text =
         "Loading " + (loaded != nullptr ? std::string(loaded) : asked.empty() ? std::string("the map") : asked) + "...";
     ImDrawList* list = ImGui::GetForegroundDrawList();
-    // Opaque: the style's window colour lets a little of the game through.
-    list->AddRectFilled(ImVec2(0.0f, 0.0f), io.DisplaySize, IM_COL32(15, 15, 15, 255));
+    list->AddRectFilled(ImVec2(0.0f, 0.0f), io.DisplaySize, style::kWindow);
     const float large = ImGui::GetFontSize() * 1.5f;
     const ImVec2 size = ImGui::CalcTextSize(text.c_str());
     list->AddText(ImGui::GetFont(), large,
@@ -1842,6 +2088,20 @@ void draw_loading() {
                   ImGui::GetColorU32(ImGuiCol_Text), text.c_str());
     ImGui::Render();
     submit_draw_data(ImGui::GetDrawData());
+    render::feedback_control().clean_overlay = 1;
+}
+
+// Esc shuts the open menu, list or popup and does nothing else that frame: the selection and the tool stay. A dialog
+// (a modal window) has its own Esc.
+void close_menu_by_escape() {
+    const ImGuiContext& g = *ImGui::GetCurrentContext();
+    int level = g.OpenPopupStack.Size;
+    while (level > 0 && !(g.OpenPopupStack[level - 1].Window != nullptr &&
+                          (g.OpenPopupStack[level - 1].Window->Flags & ImGuiWindowFlags_Modal) != 0))
+        --level;
+    if (level == g.OpenPopupStack.Size || !ImGui::IsKeyPressed(ImGuiKey_Escape, false)) return;
+    ImGui::ClosePopupToLevel(level, true);
+    ImGui::SetKeyOwner(ImGuiKey_Escape, ImGui::GetID("##menu_escape"), ImGuiInputFlags_LockThisFrame);
 }
 
 void draw_hook() {
@@ -1921,6 +2181,8 @@ void draw_hook() {
         io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);
     }
     ImGui::NewFrame();
+    keep_front_tabs();
+    close_menu_by_escape();
     draw_ui();
     ImGui::Render();
     // While the view is being looked around the keys fly, whichever panel was clicked last; a text field keeps them.
@@ -1929,6 +2191,8 @@ void draw_hook() {
     mode.wheel_captured = io.WantCaptureMouse;
     if (h.hide_ui_this_frame) return;  // a shot without the UI: built, not drawn
     submit_draw_data(ImGui::GetDrawData());
+    // The grain and the other filters of the game's look stay under the panels.
+    render::feedback_control().clean_overlay = 1;
 }
 
 void frame_end_hook();

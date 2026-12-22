@@ -240,17 +240,21 @@ std::string shown_path(const std::string& host) {
 
 void file_lines(const std::string& file) {
     if (file.empty()) return;
-    ImGui::Text("file  %s", file.c_str());
+    style::path_row("Name", file);
     const std::string host = host_file(file);
     const std::string owner = owner_mod(file);
-    ImGui::TextDisabled("  %s", host.empty() ? "(no file)" : host.c_str());
-    ImGui::TextDisabled("  from %s", owner.empty() ? "base gamedata" : ("mod " + owner).c_str());
+    if (host.empty()) {
+        style::value_row("File", "None");
+    } else {
+        style::path_row("File", host);
+    }
+    style::value_row("From", owner.empty() ? "The game's data" : "The mod " + owner);
 }
 
 void draw_mesh_materials(const Hit& hit) {
     const scene::CellMesh& mesh = *hit.mesh;
-    ImGui::TextWrapped("%zu vertices, %zu triangles, %zu materials", mesh.vertices.size(), mesh.indices.size() / 3,
-                       mesh.materials.size());
+    style::note("%zu vertices, %zu triangles, %zu materials", mesh.vertices.size(), mesh.indices.size() / 3,
+                mesh.materials.size());
     const float thumb = ImGui::GetTextLineHeight() * 3.0f;
     if (!ImGui::BeginTable("materials", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH)) return;
     ImGui::TableSetupColumn("tex", ImGuiTableColumnFlags_WidthFixed, thumb + 4);
@@ -261,7 +265,7 @@ void draw_mesh_materials(const Hit& hit) {
         ImGui::PushID(static_cast<int>(i));
         ImGui::TableNextRow();
         if (static_cast<int>(i) == hit.material)
-            ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, IM_COL32(120, 90, 20, 160));
+            ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, ImGui::GetColorU32(ImGuiCol_Header));
         ImGui::TableNextColumn();
         // Only what the store already holds: no file is read from the draw.
         const Picture* pic = nullptr;
@@ -271,13 +275,18 @@ void draw_mesh_materials(const Hit& hit) {
         if (pic) image_on_checker(*pic, ImVec2(thumb, thumb));
         else ImGui::Dummy(ImVec2(thumb, thumb));
         ImGui::TableNextColumn();
-        ImGui::TextUnformatted(m.texture.empty() ? (m.unpictured.empty() ? "(untextured)" : m.unpictured.c_str())
-                                                 : m.texture.c_str());
-        ImGui::TextDisabled("palette %d   %s%s%s", m.palette, m.semi_transparent ? "semi-transparent, " : "",
-                            m.semi_transparent ? blend_name(m.blend) : "solid",
-                            static_cast<int>(i) == hit.material ? "   <- clicked" : "");
+        const std::string& name = m.texture.empty() ? m.unpictured : m.texture;
+        if (name.empty()) {
+            ImGui::TextUnformatted("No texture");
+        } else {
+            style::path_text(name);
+        }
+        text_disabled_wrapped("Palette %d, %s%s%s", m.palette, m.semi_transparent ? "semi-transparent, " : "",
+                              m.semi_transparent ? blend_name(m.blend) : "solid",
+                              static_cast<int>(i) == hit.material ? ", clicked" : "");
         ImGui::TableNextColumn();
-        if (!m.texture.empty() && ImGui::SmallButton("browse")) browse_texture(m.texture, m.palette);
+        if (!m.texture.empty() && style::icon_button("##browse", Icon::Search, false, "Show it in the Texture browser"))
+            browse_texture(m.texture, m.palette);
         ImGui::PopID();
     }
     ImGui::EndTable();
@@ -286,19 +295,23 @@ void draw_mesh_materials(const Hit& hit) {
 void draw_character(const Hit& hit) {
     std::string error;
     const sh::assets::SkinModel* model = character_model(hit.name, &error);
-    ImGui::Text("model  %s", hit.file.c_str());
+    style::path_row("Model", hit.file);
     const std::string host = character_model_file(hit.name);
     const std::string owner = owner_mod(hit.file);
-    ImGui::TextDisabled("  %s", host.empty() ? "(no file)" : host.c_str());
-    ImGui::TextDisabled("  from %s", owner.empty() ? "base gamedata" : ("mod " + owner).c_str());
+    if (host.empty()) {
+        style::value_row("File", "None");
+    } else {
+        style::path_row("File", host);
+    }
+    style::value_row("From", owner.empty() ? "The game's data" : "The mod " + owner);
     if (model == nullptr) {
-        ImGui::TextDisabled("%s", error.empty() ? "reading the model..." : error.c_str());
+        style::note("%s", error.empty() ? "Reading the model..." : error.c_str());
         return;
     }
     std::size_t triangles = 0;
     for (const auto& g : model->groups) triangles += g.indices.size() / 3;
-    ImGui::TextWrapped("%zu vertices, %zu triangles, %d bones, %zu materials", model->vertices.size(), triangles,
-                       model->bone_count, model->materials.size());
+    style::note("%zu vertices, %zu triangles, %d bones, %zu materials", model->vertices.size(), triangles,
+                model->bone_count, model->materials.size());
     const float thumb = ImGui::GetTextLineHeight() * 3.0f;
     if (!ImGui::BeginTable("materials", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH)) return;
     ImGui::TableSetupColumn("tex", ImGuiTableColumnFlags_WidthFixed, thumb + 4);
@@ -310,16 +323,18 @@ void draw_character(const Hit& hit) {
         if (const Picture* pic = character_texture(hit.name, m.texture)) image_on_checker(*pic, ImVec2(thumb, thumb));
         else ImGui::Dummy(ImVec2(thumb, thumb));
         ImGui::TableNextColumn();
-        ImGui::TextUnformatted(m.name.empty() ? "(material)" : m.name.c_str());
-        std::string tex = "(untextured)";
+        ImGui::TextUnformatted(m.name.empty() ? "Material" : m.name.c_str());
+        std::string tex = "No texture";
         if (m.texture >= 0 && static_cast<std::size_t>(m.texture) < model->textures.size()) {
             const sh::assets::SkinTexture& t = model->textures[static_cast<std::size_t>(m.texture)];
-            tex = t.file.empty() ? "(stored in the glb)" : shown_path(t.file.generic_string());
+            tex = t.file.empty() ? "Stored in the glb" : shown_path(t.file.generic_string());
             tex += "  " + std::to_string(t.width) + "x" + std::to_string(t.height);
         }
-        ImGui::TextDisabled("%s", tex.c_str());
-        ImGui::TextDisabled("%s%s", m.alpha == sh::assets::SkinAlphaMode::Blend ? "blend" :
-                                    m.alpha == sh::assets::SkinAlphaMode::Mask ? "mask" : "opaque",
+        text_disabled_wrapped("%s", tex.c_str());
+        ImGui::TextDisabled("%s%s",
+                            m.alpha == sh::assets::SkinAlphaMode::Blend  ? "Blend"
+                            : m.alpha == sh::assets::SkinAlphaMode::Mask ? "Mask"
+                                                                         : "Opaque",
                             m.semi_transparent ? ", semi-transparent (STP)" : "");
     }
     ImGui::EndTable();
@@ -338,28 +353,39 @@ void draw_inspector() {
     }
     Inspector& in = inspector();
     if (!in.have_pick) {
-        ImGui::TextWrapped("Left-click a character, a world object or the map to see its model, file and materials.");
+        style::empty_state("Click a character, a world object or the map to see its model, file and materials.");
         return;
     }
     const Hit& hit = in.hit;
+    const auto title = [](const std::string& text) {
+        const style::Font strong(style::Face::Strong);
+        ImGui::TextWrapped("%s", text.c_str());
+    };
+    const auto away = [&hit] {
+        char text[32];
+        std::snprintf(text, sizeof(text), "%.3f m", hit.distance);
+        style::value_row("Distance", text, "From the click.");
+    };
     switch (hit.kind) {
         case Kind::None:
-            ImGui::TextDisabled("Nothing of the scene under the click.");
+            style::empty_state("Nothing of the scene is under the click.");
             return;
         case Kind::Character: {
-            ImGui::Text("Character  %s  (slot %d)", hit.name.c_str(), hit.slot);
-            if (ImGui::Button("open in model viewer")) view_character(hit.name);
+            title("Character  " + hit.name);
+            style::value_row("Slot", std::to_string(hit.slot));
+            if (style::button("Open in the Model viewer", {.icon = Icon::Model})) view_character(hit.name);
             draw_character(hit);
             return;
         }
         case Kind::Object:
-            ImGui::Text("World object  %s", hit.name.c_str());
-            ImGui::TextDisabled("%.3f m from the click", hit.distance);
-            if (!hit.file.empty() && ImGui::Button("open in model viewer")) view_library_model(hit.file, hit.name);
+            title("World object  " + hit.name);
+            away();
+            if (!hit.file.empty() && style::button("Open in the Model viewer", {.icon = Icon::Model}))
+                view_library_model(hit.file, hit.name);
             break;
         case Kind::Cell:
-            ImGui::Text("Map cell  %s", hit.name.c_str());
-            ImGui::TextDisabled("%.3f m from the click", hit.distance);
+            title("Map cell  " + hit.name);
+            away();
             break;
     }
     file_lines(hit.file);

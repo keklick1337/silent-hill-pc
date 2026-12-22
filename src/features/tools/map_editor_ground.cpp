@@ -18,6 +18,7 @@
 
 #include "engine/maps/map_runtime.h"
 #include "engine/world/game/character_world.h"
+#include "features/tools/editor_style.h"
 #include "features/tools/map_editor_internal.h"
 #include "features/tools/flow.h"
 #include "formats/convert/mapdata/mapdata.h"
@@ -109,7 +110,7 @@ bool cut_floor(const std::string& key, const CutLine& line) {
     }
     d.end_group();
     if (!copy) {
-        s.status = copy.error();
+        tell_failed(copy.error());
         return false;
     }
     select({key, copy.value()});
@@ -351,12 +352,11 @@ void draw_side_rows(const me::Item& it) {
     const double w = it.points[1][0] - it.points[0][0], depth = it.points[1][1] - it.points[0][1];
     const std::array<double, 4> c = ramp_corners(it);
     const double middle[4] = {(c[0] + c[3]) * 0.5, (c[1] + c[2]) * 0.5, (c[0] + c[1]) * 0.5, (c[3] + c[2]) * 0.5};
-    static constexpr const char* kNames[4] = {"side x0", "side x1", "side z0", "side z1"};
-    text_disabled_wrapped("sides (the height of a side's middle: lifting one makes a slope)");
+    static constexpr const char* kNames[4] = {"Side x0", "Side x1", "Side z0", "Side z1"};
     for (int i = 0; i < 4; ++i) {
         double h = middle[i];
-        ImGui::SetNextItemWidth(fit_width(110 * ui_scale(), ""));
-        const bool changed = ImGui::DragScalar(kNames[i], ImGuiDataType_Double, &h, 0.01f, nullptr, nullptr, "%.3f");
+        const bool changed = style::number_row(kNames[i], &h, 0.01f, "%.3f",
+                                               "The height of this side's middle: lifting one makes a slope.");
         if (ImGui::IsItemActivated()) gesture_now = ++gestures;
         if (!changed || std::abs(h - middle[i]) < 1e-9) continue;
         const double by = h - middle[i];
@@ -380,7 +380,7 @@ void draw_side_rows(const me::Item& it) {
         d.commit();
         break;
     }
-    checkbox_wrapped("floors that touch the side follow", &neighbours);
+    style::check_row("Neighbours follow", &neighbours, "Floors that touch the side are lifted with it.");
     (void)w, (void)depth;
 }
 
@@ -391,12 +391,11 @@ void draw_ramp_rows(const me::Item& it) {
     const double w = it.points[1][0] - it.points[0][0], depth = it.points[1][1] - it.points[0][1];
     if (w < 1e-6 || depth < 1e-6) return;
     const std::array<double, 4> corners = ramp_corners(it);
-    static constexpr const char* kNames[4] = {"corner x0 z0", "corner x1 z0", "corner x1 z1", "corner x0 z1"};
-    text_disabled_wrapped("heights of the corners (a ramp for stairs; y grows downward)");
+    static constexpr const char* kNames[4] = {"Corner x0 z0", "Corner x1 z0", "Corner x1 z1", "Corner x0 z1"};
     for (int i = 0; i < 4; ++i) {
         double h = corners[static_cast<std::size_t>(i)];
-        ImGui::SetNextItemWidth(fit_width(110 * ui_scale(), ""));
-        const bool changed = ImGui::DragScalar(kNames[i], ImGuiDataType_Double, &h, 0.01f, nullptr, nullptr, "%.3f");
+        const bool changed = style::number_row(kNames[i], &h, 0.01f, "%.3f",
+                                               "The height of this corner (a ramp for stairs; Y grows downward).");
         if (ImGui::IsItemActivated()) gesture_now = ++gestures;
         if (!changed) continue;
         // A plane has three heights to give: the corner across from the changed one follows.
@@ -428,9 +427,8 @@ void draw_ramp_rows(const me::Item& it) {
         d.commit();
     }
     if (std::abs(it.slope[0]) > 1e-9 || std::abs(it.slope[1]) > 1e-9) {
-        ImGui::TextDisabled("slope %.3f along x, %.3f along z", it.slope[0], it.slope[1]);
-        flow_button("make level");
-        if (ImGui::SmallButton("make level")) (void)d.set_ramp(it.key, (corners[0] + corners[2]) * 0.5, {0, 0});
+        style::note("Slope %.3f along X, %.3f along Z", it.slope[0], it.slope[1]);
+        if (style::button("Make level")) (void)d.set_ramp(it.key, (corners[0] + corners[2]) * 0.5, {0, 0});
     }
     if (const me::Item* now = d.find(it.key)) draw_side_rows(*now);
 }

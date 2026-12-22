@@ -27,6 +27,7 @@
 #include "engine/mods/manifest.h"
 #include "engine/devtools/mod_authoring.h"
 #include "engine/version/engine_version.h"
+#include "features/tools/editor_style.h"
 #include "features/tools/combo_row.h"
 #include "features/tools/flow.h"
 #include "features/tools/map_editor_internal.h"
@@ -40,15 +41,9 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr const char* kKinds[] = {"door", "event", "point", "spawn", "live", "camera", "collision", "room", "object"};
-constexpr const char* kKindTitles[] = {"Doors and warps",
-                                       "Event triggers",
-                                       "Map points and arrivals",
-                                       "Spawn points",
-                                       "Scripts: pickups, marks, characters",
-                                       "Camera zones of the map",
-                                       "Collision triggers",
-                                       "Rooms seen",
-                                       "World objects of the map"};
+constexpr const char* kKindTitles[] = {
+    "Doors and warps",    "Event triggers",     "Map points, arrivals", "Spawn points", "Script marks, pickups",
+    "Cameras of the map", "Collision triggers", "Rooms seen",           "World objects"};
 
 Vec3 v3(const me::Vec3& a) { return {a[0], a[1], a[2]}; }
 
@@ -111,17 +106,14 @@ unsigned pulse_fill() {
 
 void draw_pulse_options() {
     Layers& l = state().layers;
-    ImGui::SetNextItemWidth(fit_width(110.0f * ui_scale(), "the selected model pulses"));
-    ImGui::Combo("the selected model pulses", &l.pulse_mode, "off\0tint\0brightness\0");
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(
-            "The selected model, and the selected faces of an open mesh, lighten and dim with their own\n"
-            "picture: tinted yellow or only brightened. Off: a box around the model instead.");
-    ImGui::Checkbox("outlines pulse too", &l.pulse);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("floors, walls, zones and marks, in the picture and in the lists");
-    same_line_if_fits(90.0f * ui_scale() + label_width("a second"));
-    ImGui::SetNextItemWidth(fit_width(90.0f * ui_scale(), "a second"));
-    ImGui::SliderFloat("a second", &l.pulse_speed, 0.2f, 4.0f, "%.1f");
+    style::row(
+        "Selection pulses",
+        "The selected model, and the selected faces of an open mesh, lighten and dim with their own picture: tinted "
+        "yellow or only brightened. Off: a box around the model instead.");
+    ImGui::Combo("##pulse_mode", &l.pulse_mode, "Off\0Tint\0Brightness\0");
+    style::check_row("Outlines pulse", &l.pulse, "Floors, walls, zones and marks, in the picture and in the lists.");
+    style::row("Pulses a second");
+    ImGui::SliderFloat("##pulse_speed", &l.pulse_speed, 0.2f, 4.0f, "%.1f");
 }
 
 Color selected_color() {
@@ -172,10 +164,11 @@ void draw_marker_tree(const char* filter) {
         const char* overlay = map_marker_overlay(kKinds[k]);
         ImGui::PushID(static_cast<int>(k) + 100);
         bool on = overlay_enabled(overlay);
-        if (ImGui::Checkbox("##on", &on)) set_overlay_enabled(overlay, on);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("draw these over the map");
-        ImGui::SameLine();
-        const bool open = ImGui::TreeNode("kind", "%s (%d)", kKindTitles[k], count);
+        if (style::checkbox("##on", &on)) set_overlay_enabled(overlay, on);
+        style::item_tip("Draw these over the map.");
+        ImGui::SameLine(0.0f, style::px(4));
+        ImGui::AlignTextToFramePadding();
+        const bool open = style::tree_node("kind", std::string(kKindTitles[k]) + " (" + std::to_string(count) + ")");
         ImGui::PopID();
         if (!open) continue;
         for (const MapMarker& m : all) {
@@ -197,44 +190,53 @@ void draw_marker_properties(const std::string& key) {
     State& s = state();
     const std::optional<MapMarker> m = marker_of(key);
     if (!m) {
-        ImGui::TextDisabled("this thing is not on the map now");
+        style::note("This thing is not on the map now.");
         return;
     }
-    ImGui::TextWrapped("%s  %s", m->kind.c_str(), m->label.c_str());
-    ImGui::TextDisabled(m->script ? "made by a script while the map runs: read only here"
-                                  : "of the map's data: read only here (a mod changes it with a patch)");
-    draw_map_marker_details();
-    const me::Vec3 at{m->pos.x, m->pos.y, m->pos.z};
-    if (ImGui::SmallButton("copy point { x, y, z }")) copy_to_clipboard(me::point_lua(at));
-    flow_button("copy point [x, y, z]");
-    if (ImGui::SmallButton("copy point [x, y, z]")) copy_to_clipboard(me::point_json(at));
-    if (m->area) {
-        char text[160];
-        std::snprintf(text, sizeof(text), "[%s, %s, %s, %s]", me::plain_number(m->min_x).c_str(),
-                      me::plain_number(m->max_x).c_str(), me::plain_number(m->min_z).c_str(),
-                      me::plain_number(m->max_z).c_str());
-        if (ImGui::SmallButton("copy area [min x, max x, min z, max z]")) copy_to_clipboard(text);
+    {
+        const style::Font strong(style::Face::Strong);
+        ImGui::TextWrapped("%s", m->label.c_str());
     }
-    if (m->script) {
+    style::note(m->script ? "%s, made by a script while the map runs: read only here."
+                          : "%s of the map's data: read only here (a mod changes it with a patch).",
+                m->kind.c_str());
+    if (style::section("Details")) draw_map_marker_details();
+    const me::Vec3 at{m->pos.x, m->pos.y, m->pos.z};
+    if (style::section("Copy")) {
+        const float whole = ImGui::GetContentRegionAvail().x;
+        const float half = std::floor((whole - ImGui::GetStyle().ItemSpacing.x) * 0.5f);
+        if (style::button("{ x, y, z }", {.icon = Icon::Copy, .tip = "The point as Lua writes it.", .width = half}))
+            copy_to_clipboard(me::point_lua(at));
+        ImGui::SameLine();
+        if (style::button("[x, y, z]", {.icon = Icon::Copy, .tip = "The point as JSON writes it.", .width = half}))
+            copy_to_clipboard(me::point_json(at));
+        if (m->area) {
+            char text[160];
+            std::snprintf(text, sizeof(text), "[%s, %s, %s, %s]", me::plain_number(m->min_x).c_str(),
+                          me::plain_number(m->max_x).c_str(), me::plain_number(m->min_z).c_str(),
+                          me::plain_number(m->max_z).c_str());
+            if (style::button("Area", {.icon = Icon::Copy, .tip = "[min x, max x, min z, max z]", .width = whole}))
+                copy_to_clipboard(text);
+        }
+    }
+    if (m->script && style::section("Move it in the script")) {
         // A mark's place is numbers in a script: the drag only shows where it would stand.
         const bool moved = s.mark_preview && s.mark_preview_key == key;
         const me::Vec3 to = moved ? *s.mark_preview : at;
-        ImGui::SeparatorText("Move it in the script");
-        ImGui::TextWrapped(
-            "With the Move tool drag its knob: the mark is shown where it would stand. The script "
-            "is not rewritten; copy the new numbers into it.");
-        ImGui::Text("new place: x %.4f  z %.4f m", to[0], to[2]);
-        char lua[200];
-        std::snprintf(lua, sizeof(lua), "x = %s, z = %s", me::plain_number(to[0]).c_str(),
+        style::note(
+            "With the Move tool drag its knob: the mark is shown where it would stand. The script is not rewritten; "
+            "copy the new numbers into it.");
+        char text[200];
+        std::snprintf(text, sizeof(text), "x %.4f  z %.4f m", to[0], to[2]);
+        style::value_row("New place", text);
+        const float half = std::floor((ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f);
+        std::snprintf(text, sizeof(text), "x = %s, z = %s", me::plain_number(to[0]).c_str(),
                       me::plain_number(to[2]).c_str());
-        if (ImGui::SmallButton("copy as Lua (metres)")) copy_to_clipboard(lua);
+        if (style::button("Lua, metres", {.icon = Icon::Copy, .width = half})) copy_to_clipboard(text);
         ImGui::SameLine();
-        std::snprintf(lua, sizeof(lua), "x = %d, z = %d", me::to_q12(to[0]), me::to_q12(to[2]));
-        if (ImGui::SmallButton("copy as Lua (Q12)")) copy_to_clipboard(lua);
-        if (moved) {
-            flow_button("put back");
-            if (ImGui::SmallButton("put back")) s.mark_preview.reset();
-        }
+        std::snprintf(text, sizeof(text), "x = %d, z = %d", me::to_q12(to[0]), me::to_q12(to[2]));
+        if (style::button("Lua, Q12", {.icon = Icon::Copy, .width = half})) copy_to_clipboard(text);
+        if (moved && style::button("Put back", {.icon = Icon::Undo})) s.mark_preview.reset();
     }
 }
 
@@ -400,39 +402,49 @@ void step_room(int by) {
 
 void draw_rooms_panel() {
     State& s = state();
-    place_panel(0, 300.0f, 360.0f);
     const std::vector<RoomStop> stops = room_stops();
     if (stops.empty()) {
-        text_disabled_wrapped("this map has no rooms and no map points");
+        style::empty_state("This map has no rooms and no map points.");
         return;
     }
-    if (ImGui::Button("< previous")) step_room(-1);
-    flow_button("next >");
-    if (ImGui::Button("next >")) step_room(1);
-    flow_text("PageUp / PageDown");
-    ImGui::TextDisabled("PageUp / PageDown");
-    if (ImGui::RadioButton("all rooms", s.isolate_room == 0)) show_all_rooms(true);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(
-            "Every room of the map is drawn at once, the streets and the insides of the houses,\n"
-            "wherever the camera flies.");
-    flow_checkbox("only this room");
-    if (ImGui::RadioButton("only this room", s.isolate_room != 0)) show_all_rooms(false);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(
-            "Hides the mod's things, the marks and the lists' rows of every other room, and the game\n"
-            "draws its cells as in play: the room the player was put into (the room list of the top bar).");
+    if (style::icon_button("##previous", Icon::Left, false, "Previous room", "PageUp")) step_room(-1);
+    ImGui::SameLine(0.0f, 0.0f);
+    if (style::icon_button("##next", Icon::Right, false, "Next room", "PageDown")) step_room(1);
+    static constexpr style::Segment kShown[] = {
+        {"All rooms", Icon::Nothing, nullptr,
+         "Every room of the map is drawn at once, the streets and the insides of the houses, wherever the camera "
+         "flies."},
+        {"Only this", Icon::Nothing, nullptr,
+         "Hides the mod's things, the marks and the lists' rows of every other room, and the game draws its cells as "
+         "in "
+         "play: the room the player was put into (the room list of the top bar)."}};
+    same_line_if_fits(style::segmented_width(kShown));
+    if (const int choice = style::segmented("##shown", kShown, s.isolate_room != 0 ? 1 : 0); choice >= 0)
+        show_all_rooms(choice == 0);
+    // The name on the left, where it is on the right.
+    const auto row = [](const std::string& name, const std::string& at, bool selected) {
+        const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+        const bool clicked = ImGui::Selectable(name.c_str(), selected);
+        const style::Font mono(style::Face::Mono);
+        const char* const shown_end = ImGui::FindRenderedTextEnd(name.c_str());
+        const float wide = ImGui::CalcTextSize(at.c_str()).x;
+        const ImVec2 lo = ImGui::GetItemRectMin();
+        if (lo.x + ImGui::CalcTextSize(name.c_str(), shown_end).x + style::px(12) + wide < right)
+            ImGui::GetWindowDrawList()->AddText(ImVec2(right - wide - style::px(4), lo.y), style::kSecondary,
+                                                at.c_str());
+        return clicked;
+    };
     if (ImGui::BeginChild("rooms", ImVec2(0, 0), ImGuiChildFlags_Borders)) {
         list_begin();
         for (std::size_t i = 0; i < stops.size(); ++i) {
             const RoomStop& stop = stops[i];
-            char label[96];
-            if (stop.room != 0)
-                std::snprintf(label, sizeof(label), "room %d   (point %d: %.1f, %.1f)", stop.room, stop.point, stop.x,
-                              stop.z);
-            else
-                std::snprintf(label, sizeof(label), "point %d   (%.1f, %.1f)", stop.point, stop.x, stop.z);
-            const bool clicked = ImGui::Selectable(label, static_cast<int>(i) == s_room_at);
+            const std::string name =
+                (stop.room != 0 ? "Room " + std::to_string(stop.room) : "Point " + std::to_string(stop.point)) + "##" +
+                std::to_string(i);
+            char at[64];
+            std::snprintf(at, sizeof(at), "%.1f, %.1f", stop.x, stop.z);
+            const bool clicked = row(name, at, static_cast<int>(i) == s_room_at);
+            if (stop.room != 0) style::item_tip(("Map point " + std::to_string(stop.point)).c_str());
             if (list_row(static_cast<int>(i) == s_room_at) || clicked) {
                 s_room_at = static_cast<int>(i);
                 fly_to_stop(stop);
@@ -442,11 +454,10 @@ void draw_rooms_panel() {
         if (doc() != nullptr) {
             for (const me::Item& it : doc()->items()) {
                 if (it.kind != me::Kind::Room) continue;
-                const std::string label =
-                    "room " + std::to_string(it.number) + "   " + it.id.substr(it.id.find(':') + 1);
+                const std::string name = "Room " + std::to_string(it.number) + "##" + it.key;
                 const bool own_selected = !s.selection.empty() && s.selection.back() == it.key && s_room_at < 0;
-                const bool clicked = ImGui::Selectable(label.c_str(), own_selected);
-                ImGui::SetItemTooltip("the mod's %s = room %d", it.id.c_str(), it.number);
+                const bool clicked = row(name, it.id.substr(it.id.find(':') + 1), own_selected);
+                style::item_tip(("The mod's " + it.id).c_str());
                 if (list_row(own_selected) || clicked) {
                     s_room_at = -1;
                     select({it.key});
@@ -459,18 +470,28 @@ void draw_rooms_panel() {
     ImGui::EndChild();
 }
 
-bool remember_window() {
-    // Docked windows are placed by their dock, and the floating ones of an earlier run by the kept layout.
-    return ImGui::IsWindowDocked() || layout_restored();
-}
-
 void dock_default(bool rebuild) {
-    dock_panels({"mapedit.scene", "mapedit.models"},
-                {"mapedit.inspector", "mapedit.cameras", "mapedit.workspace", "mapedit.main", "mapedit.layers",
-                 "mapedit.rooms", "mapedit.mesh", "mapedit.collision", "mapedit.textures"},
-                {}, rebuild, {"mapedit.camview"});
+    DockPlan plan;
+    plan.left = {"mapedit.scene", "mapedit.models", "mapedit.rooms",    "mapedit.layers",    "mapedit.workspace",
+                 "mapedit.main",  "tools.viewer",   "tools.navigation", "tools.coordinates", "tools.placement"};
+    plan.right = {"mapedit.inspector", "mapedit.mesh",  "mapedit.textures", "mapedit.collision",
+                  "mapedit.cameras",   "map.inspector", "tools.edit"};
+    plan.bottom = {"tools.lua_editor", "tools.models", "tools.textures", "tools.flags", "tools.inspector", "tools.mod"};
+    plan.right_low = {"mapedit.camview"};
+    plan.open = {"mapedit.scene",    "mapedit.models",    "mapedit.inspector", "mapedit.mesh",
+                 "mapedit.textures", "mapedit.collision", "mapedit.cameras",   kMeshBar};
+    dock_panels(std::move(plan), rebuild);
 }
 
+void open_default_panels() {
+    // On a small screen, or a large interface on it, the lists of the left side wait behind their button.
+    const bool wide = ImGui::GetIO().DisplaySize.x / ui_scale() >= 1200.0f;
+    set_panel_open("all", false);
+    for (const char* id :
+         {"mapedit.inspector", "mapedit.mesh", "mapedit.textures", "mapedit.collision", "mapedit.cameras", kMeshBar})
+        set_panel_open(id, true);
+    for (const char* id : {"mapedit.scene", "mapedit.models"}) set_panel_open(id, wide);
+}
 
 namespace {
 
@@ -545,6 +566,7 @@ json::Value interface_now() {
     json::Value panels = json::Value::empty_object();
     for (const auto& [id, open] : panel_states()) panels.set(id, json::Value::from_bool(open));
     out.set("panels", std::move(panels));
+    out.set("sections", style::folded_sections());
     return out;
 }
 
@@ -554,9 +576,11 @@ void apply_saved_panels() {
     const json::Value root = read_settings();
     const json::Value* ui = root.find("interface");
     const json::Value* panels = ui != nullptr && ui->is_object() ? ui->find("panels") : nullptr;
-    if (panels != nullptr && panels->is_object())
+    // Which panels were open belongs to the layout they stood in: with that one gone the default ones are.
+    if (layout_restored() && panels != nullptr && panels->is_object())
         for (const auto& [id, open] : panels->members())
             if (open.is_bool()) set_panel_open(id, open.boolean());
+    front_tabs_again();
     // The first run with docking, or a layout thrown away: the panels go to their default sides.
     const json::Value* docked = root.find("docked");
     dock_default(!layout_restored() || docked == nullptr);
@@ -767,25 +791,21 @@ void story_update(bool is_active) {
 void draw_story_rows() {
     State& s = state();
     const std::string now = game_story();
-    ImGui::TextDisabled("story:");
-    ImGui::SameLine();
     const std::string shown =
-        s.story.empty()
-            ? "the mod's own (" + (wanted_story().empty() ? std::string("none: main") : wanted_story()) + ")"
-            : s.story;
-    ImGui::SetNextItemWidth(fit_width(220.0f * ui_scale(), "##story"));
+        s.story.empty() ? "The mod's own (" + (wanted_story().empty() ? std::string("main") : wanted_story()) + ")"
+                        : s.story;
+    const std::string tip =
+        "The story the map is loaded and played in: its scripts' hooks run as in its own game, so the places they mark "
+        "show. The running game is: " +
+        (now.empty() ? std::string("main") : now) + ".";
+    style::row("Story", tip.c_str());
     if (ImGui::BeginCombo("##story", shown.c_str())) {
-        if (sh::tools::combo_row("the mod's own, when it has one", s.story.empty())) s.story.clear();
+        if (sh::tools::combo_row("The mod's own, when it has one", s.story.empty())) s.story.clear();
         if (sh::tools::combo_row("main (the game's story)", s.story == "main")) s.story = "main";
         for (const sh::mods::Story& story : sh::mods::active_stories())
             if (sh::tools::combo_row(story.decl.id.c_str(), s.story == story.decl.id)) s.story = story.decl.id;
         ImGui::EndCombo();
     }
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(
-            "The story the map is loaded and played in: its scripts' hooks run as in its own game, so\n"
-            "the places they mark show. The running game is: %s",
-            now.empty() ? "main" : now.c_str());
     static char commands[512];
     static std::string commands_of;
     if (commands_of != s.mod_id) {
@@ -794,24 +814,25 @@ void draw_story_rows() {
         for (const std::string& line : s.start_commands) joined += (joined.empty() ? "" : "; ") + line;
         std::snprintf(commands, sizeof(commands), "%s", joined.c_str());
     }
-    ImGui::SetNextItemWidth(fit_width(220.0f * ui_scale(), "##start_commands"));
-    input_with_hint("##start_commands", "commands at the start (else the mod's own)", commands, sizeof(commands));
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(
-            "Console commands run once the map stands in the story, separated by ';': what puts the\n"
-            "mod's game into the state its rooms belong to, such as a chapter command of the mod\n"
-            "that sets its flags. Kept by mod in the editor's settings, not in the mod.");
-    flow_button("apply");
-    if (ImGui::SmallButton("apply")) {
+    constexpr const char* kCommandsTip =
+        "Console commands run once the map stands in the story, separated by ';' (empty: the mod's own): what puts the "
+        "mod's game into the state its rooms belong to, such as a chapter command of the mod that sets its flags. Kept "
+        "by mod in the editor's settings, not in the mod.";
+    style::row("Start with", kCommandsTip);
+    const bool entered = ImGui::InputTextWithHint("##start_commands", "The mod's own", commands, sizeof(commands),
+                                                  ImGuiInputTextFlags_EnterReturnsTrue);
+    style::row("##apply");
+    if (style::button("Apply the story",
+                      {.tip = "Takes the story and the commands: the map is read again.", .width = -1.0f}) ||
+        entered) {
         s.start_commands = split_commands(commands);
         save_editor_settings();
         apply_story();
     }
-    checkbox_wrapped("Play: the map's own events stay off", &s.play_holds_events);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(
-            "Play from here runs the game without the map's event table: no entry scene starts, and\n"
-            "the map's own doors and pickups do not act. A mod's scripts run as ever.");
+    style::check_row(
+        "Hold map events", &s.play_holds_events,
+        "The map's own events stay off: Play from here runs the game without the map's event table, so no "
+        "entry scene starts, and the map's own doors and pickups do not act. A mod's scripts run as ever.");
     play_switches(false);
 }
 
@@ -1051,22 +1072,20 @@ void draw_mod_rename() {
         std::snprintf(name, sizeof(name), "%s",
                       m != nullptr ? m->candidate.manifest.name.c_str() : s.new_mod_name.c_str());
     }
-    if (!ImGui::TreeNode("the mod's id and name")) return;
-    ImGui::SetNextItemWidth(fit_width(160.0f * ui_scale(), "id (and folder)"));
-    ImGui::InputText("id (and folder)", id, sizeof(id));
-    ImGui::SetNextItemWidth(fit_width(160.0f * ui_scale(), "name"));
-    ImGui::InputText("name", name, sizeof(name));
-    if (ImGui::Button("rename")) {
+    if (!style::section("Id and name", false)) return;
+    constexpr const char* kTip =
+        "Changes mod.json, the mod's folder and the ids the editor wrote into the mod's files (\"<id>:name\", the "
+        "model "
+        "files \"<id>/name.glb\"). Save first. A mod with scripts keeps its id.";
+    (void)style::text_row("Id", id, sizeof(id), "", "The id is the mod's folder too.");
+    (void)style::text_row("Name", name, sizeof(name), "", "What the mods menu shows.");
+    style::row("##rename");
+    if (style::button("Rename the mod", {.tip = kTip, .width = -1.0f})) {
         const std::string new_id = id, new_name = name;
         defer([new_id, new_name] {
-            if (const Result<void> done = rename_mod(new_id, new_name); !done) state().status = done.error();
+            if (const Result<void> done = rename_mod(new_id, new_name); !done) tell_failed(done.error());
         });
     }
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(
-            "Changes mod.json, the mod's folder and the ids the editor wrote into the mod's files\n"
-            "(\"<id>:name\", the model files \"<id>/name.glb\"). Save first. A mod with scripts keeps its id.");
-    ImGui::TreePop();
 }
 
 // --- where a save goes ---
@@ -1090,10 +1109,11 @@ void load_editor_settings() {
             s.layers.handles_at = std::clamp(static_cast<int>(at->number()), 0, 2);
         if (const json::Value* at = ui->find("back_faces"); at != nullptr && at->is_number())
             s.layers.back_faces = std::clamp(static_cast<int>(at->number()), 0, 2);
-        // Kept between runs: the Select bar and the status line show it whenever it is not All.
+        // Kept between runs: the toolbar and the status line show it whenever it is not All.
         if (const json::Value* at = ui->find("pick_filter"); at != nullptr && at->is_string())
             s.pick_filter = pick_kind_of_id(at->string());
         camview_apply_settings(ui->find("camera_view"));
+        style::set_folded_sections(ui->find("sections"));
         s.layers.pulse_speed = std::clamp(s.layers.pulse_speed, 0.2f, 4.0f);
         s.layers.opacity = std::clamp(s.layers.opacity, 0.05f, 1.0f);
         s.step = std::clamp(s.step, 0.001, 100.0);
@@ -1195,36 +1215,34 @@ void draw_save_target() {
     State& s = state();
     std::error_code ec;
     const fs::path full = fs::weakly_canonical(s.mod_root, ec);
-    ImGui::TextDisabled("saves to:");
-    ImGui::SameLine();
-    ImGui::TextWrapped("%s", (ec ? s.mod_root : full).string().c_str());
+    style::path_row("Saves to", (ec ? s.mod_root : full).string());
     static char buffer[512];
     static std::string shown_for;
     if (shown_for != s.mod_id + "\n" + s.sync_to) {
         shown_for = s.mod_id + "\n" + s.sync_to;
         std::snprintf(buffer, sizeof(buffer), "%s", s.sync_to.c_str());
     }
-    ImGui::SetNextItemWidth(fit_width(260 * ui_scale(), "sync to"));
-    if (input_with_hint("sync to", "a second folder of the mod (optional)", buffer, sizeof(buffer),
-                        ImGuiInputTextFlags_EnterReturnsTrue) ||
+    constexpr const char* kSyncTip =
+        "A second folder of the mod (optional). After each save the files written are also copied there (what they "
+        "replace is backed up there first): the mod's working copy, when the editor runs on an installed copy of it. "
+        "Remembered by mod in map_editor.json beside the game, not in the mod.";
+    style::row("Copy to", kSyncTip);
+    if (ImGui::InputTextWithHint("##sync", "No second folder", buffer, sizeof(buffer),
+                                 ImGuiInputTextFlags_EnterReturnsTrue) ||
         ImGui::IsItemDeactivatedAfterEdit()) {
         s.sync_to = buffer;
         save_editor_settings();
     }
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(
-            "After each save the files written are also copied there (what they replace is backed up "
-            "there first):\nthe mod's working copy, when the editor runs on an installed copy of it.\n"
-            "Remembered by mod in map_editor.json beside the game, not in the mod.");
+    style::item_tip(s.sync_to.empty() ? kSyncTip : s.sync_to.c_str());
     if (!s.sync_to.empty() && !fs::is_directory(fs::path(s.sync_to), ec))
-        ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.3f, 1.0f), "no such folder: nothing will be copied");
+        style::problem("No such folder: nothing will be copied.");
     for (const auto& [file, script] : generated_files()) {
         ImGui::PushID(file.c_str());
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.7f, 0.25f, 1.0f));
-        ImGui::TextWrapped("%s is generated by %s; regenerating will overwrite your edits", file.c_str(),
-                           script.c_str());
-        ImGui::PopStyleColor();
-        if (ImGui::SmallButton("detach")) {
+        style::warning("%s is generated by %s; regenerating will overwrite your edits.", file.c_str(), script.c_str());
+        if (style::button(
+                "Detach",
+                {.tip = "Takes the mark out, so the file is the editor's from now on. The generator itself is "
+                        "not changed: do not run it over this file again."})) {
             defer([file] {
                 State& st = state();
                 me::Document* d = doc();
@@ -1242,10 +1260,6 @@ void draw_save_target() {
                 st.status = file + ": detached from its generator";
             });
         }
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(
-                "Takes the mark out, so the file is the editor's from now on.\n"
-                "The generator itself is not changed: do not run it over this file again.");
         ImGui::PopID();
     }
 }

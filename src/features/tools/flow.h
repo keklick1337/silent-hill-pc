@@ -9,8 +9,12 @@
 #include <algorithm>
 #include <cstdarg>
 #include <cstddef>
+#include <cstdio>
 
 #include <imgui.h>
+#include <imgui_internal.h>
+
+#include "features/tools/editor_style.h"
 
 namespace sh::tools {
 
@@ -32,7 +36,6 @@ inline float checkbox_width(const char* label) {
 // The next button, small button, checkbox or text on this line if it fits.
 inline void flow_button(const char* label) { same_line_if_fits(button_width(label)); }
 inline void flow_checkbox(const char* label) { same_line_if_fits(checkbox_width(label)); }
-inline void flow_text(const char* text) { same_line_if_fits(label_width(text)); }
 
 // A width for the next field that leaves its label room: at most `wanted`, never past the panel's edge.
 inline float fit_width(float wanted, const char* label = "") {
@@ -44,8 +47,17 @@ inline float fit_width(float wanted, const char* label = "") {
 // A note in the disabled colour that wraps at the panel's edge.
 inline void text_disabled_wrapped(const char* fmt, ...) IM_FMTARGS(1);
 inline void text_disabled_wrapped(const char* fmt, ...) {
-    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
     va_list args;
+    // After SameLine() with little room left it goes to the next line instead of wrapping letter by letter.
+    if (ImGui::GetCurrentWindow()->DC.IsSameLine) {
+        char text[256];
+        va_start(args, fmt);
+        vsnprintf(text, sizeof(text), fmt, args);
+        va_end(args);
+        const float room = ImGui::GetContentRegionAvail().x;
+        if (room < ImGui::GetFontSize() * 9.0f && ImGui::CalcTextSize(text).x > room) ImGui::NewLine();
+    }
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
     va_start(args, fmt);
     ImGui::TextWrappedV(fmt, args);
     va_end(args);
@@ -67,10 +79,10 @@ inline bool input_with_hint(const char* label, const char* hint, char* buf, size
 // A checkbox whose label wraps beside the box; a click on the label toggles it too. The pair is one item for the
 // tooltip that follows.
 inline bool checkbox_wrapped(const char* label, bool* value) {
-    if (checkbox_width(label) <= ImGui::GetContentRegionAvail().x) return ImGui::Checkbox(label, value);
+    if (checkbox_width(label) <= ImGui::GetContentRegionAvail().x) return style::checkbox(label, value);
     ImGui::BeginGroup();
     ImGui::PushID(label);
-    bool changed = ImGui::Checkbox("##box", value);
+    bool changed = style::checkbox("##box", value);
     ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
     const char* end = label;
     while (*end != '\0' && !(end[0] == '#' && end[1] == '#')) ++end;

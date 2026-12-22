@@ -11,6 +11,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <imgui.h>
@@ -18,6 +19,7 @@
 #include "engine/maps/map_runtime.h"
 #include "engine/vfs/vfs_data_json.h"
 #include "engine/world/weather_zones.h"
+#include "features/tools/editor_style.h"
 #include "features/tools/combo_row.h"
 #include "features/tools/flow.h"
 #include "features/tools/map_editor_internal.h"
@@ -178,7 +180,7 @@ void finish_asking() {
         added = d.add_weather(s_ask.a, s_ask.b, name, kKinds[s_ask.kind]);
         if (added && s_ask.limit) {
             const Result<void> set = d.set_weather_height(added.value(), me::Point{s_ask.top, s_ask.bottom});
-            if (!set) state().status = set.error();
+            if (!set) tell_failed(set.error());
         }
     }
     d.end_group();
@@ -197,39 +199,34 @@ void draw_asking() {
         s_ask.open = false;
         return;
     }
-    const ImGuiViewport* view = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(view->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    style::centre_next_dialog();
     bool open = true;
     if (ImGui::Begin(s_ask.room ? "New room area###mapedit_ask_area" : "New weather zone###mapedit_ask_area", &open,
                      ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking)) {
-        ImGui::SetNextItemWidth(360);
-        ImGui::InputText("name", s_ask.name, sizeof(s_ask.name));
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("\"%s:<name>\": small Latin letters, digits and _", state().mod_id.c_str());
+        // The width the rows share.
+        ImGui::Dummy(ImVec2(style::px(340), 0.0f));
+        style::row("Name", ("\"" + state().mod_id + ":<name>\": small Latin letters, digits and _").c_str());
+        ImGui::InputText("##name", s_ask.name, sizeof(s_ask.name));
         if (s_ask.room) {
-            ImGui::SetNextItemWidth(360);
-            room_combo("room", &s_ask.number);
-            ImGui::Checkbox("no weather here", &s_ask.no_weather);
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip(
-                    "Also makes a weather zone \"no weather inside\" over the same rectangle\n"
-                    "(%s_weather): the zone decides the weather, the room number the sounds.",
-                    s_ask.name);
+            style::row("Room");
+            room_combo("##room", &s_ask.number);
+            style::check_row(
+                "No weather here", &s_ask.no_weather,
+                "Also makes a weather zone \"no weather inside\" over the same rectangle (<name>_weather): "
+                "the zone decides the weather, the room number the sounds.");
         } else {
-            ImGui::SetNextItemWidth(360);
-            ImGui::Combo("kind", &s_ask.kind, kKindWords, 4);
-            ImGui::Checkbox("only between two heights", &s_ask.limit);
+            style::row("Kind");
+            ImGui::Combo("##kind", &s_ask.kind, kKindWords, 4);
+            style::check_row("Limit the height", &s_ask.limit, "Only between two heights.");
             if (s_ask.limit) {
-                ImGui::SetNextItemWidth(170);
-                ImGui::InputDouble("top (y, up is -)", &s_ask.top, 0.25, 1.0, "%.2f");
-                ImGui::SetNextItemWidth(170);
-                ImGui::InputDouble("bottom", &s_ask.bottom, 0.25, 1.0, "%.2f");
+                style::number_row("Top", &s_ask.top, 0.05f, "%.2f", "Y of the upper limit, metres; up is -.");
+                style::number_row("Bottom", &s_ask.bottom, 0.05f, "%.2f", "Y of the lower limit, metres.");
             }
         }
-        if (!s_ask.error.empty()) ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "%s", s_ask.error.c_str());
-        if (ImGui::Button("create") || ImGui::IsKeyPressed(ImGuiKey_Enter, false)) finish_asking();
-        flow_button("cancel");
-        if (ImGui::Button("cancel")) s_ask.open = false;
+        if (!s_ask.error.empty()) style::problem("%s", s_ask.error.c_str());
+        const style::Answer answer = style::dialog_buttons("Create");
+        if (answer == style::Answer::Accept || ImGui::IsKeyPressed(ImGuiKey_Enter, false)) finish_asking();
+        if (answer == style::Answer::Cancel) s_ask.open = false;
     }
     ImGui::End();
     if (!open) s_ask.open = false;
@@ -241,64 +238,90 @@ void name_row(const me::Item& it) {
         s_rename_of = it.key;
         put(s_rename, sizeof(s_rename), it.id);
     }
-    ImGui::SetNextItemWidth(-90);
-    const bool entered = ImGui::InputText("##name", s_rename, sizeof(s_rename), ImGuiInputTextFlags_EnterReturnsTrue);
-    flow_button("rename");
-    if ((ImGui::Button("rename") || entered) && it.id != s_rename) {
+    const std::string tip =
+        "\"" + state().mod_id + ":<name>\": small Latin letters, digits and _; Enter in the field does the same.";
+    style::row("Name", tip.c_str());
+    bool go = ImGui::InputText("##name", s_rename, sizeof(s_rename), ImGuiInputTextFlags_EnterReturnsTrue);
+    if (it.id != s_rename) {
+        style::row("##rename");
+        go = style::button("Rename", {.key = "Enter", .tip = tip.c_str(), .width = -1.0f}) || go;
+    }
+    if (go && it.id != s_rename) {
         const Result<std::string> done = doc()->rename(it.key, s_rename);
         if (done) {
             s_rename_of = done.value();
             select({done.value()});
             state().status = "renamed to " + std::string(s_rename);
         } else {
-            state().status = done.error();
+            tell_failed(done.error());
         }
     }
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("\"%s:<name>\": small Latin letters, digits and _; Enter in the field does the same",
-                          state().mod_id.c_str());
 }
 
 // The four edges of a rectangle as numbers.
 void edge_rows(const me::Item& it) {
-    static constexpr const char* kEdges[] = {"edge at the low x", "edge at the low z", "edge at the high x",
-                                             "edge at the high z"};
-    double v[4] = {it.points[0][0], it.points[0][1], it.points[1][0], it.points[1][1]};
-    for (int i = 0; i < 4; ++i) {
-        if (!ImGui::DragScalar(kEdges[i], ImGuiDataType_Double, &v[i], static_cast<float>(state().step * 0.2), nullptr,
-                               nullptr, "%.3f"))
-            continue;
-        if (v[0] >= v[2] || v[1] >= v[3]) continue;
-        doc()->begin("set", next_gesture());
-        const Result<void> done = doc()->set_points(it.key, {{v[0], v[1]}, {v[2], v[3]}});
+    static constexpr const char* kNames[2] = {"Low corner", "High corner"};
+    for (std::size_t i = 0; i < 2; ++i) {
+        double p[2] = {it.points[i][0], it.points[i][1]};
+        style::row(kNames[i], "A corner of the rectangle, metres.");
+        const bool changed = style::axis_fields(kNames[i], p, 2, static_cast<float>(state().step * 0.2), "%.3f", true,
+                                                0, ImGui::GetContentRegionAvail().x);
+        static int gesture = 0;
+        if (ImGui::IsItemActivated()) gesture = next_gesture();
+        if (!changed) continue;
+        std::vector<me::Point> points = {it.points[0], it.points[1]};
+        points[i] = {p[0], p[1]};
+        if (points[0][0] >= points[1][0] || points[0][1] >= points[1][1]) continue;
+        doc()->begin("set", gesture);
+        const Result<void> done = doc()->set_points(it.key, points);
         doc()->commit();
-        if (!done) state().status = done.error();
+        if (!done) tell_failed(done.error());
+        return;
     }
 }
 
 void opening_rows(const me::Item& it) {
-    ImGui::SeparatorText("openings: windows and doors");
-    ImGui::TextWrapped(
-        "From inside a zone without weather the snow and the rain outside are seen only through its "
-        "openings: a line along the window or the door, on the zone's wall.");
+    if (!style::section(
+            "Openings", true, Icon::Nothing, Icon::Help,
+            "Windows and doors. From inside a zone without weather the snow and the rain outside are seen only "
+            "through its openings: a line along the window or the door, on the zone's wall."))
+        return;
+    if (it.openings.empty()) style::note("No opening: from inside no weather is seen.");
     int remove = -1;
     for (std::size_t i = 0; i < it.openings.size(); ++i) {
         const std::array<double, 4>& o = it.openings[i];
         ImGui::PushID(static_cast<int>(i));
-        ImGui::TextWrapped("%zu: (%.2f, %.2f) - (%.2f, %.2f), %.2f m", i + 1, o[0], o[1], o[2], o[3],
-                           std::hypot(o[2] - o[0], o[3] - o[1]));
-        flow_button("x");
-        if (ImGui::SmallButton("x")) remove = static_cast<int>(i);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("%zu", i + 1);
+        ImGui::SameLine(style::px(26));
+        char text[96];
+        std::snprintf(text, sizeof(text), "%.2f, %.2f - %.2f, %.2f", o[0], o[1], o[2], o[3]);
+        const float side = ImGui::GetFrameHeight();
+        {
+            const style::Font mono(style::Face::Mono);
+            ImGui::TextUnformatted(style::shortened(text, ImGui::GetContentRegionAvail().x - side).c_str());
+        }
+        char tip[160];
+        std::snprintf(tip, sizeof(tip), "%s: %.2f m long", text, std::hypot(o[2] - o[0], o[3] - o[1]));
+        style::item_tip(tip);
+        ImGui::SameLine();
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - side));
+        if (style::icon_button("##gone", Icon::Delete, false, "Delete the opening")) remove = static_cast<int>(i);
         ImGui::PopID();
     }
     if (remove >= 0) {
         std::vector<std::array<double, 4>> lines = it.openings;
         lines.erase(lines.begin() + remove);
         const Result<void> done = doc()->set_openings(it.key, lines);
-        if (!done) state().status = done.error();
+        if (!done) tell_failed(done.error());
+        return;
     }
     const bool armed = s_arm == Arm::Opening && s_opening_of == it.key;
-    if (ImGui::Button(armed ? "click the two ends of the window... (Esc)" : "add an opening: click its two ends")) {
+    if (style::button(armed ? "Click the two ends... (Esc)###opening" : "Add an opening###opening",
+                      {.icon = Icon::Add,
+                       .tip = "Two clicks: the ends of the window or the door.",
+                       .width = -1.0f,
+                       .on = armed})) {
         s_arm = armed ? Arm::None : Arm::Opening;
         s_opening_of = it.key;
         state().pending.clear();
@@ -328,10 +351,28 @@ void fill_box(const me::Point& a, const me::Point& b, double top, double bottom,
     }
 }
 
-// The ground level a zone or an area without heights is drawn from: the last picked point's, as the other marks.
-double shown_ground() { return last_pick().hit ? last_pick().point.y : 0.0; }
-
 }  // namespace
+
+double area_ground(const std::string& key, const me::Point& a, const me::Point& b) {
+    struct Kept {
+        int frame = -1000;
+        me::Point a{}, b{};
+        double y = 0.0;
+    };
+    static std::unordered_map<std::string, Kept> kept;
+    Kept& k = kept[key];
+    const int now = ImGui::GetFrameCount();
+    if (now - k.frame < 30 && k.a == a && k.b == b) return k.y;
+    k.frame = now, k.a = a, k.b = b;
+    // The middle first, then toward the corners: a place without a floor leaves the level known before.
+    constexpr double kAt[][2] = {{0.5, 0.5}, {0.25, 0.25}, {0.75, 0.75}, {0.25, 0.75}, {0.75, 0.25}};
+    for (const auto& at : kAt)
+        if (const std::optional<double> y = ground_height(a[0] + (b[0] - a[0]) * at[0], a[1] + (b[1] - a[1]) * at[1])) {
+            k.y = *y;
+            break;
+        }
+    return k.y;
+}
 
 void ask_room_area(const me::Point& at) {
     if (doc() == nullptr) return;
@@ -347,9 +388,11 @@ void ask_room_area(const me::Point& at) {
     s_ask.number = inside > 0 ? inside : here > 0 ? here : 1;
 }
 
+void weather_disarm() { s_arm = Arm::None; }
+
 void arm_weather_zone() {
+    put_tool_away();
     s_arm = Arm::Zone;
-    state().pending.clear();
     state().status = "weather zone: click one corner of the zone on the map, then the opposite corner";
 }
 
@@ -367,20 +410,17 @@ bool weather_pick(const Pick& pick) {
     if (s_ask.open) return true;
     if (s_arm == Arm::None || doc() == nullptr) return false;
     State& s = state();
-    const std::optional<me::Vec3> at = tool_click_point(pick);
+    const std::optional<me::Vec3> at = s_arm == Arm::Zone ? zone_corner_point(s.pending) : tool_click_point(pick);
     if (!at) return true;
     s.pending.push_back(*at);
     if (s.pending.size() < 2) {
         s.status = s_arm == Arm::Zone ? "weather zone: now the opposite corner" : "opening: now its other end";
         return true;
     }
+    if (s_arm == Arm::Zone && zone_too_thin(s.pending, "weather zone")) return true;
     const std::vector<me::Vec3> p = std::exchange(s.pending, {});
     const Arm arm = std::exchange(s_arm, Arm::None);
     if (arm == Arm::Zone) {
-        if (std::abs(p[0][0] - p[1][0]) < 0.2 || std::abs(p[0][2] - p[1][2]) < 0.2) {
-            s.status = "weather zone: the two corners are on one line; nothing was made";
-            return true;
-        }
         s_ask = {};
         s_ask.open = true;
         s_ask.a = {std::min(p[0][0], p[1][0]), std::min(p[0][2], p[1][2])};
@@ -399,8 +439,8 @@ bool weather_pick(const Pick& pick) {
     std::vector<std::array<double, 4>> lines = zone->openings;
     lines.push_back({p[0][0], p[0][2], p[1][0], p[1][2]});
     const Result<void> done = doc()->set_openings(zone->key, lines);
-    s.status =
-        done ? "an opening of " + zone->id + ": the weather outside is seen through it from inside" : done.error();
+    tell(static_cast<bool>(done),
+         done ? "an opening of " + zone->id + ": the weather outside is seen through it from inside" : done.error());
     return true;
 }
 
@@ -414,7 +454,7 @@ void weather_overlay(Draw3D& d) {
     if (s_arm != Arm::None)
         for (const me::Vec3& p : state().pending) d.knob(v3(p), 8.0f, kOpeningColor);
     if (s_ask.open && !s_ask.room) {
-        const double ground = s_ask.limit ? s_ask.bottom : shown_ground();
+        const double ground = s_ask.limit ? s_ask.bottom : area_ground("new", s_ask.a, s_ask.b);
         box(d, s_ask.a, s_ask.b, s_ask.limit ? s_ask.top : ground - kShownHeight, ground, kKindColors[s_ask.kind],
             2.0f);
     }
@@ -423,7 +463,7 @@ void weather_overlay(Draw3D& d) {
 void draw_area_item(Draw3D& d, const me::Item& it, bool selected, const Color& colour) {
     if (it.points.size() != 2) return;
     const bool zone = it.kind == me::Kind::Weather;
-    const double ground = zone && it.height ? (*it.height)[1] : shown_ground();
+    const double ground = zone && it.height ? (*it.height)[1] : area_ground(it.key, it.points[0], it.points[1]);
     const double top = zone && it.height ? (*it.height)[0] : ground - kShownHeight;
     Color line = selected ? selected_color() : colour;
     if (zone && !it.enabled) line.a *= 0.45f;
@@ -451,79 +491,87 @@ void draw_weather_item(Draw3D& d, const me::Item& it, bool selected) {
     draw_area_item(d, it, selected, kKindColors[kind_index(it.detail)]);
 }
 
-void area_rows(const me::Item& it) {
+void area_rows(const me::Item& chosen) {
     me::Document& d = *doc();
-    if (it.points.size() != 2) return;
+    if (chosen.points.size() != 2) return;
+    // A copy: an edit remakes the document's own.
+    const me::Item it = chosen;
     name_row(it);
     if (it.kind == me::Kind::Room) {
         int room = it.number;
-        if (room_combo("room", &room)) {
+        style::row("Room",
+                   "Its number decides the sounds and footsteps of the place, and the weather where no weather "
+                   "zone says otherwise: an interior room of the map hides the snow and the rain.");
+        if (room_combo("##room", &room)) {
             const Result<void> done = d.set_number(it.key, "room", room);
-            if (!done) state().status = done.error();
+            if (!done) tell_failed(done.error());
         }
         edge_rows(it);
         const std::string twin = weather_twin(it);
         bool none = d.find(twin) != nullptr;
-        if (ImGui::Checkbox("no weather here", &none)) {
+        const std::string tip = "A weather zone \"no weather inside\" over the same rectangle (" + it.id +
+                                "_weather, in the list of weather zones: its openings and heights are set there). The "
+                                "zone decides the weather; the room number decides the sounds and footsteps.";
+        if (style::check_row("No weather", &none, tip.c_str())) {
             const Result<void> done = none ? [&]() -> Result<void> {
                 const auto added = d.add_weather(it.points[0], it.points[1], it.id + "_weather", "none");
                 return added ? Result<void>::ok() : Result<void>::fail(added.error());
             }()
                 : d.remove(twin);
-            state().status = !done  ? done.error()
-                             : none ? "the weather zone " + it.id + "_weather keeps the snow and the rain out of it"
-                                    : "its weather zone is gone: the room number decides the weather again";
+            tell(static_cast<bool>(done),
+                 !done  ? done.error()
+                 : none ? "the weather zone " + it.id + "_weather keeps the snow and the rain out of it"
+                        : "its weather zone is gone: the room number decides the weather again");
         }
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(
-                "A weather zone \"no weather inside\" over the same rectangle (%s_weather, in the list\n"
-                "of weather zones: its openings and heights are set there). The zone decides the\n"
-                "weather; the room number decides the sounds and footsteps.",
-                it.id.c_str());
         if (none) {
-            flow_button("select its zone");
-            if (ImGui::SmallButton("select its zone")) select({twin});
+            if (style::button("Select its weather zone", {.icon = Icon::Weather, .width = -1.0f})) select({twin});
         } else {
             const bool interior = [&] {
                 for (const RoomChoice& c : room_choices())
                     if (c.room == it.number) return c.interior;
                 return false;
             }();
-            ImGui::TextDisabled(interior ? "room %d is an interior of the map: it has no weather by itself"
-                                         : "room %d is outdoors: the map's weather falls here",
-                                it.number);
+            style::note(interior ? "Room %d is an interior of the map: it has no weather by itself."
+                                 : "Room %d is outdoors: the map's weather falls here.",
+                        it.number);
         }
         return;
     }
     int kind = kind_index(it.detail);
-    if (ImGui::Combo("kind", &kind, kKindWords, 4)) {
+    style::row("Kind", "What falls inside the zone.");
+    if (ImGui::Combo("##kind", &kind, kKindWords, 4)) {
         const Result<void> done = d.set_weather_kind(it.key, kKinds[kind]);
-        if (!done) state().status = done.error();
+        if (!done) tell_failed(done.error());
     }
     edge_rows(it);
+    static int height_gesture = 0;
     bool limit = it.height.has_value();
-    me::Point h = it.height.value_or(me::Point{shown_ground() - kShownHeight, shown_ground() + 0.5});
-    bool set = ImGui::Checkbox("only between two heights", &limit);
+    const double ground = area_ground(it.key, it.points[0], it.points[1]);
+    me::Point h = it.height.value_or(me::Point{ground - kShownHeight, ground + 0.5});
+    bool set = style::check_row("Limit the height", &limit, "The zone works only between two heights.");
+    if (set) height_gesture = next_gesture();
     if (limit) {
-        set =
-            ImGui::DragScalar("top (y, up is -)", ImGuiDataType_Double, &h[0], 0.05f, nullptr, nullptr, "%.2f") || set;
-        set = ImGui::DragScalar("bottom", ImGuiDataType_Double, &h[1], 0.05f, nullptr, nullptr, "%.2f") || set;
+        set = style::number_row("Top", &h[0], 0.05f, "%.2f", "Y, metres; up is minus.") || set;
+        if (ImGui::IsItemActivated()) height_gesture = next_gesture();
+        set = style::number_row("Bottom", &h[1], 0.05f, "%.2f", "Y, metres; up is minus.") || set;
+        if (ImGui::IsItemActivated()) height_gesture = next_gesture();
     }
     if (set && (!limit || h[0] < h[1])) {
-        d.begin("set height", next_gesture());
+        d.begin("set height", height_gesture);
         const Result<void> done = d.set_weather_height(it.key, limit ? std::optional<me::Point>(h) : std::nullopt);
         d.commit();
-        if (!done) state().status = done.error();
+        if (!done) tell_failed(done.error());
     }
     bool enabled = it.enabled;
-    if (ImGui::Checkbox("on when the map loads", &enabled)) (void)d.set_weather_enabled(it.key, enabled);
-    if (ImGui::IsItemHovered()) {
-        const std::string flag = sw::zone_flag(it.id, it.enabled ? "off" : "on");
-        ImGui::SetTooltip(
-            "A script switches the zone with sh.weather.zone_set_enabled(\"%s\", true or false);\n"
-            "the state is the event flag %s, saved and shared in multiplayer.",
-            it.id.c_str(), flag.c_str());
-    }
+    const std::string enabled_tip =
+        "On when the map loads. A script switches the zone with "
+        "sh.weather.zone_set_enabled(\"" +
+        it.id +
+        "\", true or false); the state is the event "
+        "flag " +
+        sw::zone_flag(it.id, it.enabled ? "off" : "on") + ", saved and shared in multiplayer.";
+    if (style::check_row("On at the start", &enabled, enabled_tip.c_str()))
+        (void)d.set_weather_enabled(it.key, enabled);
     for (const char* field : {"enabled_when", "disabled_when"}) {
         static char text[2][192];
         static std::string of[2];
@@ -533,17 +581,16 @@ void area_rows(const me::Item& it) {
             of[n] = it.key + now;
             put(text[n], sizeof(text[n]), now);
         }
-        ImGui::SetNextItemWidth(-150);
-        if (ImGui::InputText(n == 0 ? "on while flag set" : "off while flag set", text[n], sizeof(text[n]),
-                             ImGuiInputTextFlags_EnterReturnsTrue)) {
+        const std::string tip =
+            std::string("\"") + field + "\": event flag names in full (\"" + state().mod_id +
+            ":night_fell\"), several divided by spaces; Enter sets them. The zone follows the story "
+            "with no script.";
+        style::row(n == 0 ? "On with flag" : "Off with flag", tip.c_str());
+        if (ImGui::InputTextWithHint(n == 0 ? "##on_flag" : "##off_flag", "None", text[n], sizeof(text[n]),
+                                     ImGuiInputTextFlags_EnterReturnsTrue)) {
             const Result<void> done = d.set_weather_flags(it.key, field, text[n]);
-            state().status = done ? std::string(field) + " set" : done.error();
+            tell(static_cast<bool>(done), done ? std::string(field) + " set" : done.error());
         }
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(
-                "\"%s\": event flag names in full (\"%s:night_fell\"), several divided by spaces;\n"
-                "Enter sets them. The zone follows the story with no script.",
-                field, state().mod_id.c_str());
     }
     opening_rows(it);
 }

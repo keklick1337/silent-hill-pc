@@ -9,6 +9,7 @@
 // game state: file reads (handlers.json, world_objects.json, for names and conditions) and the room sampling run
 // in the deferred update, the draws only read.
 
+#include "features/tools/editor_style.h"
 #include "features/tools/tools.h"
 #include "features/tools/flow.h"
 #include "features/tools/tools_internal.h"
@@ -26,6 +27,7 @@
 #include <numbers>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "engine/camera/game_camera.h"
@@ -1235,6 +1237,23 @@ std::optional<Marker> find_marker(Kind k, int index) {
     return std::nullopt;
 }
 
+dt::EventEntry event_entry(int i);
+dt::PointEntry point_entry(int i);
+
+int s_copy_until = -1;  // the frame until which the inspector's first "Copy as" row copies itself
+
+// The entry of the thing a click marks is copied and so printed to the console: here, or by the inspector's own row
+// for the kinds only it puts together.
+void copy_marker(Kind k, int i) {
+    if (k == Kind::Event || k == Kind::Door) {
+        copy_to_clipboard(dt::event_json(event_entry(i)));
+    } else if (k == Kind::Point) {
+        copy_to_clipboard(dt::point_json(point_entry(i)));
+    } else {
+        s_copy_until = ImGui::GetFrameCount() + 2;
+    }
+}
+
 bool on_pick(const Pick& pick) {
     if (pick.button != 0 || !rt().loaded()) return false;
     const Vec3 eye = camera_position();
@@ -1272,6 +1291,7 @@ bool on_pick(const Pick& pick) {
         }
     }
     if (best == nullptr) return false;
+    if (!is_selected(best->kind, best->index)) copy_marker(best->kind, best->index);
     select_marker(best->kind, best->index);
     return true;
 }
@@ -1282,20 +1302,38 @@ char s_search[96] = "";
 
 
 void copy_row(const char* id, const char* label, const std::string& text) {
+    if (ImGui::GetFrameCount() <= std::exchange(s_copy_until, -1)) copy_to_clipboard(text);
     ImGui::PushID(id);
-    if (ImGui::SmallButton("copy")) copy_to_clipboard(text);
+    if (style::icon_button("##copy", Icon::Copy, false, "Copy")) copy_to_clipboard(text);
     ImGui::PopID();
     ImGui::SameLine();
+    ImGui::AlignTextToFramePadding();
     ImGui::TextWrapped("%s", label);
-    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-    ImGui::TextWrapped("%s", text.c_str());
-    ImGui::PopStyleColor();
+    const style::Font mono(style::Face::Mono);
+    style::note("%s", text.c_str());
 }
 
+// A field of the record: a short value stands in its row, a long one under its name.
 void field(const char* name, const std::string& value) {
-    ImGui::TextDisabled("%-16s", name);
-    ImGui::SameLine();
-    ImGui::TextWrapped("%s", value.empty() ? "-" : value.c_str());
+    std::string label = name;
+    if (!label.empty()) label[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(label[0])));
+    if (value.empty()) {
+        style::value_row(label.c_str(), "-");
+    } else if (value.find('\n') == std::string::npos &&
+               ImGui::CalcTextSize(value.c_str()).x < ImGui::GetContentRegionAvail().x * 0.58f) {
+        style::value_row(label.c_str(), value);
+    } else {
+        ImGui::TextDisabled("%s", label.c_str());
+        ImGui::Indent(style::px(10));
+        ImGui::TextWrapped("%s", value.c_str());
+        ImGui::Unindent(style::px(10));
+    }
+}
+
+void inspector_part(const char* title) {
+    ImGui::Spacing();
+    const style::Font strong(style::Face::Strong);
+    ImGui::TextUnformatted(title);
 }
 
 void field(const char* name, long long value) { field(name, std::to_string(value)); }
@@ -1353,10 +1391,10 @@ void inspect_event(int i) {
     }
     const Vec3 p = point_pos(e.point);
     ImGui::Text("point %.3f, %.3f m", p.x, p.z);
-    ImGui::SeparatorText("Source");
+    inspector_part("Where it is written");
     ImGui::TextWrapped("%s", kind_source("events.json").c_str());
     if (h) ImGui::TextWrapped("%s", (source_of("maps/" + rt().name() + "/handlers.json") + ", events.lua").c_str());
-    ImGui::SeparatorText("Copy as");
+    inspector_part("Copy as");
     copy_row("ev", "events.json entry", dt::event_json(x));
     copy_row("pt", "points.json entry (its point)", dt::point_json(point_entry(e.point)));
     if (h) {
@@ -1378,10 +1416,10 @@ void inspect_spawn(int row) {
                             std::to_string(s.difficulty_min) + ")");
     ImGui::Text("%.3f, %.3f m   rot %.1f deg", metres(s.x), metres(s.z), s.rotation_y * 360.0 / 256.0);
     text_disabled_wrapped("As loaded: spawn_overrides.json and spawn_variants are applied.");
-    ImGui::SeparatorText("Source");
+    inspector_part("Where it is written");
     ImGui::TextWrapped("%s", kind_source("spawns.json").c_str());
     ImGui::TextWrapped("%s", source_of("maps/" + rt().name() + "/spawn_overrides.json").c_str());
-    ImGui::SeparatorText("Copy as");
+    inspector_part("Copy as");
     copy_row("sj", "spawns.json slot", dt::spawn_json(x));
     copy_row("sl", "event script spawn (Lua)", dt::spawn_lua(x, spawn_chara_name(row)));
 }
@@ -1426,9 +1464,9 @@ void inspect_object(int i) {
         field("zones", std::to_string(def->zones.size()) + (def->zones.empty() ? " (everywhere)" : ""));
         field("script", def->script ? "yes" : "no");
     }
-    ImGui::SeparatorText("Source");
+    inspector_part("Where it is written");
     ImGui::TextWrapped("%s", source_of("maps/" + rt().name() + "/world_objects.json").c_str());
-    ImGui::SeparatorText("Copy as");
+    inspector_part("Copy as");
     copy_row("wo", "world_objects.json entry", dt::world_object_json(x));
     if (x.pose_table.empty()) {
         // The same object at its live place (a pose object's file entry keeps its disc reference).
@@ -1506,14 +1544,14 @@ void inspect_camera(int i) {
     field("look-at offset y", buf);
     field("fixed angles", std::to_string(x.fix_angle_x) + ", " + std::to_string(x.fix_angle_y) + " (Q8)");
     field("flags", x.flags);
-    ImGui::SeparatorText("Source");
+    inspector_part("Where it is written");
     if (mod != nullptr) {
         ImGui::TextWrapped("%s", mod->from_script ? "a script (sh.camera.zone_add)"
                                                   : ("maps/" + rt().name() + "/mod_cameras.json").c_str());
         return;
     }
     ImGui::TextWrapped("%s", kind_source("cameras.json").c_str());
-    ImGui::SeparatorText("Copy as");
+    inspector_part("Copy as");
     copy_row("cj", "cameras.json entry", dt::camera_json(x));
 }
 
@@ -1531,18 +1569,18 @@ void inspect_collision(int i) {
     char g[32];
     std::snprintf(g, sizeof(g), "0x%04X", sh::world::active_triggers().groups);
     field("groups in force", g);
-    ImGui::SeparatorText("Source");
+    inspector_part("Where it is written");
     ImGui::TextWrapped("%s", kind_source("collision.json").c_str());
-    ImGui::SeparatorText("Copy as");
+    inspector_part("Copy as");
     copy_row("tj", "collision.json trigger", dt::collision_json(x));
 }
 
 void inspect_room(int room) {
     field("room", room);
     ImGui::TextWrapped("Rooms come from rooms.json (zones by hook rule, else the disc's 40 m grid).");
-    ImGui::SeparatorText("Source");
+    inspector_part("Where it is written");
     ImGui::TextWrapped("%s", source_of("maps/" + rt().name() + "/rooms.json").c_str());
-    ImGui::SeparatorText("Copy as");
+    inspector_part("Copy as");
     copy_row("rn", "room number", std::to_string(room));
 }
 
@@ -1577,70 +1615,82 @@ void draw_inspector() {
         sized = true;
     }
     if (!rt().loaded()) {
-        ImGui::TextDisabled("No map loaded.");
+        style::empty_state("No map is loaded.");
         return;
     }
-    ImGui::SeparatorText("Overlays");
-    for (int k = 0; k < static_cast<int>(Kind::Count); ++k) {
-        bool on = overlay_enabled(kOverlayIds[k]);
-        if (k % 4) ImGui::SameLine();
-        if (ImGui::Checkbox(kKindNames[k], &on)) set_overlay_enabled(kOverlayIds[k], on);
-    }
-    ImGui::SliderFloat("distance (m)", &s_settings.distance, 5.0f, 200.0f, "%.0f");
-    ImGui::SliderFloat("labels within (m)", &s_settings.label_distance, 0.0f, 100.0f, "%.0f");
-    ImGui::Checkbox("labels", &s_settings.labels);
-    flow_checkbox("live");
-    ImGui::Checkbox("live", &s_settings.live);
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("What runs now: events and world objects the flags shut are left out;\n"
-                          "the scripts' pickups, marks (sh.world.mark) and the characters in the world are shown.");
-    flow_button("reload names");
-    if (ImGui::SmallButton("reload names")) {
-        const std::string map = rt().name();
-        defer([map] { load_extras(map); });
-    }
-
-    ImGui::SeparatorText("Find");
-    input_with_hint("##find", "name, handler, flag, chara, model", s_search, sizeof(s_search));
-    if (s_search[0] != '\0') {
-        const std::string q = lower(s_search);
-        if (ImGui::BeginChild("found", ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * 8), ImGuiChildFlags_Borders)) {
-            int shown = 0;
-            for (const Marker& m : markers()) {
-                if (m.search.find(q) == std::string::npos) continue;
-                if (++shown > 200) break;
-                ImGui::PushID(shown);
-                if (ImGui::SmallButton("go")) {
-                    select_marker(m.kind, m.index);
-                    fly_to(m.pos);
-                    set_overlay_enabled(kOverlayIds[static_cast<int>(m.kind)], true);
-                }
-                ImGui::SameLine();
-                if (ImGui::Selectable((std::string(kKindNames[static_cast<int>(m.kind)]) + "  " + m.label).c_str(),
-                                      is_selected(m.kind, m.index)))
-                    select_marker(m.kind, m.index);
-                ImGui::PopID();
-            }
-            if (shown == 0) ImGui::TextDisabled("nothing matches");
+    static constexpr const char* kTitles[] = {
+        "Events", "Doors", "Spawns", "Objects", "Cameras", "Collision triggers", "Rooms", "Live things", "Points"};
+    static_assert(std::size(kTitles) == static_cast<std::size_t>(Kind::Count));
+    if (style::section("Overlays")) {
+        const float column = std::max(style::px(128), std::floor(ImGui::GetContentRegionAvail().x / 3.0f));
+        const float left = ImGui::GetCursorPosX(), all = ImGui::GetContentRegionAvail().x;
+        const int columns = std::max(1, static_cast<int>(all / column));
+        for (int k = 0; k < static_cast<int>(Kind::Count); ++k) {
+            bool on = overlay_enabled(kOverlayIds[k]);
+            if (k % columns != 0) ImGui::SameLine(left + column * static_cast<float>(k % columns));
+            if (style::checkbox(kTitles[k], &on)) set_overlay_enabled(kOverlayIds[k], on);
         }
-        ImGui::EndChild();
+        style::row("Distance", "How far from the camera the marks are drawn.");
+        ImGui::SliderFloat("##distance", &s_settings.distance, 5.0f, 200.0f, "%.0f m");
+        style::check_row("Labels", &s_settings.labels, "The names beside the marks.");
+        style::row("Labels within");
+        ImGui::SliderFloat("##labels", &s_settings.label_distance, 0.0f, 100.0f, "%.0f m");
+        style::check_row("Live", &s_settings.live,
+                         "What runs now: events and world objects the flags shut are left out; the scripts' pickups, "
+                         "marks (sh.world.mark) and the characters in the world are shown.");
+        if (style::button("Read the names again", {.tip = "The names and records of the map's files."})) {
+            const std::string map = rt().name();
+            defer([map] { load_extras(map); });
+        }
     }
 
-    ImGui::SeparatorText("Selection");
+    if (style::section("Find")) {
+        (void)style::search("##find", "Name, handler, flag, character, model", s_search, sizeof(s_search));
+        if (s_search[0] != '\0') {
+            const std::string q = lower(s_search);
+            if (ImGui::BeginChild("found", ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * 8),
+                                  ImGuiChildFlags_Borders)) {
+                int shown = 0;
+                for (const Marker& m : markers()) {
+                    if (m.search.find(q) == std::string::npos) continue;
+                    if (++shown > 200) break;
+                    ImGui::PushID(shown);
+                    const std::string text = std::string(kKindNames[static_cast<int>(m.kind)]) + "  " + m.label;
+                    if (ImGui::Selectable(text.c_str(), is_selected(m.kind, m.index),
+                                          ImGuiSelectableFlags_AllowDoubleClick)) {
+                        select_marker(m.kind, m.index);
+                        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                            fly_to(m.pos);
+                            set_overlay_enabled(kOverlayIds[static_cast<int>(m.kind)], true);
+                        }
+                    }
+                    style::item_tip((text + "\nDouble click: fly to it.").c_str());
+                    ImGui::PopID();
+                }
+                if (shown == 0) style::note("Nothing matches.");
+            }
+            ImGui::EndChild();
+        }
+    }
+
+    if (!style::section("Selected")) return;
     if (!s_selection.valid || s_selection.map != rt().name()) {
-        ImGui::TextWrapped("Click near a marker of an enabled overlay (or inside a camera zone / collision box), or "
-                           "find one above.");
+        style::empty_state(
+            "Click near a mark of an overlay that is on (or inside a camera zone or a collision box), or "
+            "find one above.");
         return;
     }
     const std::optional<Marker> m = find_marker(s_selection.kind, s_selection.index);
     if (!m) {
-        ImGui::TextDisabled("The selected marker is gone.");
+        style::note("The selected mark is gone.");
         return;
     }
-    ImGui::Text("%s  %s", kKindNames[static_cast<int>(m->kind)], m->label.c_str());
-    if (ImGui::SmallButton("fly to")) fly_to(m->pos);
-    flow_button("deselect");
-    if (ImGui::SmallButton("deselect")) s_selection.valid = false;
+    {
+        const style::Font strong(style::Face::Strong);
+        ImGui::TextWrapped("%s  %s", kKindNames[static_cast<int>(m->kind)], m->label.c_str());
+    }
+    if (style::flow("Fly to it", {.icon = Icon::Focus}, true)) fly_to(m->pos);
+    if (style::flow("Deselect")) s_selection.valid = false;
     inspect_marker(*m);
 }
 

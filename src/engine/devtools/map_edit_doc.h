@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <functional>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -234,19 +235,30 @@ public:
     std::string undo();
     std::string redo();
     std::size_t undo_count() const { return at_; }
+    // For the order over all the lists (undo_order.h), as in meshedit::History.
+    std::uint64_t undo_action() const { return at_ > 0 ? steps_[at_ - 1].action : 0; }
+    std::uint64_t redo_action() const { return at_ < steps_.size() ? steps_[at_].action : 0; }
+    std::uint64_t forgotten_action() const { return forgotten_; }
+    void collect_actions(std::set<std::uint64_t>& actions) const;
+    void forget_action(std::uint64_t action);
+    void forget_redo() { steps_.resize(at_); }
 
     bool dirty() const;
     // Writes the changed files. What they replace is first copied to <mod>/.editor_backups/<date_time>/, and only the
     // newest `keep_backups` of those folders stay.
-    Result<SaveReport> save(int keep_backups = 20);
+    // `without`: the keys of placed models whose file could not be written; they stay here, unsaved.
+    Result<SaveReport> save(int keep_backups = 20, const std::set<std::string>& without = {});
     // Counts every change of the content (edits, undo, open): what a view compares its copies with.
     std::uint32_t revision() const { return revision_; }
 
 private:
     struct File {
         std::optional<json::Value> root;  // nothing: the mod has no such file
-        bool dirty = false;
-        bool on_disk = false;
+        std::optional<json::Value> saved;  // as the last open or save left it
+        bool dirty = false;                // it differs from `saved`
+    };
+    struct Root {
+        std::optional<json::Value> value;
     };
     struct Ref {
         int file = -1;
@@ -255,13 +267,16 @@ private:
     struct Step {
         std::string label;
         int gesture = 0;
-        std::array<std::optional<File>, kFiles> before, after;
+        std::uint64_t action = 0;
+        std::array<std::optional<Root>, kFiles> before, after;
     };
 
     json::Value* record(std::string_view key, Ref* ref = nullptr);
     std::vector<json::Value>& list(int file);
     void touch(int file);
-    void changed();
+    void changed(int file);
+    // A new record at the end of a file's list, a step of its own when none is open; its key.
+    Result<std::string> add_record(int file, std::string label, std::string key, json::Value record);
     std::string free_id(Kind kind, const std::string& base) const;
     // Whether a room area or a weather zone may take the name (`but`: the key of the thing that has it now).
     Result<void> name_is_free(const std::string& name, std::string_view but = {}) const;
@@ -274,6 +289,7 @@ private:
     std::array<File, kFiles> files_;
     std::vector<Step> steps_;
     std::size_t at_ = 0;
+    std::uint64_t forgotten_ = 0;  // the last action whose step was dropped because the list was full
     bool open_step_ = false;  // between begin() and commit()
     bool step_used_ = false;  // the open step has changed something
     bool group_ = false;      // between begin_group() and end_group()

@@ -5,6 +5,7 @@
 // the viewer options, the navigation (maps, warps, positions) and the coordinates of the picked world point with
 // the Lua and JSON forms to copy. Also the overlays they own: the cell bounds and the player marker.
 
+#include "features/tools/editor_style.h"
 #include "features/tools/tools.h"
 #include "features/tools/flow.h"
 #include "features/tools/tools_internal.h"
@@ -35,84 +36,97 @@ Vec3 player_position() {
     return {metres(p.x), metres(p.y), metres(p.z)};
 }
 
-void copy_button(const char* id, const std::string& text) {
-    ImGui::PushID(id);
-    if (ImGui::SmallButton("copy")) copy_to_clipboard(text);
-    ImGui::PopID();
-}
-
 // --- viewer ---
 
 void draw_viewer() {
     ViewerSettings& v = viewer();
-    ImGui::SeparatorText("Fog and distance");
-    checkbox_wrapped("Fog off (whole room / map visible)", &v.fog_off);
-    ImGui::SeparatorText("Lighting");
-    ImGui::Checkbox("Full bright", &v.full_bright);
-    ImGui::SliderFloat(v.full_bright ? "Light level" : "Map light scale", &v.light_scale, 0.0f, 3.0f, "%.2f");
-    ImGui::Checkbox("Flashlight off", &v.flashlight_off);
-    ImGui::SliderFloat("Brightness", &v.brightness, 0.25f, 3.0f, "%.2f");
-    ImGui::SliderFloat("Contrast", &v.contrast, 0.25f, 2.0f, "%.2f");
-    ImGui::SeparatorText("Debug views");
-    ImGui::Checkbox("Wireframe", &v.wireframe);
-    ImGui::Checkbox("Collision view (collvis)", &v.collision_view);
-    bool cells = overlay_enabled("tools.cell_bounds");
-    if (ImGui::Checkbox("Cell bounds (40 m grid)", &cells)) set_overlay_enabled("tools.cell_bounds", cells);
-    bool marker = overlay_enabled("tools.player_marker");
-    if (ImGui::Checkbox("Player marker", &marker)) set_overlay_enabled("tools.player_marker", marker);
-    ImGui::Separator();
-    if (ImGui::Button("reset")) v = ViewerSettings{};
-    flow_button("save viewer settings");
-    if (ImGui::Button("save viewer settings")) save_viewer_settings();
-    text_disabled_wrapped("Applied only in the editor; leaving restores the game's look.");
+    if (style::section("Fog and light")) {
+        style::check_row("Fog off", &v.fog_off, "The whole room or map is visible.");
+        style::check_row("Full bright", &v.full_bright, "Everything lit flatly.");
+        style::row(v.full_bright ? "Light level" : "Map light");
+        ImGui::SliderFloat("##light", &v.light_scale, 0.0f, 3.0f, "%.2f");
+        style::check_row("Flashlight off", &v.flashlight_off);
+        style::row("Brightness");
+        ImGui::SliderFloat("##brightness", &v.brightness, 0.25f, 3.0f, "%.2f");
+        style::row("Contrast");
+        ImGui::SliderFloat("##contrast", &v.contrast, 0.25f, 2.0f, "%.2f");
+    }
+    if (style::section("Debug views")) {
+        style::check_row("Wireframe", &v.wireframe);
+        style::check_row("Collision", &v.collision_view, "The game's floors and walls (collvis).");
+        bool cells = overlay_enabled("tools.cell_bounds");
+        if (style::check_row("Cell bounds", &cells, "The 40 m grid the map is built of."))
+            set_overlay_enabled("tools.cell_bounds", cells);
+        bool marker = overlay_enabled("tools.player_marker");
+        if (style::check_row("Player marker", &marker)) set_overlay_enabled("tools.player_marker", marker);
+    }
+    if (style::flow("Reset", {.icon = Icon::Reset}, true)) v = ViewerSettings{};
+    if (style::flow("Save the settings", {.icon = Icon::Save})) save_viewer_settings();
+    style::note("Applied only in the editor; leaving restores the game's look.");
 }
 
 // --- navigation ---
 
 char s_map_filter[64] = "";
+int s_map_chosen = -1;
 float s_teleport[3] = {0.f, 0.f, 0.f};
 
 void draw_navigation() {
     const int map = gs::current_map();
     const char* name = gs::map_name(map);
     const char* desc = gs::map_description(map);
-    ImGui::Text("Map  %s  (room %d)", name ? name : "?", gs::save_room());
-    if (desc) ImGui::TextWrapped("%s", desc);
+    style::value_row("Map", name ? name : "?");
+    style::value_row("Room", std::to_string(gs::save_room()));
+    if (desc) style::note("%s", desc);
 
     const Vec3 p = player_position();
     const sh::entities::Vec3 pq = gs::chara_position(0);
     const double yaw = gs::chara_rotation(0).y * 360.0 / 4096.0;
-    ImGui::SeparatorText("Player");
-    ImGui::Text("%.3f  %.3f  %.3f m   yaw %.1f", p.x, p.y, p.z, yaw);
-    ImGui::TextDisabled("Q12 %d %d %d", pq.x, pq.y, pq.z);
-    ImGui::Text("Cell %d, %d", static_cast<int>(std::floor(p.x / kCellMetres)),
-                static_cast<int>(std::floor(p.z / kCellMetres)));
-
-    ImGui::SeparatorText("Camera");
     const Vec3 c = camera_position();
     double cy = 0, cp = 0;
     camera_angles(&cy, &cp);
-    ImGui::Text("%.3f  %.3f  %.3f m", c.x, c.y, c.z);
-    ImGui::Text("yaw %.1f  pitch %.1f", cy, cp);
-    if (ImGui::Button("camera to player"))
-        place_camera({p.x - 2.0 * std::sin(yaw * std::numbers::pi / 180.0), p.y - 1.7,
-                      p.z - 2.0 * std::cos(yaw * std::numbers::pi / 180.0)},
-                     yaw);
-    flow_button("player to camera");
-    if (ImGui::Button("player to camera")) {
-        const std::int32_t x = q12(c.x), z = q12(c.z);
-        defer([x, z] { gs::place_player(x, z, nullptr); });
+    const auto numbers = [](const char* label, const char* fmt, auto... n) {
+        char text[96];
+        std::snprintf(text, sizeof(text), fmt, n...);
+        style::path_row(label, text);
+    };
+    if (style::section("Player")) {
+        numbers("Metres", "%.2f  %.2f  %.2f", p.x, p.y, p.z);
+        numbers("Q12", "%d %d %d", pq.x, pq.y, pq.z);
+        numbers("Facing", "%.1f\xC2\xB0", yaw);
+        numbers("Cell", "%d, %d", static_cast<int>(std::floor(p.x / kCellMetres)),
+                static_cast<int>(std::floor(p.z / kCellMetres)));
+        if (style::button("Player to the camera", {.width = -1.0f})) {
+            const std::int32_t x = q12(c.x), z = q12(c.z);
+            defer([x, z] { gs::place_player(x, z, nullptr); });
+        }
     }
-    ImGui::InputFloat3("x y z (m)", s_teleport, "%.3f");
-    if (ImGui::Button("teleport camera")) place_camera({s_teleport[0], s_teleport[1], s_teleport[2]}, cy);
-    flow_button("teleport player");
-    if (ImGui::Button("teleport player")) {
-        const std::int32_t x = q12(s_teleport[0]), y = q12(s_teleport[1]), z = q12(s_teleport[2]);
-        defer([x, y, z] { gs::place_player(x, z, &y); });
+    if (style::section("Camera")) {
+        numbers("Metres", "%.2f  %.2f  %.2f", c.x, c.y, c.z);
+        numbers("Turn, tilt", "%.1f\xC2\xB0, %.1f\xC2\xB0", cy, cp);
+        if (style::button("Camera to the player", {.width = -1.0f}))
+            place_camera({p.x - 2.0 * std::sin(yaw * std::numbers::pi / 180.0), p.y - 1.7,
+                          p.z - 2.0 * std::cos(yaw * std::numbers::pi / 180.0)},
+                         yaw);
+    }
+    if (style::section("Go to a place")) {
+        double at[3] = {s_teleport[0], s_teleport[1], s_teleport[2]};
+        if (style::vector_row("Place", at, 3, 0.05f, "%.3f", false, 0, "Metres; Y grows downward."))
+            for (int i = 0; i < 3; ++i) s_teleport[i] = static_cast<float>(at[i]);
+        const float each = style::share(2);
+        if (style::button("Camera", {.icon = Icon::Camera, .width = each}))
+            place_camera({s_teleport[0], s_teleport[1], s_teleport[2]}, cy);
+        ImGui::SameLine();
+        if (style::button("Player", {.icon = Icon::WalkHere, .width = each})) {
+            const std::int32_t x = q12(s_teleport[0]), y = q12(s_teleport[1]), z = q12(s_teleport[2]);
+            defer([x, y, z] { gs::place_player(x, z, &y); });
+        }
     }
 
-    ImGui::SeparatorText("Maps");
-    input_with_hint("##filter", "filter (name or description)", s_map_filter, sizeof(s_map_filter));
+    if (!style::section("Maps", true, Icon::Nothing, Icon::Help,
+                        "Double click: a new game on that map; the editor opens again there."))
+        return;
+    (void)style::search("##filter", "Search by name or description", s_map_filter, sizeof(s_map_filter));
     if (ImGui::BeginChild("maps", ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * 10), ImGuiChildFlags_Borders)) {
         for (int i = 0; i < gs::map_count(); ++i) {
             const char* n = gs::map_name(i);
@@ -122,15 +136,24 @@ void draw_navigation() {
                 (d == nullptr || std::strstr(d, s_map_filter) == nullptr))
                 continue;
             ImGui::PushID(i);
-            if (ImGui::SmallButton("warp")) warp_to_map(n);
-            ImGui::SameLine();
-            ImGui::TextWrapped("%s%s", n, i == map ? "  (here)" : "");
-            if (d && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", d);
+            const std::string text = std::string(n) + (d != nullptr ? std::string("   ") + d : std::string());
+            if (ImGui::Selectable(text.c_str(), i == map, ImGuiSelectableFlags_AllowDoubleClick) &&
+                ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                s_map_chosen = -1, warp_to_map(n);
+            else if (ImGui::IsItemClicked())
+                s_map_chosen = i;
+            if (i == s_map_chosen) ImGui::SetItemDefaultFocus();
+            if (d != nullptr) style::item_tip((text + (i == map ? "\nThe map that is open." : "")).c_str());
             ImGui::PopID();
         }
     }
     ImGui::EndChild();
-    text_disabled_wrapped("A warp is a new game on that map; the editor opens again there.");
+    const char* const chosen = s_map_chosen >= 0 ? gs::map_name(s_map_chosen) : nullptr;
+    if (style::button(chosen != nullptr ? (std::string("Open ") + chosen + "###warp").c_str() : "Open the map###warp",
+                      {.tip = "A new game on that map; the editor opens again there.",
+                       .blocked = chosen == nullptr ? "Choose a map of the list first." : nullptr,
+                       .width = -1.0f}))
+        warp_to_map(chosen);
 }
 
 // --- coordinates ---
@@ -138,36 +161,46 @@ void draw_navigation() {
 void draw_coordinates() {
     const Pick& pick = last_pick();
     if (!pick.hit) {
-        ImGui::TextWrapped("Left-click the world (outside the panels) to pick a point on the drawn geometry.");
+        style::empty_state(
+            "No point yet. Click the world, outside the panels: the point on the drawn geometry is shown "
+            "here.");
         return;
     }
     const dt::Q12Point q = dt::q12_from_geometry(pick.point.x * 256.0, pick.point.y * 256.0, pick.point.z * 256.0);
-    ImGui::Text("Metres  %s  %s  %s", dt::metres_text(q.x).c_str(), dt::metres_text(q.y).c_str(),
-                dt::metres_text(q.z).c_str());
-    ImGui::Text("Q12     %d  %d  %d", q.x, q.y, q.z);
-    ImGui::TextDisabled("normal %.2f %.2f %.2f   cell %d, %d", pick.normal.x, pick.normal.y, pick.normal.z,
-                        static_cast<int>(std::floor(pick.point.x / kCellMetres)),
-                        static_cast<int>(std::floor(pick.point.z / kCellMetres)));
-    if (ImGui::Button("place player here")) {
+    {
+        const style::Font mono(style::Face::Mono);
+        char text[96];
+        style::value_row("Metres", dt::metres_text(q.x) + "  " + dt::metres_text(q.y) + "  " + dt::metres_text(q.z));
+        style::value_row("Q12", std::to_string(q.x) + "  " + std::to_string(q.y) + "  " + std::to_string(q.z));
+        std::snprintf(text, sizeof(text), "%.2f %.2f %.2f", pick.normal.x, pick.normal.y, pick.normal.z);
+        style::value_row("Normal", text, "Which way the surface faces.");
+        std::snprintf(text, sizeof(text), "%d, %d", static_cast<int>(std::floor(pick.point.x / kCellMetres)),
+                      static_cast<int>(std::floor(pick.point.z / kCellMetres)));
+        style::value_row("Cell", text);
+    }
+    if (style::flow("Player here", {.icon = Icon::WalkHere}, true)) {
         const std::int32_t x = q.x, y = q.y, z = q.z;
         defer([x, y, z] { gs::place_player(x, z, &y); });
     }
-    flow_button("camera here");
-    if (ImGui::Button("camera here")) {
+    if (style::flow("Camera here", {.icon = Icon::Camera})) {
         double yaw = 0;
         camera_angles(&yaw, nullptr);
         place_camera({pick.point.x, pick.point.y - 1.7, pick.point.z}, yaw);
     }
-    ImGui::SeparatorText("Copy as");
+    if (!style::section("Copy as")) return;
     const std::int32_t yaw = gs::chara_rotation(0).y;
     int i = 0;
     for (const dt::Snippet& s : dt::position_snippets(q, yaw)) {
         char id[16];
         std::snprintf(id, sizeof(id), "s%d", i++);
-        copy_button(id, s.text);
+        ImGui::PushID(id);
+        if (style::icon_button("##copy", Icon::Copy, false, "Copy")) copy_to_clipboard(s.text);
+        ImGui::PopID();
         ImGui::SameLine();
+        ImGui::AlignTextToFramePadding();
         ImGui::TextWrapped("%s", s.label.c_str());
-        ImGui::TextDisabled("  %s", s.text.c_str());
+        const style::Font mono(style::Face::Mono);
+        style::note("%s", s.text.c_str());
     }
 }
 

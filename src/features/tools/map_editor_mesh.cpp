@@ -17,11 +17,14 @@
 #include <numbers>
 
 #include "engine/log/sh_log.h"
+#include "features/tools/editor_style.h"
 #include "features/tools/asset_views.h"
 #include "features/tools/flow.h"
 #include "features/tools/map_editor_internal.h"
+#include "features/tools/map_editor_mesh_internal.h"
 #include "features/tools/tools_internal.h"
 #include "render/scene/area_cells.h"
+#include "render/scene/materials.h"
 #include "render/scene/scene.h"
 #include "render/world/world_scene.h"
 
@@ -86,7 +89,7 @@ struct MeshDrag {
     me::Vec3 applied{};
     double applied_turn = 0.0;
     double applied_factor = 1.0;
-    float mouse_x = 0.0f;
+    float mouse_x = 0.0f, mouse_y = 0.0f;
     int gesture = 0;
     std::set<int> points;
     // Snapping to geometry: the moved point that lands on what the pointer finds, as it stood when the drag began.
@@ -99,21 +102,7 @@ int s_gestures = 0;
 std::set<std::string> s_not_editable;
 int s_cut_last = -1;
 
-struct Numbers {
-    double move[3] = {0.0, 0.0, 0.0};
-    double turn = 90.0;
-    int turn_axis = 1;
-    double size[3] = {1.0, 1.0, 1.0};
-    double extrude = 0.5;
-    double weld = 0.001;  // the weld distance, metres: the Weld tool's and the weld button's
-    int weld_at = 0;      // 0: the points meet in their middle, 1: where the first of them stood
-    int cuts = 1;
-    char name[40] = "mesh";
-    char filter[64] = "";
-    bool all_listed = false;
-    std::vector<std::string> all;  // every picture below convert/textures of the game and the mod
-};
-Numbers s_num;
+MeshNumbers s_num;
 
 // --- files ---
 
@@ -137,6 +126,16 @@ std::optional<std::string> read_text(const fs::path& path) {
     std::ifstream in(path, std::ios::binary);
     if (!in) return std::nullopt;
     return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+// Closed before it is asked: a full disk is told of only when the last bytes go out.
+Result<void> write_whole(const fs::path& path, const std::string& text) {
+    std::error_code ec;
+    fs::create_directories(path.parent_path(), ec);
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out.write(text.data(), static_cast<std::streamsize>(text.size()));
+    out.close();
+    return out ? Result<void>::ok() : Result<void>::fail("could not write " + path.string());
 }
 
 MeshSession* session_for_file(const std::string& file) {
@@ -202,12 +201,14 @@ bool file_placed(const std::string& file) {
     return false;
 }
 
-// Taken: on the disk, or the mesh of a placed model (a session nothing draws is what an undo left behind).
+// Taken: on the disk, the mesh of a placed model, or one an undo brings back. A session with neither is what an undo
+// left behind.
 bool file_taken(const std::string& file) {
     const State& s = state();
     std::error_code ec;
     if (fs::exists(s.mod_root / glb_relative(file), ec)) return true;
-    return s.meshes.count(file) != 0 && file_placed(file);
+    const auto open = s.meshes.find(file);
+    return open != s.meshes.end() && (open->second.history.can_undo() || file_placed(file));
 }
 
 // The name the next new mesh takes instead of one made from its hint (the name window, a tool's "name").
@@ -259,6 +260,7 @@ Result<std::string> place_session(mesh::Mesh first, const std::string& hint, con
         if (!named) return named;
         file = named.value();
     }
+    const UndoAction action(label);
     MeshSession& m = s.meshes[file];
     MeshSession fresh_m;
     m = std::move(fresh_m);
@@ -522,6 +524,12 @@ void brush_size(Brush& b) {
     if (t && t->width > 0 && t->height > 0) {
         b.width = t->width;
         b.height = t->height;
+        // An upscaled picture (the ones with a mip chain) has more pixels than the texels the coordinates count in.
+        if (const auto own = t->mipmapped ? scene::picture_size(b.material.texture) : std::pair<int, int>{};
+            own.first > 0 && own.second > 0) {
+            b.width = own.first;
+            b.height = own.second;
+        }
     }
 }
 
@@ -589,7 +597,9 @@ void lay_brush(mesh::Mesh& m, const std::vector<int>& faces) {
     if (s.paint_tiles) {
         mesh::uv_planar(m, faces, s.brush.density, s.brush.width, s.brush.height);
     } else {
-        for (const int f : faces) mesh::uv_fit(m, f, s.brush.lo, s.brush.hi);
+        mesh::Uv lo, hi;
+        uv_brush_part(&lo, &hi);
+        for (const int f : faces) mesh::uv_fit(m, f, lo, hi);
     }
 }
 
@@ -601,7 +611,7 @@ MeshSession* target_mesh(const me::Vec3& at, Space* space) {
     if (MeshSession* open = edit_session(); open != nullptr && space_of(s.edit_key, space)) return open;
     const Result<std::string> made = new_mesh(at, s_num.name);
     if (!made) {
-        s.status = made.error();
+        tell_failed(made.error());
         return nullptr;
     }
     (void)edit_mesh(made.value(), Element::Face);
@@ -659,7 +669,7 @@ void add_shape(Tool tool, const std::vector<me::Vec3>& world) {
     switch (tool) {
         case Tool::DrawPolygon:
             if (const Result<int> made = mesh::add_polygon(m, local, -1, 0.005); !made) {
-                s.status = made.error();
+                tell_failed(made.error());
                 ok = false;
             }
             break;
@@ -757,7 +767,7 @@ void finish_pending() {
             }
             const Result<std::string> added = doc()->add_wall(line, foot - kWallHeight);
             if (added) select({added.value()});
-            s.status = added ? "added " + added.value() : added.error();
+            tell(static_cast<bool>(added), added ? "added " + added.value() : added.error());
             break;
         }
         default:
@@ -858,25 +868,24 @@ void start_drag(MeshDrag::Kind kind, const me::Vec3& pivot) {
     s_drag.pivot = pivot;
     s_drag.gesture = ++s_gestures;
     s_drag.mouse_x = ImGui::GetIO().MousePos.x;
+    s_drag.mouse_y = ImGui::GetIO().MousePos.y;
 }
 
 // --- the picture moved by hand ---
 
 struct UvDrag {
     bool on = false;
-    bool in_panel = false;  // begun on the picture's view, not on the face
-    int mode = 0;           // 0 slide, 1 turn, 2 size
+    int mode = 0;  // 0 slide, 1 turn, 2 size
     int gesture = 0;
     int face = -1;
     mesh::Uv start_uv{};
     ImVec2 mouse{};
-    std::map<int, std::vector<mesh::Uv>> before;  // the faces' coordinates as the drag found them
+    std::map<int, mesh::Face> before;  // the faces as the drag found them
     int width = 256, height = 256;
 };
 UvDrag s_uv;
-int s_uv_step = 1;                              // texels a slide is rounded to
-int s_uv_active = -1;                           // the face the tool touched last: what "continue" continues from
-double s_uv_numbers[4] = {0.0, 0.0, 0.0, 1.0};  // texels along u and v, degrees, times
+
+}  // namespace
 
 void picture_size_of(const mesh::Mesh& m, int face, int* width, int* height) {
     *width = *height = 256;
@@ -889,6 +898,15 @@ void picture_size_of(const mesh::Mesh& m, int face, int* width, int* height) {
     *width = of.width;
     *height = of.height;
 }
+
+int next_mesh_gesture() { return ++s_gestures; }
+
+bool uv_snaps() {
+    const ImGuiIO& io = ImGui::GetIO();
+    return uv_shared().snap != (ImGui::IsKeyDown(ImGuiKey_V) && !io.WantTextInput);
+}
+
+namespace {
 
 // The picture's point under a point of the face's plane, by the coordinates `uv` of its corners.
 std::optional<mesh::Uv> uv_under(const mesh::Mesh& m, const Space& space, int face, const std::vector<mesh::Uv>& uv,
@@ -918,38 +936,26 @@ std::optional<me::Vec3> pointer_on_face(const mesh::Mesh& m, const Space& space,
 }
 
 mesh::Uv faces_middle(const mesh::Mesh& m, const std::vector<int>& faces) {
-    mesh::Uv lo{1e30, 1e30}, hi{-1e30, -1e30};
-    for (const int f : faces) {
-        mesh::Uv a, b;
-        mesh::uv_bounds(m, f, &a, &b);
-        lo = {std::min(lo[0], a[0]), std::min(lo[1], a[1])};
-        hi = {std::max(hi[0], b[0]), std::max(hi[1], b[1])};
-    }
+    mesh::Uv lo, hi;
+    mesh::uv_box(m, faces, &lo, &hi);
     return {(lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5};
 }
 
-bool uv_snaps() {
-    const ImGuiIO& io = ImGui::GetIO();
-    return state().snap != (ImGui::IsKeyDown(ImGuiKey_V) && !io.WantTextInput);
-}
-
-void uv_drag_begin(MeshSession& session, int face, const mesh::Uv& start_uv, bool in_panel) {
+void uv_drag_begin(MeshSession& session, int face, const mesh::Uv& start_uv) {
     const State& s = state();
     const ImGuiIO& io = ImGui::GetIO();
     const mesh::Mesh& now = session.history.mesh();
     s_uv = UvDrag{};
     s_uv.on = true;
-    s_uv.in_panel = in_panel;
     s_uv.mode = io.KeyShift ? 1 : io.KeyCtrl ? 2 : 0;
     s_uv.gesture = ++s_gestures;
     s_uv.face = face;
     s_uv.start_uv = start_uv;
     s_uv.mouse = io.MousePos;
     for (const int f : s.faces)
-        if (f >= 0 && f < static_cast<int>(now.faces.size()))
-            s_uv.before[f] = now.faces[static_cast<std::size_t>(f)].uv;
+        if (f >= 0 && f < static_cast<int>(now.faces.size())) s_uv.before[f] = now.faces[static_cast<std::size_t>(f)];
     picture_size_of(now, face, &s_uv.width, &s_uv.height);
-    s_uv_active = face;
+    uv_shared().active = face;
 }
 
 // One step of the drag: the faces are put back as it found them and moved by the whole of it, so a drag is one
@@ -963,7 +969,7 @@ void uv_drag_apply(MeshSession& session, mesh::Uv shift) {
     char said[160];
     if (s_uv.mode == 0) {
         if (uv_snaps()) {
-            const double step = std::max(1, s_uv_step);
+            const double step = std::max(1, uv_shared().step);
             shift = {std::round(shift[0] * s_uv.width / step) * step / s_uv.width,
                      std::round(shift[1] * s_uv.height / step) * step / s_uv.height};
         }
@@ -982,15 +988,16 @@ void uv_drag_apply(MeshSession& session, mesh::Uv shift) {
     }
     mesh::Mesh& m = session.history.edit(kLabels[s_uv.mode], s_uv.gesture);
     std::vector<int> faces;
-    for (const auto& [f, uv] : s_uv.before) {
+    for (const auto& [f, face] : s_uv.before) {
         if (f >= static_cast<int>(m.faces.size())) continue;
-        m.faces[static_cast<std::size_t>(f)].uv = uv;
+        m.faces[static_cast<std::size_t>(f)] = face;
         faces.push_back(f);
     }
     // On the face a larger picture is a smaller step of its coordinates.
     mesh::uv_affine(m, faces, shift, degrees, s_uv.mode == 2 ? 1.0 / scale : 1.0, s_uv.start_uv, s_uv.width,
                     s_uv.height);
     s.status = said;
+    if (uv_settle(m, faces) != 0) s.status += "; past its edge the picture repeats";
 }
 
 // The Uv tool on the faces themselves; true: the pointer is its own.
@@ -999,7 +1006,7 @@ bool uv_tool(Draw3D& d, const Open& open) {
     const ImGuiIO& io = ImGui::GetIO();
     const mesh::Mesh& now = open.session->history.mesh();
     if (s_uv.on && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) s_uv.on = false;
-    if (s_uv.on && s_uv.in_panel) return true;
+    if (uv_view_busy()) return true;
     if (!s_uv.on && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.WantCaptureMouse && !io.KeyAlt) {
         Vec3 o, dir;
         if (!pointer_ray(&o, &dir)) return true;
@@ -1019,13 +1026,13 @@ bool uv_tool(Draw3D& d, const Open& open) {
         const std::optional<mesh::Uv> uv =
             at ? uv_under(now, open.space, hit->face, now.faces[static_cast<std::size_t>(hit->face)].uv, *at)
                : std::nullopt;
-        if (uv) uv_drag_begin(*open.session, hit->face, *uv, false);
+        if (uv) uv_drag_begin(*open.session, hit->face, *uv);
     } else if (s_uv.on) {
         const auto before = s_uv.before.find(s_uv.face);
         const std::optional<me::Vec3> at = pointer_on_face(now, open.space, s_uv.face);
         if (before != s_uv.before.end() && at) {
             // The texel that was under the pointer stays under it.
-            if (const std::optional<mesh::Uv> uv = uv_under(now, open.space, s_uv.face, before->second, *at))
+            if (const std::optional<mesh::Uv> uv = uv_under(now, open.space, s_uv.face, before->second.uv, *at))
                 uv_drag_apply(*open.session, {s_uv.start_uv[0] - (*uv)[0], s_uv.start_uv[1] - (*uv)[1]});
             d.knob(v3(*at), 5.0f, kSelected);
         }
@@ -1040,115 +1047,10 @@ bool uv_tool(Draw3D& d, const Open& open) {
         if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) by[1] += step;
         if (by[0] != 0.0 || by[1] != 0.0) {
             const Result<std::string> done = uv_move(s.edit_key, {}, by, 0.0, 1.0, std::nullopt);
-            s.status = done ? done.value() : done.error();
+            tell(static_cast<bool>(done), done ? done.value() : done.error());
         }
     }
     return s_uv.on || !io.WantCaptureMouse;
-}
-
-// The picture with the selected faces drawn on it, in the Textures panel: the faces are dragged there as on the
-// surface (Shift turns, Ctrl sizes), and the numbers below move them by an exact amount.
-void draw_uv_view() {
-    State& s = state();
-    MeshSession* session = edit_session();
-    if (session == nullptr || s.faces.empty()) {
-        text_disabled_wrapped(
-            "select faces of an open mesh (or a model and press U): their place on the picture is "
-            "shown and moved here");
-        return;
-    }
-    const mesh::Mesh& now = session->history.mesh();
-    std::vector<int> faces;
-    for (const int f : s.faces)
-        if (f >= 0 && f < static_cast<int>(now.faces.size())) faces.push_back(f);
-    if (faces.empty()) return;
-    const int first = s_uv_active >= 0 && s.faces.count(s_uv_active) != 0 ? s_uv_active : faces.front();
-    const int material = now.faces[static_cast<std::size_t>(first)].material;
-    const mesh::Material* of = material >= 0 && material < static_cast<int>(now.materials.size())
-                                   ? &now.materials[static_cast<std::size_t>(material)]
-                                   : nullptr;
-    const std::shared_ptr<const scene::SceneTexture> texture =
-        of != nullptr && !of->texture.empty() ? scene::find_texture(of->texture, of->palette) : nullptr;
-    const assets::Picture* picture = texture ? assets::scene_picture(texture) : nullptr;
-    int width = 256, height = 256;
-    picture_size_of(now, first, &width, &height);
-    const float side = 256.0f * ui_scale();
-    const float k = side / static_cast<float>(std::max(width, height));
-    const ImVec2 size(static_cast<float>(width) * k, static_cast<float>(height) * k);
-    if (picture != nullptr && picture->valid()) {
-        assets::image_on_checker(*picture, size);
-    } else {
-        ImGui::Dummy(size);
-    }
-    const ImVec2 p0 = ImGui::GetItemRectMin();
-    const bool hovered = ImGui::IsItemHovered();
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRect(p0, ImVec2(p0.x + size.x, p0.y + size.y), IM_COL32(255, 255, 255, 90));
-    dl->PushClipRect(ImVec2(p0.x - size.x * 0.5f, p0.y - size.y * 0.5f),
-                     ImVec2(p0.x + size.x * 1.5f, p0.y + size.y * 1.5f), true);
-    for (const int f : faces) {
-        const mesh::Face& face = now.faces[static_cast<std::size_t>(f)];
-        if (face.material != material || face.uv.size() < 3) continue;
-        std::vector<ImVec2> line;
-        for (const mesh::Uv& uv : face.uv)
-            line.push_back(
-                ImVec2(p0.x + static_cast<float>(uv[0]) * size.x, p0.y + static_cast<float>(uv[1]) * size.y));
-        dl->AddPolyline(line.data(), static_cast<int>(line.size()), IM_COL32(0, 0, 0, 200), ImDrawFlags_Closed, 3.0f);
-        dl->AddPolyline(line.data(), static_cast<int>(line.size()),
-                        f == first ? IM_COL32(255, 230, 50, 255) : IM_COL32(120, 220, 255, 255), ImDrawFlags_Closed,
-                        1.5f);
-    }
-    dl->PopClipRect();
-    const ImVec2 mouse = ImGui::GetIO().MousePos;
-    const mesh::Uv under{(mouse.x - p0.x) / size.x, (mouse.y - p0.y) / size.y};
-    if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-        uv_drag_begin(*session, first, under, true);
-    } else if (s_uv.on && s_uv.in_panel) {
-        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-            s_uv.on = false;
-        } else {
-            uv_drag_apply(*session, {under[0] - s_uv.start_uv[0], under[1] - s_uv.start_uv[1]});
-        }
-    }
-    text_disabled_wrapped("%s  %d x %d; drag the outline: move; Shift: turn; Ctrl: size",
-                          of != nullptr ? of->texture.c_str() : "no picture", width, height);
-    const float wide = 70.0f * ui_scale();
-    ImGui::SetNextItemWidth(wide);
-    static const int kSteps[] = {1, 2, 4, 8, 16, 32, 64};
-    int choice = 0;
-    for (int i = 0; i < 7; ++i)
-        if (kSteps[i] == s_uv_step) choice = i;
-    if (ImGui::Combo("texels a step", &choice, "1\0002\0004\0008\00016\00032\00064\000")) s_uv_step = kSteps[choice];
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(
-            "what a slide is rounded to while snapping is on: whole texels, or the cells of a picture\n"
-            "made of squares of 8, 16, 32 or 64 texels");
-    ImGui::SetNextItemWidth(wide * 2.0f);
-    ImGui::InputScalarN("texels u, v", ImGuiDataType_Double, s_uv_numbers, 2, nullptr, nullptr, "%.2f");
-    ImGui::SetNextItemWidth(wide);
-    ImGui::InputDouble("degrees", &s_uv_numbers[2], 0, 0, "%.2f");
-    same_line_if_fits(wide);
-    ImGui::SetNextItemWidth(wide);
-    ImGui::InputDouble("times", &s_uv_numbers[3], 0, 0, "%.3f");
-    const auto run = [&s](const Result<std::string>& done) { s.status = done ? done.value() : done.error(); };
-    if (ImGui::Button("apply"))
-        run(uv_move(s.edit_key, {}, {s_uv_numbers[0], s_uv_numbers[1]}, s_uv_numbers[2],
-                    s_uv_numbers[3] > 1e-6 ? s_uv_numbers[3] : 1.0, std::nullopt));
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(
-            "the selected faces' picture moved by the texels, turned by the degrees and sized by the\n"
-            "times, about the middle of their place on it");
-    flow_button("continue across the seam");
-    if (ImGui::Button("continue across the seam")) run(uv_continue_from(s.edit_key, first, {}));
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(
-            "The other selected faces take up the picture where the yellow one (the face the tool\n"
-            "touched last) ends, across the edges they share and on from face to face: the pattern\n"
-            "runs over the seam unbroken.");
-    flow_button("reset");
-    if (ImGui::Button("reset")) run(uv_reset(s.edit_key, {}));
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip("each selected face straight on its own part of the picture again: no turn, no skew");
 }
 
 // The moved point nearest to the pointer: the one a snap puts on its target.
@@ -1202,6 +1104,8 @@ std::optional<SnapHit> drag_snap(Draw3D& d, const std::set<int>& moved, const me
 }
 
 // The handles of the selected parts; true while one is held.
+void click_through_selected(const mesh::Mesh& m, const Space& space);
+
 bool gizmo(Draw3D& d, const Open& open) {
     State& s = state();
     const ImGuiIO& io = ImGui::GetIO();
@@ -1214,6 +1118,9 @@ bool gizmo(Draw3D& d, const Open& open) {
             s.edges.clear();
             s.faces.clear();
             s.status = "welded: " + std::to_string(gone) + " point" + (gone == 1 ? "" : "s") + " fewer";
+        } else if (s_drag.kind == MeshDrag::Plane && length(s_drag.applied) < 1e-9 &&
+                   std::hypot(io.MousePos.x - s_drag.mouse_x, io.MousePos.y - s_drag.mouse_y) < 4.0f * ui_scale()) {
+            click_through_selected(now, open.space);
         }
         s_drag = MeshDrag{};
     }
@@ -1471,7 +1378,7 @@ void cut_at_pointer(const Open& open) {
                                                                   : mesh::poke_face(*m, spot.face, spot.local);
         if (!made) {
             open.session->history.cancel();
-            s.status = made.error();
+            tell_failed(made.error());
             return;
         }
         point = made.value();
@@ -1488,16 +1395,206 @@ void cut_at_pointer(const Open& open) {
     s.points.insert(point);
 }
 
+Result<void> need_faces() {
+    return state().faces.empty() ? Result<void>::fail("select faces first (the Faces button, then click)")
+                                 : Result<void>::ok();
+}
+
+// --- the sides of a split ---
+
+// What the last split left on either side of its line. It holds while the faces keep the points they had then: a move
+// or a new picture does not touch that, a cut, a weld or an undo of the split does.
+struct SplitMemory {
+    std::string key;
+    std::uint64_t shape = 0;
+    Element element = Element::Object;
+    std::vector<std::set<mesh::Edge>> edges;
+    std::vector<std::set<int>> points;
+    int side = -1;  // the one selected; -1: all of them
+    int count() const { return static_cast<int>(element == Element::Edge ? edges.size() : points.size()); }
+};
+SplitMemory s_split;
+
+// Which points the faces use, in one number.
+std::uint64_t shape_of(const mesh::Mesh& m) {
+    std::uint64_t h = 1469598103934665603ull;
+    const auto mix = [&h](std::uint64_t v) { h = (h ^ v) * 1099511628211ull; };
+    mix(m.points.size());
+    for (const mesh::Face& f : m.faces) {
+        mix(f.v.size());
+        for (const int p : f.v) mix(static_cast<std::uint64_t>(p));
+    }
+    return h;
+}
+
+bool split_holds() {
+    if (s_split.element == Element::Object || s_split.key != state().edit_key) return false;
+    const MeshSession* session = edit_session();
+    if (session == nullptr) return false;
+    static const MeshSession* of = nullptr;
+    static std::uint32_t revision = 0;
+    static std::uint64_t shape = 0;
+    if (of != session || revision != session->history.revision() || shape == 0) {
+        of = session;
+        revision = session->history.revision();
+        shape = shape_of(session->history.mesh());
+    }
+    return shape == s_split.shape;
+}
+
+void select_split_side(int side) {
+    State& s = state();
+    s_split.side = side;
+    clear_selection();
+    s.element = s_split.element;
+    if (s.element == Element::Edge) {
+        s.edges = s_split.edges[static_cast<std::size_t>(side)];
+    } else {
+        s.points = s_split.points[static_cast<std::size_t>(side)];
+    }
+}
+
+Result<void> split_selected_points(mesh::History& history) {
+    using R = Result<void>;
+    State& s = state();
+    if (s.points.empty()) return R::fail("split: select points first (Points, 5)");
+    const auto made = mesh::split_points(history.edit("split points"), s.points);
+    if (made.empty()) {
+        history.cancel();
+        return R::fail("split: each selected point already belongs to one corner of one face");
+    }
+    std::set<int> copies;
+    for (const auto& [point, own] : made) {
+        copies.insert(own.begin(), own.end());
+    }
+    const mesh::Mesh& m = history.mesh();
+    s_split = {s.edit_key, shape_of(m), Element::Vertex, {}, {}, -1};
+    for (const mesh::Face& f : m.faces) {
+        std::set<int> corners;
+        for (const int p : f.v)
+            if (copies.count(p) != 0) corners.insert(p);
+        if (!corners.empty()) s_split.points.push_back(std::move(corners));
+    }
+    s.points.insert(copies.begin(), copies.end());
+    s.status = "split: " + std::to_string(made.size()) + " point" + (made.size() == 1 ? "" : "s") +
+               " came apart into " + std::to_string(copies.size()) +
+               ", all selected; \"other side\" goes through the corners face by face";
+    return R::ok();
+}
+
+Result<void> split_selected_edges(mesh::History& history) {
+    using R = Result<void>;
+    State& s = state();
+    if (s.edges.empty()) return R::fail("split: select the edges of the line first (Edges, 6)");
+    const mesh::EdgeSplit made = mesh::split_edges(history.edit("split edges"), s.edges);
+    if (made.points_made == 0) history.cancel();
+    if (made.sides.empty())
+        return R::fail(
+            "split: the line does not open: one edge inside a surface keeps both its ends. Select a longer line, or "
+            "one that reaches a border or closes a loop");
+    if (made.points_made == 0 && made.sides.size() < 2)
+        return R::fail("split: this is a border already, nothing lies on its other side");
+    s_split = {s.edit_key, shape_of(history.mesh()), Element::Edge, {}, {}, -1};
+    for (const std::vector<mesh::Edge>& side : made.sides) s_split.edges.emplace_back(side.begin(), side.end());
+    select_split_side(0);
+    set_tool(Tool::Move);
+    s.status = (made.points_made == 0 ? std::string("the line had come apart before: ") : std::string("split: ")) +
+               std::to_string(made.sides.size()) + " sides, side 1 is selected";
+    if (made.ends_joined != 0)
+        s.status += "; " + std::to_string(made.ends_joined) + " end" + (made.ends_joined == 1 ? "" : "s") +
+                    " inside the surface stay" + (made.ends_joined == 1 ? "s" : "") + " joined";
+    s.status += made.sides.size() > 1 ? "; \"other side\" takes the next" : "";
+    return R::ok();
+}
+
+Result<void> split_selected_faces(mesh::History& history) {
+    using R = Result<void>;
+    State& s = state();
+    if (s.faces.empty()) return R::fail("split: select faces first (Faces, 7)");
+    const auto made = mesh::detach_faces(history.edit("split faces"), s.faces);
+    if (made.empty()) {
+        history.cancel();
+        return R::fail("split: the selected faces share no point with the others");
+    }
+    s.status = "split: " + std::to_string(s.faces.size()) + " face" + (s.faces.size() == 1 ? "" : "s") +
+               " came off the others at " + std::to_string(made.size()) + " point" + (made.size() == 1 ? "" : "s") +
+               " (\"separate\" makes a model of its own of them)";
+    return R::ok();
+}
+
+// The points that lie where `p` lies and are in sight, `p` among them, in rising order; the edges the same way.
+std::vector<int> points_lying_with(const mesh::Mesh& m, const Space& space, int p) {
+    std::vector<int> out;
+    const Seen& seen = seen_parts(m, space);
+    for (std::size_t i = 0; i < m.points.size(); ++i)
+        if (seen.points[i] != 0 && length(sub(m.points[i], m.points[static_cast<std::size_t>(p)])) < 1e-5)
+            out.push_back(static_cast<int>(i));
+    return out;
+}
+
+std::vector<mesh::Edge> edges_lying_with(const mesh::Mesh& m, const Space& space, const mesh::Edge& e) {
+    std::vector<mesh::Edge> out;
+    const Seen& seen = seen_parts(m, space);
+    const auto near = [&m](int a, int b) {
+        return length(sub(m.points[static_cast<std::size_t>(a)], m.points[static_cast<std::size_t>(b)])) < 1e-5;
+    };
+    for (const mesh::Edge& other : mesh::edges(m))
+        if ((seen.all || seen.edges.count(other) != 0) &&
+            ((near(other.first, e.first) && near(other.second, e.second)) ||
+             (near(other.first, e.second) && near(other.second, e.first))))
+            out.push_back(other);
+    return out;
+}
+
+// Which of several parts lying in one place a click takes: with Shift one not selected yet, with Ctrl (which takes
+// away) one that is, else the one after the one selected now.
+template <typename T>
+T click_through(const std::vector<T>& here, const std::set<T>& chosen, const T& found, const char* what) {
+    if (here.size() < 2) return found;
+    const ImGuiIO& io = ImGui::GetIO();
+    std::size_t take = 0;
+    if (io.KeyShift || io.KeyCtrl) {
+        for (std::size_t i = 0; i < here.size(); ++i)
+            if ((chosen.count(here[i]) != 0) == io.KeyCtrl) {
+                take = i;
+                break;
+            }
+    } else if (chosen.size() == 1) {
+        for (std::size_t i = 0; i < here.size(); ++i)
+            if (chosen.count(here[i]) != 0) take = (i + 1) % here.size();
+    }
+    state().status = std::string(what) + " " + std::to_string(take + 1) + " of " + std::to_string(here.size()) +
+                     " lying here; click again for the next";
+    return here[take];
+}
+
+// A click on the handle of a selected point or edge that moved nothing: the next one lying there.
+void click_through_selected(const mesh::Mesh& m, const Space& space) {
+    State& s = state();
+    if (s.element == Element::Vertex && s.points.size() == 1) {
+        s.points = {
+            click_through(points_lying_with(m, space, *s.points.begin()), s.points, *s.points.begin(), "point")};
+    } else if (s.element == Element::Edge && s.edges.size() == 1) {
+        s.edges = {click_through(edges_lying_with(m, space, *s.edges.begin()), s.edges, *s.edges.begin(), "edge")};
+    }
+}
+
 void select_part(const Pick& pick, const Open& open) {
     State& s = state();
     const mesh::Mesh& now = open.session->history.mesh();
     switch (s.element) {
-        case Element::Vertex:
-            pick_into(s.points, point_under_pointer(now, open.space, 12.0f));
+        case Element::Vertex: {
+            std::optional<int> at = point_under_pointer(now, open.space, 12.0f);
+            if (at) at = click_through(points_lying_with(now, open.space, *at), s.points, *at, "point");
+            pick_into(s.points, at);
             break;
-        case Element::Edge:
-            pick_into(s.edges, edge_under_pointer(now, open.space, 9.0f));
+        }
+        case Element::Edge: {
+            std::optional<mesh::Edge> at = edge_under_pointer(now, open.space, 9.0f);
+            if (at) at = click_through(edges_lying_with(now, open.space, *at), s.edges, *at, "edge");
+            pick_into(s.edges, at);
             break;
+        }
         case Element::Face: {
             // The front-most face that is drawn: one turned away is looked through.
             const bool through = s.layers.mesh_through;
@@ -1515,19 +1612,7 @@ void select_part(const Pick& pick, const Open& open) {
     }
 }
 
-Result<void> need_faces() {
-    return state().faces.empty() ? Result<void>::fail("select faces first (the Faces button, then click)")
-                                 : Result<void>::ok();
-}
-
 // --- panels ---
-
-void action_button(const char* label, const char* action, const char* tip = nullptr) {
-    if (ImGui::Button(label)) {
-        if (const Result<void> done = mesh_action(action); !done) state().status = done.error();
-    }
-    if (tip != nullptr && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
-}
 
 void list_all_pictures() {
     s_num.all.clear();
@@ -1621,7 +1706,7 @@ std::shared_ptr<const WorldMesh> session_world_mesh(const std::string& key) {
     out->points.reserve(m.points.size());
     for (const me::Vec3& p : m.points) out->points.push_back(to_world(space, p));
     for (const mesh::Face& f : m.faces) {
-        for (std::size_t i = 1; i + 1 < f.v.size(); ++i) out->triangles.push_back({f.v[0], f.v[i], f.v[i + 1]});
+        for (const std::array<int, 3>& t : mesh::triangulate(m, f)) out->triangles.push_back(t);
         for (std::size_t i = 0; i < f.v.size(); ++i) out->edges.push_back({f.v[i], f.v[(i + 1) % f.v.size()]});
     }
     return out;
@@ -1681,7 +1766,10 @@ Result<std::string> uv_move(const std::string& key, std::vector<int> faces, cons
     using R = Result<std::string>;
     const Result<MeshSession*> session = uv_faces(key, &faces);
     if (!session) return R::fail(session.error());
-    if (scale < 1e-6) return R::fail("the size is a number above zero");
+    if (!(scale >= 1e-6 && scale <= 1e6)) return R::fail("the size is a number above zero");
+    if (!(std::abs(shift_texels[0]) <= kMostTexels && std::abs(shift_texels[1]) <= kMostTexels &&
+          std::abs(degrees) <= kMostTexels))
+        return R::fail("the picture is moved by a million texels at most");
     int width = 256, height = 256;
     picture_size_of(session.value()->history.mesh(), faces.front(), &width, &height);
     // Nothing asked: no step of the undo list for it.
@@ -1690,6 +1778,7 @@ Result<std::string> uv_move(const std::string& key, std::vector<int> faces, cons
     mesh::Mesh& m = session.value()->history.edit("move the picture");
     mesh::uv_affine(m, faces, {shift_texels[0] / width, shift_texels[1] / height}, degrees, 1.0 / scale,
                     about.value_or(faces_middle(m, faces)), width, height);
+    (void)uv_settle(m, faces);
     char text[160];
     std::snprintf(text, sizeof(text), "picture of %zu face%s: %.2f, %.2f texels, %.2f degrees, %.3f times",
                   faces.size(), faces.size() == 1 ? "" : "s", shift_texels[0], shift_texels[1], degrees, scale);
@@ -1741,7 +1830,7 @@ void start_uv_tool() {
             return;
         }
         if (const Result<void> opened = edit_mesh(key, Element::Face); !opened) {
-            s.status = opened.error();
+            tell_failed(opened.error());
             return;
         }
     }
@@ -1811,10 +1900,9 @@ Result<std::string> make_editable(const std::string& key) {
     me::Document& d = *doc();
     if (const Piece* piece = find_piece(key)) {
         const std::string name = piece->at.cell + "/" + piece->at.model;
-        d.begin_group("editable copy of " + name);
+        const UndoAction action("editable copy of " + name);
         const R made = mesh_from_model(key);
         const Result<void> hidden = made ? hide_piece(key) : Result<void>::fail(made.error());
-        d.end_group();
         if (!made) return R::fail(name + " cannot be edited: " + made.error());
         s.status = "made an editable copy of " + name +
                    (hidden ? ": the original is hidden after the next save"
@@ -1836,8 +1924,7 @@ Result<std::string> make_editable(const std::string& key) {
         if (made.faces.empty()) return R::fail(file + " cannot be edited: it has no triangles");
         MeshSession& m = s.meshes[file];
         m.file = file;
-        m.history = mesh::History();
-        m.history.edit("mesh from the glb") = std::move(made);
+        m.history = mesh::History(std::move(made));
         m.on_disk = false;
         s_not_editable.erase(file);
         s.status =
@@ -1913,6 +2000,10 @@ void convert_selection(Element to) {
                    std::to_string(now) + " " + kNames[static_cast<int>(to)] + (now == 1 ? "" : "s");
 }
 
+int s_texture_panel_frame = -10;  // the last frame the Textures panel was drawn in
+
+bool texture_panel_in_front() { return ImGui::GetFrameCount() - s_texture_panel_frame <= 2; }
+
 Result<void> edit_mesh(const std::string& wanted, Element element) {
     State& s = state();
     if (element == Element::Object) {
@@ -1924,7 +2015,7 @@ Result<void> edit_mesh(const std::string& wanted, Element element) {
         // Whatever model it is becomes an editable mesh of the mod in its place, in one step.
         const Result<std::string> made = make_editable(key);
         if (!made) {
-            s.status = made.error();
+            tell_failed(made.error());
             return Result<void>::fail(made.error());
         }
         key = made.value();
@@ -1937,7 +2028,8 @@ Result<void> edit_mesh(const std::string& wanted, Element element) {
     s.edit_key = key;
     s.element = element;
     s.selection = {key};
-    show_panel("mapedit.mesh");
+    // The Textures panel follows the selection by itself: who works in it is not thrown out of it.
+    if (!texture_panel_in_front()) show_panel("mapedit.mesh");
     return Result<void>::ok();
 }
 
@@ -1954,27 +2046,20 @@ struct FaceClip {
 };
 FaceClip s_face_clip;
 
-struct Crop {
-    me::Vec3 lo{-1, -1, -1}, hi{1, 1, 1};  // world, metres
-    bool show = false;
-    int axis = 0;
-    bool far_side = false;
-    std::string of;  // the mesh the box was last fitted to
-};
-Crop s_crop;
+MeshCrop s_crop;
 
-// Steps that belong together in a mesh's history and in the map's: by their label, the files of the meshes. An
-// undo of one side takes the other with it.
-std::map<std::string, std::vector<std::string>> s_linked;
-int s_linked_count = 0;
+int s_numbered = 0;
 
-std::string linked_label(const char* what, std::vector<std::string> files) {
-    std::string label = std::string(what) + " #" + std::to_string(++s_linked_count);
-    s_linked[label] = std::move(files);
-    return label;
-}
+// The label of an action over several meshes: the number tells two of a kind apart in the undo list.
+std::string numbered_label(const char* what) { return std::string(what) + " #" + std::to_string(++s_numbered); }
 
 std::string count_of(std::size_t n, const char* what) { return std::to_string(n) + " " + what + (n == 1 ? "" : "s"); }
+
+std::string also_drawn_note(const std::string& file) {
+    const int users = mesh_users(file);
+    return users > 1 ? "; " + count_of(static_cast<std::size_t>(users - 1), "other object") + " drawing it changed too"
+                     : std::string();
+}
 
 // Whether the space turns a right hand into a left one (a mirrored record).
 bool mirrors(const Space& s) {
@@ -2107,7 +2192,7 @@ void paste_faces_named() {
     with_mesh_name("The copied faces become a model of their own. Its name:", suggest_part_name(s_face_clip.source),
                    [at] {
                        const Result<std::string> pasted = faces_paste_model(at);
-                       state().status = pasted ? pasted.value() : pasted.error();
+                       tell(static_cast<bool>(pasted), pasted ? pasted.value() : pasted.error());
                    });
 }
 
@@ -2146,7 +2231,8 @@ Result<std::string> faces_separate(const std::string& key, const std::vector<int
     const me::Vec3 position = it->position, rotation = it->rotation;
     const std::string hint = stem_of(session->file) + "_part";
     const std::size_t count = part.faces.size();
-    const std::string label = linked_label("separate faces", {session->file});
+    const std::string label = numbered_label("separate faces");
+    const UndoAction action(label);
     const R placed = place_session(std::move(part), hint, position, rotation, {}, label.c_str());
     if (!placed) return placed;
     // place_session may have moved the sessions about.
@@ -2235,8 +2321,7 @@ void draw_name_window() {
     State& s = state();
     constexpr const char* kTitle = "Name of the new mesh";
     if (s_ask.appearing) ImGui::OpenPopup(kTitle);
-    const ImGuiViewport* view = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(view->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    style::centre_next_dialog();
     if (!ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         if (!s_ask.appearing) s_ask.open = false;
         return;
@@ -2247,13 +2332,13 @@ void draw_name_window() {
     ImGui::SetNextItemWidth(fit_width(320.0f * ui_scale(), "##name"));
     bool accept = ImGui::InputText("##name", s_ask.text, sizeof(s_ask.text),
                                    ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
-    text_disabled_wrapped("the model's id and its files take this name: small letters, digits and _");
-    if (!s_ask.error.empty()) ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", s_ask.error.c_str());
-    accept = ImGui::Button("ok (Enter)") || accept;
-    flow_button("cancel (Esc)");
-    const bool cancel = ImGui::Button("cancel (Esc)") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+    style::note("The model's id and its files take this name: small letters, digits and _.");
+    if (!s_ask.error.empty()) style::problem("%s", s_ask.error.c_str());
     bool quiet = !s.ask_names;
-    if (checkbox_wrapped("do not ask: use the suggested name", &quiet)) s.ask_names = !quiet;
+    if (checkbox_wrapped("Do not ask: use the suggested name", &quiet)) s.ask_names = !quiet;
+    const style::Answer answer = style::dialog_buttons("Create");
+    accept = accept || answer == style::Answer::Accept;
+    const bool cancel = answer == style::Answer::Cancel;
     if (accept) {
         if (const Result<void> fits = name_fits(s_ask.text); !fits) {
             s_ask.error = fits.error();
@@ -2278,7 +2363,7 @@ void draw_name_window() {
 
 void open_mesh_named(const std::string& key, Element element) {
     const auto act = [key, element] {
-        if (const Result<void> opened = edit_mesh(key, element); !opened) state().status = opened.error();
+        if (const Result<void> opened = edit_mesh(key, element); !opened) tell_failed(opened.error());
     };
     // A mesh other objects draw too: all of them, or this one on a mesh of its own.
     if (element != Element::Object && shared_mesh_gate(key, act)) return;
@@ -2347,8 +2432,7 @@ void draw_join_window() {
     State& s = state();
     constexpr const char* kTitle = "Combine the selected models";
     if (s_join.appearing) ImGui::OpenPopup(kTitle);
-    const ImGuiViewport* view = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(view->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    style::centre_next_dialog();
     if (!ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         if (!s_join.appearing) s_join.open = false;
         return;
@@ -2356,14 +2440,14 @@ void draw_join_window() {
     s_join.appearing = false;
     const int own = static_cast<int>(s_join.keys.size());
     ImGui::TextUnformatted("The main model: the others are glued to it and removed.");
-    text_disabled_wrapped("It keeps its name, mesh file, model id, record (zones, flags) and origin.");
+    style::note("It keeps its name, mesh file, model id, record (zones, flags) and origin.");
     for (int i = 0; i < own; ++i) {
         ImGui::PushID(i);
         ImGui::RadioButton(join_row(s_join.keys[static_cast<std::size_t>(i)]).c_str(), &s_join.main, i);
         ImGui::PopID();
     }
     ImGui::Separator();
-    ImGui::RadioButton("a new mesh named", &s_join.main, own);
+    ImGui::RadioButton("A new mesh named", &s_join.main, own);
     same_line_if_fits(260.0f * ui_scale());
     ImGui::SetNextItemWidth(fit_width(260.0f * ui_scale(), ""));
     bool accept = false;
@@ -2373,13 +2457,12 @@ void draw_join_window() {
         accept = true;
     }
     if (ImGui::IsItemActivated()) s_join.main = own;
-    text_disabled_wrapped(
-        "a new name: small letters, digits and _; the place and the record of the last clicked model");
-    if (!s_join.error.empty()) ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", s_join.error.c_str());
-    accept = ImGui::Button("combine (Enter)") || accept || ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
+    style::note("A new name: small letters, digits and _; the place and the record of the last clicked model.");
+    if (!s_join.error.empty()) style::problem("%s", s_join.error.c_str());
+    const style::Answer answer = style::dialog_buttons("Combine");
+    accept = accept || answer == style::Answer::Accept || ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
              ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
-    flow_button("cancel (Esc)");
-    const bool cancel = ImGui::Button("cancel (Esc)") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+    const bool cancel = answer == style::Answer::Cancel;
     if (accept) {
         const bool named = s_join.main >= own;
         const Result<void> fits = named ? name_fits(s_join.text) : Result<void>::ok();
@@ -2400,10 +2483,15 @@ void draw_join_window() {
                     s_name_wish = name;
                     joined = meshes_join(order);
                     s_name_wish.reset();
+                } else if (shared_mesh_gate(main, [keys, main] {
+                               const Result<std::string> done = join_into(keys, main);
+                               tell(static_cast<bool>(done), done ? done.value() : done.error());
+                           })) {
+                    return;
                 } else {
                     joined = join_into(keys, main);
                 }
-                state().status = joined ? joined.value() : joined.error();
+                tell(static_cast<bool>(joined), joined ? joined.value() : joined.error());
             });
         }
     } else if (cancel) {
@@ -2430,7 +2518,8 @@ Result<std::string> rename_mesh(const std::string& key, const std::string& name)
     if (stem_of(old) == name) return R::fail("rename: the mesh is named '" + name + "' already");
     const Result<std::string> file = file_for_name(name);
     if (!file) return R::fail("rename: " + file.error());
-    const std::string label = linked_label("rename the mesh", {});
+    const std::string label = numbered_label("rename the mesh");
+    const UndoAction action(label);
     mesh::Mesh copy = m->history.mesh();
     MeshSession& made = s.meshes[file.value()];
     MeshSession fresh_made;
@@ -2490,7 +2579,8 @@ Result<std::string> make_unique(const std::vector<std::string>& keys, const std:
         return R::fail(
             "own mesh: select placed models that draw a mesh of the mod (a model of the game gets a mesh "
             "of its own when it is made editable)");
-    const std::string label = linked_label("own mesh", {});
+    const std::string label = numbered_label("own mesh");
+    const UndoAction action(label);
     std::vector<std::string> made;
     std::string error;
     int left = 0;
@@ -2582,9 +2672,7 @@ Result<std::vector<std::string>> finish_renames() {
             if (const Result<std::string> backup = me::backup_files(s.mod_root, kept, s.keep_backups); !backup)
                 return R::fail(backup.error());
         for (const auto& [path, text] : changed) {
-            std::ofstream out(path, std::ios::binary | std::ios::trunc);
-            out << text;
-            if (!out) return R::fail("could not write " + path.string());
+            if (const Result<void> done = write_whole(path, text); !done) return R::fail(done.error());
             written.push_back(fs::relative(path, s.mod_root, ec).generic_string());
         }
         for (const std::string& relative : {glb_relative(old), source_relative(old)})
@@ -2612,11 +2700,8 @@ Result<std::string> faces_merge_into(const std::string& key, const std::vector<i
     mesh::Mesh part = mesh::extract_faces(session->history.mesh(), faces);
     if (part.faces.empty()) return R::fail("no such faces");
     const bool whole = part.faces.size() == session->history.mesh().faces.size();
-    const std::string label = linked_label("merge faces into a mesh", {});
-    struct Group {
-        explicit Group(const std::string& name) { doc()->begin_group(name); }
-        ~Group() { doc()->end_group(); }
-    } group(label);
+    const std::string label = numbered_label("merge faces into a mesh");
+    const UndoAction action(label);
     if (const R editable = make_editable(target); !editable) return R::fail("merge: " + editable.error());
     s_name_wish.reset();
     MeshSession* into = session_of(target);
@@ -2628,12 +2713,12 @@ Result<std::string> faces_merge_into(const std::string& key, const std::vector<i
     const int first_new = static_cast<int>(t.points.size());
     const std::size_t count = mesh::append(t, part).size();
     const int sewn = mesh::weld_onto(t, first_new, s_num.weld);
-    s_linked[label].push_back(into->file);
     session = session_of(key);
-    mesh::Mesh& m = session->history.edit(label);
-    mesh::remove_faces(m, faces);
-    mesh::compact(m);
-    s_linked[label].push_back(session->file);
+    if (!whole) {
+        mesh::Mesh& m = session->history.edit(label);
+        mesh::remove_faces(m, faces);
+        mesh::compact(m);
+    }
     if (key == s.edit_key) clear_selection();
     if (whole) {
         leave_mesh();
@@ -2642,7 +2727,8 @@ Result<std::string> faces_merge_into(const std::string& key, const std::vector<i
     }
     return R::ok("merged " + count_of(count, "face") + " into the mesh " + stem_of(into->file) + " of " + target +
                  " (" + count_of(static_cast<std::size_t>(sewn), "point") + " sewn within " +
-                 std::to_string(s_num.weld).substr(0, 5) + " m)" + (whole ? "; the emptied model is removed" : ""));
+                 std::to_string(s_num.weld).substr(0, 5) + " m)" + (whole ? "; the emptied model is removed" : "") +
+                 also_drawn_note(into->file));
 }
 
 Result<void> mirror_keys(const std::vector<std::string>& keys, int axis, std::optional<me::Vec3> about) {
@@ -2676,12 +2762,21 @@ Result<void> mirror_keys(const std::vector<std::string>& keys, int axis, std::op
         if (it->kind == me::Kind::Model && (!it->source.file.empty() || (axis == 1 && it->source.plain.empty())))
             meshes.push_back(key);
     }
-    std::vector<std::string> files;
-    for (const std::string& key : meshes)
-        if (const me::Item* it = d.find(key); !it->source.file.empty() && session_of(key) != nullptr)
-            files.push_back(it->source.file);
-    const std::string label = linked_label("mirror", files);
+    const std::string label = numbered_label("mirror");
+    const UndoAction action(label);
     std::string failed;
+    // A mesh that things outside the selection draw too: the mirrored ones get a copy of it, the others stay.
+    std::set<std::string> asked;
+    for (const std::string& key : meshes) {
+        const std::string file = d.find(key)->source.file;
+        if (file.empty() || !asked.insert(file).second) continue;
+        std::vector<std::string> drawn_by;
+        for (const std::string& other : meshes)
+            if (d.find(other)->source.file == file) drawn_by.push_back(other);
+        if (mesh_users(file) <= static_cast<int>(drawn_by.size())) continue;
+        if (const Result<std::string> own_mesh = make_unique(drawn_by, {}, false); !own_mesh)
+            return Result<void>::fail("mirror: " + own_mesh.error());
+    }
     d.begin_group(label);
     std::set<std::string> flipped;
     for (const std::string& key : own) {
@@ -2700,7 +2795,6 @@ Result<void> mirror_keys(const std::vector<std::string>& keys, int axis, std::op
                 std::vector<int> all(m.faces.size());
                 for (std::size_t i = 0; i < all.size(); ++i) all[i] = static_cast<int>(i);
                 mesh::flip(m, all);
-                s_linked[label].push_back(session->file);
             }
         }
         if (const Result<void> done = d.mirror(key, axis, pivot, own_mesh); !done) failed = done.error();
@@ -2716,11 +2810,8 @@ Result<std::string> meshes_join(const std::vector<std::string>& keys) {
     if (keys.size() < 2 || doc() == nullptr)
         return R::fail("combine: select two or more models (Shift+click); the first takes the others in");
     // One step of the undo list: the copies made editable, the faces taken in and the sources removed.
-    const std::string label = linked_label("combine models", {});
-    struct Group {
-        explicit Group(const std::string& name) { doc()->begin_group(name); }
-        ~Group() { doc()->end_group(); }
-    } group(label);
+    const std::string label = numbered_label("combine models");
+    const UndoAction action(label);
     const std::optional<std::string> name = std::exchange(s_name_wish, std::nullopt);
     if (name) {
         const MeshSession* first = session_of(keys.front());
@@ -2775,7 +2866,6 @@ Result<std::string> meshes_join(const std::vector<std::string>& keys) {
         s_name_wish.reset();
         if (!placed) return R::fail("combine: " + placed.error());
     } else {
-        s_linked[label].push_back(into->file);
         into->history.edit(label) = std::move(all);
     }
     const Result<void> removed = remove_keys(gone);
@@ -2784,7 +2874,8 @@ Result<std::string> meshes_join(const std::vector<std::string>& keys) {
     const MeshSession* made = session_of(target);
     return R::ok("combined " + std::to_string(gone.size() + 1) + " models into " + target + " (" +
                  count_of(faces, "face") + " taken in, " + count_of(static_cast<std::size_t>(sewn), "point") +
-                 " sewn): the mesh " + (made != nullptr ? stem_of(made->file) : std::string()));
+                 " sewn): the mesh " +
+                 (made != nullptr ? stem_of(made->file) + also_drawn_note(made->file) : std::string()));
 }
 
 Result<std::string> mesh_crop_box(const std::string& key, const me::Vec3& lo, const me::Vec3& hi) {
@@ -2810,6 +2901,10 @@ Result<std::string> mesh_crop_box(const std::string& key, const me::Vec3& lo, co
         session->history.cancel();
         return R::ok("crop: the whole mesh is inside the box, nothing was cut");
     }
+    if (m.faces.empty()) {
+        session->history.cancel();
+        return R::fail("crop: the whole mesh is outside the box, nothing would be left");
+    }
     if (key == state().edit_key) clear_selection();
     return R::ok("cropped to the box: " + count_of(before, "face") + " before, " + std::to_string(m.faces.size()) +
                  " left");
@@ -2825,6 +2920,10 @@ Result<std::string> mesh_crop_plane(const std::string& key, const me::Vec3& poin
     if (mesh::clip_plane(m, to_local(space, point), frame_turn_back(space.frame, normal)) == 0) {
         session->history.cancel();
         return R::ok("crop: nothing of the mesh is behind the plane");
+    }
+    if (m.faces.empty()) {
+        session->history.cancel();
+        return R::fail("crop: the whole mesh is behind the plane, nothing would be left");
     }
     if (key == state().edit_key) clear_selection();
     return R::ok("cut by the plane: " + count_of(before, "face") + " before, " + std::to_string(m.faces.size()) +
@@ -2866,54 +2965,6 @@ void fit_crop(const Open& open) {
     s_crop.of = state().edit_key;
 }
 
-void draw_crop_rows(const Open& open) {
-    State& s = state();
-    if (s_crop.of != s.edit_key) fit_crop(open);
-    ImGui::Checkbox("show the box", &s_crop.show);
-    flow_button("fit to the selection");
-    if (ImGui::SmallButton("fit to the selection")) {
-        fit_crop(open);
-        s_crop.show = true;
-    }
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("the box of the selected points, or of the whole mesh with none");
-    const float wide = 210.0f * ui_scale();
-    ImGui::SetNextItemWidth(wide);
-    if (ImGui::InputScalarN("from", ImGuiDataType_Double, s_crop.lo.data(), 3, nullptr, nullptr, "%.2f"))
-        s_crop.show = true;
-    ImGui::SetNextItemWidth(wide);
-    if (ImGui::InputScalarN("to", ImGuiDataType_Double, s_crop.hi.data(), 3, nullptr, nullptr, "%.2f"))
-        s_crop.show = true;
-    if (ImGui::Button("crop to the box")) {
-        const Result<std::string> done = mesh_crop_box(s.edit_key, s_crop.lo, s_crop.hi);
-        s.status = done ? done.value() : done.error();
-    }
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(
-            "What is outside the box (world metres, x, y with up negative, z) is deleted; the faces\n"
-            "its sides cross are cut there, their pictures cut with them.");
-    ImGui::Separator();
-    ImGui::TextDisabled("a plane through the picked point:");
-    ImGui::SetNextItemWidth(fit_width(70.0f * ui_scale(), "across"));
-    ImGui::Combo("across", &s_crop.axis, "x\0y\0z\0");
-    flow_checkbox("the other side");
-    ImGui::Checkbox("the other side", &s_crop.far_side);
-    flow_button("cut away");
-    if (ImGui::Button("cut away")) {
-        if (!last_pick().hit) {
-            s.status = "crop by a plane: click a point of the world first, the plane goes through it";
-        } else {
-            me::Vec3 n{0, 0, 0};
-            n[static_cast<std::size_t>(s_crop.axis)] = s_crop.far_side ? -1.0 : 1.0;
-            const Result<std::string> done = mesh_crop_plane(s.edit_key, a3(last_pick().point), n);
-            s.status = done ? done.value() : done.error();
-        }
-    }
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(
-            "Deletes the part of the mesh on the smaller side of the picked point along the axis (the\n"
-            "larger with \"the other side\"), cutting the faces the plane crosses.");
-}
-
 }  // namespace
 
 void leave_mesh() {
@@ -2927,32 +2978,32 @@ void leave_mesh() {
 
 bool meshes_dirty() {
     for (const auto& [file, m] : state().meshes)
-        if (m.history.dirty() || !m.on_disk) return true;
+        if ((m.history.dirty() || !m.on_disk) && file_placed(file)) return true;
     return false;
 }
 
 void forget_meshes() {
     state().meshes.clear();
     s_not_editable.clear();
+    s_renamed.clear();
 }
 
-Result<std::vector<std::string>> save_meshes() {
-    using R = Result<std::vector<std::string>>;
+Result<SavedMeshes> save_meshes() {
+    using R = Result<SavedMeshes>;
     State& s = state();
-    std::set<std::string> placed;
-    for (const auto& [map, document] : s.docs)
-        for (const me::Item& it : document.items())
-            if (it.kind == me::Kind::Model && !it.source.file.empty()) placed.insert(it.source.file);
     std::vector<MeshSession*> changed;
-    for (auto& [file, m] : s.meshes)
-        if ((m.history.dirty() || !m.on_disk) && placed.count(file) != 0) changed.push_back(&m);
-    if (changed.empty()) return R::ok({});
-    std::vector<std::string> existing, written;
-    for (const MeshSession* m : changed) {
-        if (m->history.mesh().faces.empty())
-            return R::fail("the mesh " + m->file + " has no faces: add one or delete its placed model");
+    SavedMeshes saved;
+    std::vector<std::string> existing;
+    for (auto& [file, m] : s.meshes) {
+        if ((!m.history.dirty() && m.on_disk) || !file_placed(file)) continue;
+        // A glb without faces is none the game reads: this mesh waits, the rest of the work is saved.
+        if (m.history.mesh().faces.empty()) {
+            saved.without_faces.push_back(file);
+            continue;
+        }
+        changed.push_back(&m);
         std::error_code ec;
-        for (const std::string& relative : {glb_relative(m->file), source_relative(m->file)})
+        for (const std::string& relative : {glb_relative(file), source_relative(file)})
             if (fs::exists(s.mod_root / relative, ec)) existing.push_back(relative);
     }
     if (!existing.empty()) {
@@ -2960,22 +3011,20 @@ Result<std::vector<std::string>> save_meshes() {
             return R::fail(kept.error());
     }
     for (MeshSession* m : changed) {
-        const fs::path glb = s.mod_root / glb_relative(m->file), source = s.mod_root / source_relative(m->file);
-        std::error_code ec;
-        fs::create_directories(glb.parent_path(), ec);
         const std::vector<std::uint8_t> bytes = mesh::write_glb(m->history.mesh(), stem_of(m->file));
-        const std::string text = mesh::write_source(m->history.mesh());
-        std::ofstream out_glb(glb, std::ios::binary | std::ios::trunc);
-        out_glb.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-        std::ofstream out_source(source, std::ios::binary | std::ios::trunc);
-        out_source << text;
-        if (!out_glb || !out_source) return R::fail("could not write " + glb.string());
+        const std::string glb(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        if (const Result<void> done = write_whole(s.mod_root / glb_relative(m->file), glb); !done)
+            return R::fail(done.error());
+        if (const Result<void> done =
+                write_whole(s.mod_root / source_relative(m->file), mesh::write_source(m->history.mesh()));
+            !done)
+            return R::fail(done.error());
         m->history.mark_saved();
         m->on_disk = true;
-        written.push_back(glb_relative(m->file));
-        written.push_back(source_relative(m->file));
+        saved.written.push_back(glb_relative(m->file));
+        saved.written.push_back(source_relative(m->file));
     }
-    return R::ok(std::move(written));
+    return R::ok(std::move(saved));
 }
 
 std::set<std::string> draw_sessions() {
@@ -3008,51 +3057,50 @@ std::set<std::string> draw_sessions() {
     return drawn;
 }
 
+UndoOrder undo_order() {
+    State& s = state();
+    std::vector<me::Document*> documents;
+    std::vector<mesh::History*> meshes;
+    if (doc() != nullptr) documents.push_back(doc());
+    for (auto& [map, document] : s.docs)
+        if (&document != doc() && document.is_open()) documents.push_back(&document);
+    for (auto& [file, m] : s.meshes) meshes.push_back(&m.history);
+    return {std::move(documents), std::move(meshes)};
+}
+
+std::string undo_label(bool redo) {
+    if (doc() == nullptr) return {};
+    const UndoOrder order = undo_order();
+    std::string label = redo ? order.redo_label() : order.undo_label();
+    if (label.empty()) return label;
+    // A step made on another map is taken in its turn too: the label says where it changes something.
+    if (!order.touches(*doc(), redo))
+        for (const auto& [map, document] : state().docs)
+            if (&document != doc() && order.touches(document, redo)) label += " (" + map + ")";
+    return label;
+}
+
 std::string editor_undo(bool redo) {
     State& s = state();
     if (doc() == nullptr) return {};
-    const bool in_mesh = s.element != Element::Object && edit_session() != nullptr;
-    const std::string open_file = in_mesh ? edit_session()->file : std::string();
-    if (in_mesh && !redo) {
-        // The step that made the mesh is the map's: taking it back in the mesh alone would leave an empty model.
-        const std::string first = edit_session()->history.undo_label();
-        const bool made = first == "mesh from a model" || first == "new mesh" || first == "mesh from the glb";
-        if (made && first != "mesh from the glb" && doc()->undo_label() == first) {
-            leave_mesh();
-            return doc()->undo();
-        }
-        if (made) return {};
+    UndoOrder order = undo_order();
+    const std::string label = undo_label(redo);
+    MeshSession* open = s.element != Element::Object ? edit_session() : nullptr;
+    const bool of_open = open != nullptr && order.touches(open->history, redo);
+    if (of_open) uv_repeat_undone(*open, true);
+    (void)(redo ? order.redo() : order.undo());
+    if (of_open) uv_repeat_undone(*open, false);
+    if (!s.edit_key.empty() && edit_session() == nullptr) {
+        leave_mesh();
+    } else if (of_open) {
+        trim_selection(open->history.mesh());
+        s_cut_last = -1;
     }
-    const std::string label = in_mesh ? (redo ? mesh_redo() : mesh_undo()) : (redo ? doc()->redo() : doc()->undo());
-    const auto linked = s_linked.find(label);
-    if (linked == s_linked.end()) return label;
-    // The other half of the step: the map's things, and the meshes it changed.
-    if (in_mesh && (redo ? doc()->redo_label() : doc()->undo_label()) == label)
-        (void)(redo ? doc()->redo() : doc()->undo());
-    for (const std::string& file : linked->second) {
-        MeshSession* m = file == open_file ? nullptr : session_for_file(file);
-        if (m == nullptr || (redo ? m->history.redo_label() : m->history.undo_label()) != label) continue;
-        (void)(redo ? m->history.redo() : m->history.undo());
-    }
-    if (in_mesh && doc()->find(s.edit_key) == nullptr) leave_mesh();
-    return label;
-}
-
-std::string mesh_undo() {
-    MeshSession* m = edit_session();
-    if (m == nullptr) return {};
-    const std::string label = m->history.undo();
-    trim_selection(m->history.mesh());
-    s_cut_last = -1;
-    return label;
-}
-
-std::string mesh_redo() {
-    MeshSession* m = edit_session();
-    if (m == nullptr) return {};
-    const std::string label = m->history.redo();
-    trim_selection(m->history.mesh());
-    s_cut_last = -1;
+    // A thing the step took away is not selected any more.
+    std::erase_if(s.selection, [](const std::string& key) {
+        return !key.starts_with("game:") && !key.starts_with("player:") && !is_marker(key) &&
+               doc()->find(key) == nullptr;
+    });
     return label;
 }
 
@@ -3085,16 +3133,32 @@ void merge_selected_into(const std::string& target) {
     const std::vector<int> faces = selected_faces();
     const auto act = [key, faces, target] {
         const Result<std::string> merged = faces_merge_into(key, faces, target);
-        state().status = merged ? merged.value() : merged.error();
+        tell(static_cast<bool>(merged), merged ? merged.value() : merged.error());
     };
     if (session_of(target) == nullptr && makes_new_mesh(target)) {
         with_mesh_name("The target becomes an editable mesh of the mod first. Its name:", suggest_mesh_name(target),
                        act);
     } else {
-        defer(act);
+        defer([target, act] {
+            if (!shared_mesh_gate(target, act)) act();
+        });
     }
 }
 }  // namespace
+
+MeshNumbers& mesh_numbers() { return s_num; }
+
+int split_sides(int* side) {
+    if (!split_holds()) return 0;
+    if (side != nullptr) *side = s_split.side + 1;
+    return s_split.count();
+}
+
+void merge_by_click() {
+    s_merge_click = !selected_faces().empty();
+    state().status = s_merge_click ? "merge: click the model the selected faces go into (Esc gives it up)"
+                                   : "merge into another mesh: select faces first (the Faces button, 7)";
+}
 
 bool knife_end() {
     if (state().tool != Tool::Cut) return false;
@@ -3119,7 +3183,6 @@ struct WeldFound {
     Tool tool_before = Tool::Select;
 };
 WeldFound s_weld;
-constexpr double kWeldMin = 0.0, kWeldMax = 1.0;
 
 const std::vector<std::vector<int>>& weld_found(const Open& open) {
     const State& s = state();
@@ -3236,6 +3299,8 @@ void weld_tool_chosen() {
 
 }  // namespace
 
+std::size_t weld_places() { return s_weld.groups.size(); }
+
 bool mesh_overlay(Draw3D& d) {
     State& s = state();
     if (s.tool != Tool::Cut) s_cut_last = -1;
@@ -3325,6 +3390,24 @@ bool mesh_overlay(Draw3D& d) {
     for (const mesh::Edge& e : s.edges)
         if (e.second < static_cast<int>(now.points.size()) && (seen.all || seen.edges.count(e) != 0))
             d.line(world(e.first), world(e.second), kSelected, 3.5f);
+    // The faces of the side of a split that is selected: its line lies exactly on the other side's.
+    if (split_holds() && s_split.side >= 0 && s.element == s_split.element &&
+        (s.element == Element::Edge ? s.edges == s_split.edges[static_cast<std::size_t>(s_split.side)]
+                                    : s.points == s_split.points[static_cast<std::size_t>(s_split.side)])) {
+        const Color side{1.0f, 0.55f, 0.1f, 0.9f};
+        for (std::size_t f = 0; f < now.faces.size(); ++f) {
+            if (seen.faces[f] == 0) continue;
+            const std::vector<int>& v = now.faces[f].v;
+            bool of = false;
+            for (std::size_t i = 0; i < v.size() && !of; ++i)
+                of = s.element == Element::Edge ? s.edges.count(mesh::edge_of(v[i], v[(i + 1) % v.size()])) != 0
+                                                : s.points.count(v[i]) != 0;
+            for (std::size_t i = 0; of && i < v.size(); ++i) {
+                const mesh::Edge e = mesh::edge_of(v[i], v[(i + 1) % v.size()]);
+                if (s.edges.count(e) == 0) d.line(world(e.first), world(e.second), side, 2.5f);
+            }
+        }
+    }
     draw_crop(d);
     ImDrawList* back = ImGui::GetBackgroundDrawList();
     // The selected faces lighten with their own picture, like a selected model; with that off, a steady yellow.
@@ -3446,7 +3529,7 @@ bool mesh_pick(const Pick& pick) {
                 if (added) give_ground_material(added.value());
                 doc()->end_group();
                 if (added) select({added.value()});
-                s.status = added ? "added " + added.value() : added.error();
+                tell(static_cast<bool>(added), added ? "added " + added.value() : added.error());
             }
             return true;
         }
@@ -3559,18 +3642,16 @@ void mesh_keys() {
                              : ImGui::IsKeyPressed(ImGuiKey_D, false) ? "duplicate"
                                                                       : nullptr;
         if (action != nullptr)
-            if (const Result<void> done = mesh_action(action); !done) s.status = done.error();
+            if (const Result<void> done = mesh_action(action); !done) tell_failed(done.error());
         // With Ctrl, as for whole things: the bare letter is the flight's "left".
         if (ImGui::IsKeyPressed(ImGuiKey_A, false))
-            if (const Result<void> done = mesh_action("select_all"); !done) s.status = done.error();
+            if (const Result<void> done = mesh_action("select_all"); !done) tell_failed(done.error());
         if (ImGui::IsKeyPressed(ImGuiKey_R, false))
-            if (const Result<void> done = mesh_action("loop_cut"); !done) s.status = done.error();
+            if (const Result<void> done = mesh_action("loop_cut"); !done) tell_failed(done.error());
         if (ImGui::IsKeyPressed(ImGuiKey_U, false))
-            if (const Result<void> done = mesh_action("subdivide"); !done) s.status = done.error();
+            if (const Result<void> done = mesh_action("subdivide"); !done) tell_failed(done.error());
         if (ImGui::IsKeyPressed(ImGuiKey_M, false)) {
-            s_merge_click = !selected_faces().empty();
-            s.status = s_merge_click ? "merge: click the model the selected faces go into (Esc gives it up)"
-                                     : "merge into another mesh: select faces first (the Faces button, 7)";
+            merge_by_click();
         }
     }
     if (io.KeyCtrl || io.KeyAlt) return;
@@ -3581,7 +3662,7 @@ void mesh_keys() {
         if (io.KeyShift || s.element == Element::Object || edit_session() == nullptr || s.faces.empty()) {
             set_tool(Tool::DrawPolygon);
         } else if (const Result<void> done = mesh_action("separate"); !done) {
-            s.status = done.error();
+            tell_failed(done.error());
         }
     }
     if (ImGui::IsKeyPressed(ImGuiKey_K)) set_tool(Tool::Cut);
@@ -3608,8 +3689,8 @@ void mesh_keys() {
         }
         return;
     }
-    const auto act = [&s](const char* name) {
-        if (const Result<void> done = mesh_action(name); !done) s.status = done.error();
+    const auto act = [](const char* name) {
+        if (const Result<void> done = mesh_action(name); !done) tell_failed(done.error());
     };
     if (ImGui::IsKeyPressed(ImGuiKey_5)) (void)edit_mesh(s.edit_key, Element::Vertex);
     if (ImGui::IsKeyPressed(ImGuiKey_6)) (void)edit_mesh(s.edit_key, Element::Edge);
@@ -3618,6 +3699,7 @@ void mesh_keys() {
     if (ImGui::IsKeyPressed(ImGuiKey_Equal) || ImGui::IsKeyPressed(ImGuiKey_KeypadAdd)) act("grow");
     if (ImGui::IsKeyPressed(ImGuiKey_Delete) || ImGui::IsKeyPressed(ImGuiKey_X)) act("delete");
     if (ImGui::IsKeyPressed(ImGuiKey_M)) act("merge");
+    if (ImGui::IsKeyPressed(ImGuiKey_Y, false)) act("split_parts");
     if (ImGui::IsKeyPressed(ImGuiKey_N)) act("flip");
     if (ImGui::IsKeyPressed(ImGuiKey_F)) focus_on({s.edit_key});
     if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
@@ -3634,7 +3716,36 @@ void mesh_keys() {
     }
 }
 
-Result<void> mesh_action(const std::string& name) {
+Result<std::map<int, int>> mirror_mesh_part(const std::string& key, mesh::Mesh& m, std::set<int> faces,
+                                            const std::set<int>& points, int axis) {
+    using R = Result<std::map<int, int>>;
+    Space space;
+    if (!space_of(key, &space)) return R::fail("no editable mesh '" + key + "'");
+    if (axis < 0 || axis > 2) return R::fail("mirror: the axis is x, y or z");
+    // A face all of whose points are named is turned whole.
+    for (std::size_t f = 0; f < m.faces.size(); ++f) {
+        const std::vector<int>& v = m.faces[f].v;
+        if (std::all_of(v.begin(), v.end(), [&points](int p) { return points.count(p) != 0; }))
+            faces.insert(static_cast<int>(f));
+    }
+    std::set<int> all = mesh::points_of_faces(m, {faces.begin(), faces.end()});
+    all.insert(points.begin(), points.end());
+    if (all.empty()) return R::fail("mirror: select faces, edges or points");
+    me::Vec3 lo{1e30, 1e30, 1e30}, hi{-1e30, -1e30, -1e30};
+    for (const int p : all) {
+        const me::Vec3 at = to_world(space, m.points[static_cast<std::size_t>(p)]);
+        for (std::size_t k = 0; k < 3; ++k) {
+            lo[k] = std::min(lo[k], at[k]);
+            hi[k] = std::max(hi[k], at[k]);
+        }
+    }
+    me::Vec3 normal{};
+    normal[static_cast<std::size_t>(axis)] = 1.0;
+    return R::ok(
+        mesh::mirror_part(m, faces, points, dir_to_local(space, normal), to_local(space, mul(add(lo, hi), 0.5))));
+}
+
+static Result<void> do_mesh_action(const std::string& name) {
     using R = Result<void>;
     State& s = state();
     const std::optional<Open> open = open_mesh();
@@ -3665,7 +3776,7 @@ Result<void> mesh_action(const std::string& name) {
                 with_mesh_name("The selected faces become a mesh of their own. Its name:",
                                stem_of(free_file(stem_of(open->session->file) + "_part")), [] {
                                    if (const Result<void> again = mesh_action("separate"); !again)
-                                       state().status = again.error();
+                                       tell_failed(again.error());
                                });
                 return R::ok();
             }
@@ -3747,6 +3858,37 @@ Result<void> mesh_action(const std::string& name) {
         mesh::flip(history.edit("flip"), selected_faces());
         return R::ok();
     }
+    if (name == "mirror_x" || name == "mirror_y" || name == "mirror_z") {
+        if (points.empty()) return R::fail("mirror: select faces, edges or points");
+        // In face mode the chosen faces only: one between them that is not chosen stays.
+        const bool by_faces = s.element == Element::Face;
+        const Result<std::map<int, int>> done = mirror_mesh_part(
+            s.edit_key, history.edit("mirror"), s.faces, by_faces ? std::set<int>{} : points, name.back() - 'x');
+        if (!done) {
+            history.cancel();
+            return R::fail(done.error());
+        }
+        const auto now_at = [&done](int p) {
+            const auto it = done.value().find(p);
+            return it != done.value().end() ? it->second : p;
+        };
+        if (s.element == Element::Vertex) {
+            s.points.clear();
+            for (const int p : points) s.points.insert(now_at(p));
+        } else if (s.element == Element::Edge) {
+            const std::set<mesh::Edge> chosen = std::exchange(s.edges, {});
+            const std::vector<mesh::Edge> there = mesh::edges(history.mesh());
+            const std::set<mesh::Edge> known(there.begin(), there.end());
+            for (const mesh::Edge& e : chosen) {
+                const mesh::Edge moved = mesh::edge_of(now_at(e.first), now_at(e.second));
+                s.edges.insert(known.count(moved) != 0 ? moved : e);
+            }
+        }
+        s.status = std::string("mirrored along ") + name.back();
+        if (!done.value().empty())
+            s.status += "; " + count_of(done.value().size(), "point") + " shared with other faces came apart from them";
+        return R::ok();
+    }
     if (name == "double_sided_on" || name == "double_sided_off") {
         if (const R ok = need_faces(); !ok) return ok;
         mesh::set_double_sided(history.edit("two sides"), selected_faces(), name == "double_sided_on");
@@ -3791,15 +3933,42 @@ Result<void> mesh_action(const std::string& name) {
         s.status = "loop cut: " + std::to_string(made.value().size()) + " new points";
         return R::ok();
     }
-    if (name == "uv_reset") {
-        const Result<std::string> done = uv_reset(s.edit_key, selected_faces());
-        if (!done) return R::fail(done.error());
-        s.status = done.value();
-        return R::ok();
+    if (name.starts_with("uv_")) return uv_action(name);
+    if (name == "split_parts" || name == "split_points" || name == "split_edges" || name == "split_faces") {
+        const bool any = name == "split_parts";
+        if (name == "split_points" || (any && s.element == Element::Vertex)) return split_selected_points(history);
+        if (name == "split_edges" || (any && s.element == Element::Edge)) return split_selected_edges(history);
+        return split_selected_faces(history);
+    }
+    if (name == "other_side" || name == "whole_piece") {
+        if (!split_holds())
+            return R::fail(std::string(name == "other_side" ? "other side" : "whole piece") +
+                           ": only after a split, until the mesh is cut or joined again");
+        if (name == "other_side") {
+            select_split_side((s_split.side + 1) % s_split.count());
+            s.status =
+                "side " + std::to_string(s_split.side + 1) + " of " + std::to_string(s_split.count()) + " is selected";
+            return R::ok();
+        }
+        select_split_side(std::max(s_split.side, 0));
+        const Result<void> done = mesh_action("select_linked");
+        const std::set<int> piece = selected_points(now);
+        const auto reaches = [&](int side) {
+            const std::set<int> of = s_split.element == Element::Edge
+                                         ? mesh::points_of_edges({s_split.edges[static_cast<std::size_t>(side)].begin(),
+                                                                  s_split.edges[static_cast<std::size_t>(side)].end()})
+                                         : s_split.points[static_cast<std::size_t>(side)];
+            return std::all_of(of.begin(), of.end(), [&piece](int p) { return piece.count(p) != 0; });
+        };
+        int joined = 0;
+        for (int i = 0; i < s_split.count(); ++i) joined += i != s_split.side && reaches(i) ? 1 : 0;
+        s.status = "everything joined to side " + std::to_string(s_split.side + 1) + " is selected";
+        if (joined != 0) s.status += "; the mesh still hangs together round the line, so the other side is in it too";
+        return done;
     }
     if (name == "split") {
-        if (s.edges.empty()) return R::fail("split: select edges (the Edges button)");
-        mesh::Mesh& m = history.edit("split");
+        if (s.edges.empty()) return R::fail("add middle point: select edges (the Edges button)");
+        mesh::Mesh& m = history.edit("add middle points");
         const std::vector<mesh::Edge> edges(s.edges.begin(), s.edges.end());
         clear_selection();
         s.element = Element::Vertex;
@@ -3850,33 +4019,20 @@ Result<void> mesh_action(const std::string& name) {
         lay_brush(history.edit("paint"), selected_faces());
         return R::ok();
     }
-    if (name == "uv_fit" || name == "uv_planar" || name == "uv_turn" || name == "uv_mirror_u" ||
-        name == "uv_mirror_v" || name == "uv_left" || name == "uv_right" || name == "uv_up" || name == "uv_down") {
-        if (const R ok = need_faces(); !ok) return ok;
-        mesh::Mesh& m = history.edit("texture coordinates");
-        const std::vector<int> faces = selected_faces();
-        // One texel of the brush's picture a step.
-        const double du = 1.0 / std::max(1, s.brush.width), dv = 1.0 / std::max(1, s.brush.height);
-        if (name == "uv_fit") {
-            for (const int f : faces) mesh::uv_fit(m, f, s.brush.lo, s.brush.hi);
-        } else if (name == "uv_planar") {
-            mesh::uv_planar(m, faces, s.brush.density, s.brush.width, s.brush.height);
-        } else if (name == "uv_turn") {
-            mesh::uv_transform(m, faces, {0, 0}, 1, false, false);
-        } else if (name == "uv_mirror_u") {
-            mesh::uv_transform(m, faces, {0, 0}, 0, true, false);
-        } else if (name == "uv_mirror_v") {
-            mesh::uv_transform(m, faces, {0, 0}, 0, false, true);
-        } else {
-            const mesh::Uv shift = name == "uv_left"    ? mesh::Uv{-du, 0}
-                                   : name == "uv_right" ? mesh::Uv{du, 0}
-                                   : name == "uv_up"    ? mesh::Uv{0, -dv}
-                                                        : mesh::Uv{0, dv};
-            mesh::uv_transform(m, faces, shift, 0, false, false);
-        }
-        return R::ok();
-    }
     return R::fail("no mesh action '" + name + "'");
+}
+
+Result<void> mesh_action(const std::string& name) {
+    const MeshSession* before = edit_session();
+    const std::uint32_t revision = before != nullptr ? before->history.revision() : 0;
+    const Result<void> done = do_mesh_action(name);
+    MeshSession* open = edit_session();
+    if (!done || open == nullptr || open != before || open->history.revision() == revision ||
+        !open->history.cancel_if_unchanged())
+        return done;
+    trim_selection(open->history.mesh());
+    state().status = name + ": nothing changed";
+    return done;
 }
 
 namespace {
@@ -3897,26 +4053,11 @@ void draw_context_menu() {
     if (std::exchange(closing, false)) ImGui::CloseCurrentPopup();
     if (ImGui::IsKeyPressed(ImGuiKey_Escape)) closing = true;
     const bool in_mesh = s.element != Element::Object && edit_session() != nullptr;
-    const auto mesh_do = [&s](const char* name) {
-        if (const Result<void> done = mesh_action(name); !done) s.status = done.error();
-    };
     const std::string chosen = s.selection.empty() ? std::string() : s.selection.back();
     const me::Item* it = doc() != nullptr && !chosen.empty() ? doc()->find(chosen) : nullptr;
     const bool model = it != nullptr && it->kind == me::Kind::Model;
     if (in_mesh) {
-        const bool faces = !s.faces.empty();
-        const bool parts = faces || !s.points.empty() || !s.edges.empty();
-        ImGui::TextDisabled("%zu faces selected", s.faces.size());
-        if (ImGui::MenuItem("Duplicate in this mesh", "Ctrl+D", false, faces)) mesh_do("duplicate");
-        if (ImGui::MenuItem("Separate into a new model", "P", false, faces)) mesh_do("separate");
-        if (ImGui::MenuItem("Merge into another mesh: click it", "Ctrl+M", false, faces)) {
-            s_merge_click = true;
-            s.status = "merge: click the model the selected faces go into (Esc gives it up)";
-        }
-        if (ImGui::MenuItem("Copy", "Ctrl+C", false, faces)) mesh_do("copy");
-        if (ImGui::MenuItem("Paste as a new model", "Ctrl+V", false, face_clip_filled())) mesh_do("paste");
-        if (ImGui::MenuItem("Texture of the faces", "U", false, faces)) start_uv_tool();
-        if (ImGui::MenuItem("Delete", "Del", false, parts)) mesh_do("delete");
+        draw_op_menu();
         ImGui::Separator();
         if (ImGui::MenuItem("Leave the mesh", "Tab")) leave_mesh();
     } else {
@@ -3942,612 +4083,56 @@ void draw_context_menu() {
             [key] {
                 const std::string name = std::exchange(s_name_wish, std::nullopt).value_or(std::string());
                 const Result<std::string> renamed = rename_mesh(key, name);
-                state().status = renamed ? renamed.value() : renamed.error();
+                tell(static_cast<bool>(renamed), renamed ? renamed.value() : renamed.error());
             },
             true);
     }
     ImGui::EndPopup();
 }
 
-// Where the selected faces go: another model of the map, by a click or from the list.
-void draw_merge_row() {
-    State& s = state();
-    const bool faces = !selected_faces().empty();
-    ImGui::BeginDisabled(!faces);
-    if (ImGui::Button(s_merge_click ? "click the other model..." : "merge into another mesh (Ctrl+M): click it")) {
-        s_merge_click = !s_merge_click;
-        if (s_merge_click) s.status = "merge: click the model the selected faces go into (Esc gives it up)";
-    }
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip(
-            "The selected faces leave this mesh for the mesh of the model clicked next, where they\n"
-            "stand and with their pictures; points within the weld distance of its points are sewn.\n"
-            "The target keeps its name. A model that is not an editable mesh yet is made one.");
-    same_line_if_fits(170.0f * ui_scale());
-    ImGui::SetNextItemWidth(fit_width(170.0f * ui_scale(), "##merge_into"));
-    if (ImGui::BeginCombo("##merge_into", "or choose it...")) {
-        if (doc() != nullptr)
-            for (const me::Item& it : doc()->items()) {
-                if (it.kind != me::Kind::Model || it.key == s.edit_key) continue;
-                const MeshSession* m = session_of(it.key);
-                const std::string row = it.id + (m != nullptr ? "  (" + stem_of(m->file) + ")" : std::string());
-                if (ImGui::Selectable(row.c_str())) merge_selected_into(it.key);
-            }
-        ImGui::EndCombo();
-    }
-    ImGui::EndDisabled();
-    if (s_merge_click && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) s_merge_click = false;
+// --- what the panels take (map_editor_mesh_internal.h) ---
+
+bool mesh_placed() { return open_mesh().has_value(); }
+
+me::Vec3 mesh_to_world(const me::Vec3& local) {
+    const std::optional<Open> open = open_mesh();
+    return open ? to_world(open->space, local) : local;
 }
 
-// The name of the mesh a placed model draws, and another one for it.
-void draw_name_rows(const std::string& key) {
-    State& s = state();
-    const me::Item* it = doc() != nullptr ? doc()->find(key) : nullptr;
-    if (it == nullptr || it->kind != me::Kind::Model) return;
-    ImGui::Text("object %s", it->id.c_str());
-    ImGui::Text("model id %s", it->model_name.c_str());
-    if (it->source.file.empty()) {
-        text_disabled_wrapped("a model of the game: it gets a name when it is made editable");
-        return;
-    }
-    static std::string shown_for;
-    static char text[48] = "";
-    const std::string name = stem_of(it->source.file);
-    if (shown_for != key + "|" + name) {
-        shown_for = key + "|" + name;
-        std::snprintf(text, sizeof(text), "%s", name.c_str());
-    }
-    ImGui::Text("mesh file %s", it->source.file.c_str());
-    ImGui::SetNextItemWidth(fit_width(190.0f * ui_scale(), "##mesh_name"));
-    bool go = ImGui::InputText("##mesh_name", text, sizeof(text), ImGuiInputTextFlags_EnterReturnsTrue);
-    flow_button("rename");
-    go = ImGui::Button("rename") || go;
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(
-            "Another name for this mesh: its model id, its glb and its editable source, and every\n"
-            "model and file of the mod that names it. One step of the undo list; the files follow\n"
-            "with the next save. Small letters, digits and _.");
-    if (go) {
-        defer([key, wanted = std::string(text)] {
-            const Result<std::string> renamed = rename_mesh(key, wanted);
-            state().status = renamed ? renamed.value() : renamed.error();
-        });
-    }
-    (void)s;
+me::Vec3 mesh_to_local(const me::Vec3& world) {
+    const std::optional<Open> open = open_mesh();
+    return open ? to_local(open->space, world) : world;
 }
 
-// The coordinates of what is selected, typed or dragged: one step of the undo list per field touched.
-void draw_selection_coords(MeshSession& m) {
-    State& s = state();
-    static bool local = false;
-    static int gesture = 0;
-    const mesh::Mesh& now = m.history.mesh();
-    const std::set<int> points = selected_points(now);
-    Space space;
-    if (points.empty() || !space_of(s.edit_key, &space)) return;
-    if (!ImGui::CollapsingHeader("Coordinates of the selection", ImGuiTreeNodeFlags_DefaultOpen)) return;
-    int where = local ? 1 : 0;
-    ImGui::RadioButton("world", &where, 0);
-    flow_checkbox("the model's own");
-    ImGui::RadioButton("the model's own", &where, 1);
-    local = where == 1;
-    const auto shown = [&](int p) {
-        const me::Vec3& at = now.points[static_cast<std::size_t>(p)];
-        return local ? at : to_world(space, at);
-    };
-    const auto stored = [&](const me::Vec3& at) { return local ? at : to_local(space, at); };
-    me::Vec3 centre{}, lo = shown(*points.begin()), hi = lo;
-    for (const int p : points) {
-        const me::Vec3 at = shown(p);
-        centre = add(centre, at);
-        for (std::size_t a = 0; a < 3; ++a) lo[a] = std::min(lo[a], at[a]), hi[a] = std::max(hi[a], at[a]);
-    }
-    centre = mul(centre, 1.0 / static_cast<double>(points.size()));
-    // A field taken in hand starts a step; all it does until it is let go is that one step.
-    const auto touched = [] {
-        if (ImGui::IsItemActivated()) gesture = ++s_gestures;
-    };
-    const auto change = [&](const char* label, const std::set<int>& which,
-                            const std::function<void(mesh::Mesh&)>& act) {
-        mesh::Mesh& edited = m.history.edit(label, gesture);
-        const mesh::UvKeep kept = s.keep_texture ? mesh::uv_keep(edited, which) : mesh::UvKeep{};
-        act(edited);
-        mesh::uv_keep_apply(edited, kept, which);
-    };
-    const float speed = static_cast<float>(std::max(0.005, s.step * 0.2));
-    const float wide = ImGui::GetFontSize() * 13.0f;
-    const auto q12_row = [](const me::Vec3& v) {
-        ImGui::TextDisabled("Q12  %d  %d  %d", me::to_q12(v[0]), me::to_q12(v[1]), me::to_q12(v[2]));
-    };
-
-    me::Vec3 typed = centre;
-    ImGui::SetNextItemWidth(wide);
-    const bool moved = ImGui::DragScalarN(points.size() == 1 ? "the point" : "the middle", ImGuiDataType_Double,
-                                          typed.data(), 3, speed, nullptr, nullptr, "%.4f");
-    touched();
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(
-            "x, up (y, down is plus), z in metres. Drag a number or double-click and type:\n"
-            "everything selected moves by the difference.");
-    if (moved && length(sub(typed, centre)) > 1e-12) {
-        const me::Vec3 by = sub(stored(typed), stored(centre));
-        change("move", points, [&](mesh::Mesh& edited) { mesh::translate(edited, points, by); });
-    }
-    q12_row(centre);
-
-    if (points.size() > 1) {
-        const me::Vec3 size = sub(hi, lo);
-        me::Vec3 wanted = size;
-        ImGui::SetNextItemWidth(wide);
-        const bool sized =
-            ImGui::DragScalarN("the size", ImGuiDataType_Double, wanted.data(), 3, speed, nullptr, nullptr, "%.4f");
-        touched();
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(
-                "The box of the selection along x, up, z. A new number sizes the selection along\n"
-                "that axis about its middle; a flat side (0) stays flat.");
-        if (sized) {
-            me::Vec3 factor{1, 1, 1};
-            bool any = false;
-            for (std::size_t a = 0; a < 3; ++a)
-                if (size[a] > 1e-6 && wanted[a] > 1e-6 && std::abs(wanted[a] - size[a]) > 1e-12)
-                    factor[a] = wanted[a] / size[a], any = true;
-            if (any)
-                change("scale", points, [&](mesh::Mesh& edited) {
-                    if (local) {
-                        for (const int p : points) {
-                            me::Vec3& at = edited.points[static_cast<std::size_t>(p)];
-                            for (std::size_t a = 0; a < 3; ++a) at[a] = centre[a] + (at[a] - centre[a]) * factor[a];
-                        }
-                    } else {
-                        transform_world(edited, space, points, {factor[0], 0, 0, 0, factor[1], 0, 0, 0, factor[2]},
-                                        centre);
-                    }
-                });
-        }
-        q12_row(size);
-    }
-
-    constexpr std::size_t kRows = 16;
-    ImGui::SetNextItemOpen(true, ImGuiCond_Once);
-    if (points.size() > 1 && points.size() <= kRows && ImGui::TreeNode("points", "each point (%zu)", points.size())) {
-        for (const int p : points) {
-            const me::Vec3 at = shown(p);
-            me::Vec3 put = at;
-            ImGui::PushID(p);
-            ImGui::SetNextItemWidth(wide);
-            const bool set =
-                ImGui::DragScalarN("##at", ImGuiDataType_Double, put.data(), 3, speed, nullptr, nullptr, "%.4f");
-            touched();
-            ImGui::SameLine();
-            text_disabled_wrapped("#%d", p);
-            if (set && length(sub(put, at)) > 1e-12)
-                change("move", {p},
-                       [&](mesh::Mesh& edited) { edited.points[static_cast<std::size_t>(p)] = stored(put); });
-            ImGui::PopID();
-        }
-        ImGui::TreePop();
-    } else if (points.size() > kRows) {
-        text_disabled_wrapped("each point has a row of its own up to %zu selected points", kRows);
-    }
+void mesh_scale_world(mesh::Mesh& m, const std::set<int>& points, const me::Vec3& factor, const me::Vec3& about) {
+    if (const std::optional<Open> open = open_mesh())
+        transform_world(m, open->space, points, {factor[0], 0, 0, 0, factor[1], 0, 0, 0, factor[2]}, about);
 }
 
-void draw_mesh_panel() {
-    State& s = state();
-    place_panel(1, 0.0f, 0.0f);
-    if (!s.on || doc() == nullptr) {
-        ImGui::TextDisabled("Choose a mod first (the Mod panel).");
-        return;
-    }
-    const float wide = 70.0f * ui_scale();
-    ImGui::SeparatorText("Meshes of the mod");
-    ImGui::SetNextItemWidth(fit_width(140.0f * ui_scale(), "name"));
-    ImGui::InputText("name", s_num.name, sizeof(s_num.name));
-    flow_button("new mesh at the clicked point");
-    ImGui::BeginDisabled(!last_pick().hit);
-    if (ImGui::Button("new mesh at the clicked point")) {
-        const me::Vec3 at = a3(last_pick().point);
-        const Result<std::string> made = new_mesh(at, s_num.name);
-        if (made) {
-            (void)edit_mesh(made.value(), Element::Face);
-            mesh::Mesh& m = edit_session()->history.edit("quad");
-            (void)mesh::add_quad(m, {0, 0, 0}, s.primitive_size[0], s.primitive_size[2]);
-            texture_new_faces(m, faces_from(m, 0));
-        }
-        s.status = made ? "a new mesh: " + made.value() : made.error();
-    }
-    ImGui::EndDisabled();
-    const std::string chosen = s.selection.empty() ? std::string() : s.selection.back();
-    const bool editable = !chosen.empty() && session_of(chosen) != nullptr;
-    ImGui::BeginDisabled(chosen.empty() || editable);
-    if (ImGui::Button("make the selected model editable")) {
-        with_mesh_name("The model becomes an editable mesh of the mod. Its name:", suggest_mesh_name(chosen), [chosen] {
-            if (const Result<std::string> made = mesh_from_model(chosen); !made) state().status = made.error();
-        });
-    }
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip(
-            "a copy of the model's triangles becomes a mesh of the mod, standing where the model stands.\nA piece of "
-            "the game's map stays as it is; a placed model of the mod is replaced.");
-    ImGui::SameLine();
-    draw_mesh_users_rows(chosen);
-    ImGui::BeginDisabled(!editable);
-    if (ImGui::Button(s.edit_key == chosen && s.element != Element::Object ? "leave (Tab)" : "edit (Tab)")) {
-        if (s.edit_key == chosen && s.element != Element::Object) {
-            leave_mesh();
-        } else if (const Result<void> opened = edit_mesh(chosen, Element::Face); !opened) {
-            s.status = opened.error();
-        }
-    }
-    ImGui::EndDisabled();
+std::set<int> mesh_selected_points(const mesh::Mesh& m) { return selected_points(m); }
 
-    if (ImGui::CollapsingHeader("Sizes of new shapes")) {
-        ImGui::SetNextItemWidth(wide * 3.0f);
-        ImGui::InputScalarN("width, height, depth", ImGuiDataType_Double, s.primitive_size, 3, nullptr, nullptr,
-                            "%.2f");
-        for (double& v : s.primitive_size) v = std::clamp(v, 0.05, 200.0);
-        ImGui::SetNextItemWidth(wide);
-        ImGui::InputInt("steps of stairs", &s.stairs_steps);
-        s.stairs_steps = std::clamp(s.stairs_steps, 1, 64);
-    }
-
-    MeshSession* m = edit_session();
-    if (m == nullptr) {
-        ImGui::Spacing();
-        ImGui::TextWrapped(
-            "No mesh is open. Select an editable mesh and press Tab, or use one of the Add tools: a click makes a new "
-            "mesh.");
-        return;
-    }
-    const mesh::Mesh& now = m->history.mesh();
-    ImGui::SeparatorText("The open mesh");
-    ImGui::Text("%s%s", m->file.c_str(), m->history.dirty() || !m->on_disk ? "  *" : "");
-    draw_name_rows(s.edit_key);
-    ImGui::TextDisabled("%zu points, %zu faces, %zu pictures", now.points.size(), now.faces.size(),
-                        now.materials.size());
-    int element = static_cast<int>(s.element);
-    ImGui::RadioButton("points (5)", &element, static_cast<int>(Element::Vertex));
-    flow_checkbox("edges (6)");
-    ImGui::RadioButton("edges (6)", &element, static_cast<int>(Element::Edge));
-    flow_checkbox("faces (7)");
-    ImGui::RadioButton("faces (7)", &element, static_cast<int>(Element::Face));
-    if (element != static_cast<int>(s.element)) (void)edit_mesh(s.edit_key, static_cast<Element>(element));
-    text_disabled_wrapped("selected: %zu points, %zu edges, %zu faces", s.points.size(), s.edges.size(),
-                          s.faces.size());
-    if (!s.faces.empty()) {
-        action_button("Separate into a new model (P)", "separate",
-                      "The selected faces leave this mesh and become a model of the mod of their own, standing\n"
-                      "exactly where they are, with their pictures. It asks for the name, then the new model is\n"
-                      "selected: move, turn and size it as a thing. Ctrl+J combines models again.");
-        flow_button("copy (Ctrl+C)");
-        action_button("copy (Ctrl+C)", "copy", "then Ctrl+V: a copy of the faces as a new model in the same place");
-    }
-    action_button("all (Ctrl+A)", "select_all");
-    flow_button("none");
-    action_button("none", "select_none");
-    flow_button("linked (L)");
-    action_button("linked (L)", "select_linked", "everything joined to the selection");
-    flow_button("grow (+)");
-    action_button("grow (+)", "grow", "one step wider");
-
-    draw_selection_coords(*m);
-    if (ImGui::CollapsingHeader("Change by numbers")) {
-        ImGui::SetNextItemWidth(wide * 3.0f);
-        ImGui::InputScalarN("##move", ImGuiDataType_Double, s_num.move, 3, nullptr, nullptr, "%.3f");
-        flow_button("move");
-        action_button("move", "move", "metres along x, up, along z");
-        ImGui::SetNextItemWidth(wide);
-        ImGui::InputDouble("##turn", &s_num.turn, 0, 0, "%.1f");
-        same_line_if_fits(wide);
-        ImGui::SetNextItemWidth(wide);
-        ImGui::Combo("##axis", &s_num.turn_axis, "about x\0upright\0about z\0");
-        flow_button("rotate");
-        action_button("rotate", "rotate",
-                      "degrees about the axis through the middle of the selection; the ring of the Rotate tool uses "
-                      "the same axis");
-        ImGui::SetNextItemWidth(wide * 3.0f);
-        ImGui::InputScalarN("##size", ImGuiDataType_Double, s_num.size, 3, nullptr, nullptr, "%.3f");
-        flow_button("scale");
-        action_button("scale", "scale", "times along x, up, z, about the middle of the selection");
-        ImGui::SetNextItemWidth(wide);
-        ImGui::InputDouble("##extrude", &s_num.extrude, 0, 0, "%.3f");
-        flow_button("extrude (E)");
-        action_button("extrude (E)", "extrude",
-                      "the selected faces or edges out by so many metres (faces: along their normal; edges: up)");
-    }
-    if (ImGui::CollapsingHeader("Collision of the selected faces")) {
-        const auto made = [](const Result<std::string>& done) {
-            if (!done) state().status = done.error();
-        };
-        if (ImGui::Button("find floors and walls...")) defer([] { colgen_open(); });
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(
-                "Reads the selected faces the way \"Collision from the model\" reads a whole model: floors,\n"
-                "stairs, walls and columns are shown and you tick what becomes collision (the Collision panel).");
-        if (ImGui::Button("one ramp (stairs)")) made(ramp_from_faces());
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(
-                "Select the treads of a staircase (or all of it): ONE floor with a slope is laid under them,\n"
-                "from the floor at the foot to the landing at the top, the way the game's own stairs are\n"
-                "stored. A character walks up it smoothly (he does not step up onto a lip). It gives ground\n"
-                "only inside its rectangle; its corner heights are in the Inspector.\n"
-                "Stairs across the axes get the rectangle round them.");
-        flow_button("a floor per level face");
-        if (ImGui::Button("a floor per level face")) made(collision_from_faces(1));
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(
-                "A level floor over the box of every level face. A level floor covers the whole metre\n"
-                "squares it reaches and the highest one wins, and a character does not climb a lip between\n"
-                "two of them: for steps use the ramp.");
-        if (ImGui::Button("walls from upright faces")) made(collision_from_faces(2));
-        flow_button("make floors and walls");
-        if (ImGui::Button("make floors and walls")) made(collision_from_faces(0));
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(
-                "A floor (a level rectangle over the face's box) from every level face and a wall along\n"
-                "every upright face, as tall as the face. They are things of the mod's collision:\n"
-                "select and change them like the ones drawn by hand.");
-    }
-    if (ImGui::CollapsingHeader("Shape", ImGuiTreeNodeFlags_DefaultOpen)) {
-        action_button("delete (Del)", "delete");
-        flow_button("flip (N)");
-        action_button("flip (N)", "flip", "the selected faces are seen from their other side");
-        flow_button("two sides");
-        action_button("two sides", "double_sided_on",
-                      "the selected faces are seen from both sides IN THE GAME: this changes the model\n"
-                      "(View, \"show back faces\" only shows the other sides here in the editor)");
-        flow_button("one side");
-        action_button("one side", "double_sided_off",
-                      "the selected faces are seen from their front only in the game: this changes the model");
-        action_button("merge (M)", "merge", "the selected points become one, at their middle");
-        flow_button("split edges");
-        action_button("split edges", "split", "a new point in the middle of every selected edge");
-        flow_button("connect");
-        action_button("connect", "connect", "cuts a face between two selected points of it");
-        ImGui::SetNextItemWidth(wide);
-        ImGui::InputInt("##cuts", &s_num.cuts);
-        s_num.cuts = std::clamp(s_num.cuts, 1, 16);
-        flow_button("subdivide (Ctrl+U)");
-        action_button("subdivide (Ctrl+U)", "subdivide",
-                      "cuts every selected face with so many new points on each edge;\nthe picture stays as it is");
-        flow_button("loop cut (Ctrl+R)");
-        action_button("loop cut (Ctrl+R)", "loop_cut",
-                      "with one edge selected: a cut round the ring of four-cornered faces it belongs to;\n"
-                      "with several: only between them");
-        text_disabled_wrapped("a point on an edge or in a face, a cut by clicks: the Cut tool (K)");
-        ImGui::Checkbox("keep the texture in place", &state().keep_texture);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(
-                "Dragged points take the texture coordinates of where they now are on the face: the picture\n"
-                "keeps its size and place, the face shows more or less of it. Off: the picture stretches\n"
-                "with the face. A picture of the game is one part of a page: past its edge its neighbours show.");
-        if (ImGui::Button("texture of the selected faces (U)")) start_uv_tool();
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(
-                "move, turn and size the picture on the selected faces; fit, lay flat and reset\nare in the Textures "
-                "panel that opens");
-        ImGui::SetNextItemWidth(wide);
-        ImGui::DragScalar("##weld", ImGuiDataType_Double, &s_num.weld, 0.0005f, &kWeldMin, &kWeldMax, "%.4f m",
-                          ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(
-                "the weld distance: drag, or Ctrl+click to type; with the Weld tool [ and ] halve and double it");
-        flow_button("weld");
-        action_button("weld", "weld",
-                      "makes one point of every group of points nearer than so many metres (among the selected\n"
-                      "points when several are selected); the Weld tool of the toolbar marks them first");
-        if (state().tool == Tool::Weld) {
-            ImGui::SeparatorText("Weld close points");
-            ImGui::TextDisabled("distance:");
-            for (const double preset : {0.0, 0.001, 0.01, 0.05, 0.1, 0.25}) {
-                ImGui::SameLine();
-                char label[24];
-                std::snprintf(label, sizeof(label), preset == 0.0 ? "exact" : "%g m", preset);
-                if (ImGui::SmallButton(label)) s_num.weld = preset;
-            }
-            ImGui::RadioButton("meet in the middle", &s_num.weld_at, 0);
-            flow_checkbox("onto the first point");
-            ImGui::RadioButton("onto the first point", &s_num.weld_at, 1);
-            char found[96];
-            std::snprintf(found, sizeof(found), "weld all %zu place(s) (Enter)###weld_all", s_weld.groups.size());
-            action_button(found, "weld");
-        }
-    }
-    if (ImGui::CollapsingHeader("Snapping, seams, edge on edge")) {
-        draw_snap_rows();
-        const State& st = state();
-        const bool one_edge = st.element == Element::Edge && st.edges.size() == 1 && !st.edit_key.empty();
-        ImGui::BeginDisabled(!one_edge);
-        if (ImGui::Button("lay the selected edge on an edge...")) match_edge_wait(st.edit_key, *st.edges.begin());
-        ImGui::EndDisabled();
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip(
-                "With one edge of this mesh selected: the next click names an edge of another thing (a\n"
-                "mesh of the mod or a piece of the game), and the whole mesh is turned and moved so that\n"
-                "the two edges lie on each other. One undo step.");
-    }
-    if (ImGui::CollapsingHeader("Copy, separate, crop")) {
-        action_button("copy (Ctrl+C)", "copy",
-                      "the selected faces with their pictures, for this or another mesh or map");
-        flow_button("cut (Ctrl+X)");
-        action_button("cut (Ctrl+X)", "cut");
-        flow_button("paste (Ctrl+V)");
-        action_button("paste (Ctrl+V)", "paste",
-                      "the copied faces as a new model of the mod, where they were copied (or at the 3D cursor)");
-        action_button("duplicate (Ctrl+D)", "duplicate", "a copy of the selected faces in place, selected");
-        flow_button("separate (P)");
-        action_button("separate (P)", "separate",
-                      "the selected faces become a model of their own, standing where they are");
-        draw_merge_row();
-        text_disabled_wrapped("whole models: leave the mesh, select them, \"combine into one model\" (Ctrl+J)");
-        ImGui::Separator();
-        if (const std::optional<Open> open = open_mesh()) draw_crop_rows(*open);
-    }
-    if (ImGui::Button("pictures and coordinates...")) show_panel("mapedit.textures");
+Result<std::string> new_mesh_with_quad(const me::Vec3& at, const std::string& name) {
+    const Result<std::string> made = new_mesh(at, name);
+    if (!made) return made;
+    (void)edit_mesh(made.value(), Element::Face);
+    mesh::Mesh& m = edit_session()->history.edit("quad");
+    (void)mesh::add_quad(m, {0, 0, 0}, state().primitive_size[0], state().primitive_size[2]);
+    texture_new_faces(m, faces_from(m, 0));
+    return made;
 }
 
-void draw_texture_panel() {
-    State& s = state();
-    Brush& b = s.brush;
-    place_panel(0, 400.0f, 520.0f);
-    const float thumb = 72.0f * ui_scale();
-    ImGui::SeparatorText("Brush");
-    if (!b.taken) {
-        ImGui::TextWrapped("No picture is taken. Click a face with the eyedropper (I), or choose a picture below.");
-    } else {
-        ImGui::TextWrapped("%s%s", b.material.texture.c_str(),
-                           b.material.palette >= 0 ? ("  palette " + std::to_string(b.material.palette)).c_str() : "");
-        const std::shared_ptr<const scene::SceneTexture> texture =
-            b.material.texture.empty() ? nullptr : scene::find_texture(b.material.texture, b.material.palette);
-        const assets::Picture* picture = texture ? assets::scene_picture(texture) : nullptr;
-        if (picture != nullptr && picture->valid()) {
-            // The part of the picture the brush lays: drag on the picture to choose another.
-            const float side = 256.0f * ui_scale();
-            const float k = side / static_cast<float>(std::max(picture->width(), picture->height()));
-            const ImVec2 size(static_cast<float>(picture->width()) * k, static_cast<float>(picture->height()) * k);
-            assets::image_on_checker(*picture, size);
-            const ImVec2 p0 = ImGui::GetItemRectMin();
-            ImDrawList* dl = ImGui::GetWindowDrawList();
-            dl->AddRect(
-                ImVec2(p0.x + static_cast<float>(b.lo[0]) * size.x, p0.y + static_cast<float>(b.lo[1]) * size.y),
-                ImVec2(p0.x + static_cast<float>(b.hi[0]) * size.x, p0.y + static_cast<float>(b.hi[1]) * size.y),
-                IM_COL32(255, 230, 50, 255), 0, 0, 2.0f);
-            static ImVec2 from;
-            static bool dragging = false;
-            const ImVec2 mouse = ImGui::GetIO().MousePos;
-            const auto texel = [&](float v, float span, int texels) {
-                return std::clamp(std::round((v / span) * static_cast<float>(texels)) / static_cast<double>(texels),
-                                  0.0, 1.0);
-            };
-            if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-                dragging = true;
-                from = mouse;
-            }
-            if (dragging) {
-                const double u0 = texel(from.x - p0.x, size.x, picture->width()),
-                             v0 = texel(from.y - p0.y, size.y, picture->height());
-                const double u1 = texel(mouse.x - p0.x, size.x, picture->width()),
-                             v1 = texel(mouse.y - p0.y, size.y, picture->height());
-                if (std::abs(u1 - u0) > 1e-6 && std::abs(v1 - v0) > 1e-6) {
-                    b.lo = {std::min(u0, u1), std::min(v0, v1)};
-                    b.hi = {std::max(u0, u1), std::max(v0, v1)};
-                }
-                if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) dragging = false;
-            }
-            text_disabled_wrapped("%d x %d; the part: %.0f,%.0f to %.0f,%.0f (drag on the picture)", b.width, b.height,
-                                  b.lo[0] * b.width, b.lo[1] * b.height, b.hi[0] * b.width, b.hi[1] * b.height);
-        }
-        ImGui::SetNextItemWidth(fit_width(90.0f * ui_scale(), "texels a metre"));
-        ImGui::InputDouble("texels a metre", &b.density, 0, 0, "%.1f");
-        b.density = std::clamp(b.density, 1.0, 4096.0);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(
-                "the eyedropper measures it on the face it takes: lay the picture at the same number\nand the new "
-                "surface has the grain of the game's own");
-        int mode = s.paint_tiles ? 1 : 0;
-        ImGui::RadioButton("fit the part to each face", &mode, 0);
-        flow_checkbox("tile at the density");
-        ImGui::RadioButton("tile at the density", &mode, 1);
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip(
-                "the whole picture repeats over the faces at the texels a metre above.\nRight for a picture that is "
-                "one material; a page of many small parts repeats as a whole page.");
-        s.paint_tiles = mode == 1;
-        action_button("lay on the selected faces", "paint", "or click faces with the paint tool (B)");
-    }
+std::string mesh_file_stem(const std::string& file) { return stem_of(file); }
 
-    ImGui::SeparatorText("The selected faces on their picture");
-    draw_uv_view();
-    ImGui::SeparatorText("Coordinates of the selected faces");
-    MeshSession* m = edit_session();
-    if (m != nullptr && !s.faces.empty()) {
-        const mesh::Mesh& now = m->history.mesh();
-        const int f = *s.faces.begin();
-        const int material = now.faces[static_cast<std::size_t>(f)].material;
-        if (material >= 0) {
-            Brush of;
-            of.material = now.materials[static_cast<std::size_t>(material)];
-            brush_size(of);
-            ImGui::TextDisabled("%s: %.0f texels a metre", of.material.texture.c_str(),
-                                mesh::texel_density(now, f, of.width, of.height));
-        } else {
-            ImGui::TextDisabled("no picture on the face");
-        }
-    }
-    action_button("fit", "uv_fit", "each selected face takes the brush's part of the picture");
-    flow_button("lay flat");
-    action_button("lay flat", "uv_planar", "the faces lie on the picture at the brush's texels a metre");
-    flow_button("turn");
-    action_button("turn", "uv_turn", "a quarter turn of the picture on each face");
-    flow_button("mirror u");
-    action_button("mirror u", "uv_mirror_u");
-    flow_button("mirror v");
-    action_button("mirror v", "uv_mirror_v");
-    flow_button("reset");
-    action_button("reset", "uv_reset", "the picture laid over the selected faces anew");
-    ImGui::PushItemFlag(ImGuiItemFlags_ButtonRepeat, true);
-    action_button("<", "uv_left", "the picture a texel to the side");
-    flow_button(">");
-    action_button(">", "uv_right");
-    flow_button("^");
-    action_button("^", "uv_up");
-    flow_button("v");
-    action_button("v", "uv_down");
-    ImGui::PopItemFlag();
+bool& merge_click_waits() { return s_merge_click; }
+void merge_selected_faces_into(const std::string& target) { merge_selected_into(target); }
 
-    ImGui::SeparatorText("Pictures");
-    ImGui::SetNextItemWidth(fit_width(160.0f * ui_scale(), "filter"));
-    ImGui::InputText("filter", s_num.filter, sizeof(s_num.filter));
-    flow_button(s_num.all_listed ? "list again" : "list every picture of the game");
-    if (ImGui::Button(s_num.all_listed ? "list again" : "list every picture of the game")) list_all_pictures();
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(
-            "below the pictures this map has loaded: every picture of the game's data and of the mod, by name");
-    if (ImGui::BeginChild("pictures", ImVec2(0, 0), ImGuiChildFlags_Borders)) {
-        const float width = ImGui::GetContentRegionAvail().x;
-        const int columns = std::max(1, static_cast<int>(width / (thumb + ImGui::GetStyle().ItemSpacing.x)));
-        int shown = 0;
-        std::set<std::string> loaded;
-        list_begin(true);
-        ImGui::TextDisabled("loaded by this map");
-        for (const scene::LoadedTexture& t : scene::loaded_textures()) {
-            loaded.insert(t.path);
-            if (!t.texture || !matches(t.path, s_num.filter)) continue;
-            const assets::Picture* picture = assets::scene_picture(t.texture);
-            if (picture == nullptr || !picture->valid()) continue;
-            ImGui::PushID(shown);
-            if (shown % columns != 0) ImGui::SameLine();
-            const bool current = b.taken && b.material.texture == t.path && b.material.palette == t.palette;
-            const ImVec2 at = ImGui::GetCursorScreenPos();
-            const bool clicked = ImGui::ImageButton("pic", picture->id(), ImVec2(thumb, thumb));
-            if (list_row(b.taken && b.material.texture == t.path && b.material.palette == t.palette, t.path) || clicked)
-                choose_picture(t.path, t.palette);
-            if (current)
-                ImGui::GetWindowDrawList()->AddRect(at, ImVec2(at.x + thumb + 8, at.y + thumb + 8),
-                                                    IM_COL32(255, 230, 50, 255), 0, 0, 2.0f);
-            if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s\npalette %d, %d x %d", t.path.c_str(), t.palette, t.texture->width,
-                                  t.texture->height);
-            ImGui::PopID();
-            ++shown;
-        }
-        if (s_num.all_listed) {
-            ImGui::TextDisabled("every picture (%zu)", s_num.all.size());
-            int listed = 0;
-            for (const std::string& path : s_num.all) {
-                if (loaded.count(path) != 0 || !matches(path, s_num.filter)) continue;
-                if (++listed > 400) {
-                    ImGui::TextDisabled("... more: narrow the filter");
-                    break;
-                }
-                const bool clicked = ImGui::Selectable(path.c_str(), b.taken && b.material.texture == path);
-                if (list_row(b.taken && b.material.texture == path, path) || clicked) choose_picture(path, -1);
-            }
-        }
-        (void)list_end();
-    }
-    ImGui::EndChild();
+MeshCrop& mesh_crop() { return s_crop; }
+void fit_mesh_crop() {
+    if (const std::optional<Open> open = open_mesh()) fit_crop(*open);
 }
+
+void list_picture_files() { list_all_pictures(); }
+void take_picture(const std::string& path, int palette) { choose_picture(path, palette); }
+void texture_panel_drawn() { s_texture_panel_frame = ImGui::GetFrameCount(); }
 
 }  // namespace sh::tools::mapedit

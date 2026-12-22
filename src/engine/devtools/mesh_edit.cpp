@@ -9,16 +9,18 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <map>
 #include <numbers>
 
+#include "engine/devtools/undo_order.h"
 #include "formats/common/json.h"
 
 namespace sh::devtools::meshedit {
 
 namespace {
 
-constexpr std::size_t kMaxSteps = 100;
+constexpr std::size_t kMaxSteps = 200;
 
 Vec3 add(const Vec3& a, const Vec3& b) { return {a[0] + b[0], a[1] + b[1], a[2] + b[2]}; }
 Vec3 sub(const Vec3& a, const Vec3& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
@@ -62,6 +64,88 @@ int add_face(Mesh& m, std::vector<int> v, int material) {
     return static_cast<int>(m.faces.size()) - 1;
 }
 
+// The face's corners seen along its normal, the way round it runs being the positive one.
+std::vector<Uv> flattened(const Mesh& m, const Face& f) {
+    const Vec3 n = unit(area_vector(m, f));
+    const Vec3 u = unit(cross(std::abs(n[1]) < 0.9 ? Vec3{0, 1, 0} : Vec3{1, 0, 0}, n)), v = cross(n, u);
+    std::vector<Uv> out;
+    for (const int p : f.v) out.push_back({dot(m.points[p], u), dot(m.points[p], v)});
+    return out;
+}
+double turn(const Uv& a, const Uv& b, const Uv& c) {
+    return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+}
+
+// Whether the outline turns inward at a corner: such a face is not covered by a fan of triangles.
+bool turns_inward(const std::vector<Uv>& flat) {
+    const std::size_t n = flat.size();
+    for (std::size_t i = 0; i < n; ++i)
+        if (turn(flat[i], flat[(i + 1) % n], flat[(i + 2) % n]) < -1e-9) return true;
+    return false;
+}
+
+// The straight line between two corners of an outline runs inside it.
+bool line_inside(const std::vector<Uv>& flat, std::size_t a, std::size_t b) {
+    const std::size_t n = flat.size();
+    const Uv middle{(flat[a][0] + flat[b][0]) * 0.5, (flat[a][1] + flat[b][1]) * 0.5};
+    bool in = false;
+    for (std::size_t i = 0; i < n; ++i) {
+        const std::size_t j = (i + 1) % n;
+        const Uv &p = flat[i], &q = flat[j];
+        if ((p[1] > middle[1]) != (q[1] > middle[1]) &&
+            middle[0] < p[0] + (middle[1] - p[1]) / (q[1] - p[1]) * (q[0] - p[0]))
+            in = !in;
+        if (i == a || i == b || j == a || j == b) continue;
+        const double c = turn(flat[a], flat[b], p), d = turn(flat[a], flat[b], q);
+        const double e = turn(p, q, flat[a]), g = turn(p, q, flat[b]);
+        if (((c > 1e-9 && d < -1e-9) || (c < -1e-9 && d > 1e-9)) &&
+            ((e > 1e-9 && g < -1e-9) || (e < -1e-9 && g > 1e-9)))
+            return false;
+    }
+    return in;
+}
+
+// After points became one: neighbouring corners on the same point are one corner, and a face pinched together at a
+// point (two of its corners that are not neighbours met) falls apart there. The largest part stays the face, the
+// others are added to `parts`; what has fewer than three corners is gone. false: nothing of the face is left.
+bool close_ring(Face& f, std::vector<Face>* parts) {
+    f.uv.resize(f.v.size());
+    for (std::size_t i = 0; i < f.v.size() && f.v.size() > 1;) {
+        if (f.v[i] == f.v[(i + 1) % f.v.size()]) {
+            f.v.erase(f.v.begin() + static_cast<std::ptrdiff_t>(i));
+            f.uv.erase(f.uv.begin() + static_cast<std::ptrdiff_t>(i));
+        } else {
+            ++i;
+        }
+    }
+    std::vector<Face> rings;
+    Face open = f;
+    open.v.clear();
+    open.uv.clear();
+    for (std::size_t i = 0; i < f.v.size(); ++i) {
+        if (const auto at = std::find(open.v.begin(), open.v.end(), f.v[i]); at != open.v.end()) {
+            const std::ptrdiff_t from = at - open.v.begin();
+            Face ring = f;
+            ring.v.assign(at, open.v.end());
+            ring.uv.assign(open.uv.begin() + from, open.uv.end());
+            open.v.erase(at, open.v.end());
+            open.uv.erase(open.uv.begin() + from, open.uv.end());
+            rings.push_back(std::move(ring));
+        }
+        open.v.push_back(f.v[i]);
+        open.uv.push_back(f.uv[i]);
+    }
+    rings.push_back(std::move(open));
+    std::erase_if(rings, [](const Face& ring) { return ring.v.size() < 3; });
+    if (rings.empty()) return false;
+    const auto largest = std::max_element(rings.begin(), rings.end(),
+                                          [](const Face& a, const Face& b) { return a.v.size() < b.v.size(); });
+    f = std::move(*largest);
+    rings.erase(largest);
+    parts->insert(parts->end(), std::make_move_iterator(rings.begin()), std::make_move_iterator(rings.end()));
+    return true;
+}
+
 // The picture's axes on a face: u level in the world, v down the face (down the world for a wall, +z for a floor).
 void picture_axes(const Vec3& normal, Vec3* u, Vec3* v) {
     if (std::abs(normal[1]) > 0.9) {
@@ -75,7 +159,13 @@ void picture_axes(const Vec3& normal, Vec3* u, Vec3* v) {
     if (dot(*v, down) < 0) *v = mul(*v, -1.0);
 }
 
+bool finite(const Vec3& v) { return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]); }
+
+// Whether a length makes a shape: not nothing, and a number at all.
+bool has_size(double v) { return std::isfinite(v) && std::abs(v) > 1e-6; }
+
 std::string number(double v) {
+    if (!(std::abs(v) < 1e15)) return json::format_number(v);
     char text[40];
     std::snprintf(text, sizeof(text), "%.5f", v);
     std::string out = text;
@@ -101,9 +191,49 @@ double face_area(const Mesh& m, int face) {
     return valid_face(m, face) ? length(area_vector(m, m.faces[face])) * 0.5 : 0.0;
 }
 
-std::vector<std::array<int, 3>> triangulate(const Face& f) {
+std::vector<std::array<int, 3>> triangulate(const Mesh& m, const Face& f) {
+    const int n = static_cast<int>(f.v.size());
+    std::vector<std::array<int, 3>> fan;
+    for (int i = 1; i + 1 < n; ++i) fan.push_back({0, i, i + 1});
+    const Vec3 whole = area_vector(m, f), normal = unit(whole);
+    // Twice the area of three corners, below nothing when they go round the other way than the face.
+    const auto turn = [&](int a, int b, int c) {
+        const Vec3& p = m.points[static_cast<std::size_t>(f.v[static_cast<std::size_t>(a)])];
+        return dot(cross(sub(m.points[static_cast<std::size_t>(f.v[static_cast<std::size_t>(b)])], p),
+                         sub(m.points[static_cast<std::size_t>(f.v[static_cast<std::size_t>(c)])], p)),
+                   normal);
+    };
+    const double little = 1e-9 * std::max(1.0, length(whole));
+    if (n < 4 || length(normal) < 0.5 ||
+        std::all_of(fan.begin(), fan.end(), [&](const auto& t) { return turn(t[0], t[1], t[2]) >= -little; }))
+        return fan;
     std::vector<std::array<int, 3>> out;
-    for (int i = 1; i + 1 < static_cast<int>(f.v.size()); ++i) out.push_back({0, i, i + 1});
+    std::vector<int> left(static_cast<std::size_t>(n));
+    for (int i = 0; i < n; ++i) left[static_cast<std::size_t>(i)] = i;
+    while (left.size() > 3) {
+        const std::size_t count = left.size();
+        std::size_t best = count;
+        double best_area = little;
+        for (std::size_t i = 0; i < count; ++i) {
+            const int a = left[(i + count - 1) % count], b = left[i], c = left[(i + 1) % count];
+            const double area = turn(a, b, c);
+            if (area <= best_area) continue;
+            const bool holds = std::any_of(left.begin(), left.end(), [&](int p) {
+                return p != a && p != b && p != c && turn(a, b, p) >= -little && turn(b, c, p) >= -little &&
+                       turn(c, a, p) >= -little;
+            });
+            if (!holds) best = i, best_area = area;
+        }
+        if (best == count) {
+            // Only corners on straight lines are left, or the outline crosses itself.
+            for (std::size_t i = 0; i < count && best == count; ++i)
+                if (std::abs(turn(left[(i + count - 1) % count], left[i], left[(i + 1) % count])) <= little) best = i;
+            if (best == count) return fan;
+        }
+        out.push_back({left[(best + count - 1) % count], left[best], left[(best + 1) % count]});
+        left.erase(left.begin() + static_cast<std::ptrdiff_t>(best));
+    }
+    out.push_back({left[0], left[1], left[2]});
     return out;
 }
 
@@ -154,26 +284,32 @@ int material_index(Mesh& m, const Material& material) {
 
 Result<int> add_polygon(Mesh& m, const std::vector<Vec3>& points, int material, double weld_distance) {
     if (points.size() < 3) return Result<int>::fail("a polygon needs three points or more");
+    if (!std::all_of(points.begin(), points.end(), finite)) return Result<int>::fail("a corner is not a number");
+    const std::size_t points_before = m.points.size();
+    const auto refuse = [&](const char* why) {
+        m.points.resize(points_before);
+        return Result<int>::fail(why);
+    };
     std::vector<int> v;
     for (const Vec3& p : points) {
         int found = -1;
         for (std::size_t i = 0; i < m.points.size() && found < 0; ++i)
             if (length(sub(m.points[i], p)) <= weld_distance) found = static_cast<int>(i);
         if (found < 0) found = add_point(m, p);
-        if (std::find(v.begin(), v.end(), found) != v.end())
-            return Result<int>::fail("a polygon cannot use a point twice");
+        if (std::find(v.begin(), v.end(), found) != v.end()) return refuse("a polygon cannot use a point twice");
         v.push_back(found);
     }
     const int face = add_face(m, std::move(v), material);
     if (face_area(m, face) < 1e-9) {
         m.faces.pop_back();
-        return Result<int>::fail("the points lie on one line");
+        return refuse("the points lie on one line");
     }
     uv_fit(m, face, {0, 0}, {1, 1});
     return Result<int>::ok(face);
 }
 
 int add_quad(Mesh& m, const Vec3& c, double sx, double sz, int material) {
+    if (!finite(c) || !has_size(sx) || !has_size(sz)) return -1;
     const double hx = sx * 0.5, hz = sz * 0.5;
     // Seen from above (the normal points up, toward -y).
     const int a = add_point(m, {c[0] - hx, c[1], c[2] + hz}), b = add_point(m, {c[0] + hx, c[1], c[2] + hz});
@@ -185,6 +321,7 @@ int add_quad(Mesh& m, const Vec3& c, double sx, double sz, int material) {
 }
 
 int add_plane(Mesh& m, const Vec3& a, const Vec3& b, double height, int material) {
+    if (!finite(a) || !finite(b) || !has_size(height) || !has_size(std::hypot(b[0] - a[0], b[2] - a[2]))) return -1;
     const int p0 = add_point(m, a), p1 = add_point(m, {b[0], a[1], b[2]});
     const int p2 = add_point(m, {b[0], a[1] - height, b[2]}), p3 = add_point(m, {a[0], a[1] - height, a[2]});
     const int face = add_face(m, {p3, p2, p1, p0}, material);
@@ -196,6 +333,7 @@ int add_plane(Mesh& m, const Vec3& a, const Vec3& b, double height, int material
 }
 
 std::vector<int> add_box(Mesh& m, const Vec3& foot, double sx, double height, double sz, int material) {
+    if (!finite(foot) || !has_size(sx) || !has_size(height) || !has_size(sz)) return {};
     const double hx = sx * 0.5, hz = sz * 0.5;
     int p[8];
     for (int i = 0; i < 8; ++i)
@@ -258,11 +396,13 @@ std::vector<int> add_wall_strip(Mesh& m, const std::vector<Vec3>& line, double h
 // --- changing ---
 
 void translate(Mesh& m, const std::set<int>& points, const Vec3& by) {
+    if (!finite(by)) return;
     for (const int p : points)
         if (valid_point(m, p)) m.points[p] = add(m.points[p], by);
 }
 
-void transform(Mesh& m, const std::set<int>& points, const std::array<double, 9>& k, const Vec3& pivot) {
+namespace {
+void move_points(Mesh& m, const std::set<int>& points, const std::array<double, 9>& k, const Vec3& pivot) {
     for (const int p : points) {
         if (!valid_point(m, p)) continue;
         const Vec3 d = sub(m.points[p], pivot);
@@ -270,6 +410,21 @@ void transform(Mesh& m, const std::set<int>& points, const std::array<double, 9>
                        pivot[1] + k[3] * d[0] + k[4] * d[1] + k[5] * d[2],
                        pivot[2] + k[6] * d[0] + k[7] * d[1] + k[8] * d[2]};
     }
+}
+}  // namespace
+
+void transform(Mesh& m, const std::set<int>& points, const std::array<double, 9>& k, const Vec3& pivot) {
+    if (!finite(pivot) || !std::all_of(k.begin(), k.end(), [](double c) { return std::isfinite(c); })) return;
+    move_points(m, points, k, pivot);
+    const double turned_over =
+        k[0] * (k[4] * k[8] - k[5] * k[7]) - k[1] * (k[3] * k[8] - k[5] * k[6]) + k[2] * (k[3] * k[7] - k[4] * k[6]);
+    if (turned_over >= 0.0) return;
+    // A size below nothing makes the mirror image: the faces that went whole keep their fronts.
+    std::vector<int> whole;
+    for (std::size_t f = 0; f < m.faces.size(); ++f)
+        if (std::all_of(m.faces[f].v.begin(), m.faces[f].v.end(), [&](int p) { return points.count(p) != 0; }))
+            whole.push_back(static_cast<int>(f));
+    flip(m, whole);
 }
 
 std::array<double, 9> rotation_about(int axis, double degrees) {
@@ -280,14 +435,16 @@ std::array<double, 9> rotation_about(int axis, double degrees) {
 }
 
 std::vector<int> extrude_faces(Mesh& m, const std::vector<int>& faces, const Vec3& by) {
+    if (!finite(by)) return {};
     std::set<int> chosen;
     for (const int f : faces)
         if (valid_face(m, f)) chosen.insert(f);
     // A directed edge of the set whose reverse is not in it lies on the border.
-    std::set<std::pair<int, int>> directed;
+    std::map<std::pair<int, int>, int> directed;  // and the face it is an edge of
     for (const int f : chosen) {
         const Face& face = m.faces[f];
-        for (std::size_t i = 0; i < face.v.size(); ++i) directed.insert({face.v[i], face.v[(i + 1) % face.v.size()]});
+        for (std::size_t i = 0; i < face.v.size(); ++i)
+            directed.emplace(std::pair{face.v[i], face.v[(i + 1) % face.v.size()]}, f);
     }
     std::map<int, int> copy;
     for (const int f : chosen)
@@ -297,10 +454,11 @@ std::vector<int> extrude_faces(Mesh& m, const std::vector<int>& faces, const Vec
             p = it->second;
         }
     std::vector<int> sides;
-    for (const auto& [a, b] : directed) {
+    for (const auto& [ends, of] : directed) {
+        const auto [a, b] = ends;
         if (directed.count({b, a}) != 0) continue;
-        const int material = m.faces[*chosen.begin()].material;
-        const int side = add_face(m, {a, b, copy[b], copy[a]}, material);
+        const int side = add_face(m, {a, b, copy[b], copy[a]}, m.faces[of].material);
+        m.faces[side].double_sided = m.faces[of].double_sided;
         uv_fit(m, side, {0, 0}, {1, 1});
         sides.push_back(side);
     }
@@ -308,6 +466,7 @@ std::vector<int> extrude_faces(Mesh& m, const std::vector<int>& faces, const Vec
 }
 
 std::vector<int> extrude_edges(Mesh& m, const std::vector<Edge>& chosen, const Vec3& by, std::vector<Edge>* moved) {
+    if (!finite(by)) return {};
     std::map<int, int> copy;
     std::vector<int> made;
     for (const Edge& e : chosen) {
@@ -324,6 +483,7 @@ std::vector<int> extrude_edges(Mesh& m, const std::vector<Edge>& chosen, const V
         }
         const std::vector<int> around = faces_of_edge(m, e);
         const int face = add_face(m, {a, b, copy[b], copy[a]}, around.empty() ? -1 : m.faces[around[0]].material);
+        m.faces[face].double_sided = !around.empty() && m.faces[around[0]].double_sided;
         uv_fit(m, face, {0, 0}, {1, 1});
         made.push_back(face);
         if (moved != nullptr) moved->push_back(edge_of(copy[e.first], copy[e.second]));
@@ -332,6 +492,7 @@ std::vector<int> extrude_edges(Mesh& m, const std::vector<Edge>& chosen, const V
 }
 
 Result<int> split_edge(Mesh& m, Edge e, double t) {
+    e = edge_of(e.first, e.second);
     if (!valid_point(m, e.first) || !valid_point(m, e.second)) return Result<int>::fail("no such edge");
     const std::vector<int> around = faces_of_edge(m, e);
     if (around.empty()) return Result<int>::fail("no face has this edge");
@@ -361,6 +522,8 @@ Result<int> split_face(Mesh& m, int face, int point_a, int point_b) {
     if (a > b) std::swap(a, b);
     if (b - a < 2 || a + f.v.size() - b < 2)
         return Result<int>::fail("the points are neighbours: there is nothing to cut");
+    if (const std::vector<Uv> flat = flattened(m, f); turns_inward(flat) && !line_inside(flat, a, b))
+        return Result<int>::fail("the line between the points does not run inside the face");
     Face one = f, two = f;
     one.v.assign(f.v.begin() + static_cast<std::ptrdiff_t>(a), f.v.begin() + static_cast<std::ptrdiff_t>(b) + 1);
     one.uv.assign(f.uv.begin() + static_cast<std::ptrdiff_t>(a), f.uv.begin() + static_cast<std::ptrdiff_t>(b) + 1);
@@ -458,21 +621,15 @@ Result<int> merge_points(Mesh& m, const std::set<int>& points, std::optional<Vec
     const int keep = list.front();
     m.points[keep] = at ? *at : mul(middle, 1.0 / static_cast<double>(list.size()));
     std::vector<int> dead;
+    std::vector<Face> parts;
     for (std::size_t fi = 0; fi < m.faces.size(); ++fi) {
         Face& f = m.faces[fi];
+        bool touched = false;
         for (int& p : f.v)
-            if (points.count(p) != 0) p = keep;
-        // Neighbouring corners that became the same point are one corner.
-        for (std::size_t i = 0; i < f.v.size() && f.v.size() > 1;) {
-            if (f.v[i] == f.v[(i + 1) % f.v.size()]) {
-                f.v.erase(f.v.begin() + static_cast<std::ptrdiff_t>(i));
-                f.uv.erase(f.uv.begin() + static_cast<std::ptrdiff_t>(i));
-            } else {
-                ++i;
-            }
-        }
-        if (f.v.size() < 3) dead.push_back(static_cast<int>(fi));
+            if (points.count(p) != 0) p = keep, touched = true;
+        if (touched && !close_ring(f, &parts)) dead.push_back(static_cast<int>(fi));
     }
+    m.faces.insert(m.faces.end(), parts.begin(), parts.end());
     remove_faces(m, dead);
     return Result<int>::ok(keep);
 }
@@ -553,32 +710,26 @@ int weld_groups(Mesh& m, const std::vector<std::vector<int>>& groups, WeldAt at)
     }
     if (merged == 0) return 0;
     std::vector<int> dead;
+    std::vector<Face> parts;
+    std::vector<char> touched(m.faces.size(), 0);
+    for (std::size_t fi = 0; fi < m.faces.size(); ++fi) {
+        for (int& p : m.faces[fi].v) {
+            if (p < 0 || p >= static_cast<int>(to.size()) || to[static_cast<std::size_t>(p)] == p) continue;
+            p = to[static_cast<std::size_t>(p)];
+            touched[fi] = 1;
+        }
+        if (touched[fi] != 0 && !close_ring(m.faces[fi], &parts)) dead.push_back(static_cast<int>(fi));
+    }
+    m.faces.insert(m.faces.end(), parts.begin(), parts.end());
+    touched.resize(m.faces.size(), 1);
     // A face by its points from the lowest on, the same way round: two equal ones are one face drawn twice.
     std::set<std::vector<int>> seen;
     for (std::size_t fi = 0; fi < m.faces.size(); ++fi) {
-        Face& f = m.faces[fi];
-        bool touched = false;
-        for (int& p : f.v) {
-            if (p < 0 || p >= static_cast<int>(to.size())) continue;
-            touched = touched || to[static_cast<std::size_t>(p)] != p;
-            p = to[static_cast<std::size_t>(p)];
-        }
-        for (std::size_t i = 0; i < f.v.size() && f.v.size() > 1;) {
-            if (f.v[i] == f.v[(i + 1) % f.v.size()]) {
-                f.v.erase(f.v.begin() + static_cast<std::ptrdiff_t>(i));
-                if (i < f.uv.size()) f.uv.erase(f.uv.begin() + static_cast<std::ptrdiff_t>(i));
-            } else {
-                ++i;
-            }
-        }
-        if (f.v.size() < 3) {
-            dead.push_back(static_cast<int>(fi));
-            continue;
-        }
-        std::vector<int> ring = f.v;
+        std::vector<int> ring = m.faces[fi].v;
+        if (ring.size() < 3) continue;
         std::rotate(ring.begin(), std::min_element(ring.begin(), ring.end()), ring.end());
         // Only a face the weld changed can have become a copy; two the mesh already had alike are left alone.
-        if (!seen.insert(ring).second && touched) dead.push_back(static_cast<int>(fi));
+        if (!seen.insert(ring).second && touched[fi] != 0) dead.push_back(static_cast<int>(fi));
     }
     remove_faces(m, dead);
     compact(m);
@@ -598,6 +749,226 @@ void flip(Mesh& m, const std::vector<int>& faces) {
         std::reverse(m.faces[f].v.begin(), m.faces[f].v.end());
         std::reverse(m.faces[f].uv.begin(), m.faces[f].uv.end());
     }
+}
+
+std::map<int, std::vector<int>> split_points(Mesh& m, const std::set<int>& points) {
+    std::map<int, std::vector<int>> out;
+    for (Face& f : m.faces)
+        for (int& p : f.v) {
+            if (points.count(p) == 0 || !valid_point(m, p)) continue;
+            std::vector<int>& copies = out[p];
+            if (copies.empty()) {
+                copies.push_back(p);
+            } else {
+                const Vec3 at = m.points[static_cast<std::size_t>(p)];
+                copies.push_back(add_point(m, at));
+                p = copies.back();
+            }
+        }
+    std::erase_if(out, [](const auto& entry) { return entry.second.size() < 2; });
+    return out;
+}
+
+EdgeSplit split_edges(Mesh& m, const std::set<Edge>& edges) {
+    EdgeSplit out;
+    std::map<Edge, std::vector<int>> faces_at;  // the faces along every edge
+    for (std::size_t f = 0; f < m.faces.size(); ++f) {
+        const std::vector<int>& v = m.faces[f].v;
+        for (std::size_t i = 0; i < v.size(); ++i)
+            faces_at[edge_of(v[i], v[(i + 1) % v.size()])].push_back(static_cast<int>(f));
+    }
+    std::set<Edge> cut;
+    std::vector<std::pair<Vec3, Vec3>> borders;
+    for (const Edge& e : edges) {
+        const auto found = faces_at.find(e);
+        if (found == faces_at.end()) continue;
+        cut.insert(e);
+        if (found->second.size() == 1) borders.push_back({m.points[e.first], m.points[e.second]});
+    }
+    // A border of the line that already lies on another border: that one is the line's other side.
+    const auto near = [](const Vec3& a, const Vec3& b) {
+        const Vec3 d = sub(a, b);
+        return dot(d, d) < 1e-10;
+    };
+    if (!borders.empty())
+        for (const auto& [e, along] : faces_at) {
+            if (along.size() != 1 || cut.count(e) != 0) continue;
+            const Vec3 &a = m.points[e.first], &b = m.points[e.second];
+            if (std::any_of(borders.begin(), borders.end(), [&](const auto& line) {
+                    return (near(line.first, a) && near(line.second, b)) ||
+                           (near(line.first, b) && near(line.second, a));
+                }))
+                cut.insert(e);
+        }
+
+    // One side of one cut edge: the face there.
+    struct Half {
+        Edge edge;
+        int face;
+        int side;
+    };
+    std::vector<Half> halves;
+    std::map<std::pair<Edge, int>, int> half_at;
+    std::map<int, std::vector<Edge>> cuts_at;
+    for (const Edge& e : cut) {
+        for (const int f : faces_at[e]) {
+            half_at[{e, f}] = static_cast<int>(halves.size());
+            halves.push_back({e, f, static_cast<int>(halves.size())});
+        }
+        cuts_at[e.first].push_back(e);
+        cuts_at[e.second].push_back(e);
+    }
+    const auto side_of = [&halves](int h) {
+        while (halves[static_cast<std::size_t>(h)].side != h) h = halves[static_cast<std::size_t>(h)].side;
+        return h;
+    };
+
+    // The faces round a point, joined over the edges that meet there: with the line cut, and as they were.
+    std::map<int, std::vector<int>> faces_round;
+    for (std::size_t f = 0; f < m.faces.size(); ++f)
+        for (const int p : m.faces[f].v)
+            if (cuts_at.count(p) != 0) faces_round[p].push_back(static_cast<int>(f));
+    std::map<Edge, std::vector<int>> spokes_all;
+    for (const auto& [e, along] : faces_at)
+        if (cuts_at.count(e.first) != 0 || cuts_at.count(e.second) != 0) spokes_all[e] = along;
+    std::map<int, std::vector<Edge>> spokes;
+    for (const auto& [e, along] : spokes_all) {
+        spokes[e.first].push_back(e);
+        spokes[e.second].push_back(e);
+    }
+    std::vector<std::pair<std::pair<int, int>, int>> renames;  // (face, point) -> its new point
+    for (const auto& [p, lines] : cuts_at) {
+        const std::vector<int>& round = faces_round[p];
+        const auto groups = [&](bool with_cut) {
+            std::map<int, int> group;
+            for (const int f : round) group[f] = f;
+            const auto root = [&group](int f) {
+                while (group[f] != f) f = group[f];
+                return f;
+            };
+            for (const Edge& e : spokes[p]) {
+                if (with_cut && cut.count(e) != 0) continue;
+                const std::vector<int>& along = spokes_all[e];
+                for (std::size_t i = 1; i < along.size(); ++i) group[root(along[i])] = root(along[0]);
+            }
+            for (const int f : round) group[f] = root(f);
+            return group;
+        };
+        std::map<int, int> before = groups(false), after = groups(true);
+        // The two sides of the line may meet in this point alone (the edge between them was split before): still one.
+        int line = -1;
+        for (const Edge& e : lines)
+            for (const int f : faces_at[e]) {
+                const int part = before[f];
+                if (line < 0) line = part;
+                for (auto& [face, root] : before)
+                    if (root == part) root = line;
+            }
+        // The first part of what hung together keeps the point; each other part gets a copy.
+        std::map<int, int> keeps, copy;
+        for (const int f : round) {
+            const int part = after[f];
+            if (keeps.emplace(before[f], part).first->second == part) continue;
+            if (copy.count(part) == 0) {
+                const Vec3 at = m.points[static_cast<std::size_t>(p)];
+                copy[part] = add_point(m, at);
+                ++out.points_made;
+            }
+            renames.push_back({{f, p}, copy[part]});
+        }
+        if (copy.empty() && lines.size() == 1 && faces_at[lines.front()].size() > 1) ++out.ends_joined;
+        // Two edges of the line with the same faces between them are on one side of it.
+        std::map<int, int> last;
+        for (const Edge& e : lines)
+            for (const int f : faces_at[e]) {
+                const int h = half_at[{e, f}];
+                const auto [it, fresh] = last.emplace(after[f], h);
+                if (!fresh && halves[static_cast<std::size_t>(it->second)].edge != e)
+                    halves[static_cast<std::size_t>(side_of(h))].side = side_of(it->second);
+            }
+    }
+    std::map<std::pair<int, int>, int> now;
+    for (const auto& [at, to] : renames) {
+        now[at] = to;
+        for (int& v : m.faces[static_cast<std::size_t>(at.first)].v)
+            if (v == at.second) v = to;
+    }
+    const auto point_of = [&now](int face, int p) {
+        const auto it = now.find({face, p});
+        return it != now.end() ? it->second : p;
+    };
+
+    struct Side {
+        std::set<Edge> edges;
+        int face = -1;
+        std::size_t piece = 0;
+    };
+    std::map<int, Side> sides;
+    std::map<Edge, int> uses;
+    for (std::size_t h = 0; h < halves.size(); ++h) {
+        const Half& half = halves[h];
+        const Edge e = edge_of(point_of(half.face, half.edge.first), point_of(half.face, half.edge.second));
+        ++uses[e];
+        Side& side = sides[side_of(static_cast<int>(h))];
+        side.edges.insert(e);
+        if (side.face < 0 || half.face < side.face) side.face = half.face;
+    }
+    std::vector<Side> found;
+    for (auto& [root, side] : sides) {
+        (void)root;
+        // An edge both sides still have did not open.
+        std::erase_if(side.edges, [&uses](const Edge& e) { return uses[e] > 1; });
+        if (side.edges.empty()) continue;
+        side.piece = linked_faces(m, {side.face}).size();
+        found.push_back(std::move(side));
+    }
+    std::sort(found.begin(), found.end(),
+              [](const Side& a, const Side& b) { return a.piece != b.piece ? a.piece < b.piece : a.face < b.face; });
+    for (const Side& side : found) out.sides.push_back({side.edges.begin(), side.edges.end()});
+    return out;
+}
+
+std::map<int, int> detach_faces(Mesh& m, const std::set<int>& faces) {
+    const std::set<int> of_faces = points_of_faces(m, {faces.begin(), faces.end()});
+    std::map<int, int> doubled;
+    for (std::size_t fi = 0; fi < m.faces.size(); ++fi) {
+        if (faces.count(static_cast<int>(fi)) != 0) continue;
+        for (const int p : m.faces[fi].v)
+            if (of_faces.count(p) != 0 && doubled.count(p) == 0) doubled[p] = add_point(m, m.points[p]);
+    }
+    for (const int f : faces) {
+        if (!valid_face(m, f)) continue;
+        for (int& p : m.faces[static_cast<std::size_t>(f)].v)
+            if (const auto it = doubled.find(p); it != doubled.end()) p = it->second;
+    }
+    return doubled;
+}
+
+std::map<int, int> mirror_part(Mesh& m, const std::set<int>& faces, const std::set<int>& points, const Vec3& normal,
+                               const Vec3& pivot) {
+    const std::set<int> of_faces = points_of_faces(m, {faces.begin(), faces.end()});
+    const std::map<int, int> doubled = detach_faces(m, faces);
+    std::set<int> moving = points;
+    moving.insert(of_faces.begin(), of_faces.end());
+    for (const auto& [old, made] : doubled) {
+        moving.erase(old);
+        moving.insert(made);
+    }
+    for (const int f : faces) {
+        if (!valid_face(m, f)) continue;
+        Face& face = m.faces[f];
+        // Turned round about its first corner: the fan of triangles is cut along the same diagonals.
+        std::reverse(face.v.begin() + 1, face.v.end());
+        if (face.uv.size() > 1) std::reverse(face.uv.begin() + 1, face.uv.end());
+    }
+    const double length = std::sqrt(dot(normal, normal));
+    if (length < 1e-12) return doubled;
+    const Vec3 n = mul(normal, 1.0 / length);
+    std::array<double, 9> matrix{};
+    for (std::size_t i = 0; i < 3; ++i)
+        for (std::size_t j = 0; j < 3; ++j) matrix[i * 3 + j] = (i == j ? 1.0 : 0.0) - 2.0 * n[i] * n[j];
+    move_points(m, moving, matrix, pivot);
+    return doubled;
 }
 
 void remove_faces(Mesh& m, std::vector<int> faces) {
@@ -667,19 +1038,13 @@ int weld_onto(Mesh& m, int first_new, double distance) {
     }
     if (gone == 0) return 0;
     std::vector<int> dead;
+    std::vector<Face> parts;
     for (std::size_t fi = 0; fi < m.faces.size(); ++fi) {
         Face& f = m.faces[fi];
         for (int& p : f.v) p = to[static_cast<std::size_t>(p)];
-        for (std::size_t i = 0; i < f.v.size() && f.v.size() > 1;) {
-            if (f.v[i] == f.v[(i + 1) % f.v.size()]) {
-                f.v.erase(f.v.begin() + static_cast<std::ptrdiff_t>(i));
-                if (i < f.uv.size()) f.uv.erase(f.uv.begin() + static_cast<std::ptrdiff_t>(i));
-            } else {
-                ++i;
-            }
-        }
-        if (f.v.size() < 3) dead.push_back(static_cast<int>(fi));
+        if (!close_ring(f, &parts)) dead.push_back(static_cast<int>(fi));
     }
+    m.faces.insert(m.faces.end(), parts.begin(), parts.end());
     remove_faces(m, dead);
     compact(m);
     return gone;
@@ -821,6 +1186,36 @@ Vec3 mix(const Vec3& a, const Vec3& b, double t) { return add(mul(a, 1.0 - t), m
 
 }  // namespace
 
+namespace {
+
+// A face whose outline turns inward somewhere as its triangles: the first in its place, the others added. The added
+// ones; none when the face stays as it is.
+std::vector<int> as_triangles(Mesh& m, int face) {
+    std::vector<int> added;
+    const Face whole = m.faces[face];
+    if (whole.v.size() < 4 || !turns_inward(flattened(m, whole))) return added;
+    bool first = true;
+    for (const std::array<int, 3>& tri : triangulate(m, whole)) {
+        Face part = whole;
+        part.v.clear();
+        part.uv.clear();
+        for (const int corner : tri) {
+            part.v.push_back(whole.v[static_cast<std::size_t>(corner)]);
+            part.uv.push_back(whole.uv[static_cast<std::size_t>(corner)]);
+        }
+        if (first) {
+            m.faces[face] = std::move(part);
+            first = false;
+        } else {
+            m.faces.push_back(std::move(part));
+            added.push_back(static_cast<int>(m.faces.size()) - 1);
+        }
+    }
+    return added;
+}
+
+}  // namespace
+
 std::vector<int> subdivide_faces(Mesh& m, const std::vector<int>& faces, int cuts) {
     std::vector<int> made;
     cuts = std::clamp(cuts, 1, 16);
@@ -829,6 +1224,9 @@ std::vector<int> subdivide_faces(Mesh& m, const std::vector<int>& faces, int cut
     for (const int f : faces)
         if (valid_face(m, f) && m.faces[f].v.size() >= 3) chosen.insert(f);
     if (chosen.empty()) return made;
+    // The rules below are for faces that bulge everywhere; an L-shaped one goes as its triangles.
+    for (const int f : std::vector<int>(chosen.begin(), chosen.end()))
+        for (const int part : as_triangles(m, f)) chosen.insert(part);
     // The new points of every edge of the chosen faces, from the edge's lower point to its higher one.
     std::map<Edge, std::vector<int>> on_edge;
     for (const int f : chosen) {
@@ -974,7 +1372,7 @@ Result<int> poke_face(Mesh& m, int face, const Vec3& at) {
     // The coordinates of the point: from the triangle of the face's fan it lies in (the nearest one otherwise).
     Uv uv = whole.uv[0];
     double best = 1e30;
-    for (const std::array<int, 3>& tri : triangulate(whole)) {
+    for (const std::array<int, 3>& tri : triangulate(m, whole)) {
         const Vec3 &a = m.points[whole.v[static_cast<std::size_t>(tri[0])]],
                    &b = m.points[whole.v[static_cast<std::size_t>(tri[1])]],
                    &c = m.points[whole.v[static_cast<std::size_t>(tri[2])]];
@@ -990,6 +1388,25 @@ Result<int> poke_face(Mesh& m, int face, const Vec3& at) {
         uv = {ua[0] + (ub[0] - ua[0]) * s + (uc[0] - ua[0]) * t, ua[1] + (ub[1] - ua[1]) * s + (uc[1] - ua[1]) * t};
     }
     if (best > 1e-6) return Result<int>::fail("the point is not on the face");
+    if (const std::vector<Uv> flat = flattened(m, whole); turns_inward(flat)) {
+        // From the point not every corner may be in sight: then only the triangle it lies in is cut.
+        Mesh star;
+        star.points = m.points;
+        star.points.push_back(on);
+        bool sees_all = true;
+        for (std::size_t i = 0; i < whole.v.size() && sees_all; ++i) {
+            Face part;
+            part.v = {static_cast<int>(m.points.size()), whole.v[i], whole.v[(i + 1) % whole.v.size()]};
+            sees_all = dot(area_vector(star, part), normal) > -1e-9;
+        }
+        if (!sees_all) {
+            std::vector<int> parts = as_triangles(m, face);
+            parts.push_back(face);
+            for (const int part : parts)
+                if (const Result<int> made = poke_face(m, part, at)) return made;
+            return Result<int>::fail("the point is not on the face");
+        }
+    }
     const int point = add_point(m, on);
     for (std::size_t i = 0; i < whole.v.size(); ++i) {
         const std::size_t j = (i + 1) % whole.v.size();
@@ -1007,6 +1424,7 @@ Result<int> poke_face(Mesh& m, int face, const Vec3& at) {
 
 Result<std::vector<int>> loop_cut(Mesh& m, Edge start, double t, const std::set<Edge>* only) {
     using R = Result<std::vector<int>>;
+    start = edge_of(start.first, start.second);
     if (faces_of_edge(m, start).empty()) return R::fail("no face has this edge");
     // The ring: across each quad to the edge opposite, both ways from the start. Each edge with the direction the
     // cut's `t` runs in, so the cut does not zigzag.
@@ -1113,7 +1531,7 @@ std::optional<RayHit> ray_faces(const Mesh& m, const Vec3& o, const Vec3& d, boo
     std::optional<RayHit> best;
     for (std::size_t fi = 0; fi < m.faces.size(); ++fi) {
         const Face& f = m.faces[fi];
-        for (const std::array<int, 3>& tri : triangulate(f)) {
+        for (const std::array<int, 3>& tri : triangulate(m, f)) {
             const Vec3& p0 = m.points[f.v[static_cast<std::size_t>(tri[0])]];
             const Vec3 e1 = sub(m.points[f.v[static_cast<std::size_t>(tri[1])]], p0);
             const Vec3 e2 = sub(m.points[f.v[static_cast<std::size_t>(tri[2])]], p0);
@@ -1299,6 +1717,452 @@ double texel_density(const Mesh& m, int fi, int width, int height) {
     return std::sqrt(std::abs(uv_area) * 0.5 * width * height / area);
 }
 
+namespace {
+
+// Every point's number, or that of the first point lying in the same place.
+std::map<int, int> places(const Mesh& m, const std::vector<int>& faces) {
+    const std::set<int> used = points_of_faces(m, faces);
+    std::vector<int> order(used.begin(), used.end());
+    std::sort(order.begin(), order.end(), [&m](int a, int b) { return m.points[a][0] < m.points[b][0]; });
+    std::map<int, int> out;
+    for (const int p : order) out[p] = p;
+    for (std::size_t i = 0; i < order.size(); ++i)
+        for (std::size_t j = i + 1; j < order.size(); ++j) {
+            const Vec3 &a = m.points[order[i]], &b = m.points[order[j]];
+            if (b[0] - a[0] > 1e-6) break;
+            if (length(sub(a, b)) < 1e-6) out[order[j]] = out[order[i]];
+        }
+    return out;
+}
+
+// How the coordinates grow over a face: u and v per metre along each axis, from its largest corner triple.
+bool uv_slopes(const Mesh& m, const Face& f, Vec3* along_u, Vec3* along_v) {
+    if (f.v.size() < 3 || f.uv.size() != f.v.size()) return false;
+    double best = 1e-18;
+    for (std::size_t i = 1; i + 1 < f.v.size(); ++i) {
+        const Vec3 e1 = sub(m.points[f.v[i]], m.points[f.v[0]]), e2 = sub(m.points[f.v[i + 1]], m.points[f.v[0]]);
+        const double d11 = dot(e1, e1), d12 = dot(e1, e2), d22 = dot(e2, e2), den = d11 * d22 - d12 * d12;
+        if (den <= best) continue;
+        best = den;
+        for (std::size_t k = 0; k < 2; ++k) {
+            const double d1 = f.uv[i][k] - f.uv[0][k], d2 = f.uv[i + 1][k] - f.uv[0][k];
+            (k == 0 ? *along_u : *along_v) =
+                add(mul(e1, (d1 * d22 - d2 * d12) / den), mul(e2, (d2 * d11 - d1 * d12) / den));
+        }
+    }
+    return best > 1e-18;
+}
+
+// One rule gives the coordinates of all the corners `f` has, and those of `other` when it lies in the same plane.
+bool one_rule(const Mesh& m, const Face& f, const Face& other, double within) {
+    Vec3 au, av;
+    if (!uv_slopes(m, f, &au, &av)) return false;
+    for (std::size_t i = 0; i < other.v.size(); ++i) {
+        const Vec3 d = sub(m.points[other.v[i]], m.points[f.v[0]]);
+        if (std::abs(f.uv[0][0] + dot(au, d) - other.uv[i][0]) > within ||
+            std::abs(f.uv[0][1] + dot(av, d) - other.uv[i][1]) > within)
+            return false;
+    }
+    return true;
+}
+
+bool convex(const Mesh& m, const Face& f, const Vec3& normal) {
+    const std::size_t n = f.v.size();
+    for (std::size_t i = 0; i < n; ++i) {
+        const Vec3 a = unit(sub(m.points[f.v[(i + 1) % n]], m.points[f.v[i]]));
+        const Vec3 b = unit(sub(m.points[f.v[(i + 2) % n]], m.points[f.v[(i + 1) % n]]));
+        if (dot(cross(a, b), normal) < -1e-3 || dot(a, b) < -0.999999) return false;
+    }
+    return true;
+}
+
+// The two faces as one, when they are flat, show one unbroken part and make a convex face; the edges they share must
+// be nobody else's (`uses`: how many faces have an edge).
+std::optional<Face> joined(const Mesh& m, int fa, int fb, const std::map<Edge, std::vector<int>>& uses) {
+    const Face &a = m.faces[fa], &b = m.faces[fb];
+    if (a.material != b.material || a.double_sided != b.double_sided) return std::nullopt;
+    const Vec3 normal = face_normal(m, fa);
+    if (dot(normal, face_normal(m, fb)) < 0.9999) return std::nullopt;
+    for (const int p : b.v)
+        if (std::abs(dot(sub(m.points[p], m.points[a.v[0]]), normal)) > 5e-4) return std::nullopt;
+    if (!one_rule(m, a, a, 1e-4) || !one_rule(m, a, b, 1e-4)) return std::nullopt;
+    const std::size_t na = a.v.size(), nb = b.v.size();
+    const auto shared = [&](std::size_t i) {
+        for (std::size_t k = 0; k < nb; ++k)
+            if (a.v[i] == b.v[(k + 1) % nb] && a.v[(i + 1) % na] == b.v[k]) return true;
+        return false;
+    };
+    // The run of shared edges on a: from corner `begin` over `run` edges.
+    std::size_t begin = na, run = 0;
+    for (std::size_t i = 0; i < na; ++i)
+        if (shared(i) && !shared((i + na - 1) % na)) {
+            if (begin != na) return std::nullopt;
+            begin = i;
+        }
+    if (begin == na) return std::nullopt;
+    while (run < na && shared((begin + run) % na)) {
+        const auto found = uses.find(edge_of(a.v[(begin + run) % na], a.v[(begin + run + 1) % na]));
+        if (found == uses.end() || found->second.size() != 2) return std::nullopt;
+        ++run;
+    }
+    Face out = a;
+    out.v.clear();
+    out.uv.clear();
+    for (std::size_t i = 0; i <= na - run; ++i) {
+        out.v.push_back(a.v[(begin + run + i) % na]);
+        out.uv.push_back(a.uv[(begin + run + i) % na]);
+    }
+    const std::size_t at =
+        static_cast<std::size_t>(std::find(b.v.begin(), b.v.end(), a.v[begin]) - b.v.begin());  // goes on over b
+    for (std::size_t i = 1; i < nb - run; ++i) {
+        out.v.push_back(b.v[(at + i) % nb]);
+        out.uv.push_back(b.uv[(at + i) % nb]);
+    }
+    if (out.v.size() < 3 || std::set<int>(out.v.begin(), out.v.end()).size() != out.v.size() || !convex(m, out, normal))
+        return std::nullopt;
+    return out;
+}
+
+// Puts a point on the edge a-b at `t` from a into every face that has the edge, also into those whose own points
+// only lie in the same places (they get a point of their own there).
+void point_on_edge(Mesh& m, int a, int b, double t, std::set<int>* touched) {
+    const Vec3 pa = m.points[a], pb = m.points[b], at = mix(pa, pb, t);
+    std::map<Edge, int> made;
+    const auto same = [&m](int p, int q, const Vec3& place) {
+        if (p == q) return true;
+        const Vec3 d = sub(m.points[p], place);
+        return std::abs(d[0]) < 1e-6 && dot(d, d) < 1e-12;
+    };
+    for (std::size_t f = 0; f < m.faces.size(); ++f) {
+        for (std::size_t i = 0; i < m.faces[f].v.size(); ++i) {
+            const std::size_t j = (i + 1) % m.faces[f].v.size();
+            const int x = m.faces[f].v[i], y = m.faces[f].v[j];
+            const bool with = same(x, a, pa) && same(y, b, pb);
+            if (!with && !(same(x, b, pb) && same(y, a, pa))) continue;
+            const auto [slot, fresh] = made.emplace(edge_of(x, y), 0);
+            if (fresh) slot->second = add_point(m, at);
+            Face& face = m.faces[f];
+            const Uv uv = mix(face.uv[i], face.uv[j], with ? t : 1.0 - t);
+            face.v.insert(face.v.begin() + static_cast<std::ptrdiff_t>(i) + 1, slot->second);
+            face.uv.insert(face.uv.begin() + static_cast<std::ptrdiff_t>(i) + 1, uv);
+            touched->insert(static_cast<int>(f));
+            break;
+        }
+    }
+}
+
+constexpr double kOnLine = 1e-4;  // of one repeat: a corner this near to a line lies on it
+
+// Cuts a convex face where its coordinate along `axis` is `line`; the new face, -1 when the line does not part it.
+int cut_at_line(Mesh& m, int face, std::size_t axis, double line, std::set<int>* touched) {
+    struct Crossing {
+        int a, b;
+        double t;
+    };
+    std::vector<Crossing> crossings;
+    {
+        const Face& f = m.faces[face];
+        for (std::size_t i = 0; i < f.v.size(); ++i) {
+            const std::size_t j = (i + 1) % f.v.size();
+            const double da = f.uv[i][axis] - line, db = f.uv[j][axis] - line;
+            if (std::abs(da) <= kOnLine || std::abs(db) <= kOnLine || (da < 0.0) == (db < 0.0)) continue;
+            crossings.push_back({f.v[i], f.v[j], da / (da - db)});
+        }
+    }
+    for (const Crossing& c : crossings) point_on_edge(m, c.a, c.b, c.t, touched);
+    const Face& f = m.faces[face];
+    int from = -1, to = -1;
+    double far = -1.0;
+    for (std::size_t i = 0; i < f.v.size(); ++i)
+        for (std::size_t j = i + 1; j < f.v.size(); ++j) {
+            if (std::abs(f.uv[i][axis] - line) > kOnLine || std::abs(f.uv[j][axis] - line) > kOnLine) continue;
+            const double d = length(sub(m.points[f.v[i]], m.points[f.v[j]]));
+            if (d > far) far = d, from = f.v[i], to = f.v[j];
+        }
+    if (from < 0) return -1;
+    const Result<int> made = split_face(m, face, from, to);
+    return made ? made.value() : -1;
+}
+
+}  // namespace
+
+std::vector<std::vector<int>> uv_pieces(const Mesh& m, const std::vector<int>& faces) {
+    std::vector<int> valid;
+    for (const int f : faces)
+        if (valid_face(m, f) && std::find(valid.begin(), valid.end(), f) == valid.end()) valid.push_back(f);
+    const std::map<int, int> place = places(m, valid);
+    std::map<Edge, std::vector<std::size_t>> on;
+    for (std::size_t k = 0; k < valid.size(); ++k) {
+        const std::vector<int>& v = m.faces[valid[k]].v;
+        for (std::size_t i = 0; i < v.size(); ++i)
+            on[edge_of(place.at(v[i]), place.at(v[(i + 1) % v.size()]))].push_back(k);
+    }
+    std::vector<bool> taken(valid.size(), false);
+    std::vector<std::vector<int>> out;
+    for (std::size_t k = 0; k < valid.size(); ++k) {
+        if (taken[k]) continue;
+        taken[k] = true;
+        std::vector<std::size_t> walk{k};
+        for (std::size_t at = 0; at < walk.size(); ++at) {
+            const std::vector<int>& v = m.faces[valid[walk[at]]].v;
+            for (std::size_t i = 0; i < v.size(); ++i)
+                for (const std::size_t next : on[edge_of(place.at(v[i]), place.at(v[(i + 1) % v.size()]))])
+                    if (!taken[next]) {
+                        taken[next] = true;
+                        walk.push_back(next);
+                    }
+        }
+        std::vector<int>& piece = out.emplace_back();
+        for (const std::size_t i : walk) piece.push_back(valid[i]);
+    }
+    return out;
+}
+
+bool uv_unbroken(const Mesh& m, const std::vector<int>& piece) {
+    const std::map<int, int> place = places(m, piece);
+    std::map<Edge, std::pair<Uv, Uv>> seen;
+    for (const int fi : piece) {
+        const Face& f = m.faces[fi];
+        for (std::size_t i = 0; i < f.v.size(); ++i) {
+            const std::size_t j = (i + 1) % f.v.size();
+            const int a = place.at(f.v[i]), b = place.at(f.v[j]);
+            const std::pair<Uv, Uv> here = a < b ? std::pair{f.uv[i], f.uv[j]} : std::pair{f.uv[j], f.uv[i]};
+            const auto [slot, fresh] = seen.emplace(edge_of(a, b), here);
+            if (fresh) continue;
+            for (std::size_t k = 0; k < 2; ++k)
+                if (std::abs(slot->second.first[k] - here.first[k]) > 1e-4 ||
+                    std::abs(slot->second.second[k] - here.second[k]) > 1e-4)
+                    return false;
+        }
+    }
+    return true;
+}
+
+bool uv_join(Mesh& m, const std::vector<int>& piece, int from, int width, int height) {
+    if (piece.empty()) return false;
+    if (std::find(piece.begin(), piece.end(), from) == piece.end()) from = piece.front();
+    const Uv has = uv_density(m, {from}, width, height);
+    const bool flat = has[0] < 1e-6 || has[1] < 1e-6 || texel_density(m, from, width, height) < 1e-3;
+    if (!flat && uv_unbroken(m, piece)) return false;
+    if (flat) uv_planar(m, {from}, 64.0, width, height);
+    (void)uv_continue(m, from, piece);
+    return true;
+}
+
+void uv_box(const Mesh& m, const std::vector<int>& faces, Uv* lo, Uv* hi) {
+    bool any = false;
+    *lo = *hi = {0, 0};
+    for (const int f : faces) {
+        if (!valid_face(m, f) || m.faces[f].uv.empty()) continue;
+        Uv a, b;
+        uv_bounds(m, f, &a, &b);
+        for (std::size_t k = 0; k < 2; ++k) {
+            (*lo)[k] = any ? std::min((*lo)[k], a[k]) : a[k];
+            (*hi)[k] = any ? std::max((*hi)[k], b[k]) : b[k];
+        }
+        any = true;
+    }
+}
+
+void uv_box_to(Mesh& m, const std::vector<int>& faces, Uv from_lo, Uv from_hi, Uv to_lo, Uv to_hi) {
+    for (const int fi : faces) {
+        if (!valid_face(m, fi)) continue;
+        for (Uv& uv : m.faces[fi].uv)
+            for (std::size_t k = 0; k < 2; ++k) {
+                const double span = from_hi[k] - from_lo[k];
+                uv[k] = std::abs(span) < 1e-12 ? uv[k] + to_lo[k] - from_lo[k]
+                                               : to_lo[k] + (uv[k] - from_lo[k]) / span * (to_hi[k] - to_lo[k]);
+            }
+    }
+}
+
+void uv_stretch(Mesh& m, const std::vector<int>& faces, Uv times, Uv about) {
+    for (const int fi : faces) {
+        if (!valid_face(m, fi)) continue;
+        for (Uv& uv : m.faces[fi].uv)
+            for (std::size_t k = 0; k < 2; ++k) uv[k] = about[k] + (uv[k] - about[k]) * times[k];
+    }
+}
+
+void uv_mirror(Mesh& m, const std::vector<int>& faces, bool u, bool v) {
+    // On a fine binary grid the sums below are exact, so a second mirror brings every coordinate back.
+    const auto tidy = [](double x) { return std::ldexp(std::round(std::ldexp(x, 40)), -40); };
+    Uv lo, hi;
+    uv_box(m, faces, &lo, &hi);
+    for (const int fi : faces) {
+        if (!valid_face(m, fi)) continue;
+        for (Uv& uv : m.faces[fi].uv) {
+            if (u) uv[0] = tidy(lo[0]) + tidy(hi[0]) - tidy(uv[0]);
+            if (v) uv[1] = tidy(lo[1]) + tidy(hi[1]) - tidy(uv[1]);
+        }
+    }
+}
+
+Uv uv_density(const Mesh& m, const std::vector<int>& faces, int width, int height) {
+    double area = 0.0;
+    Uv sum{0, 0};
+    for (const int fi : faces) {
+        Vec3 au, av;
+        if (!valid_face(m, fi) || !uv_slopes(m, m.faces[fi], &au, &av)) continue;
+        const double here = face_area(m, fi);
+        area += here;
+        sum[0] += here * dot(au, au);
+        sum[1] += here * dot(av, av);
+    }
+    if (area < 1e-12) return {0, 0};
+    return {std::sqrt(sum[0] / area) * width, std::sqrt(sum[1] / area) * height};
+}
+
+bool uv_square(Mesh& m, const std::vector<int>& faces, int width, int height, double density) {
+    const Uv now = uv_density(m, faces, width, height);
+    if (now[0] < 1e-6 || now[1] < 1e-6) return false;
+    if (density <= 0.0) density = std::sqrt(now[0] * now[1]);
+    Uv lo, hi;
+    uv_box(m, faces, &lo, &hi);
+    uv_stretch(m, faces, {density / now[0], density / now[1]}, {(lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5});
+    return true;
+}
+
+Uv uv_repeat_count(const Mesh& m, const std::vector<int>& piece, Uv lo, Uv hi, double density, int width, int height) {
+    const Uv now = uv_density(m, piece, width, height);
+    Uv a, b, out{1, 1};
+    uv_box(m, piece, &a, &b);
+    for (std::size_t k = 0; k < 2; ++k)
+        if (now[k] > 1e-6 && hi[k] > lo[k]) out[k] = (b[k] - a[k]) * density / now[k] / (hi[k] - lo[k]);
+    return out;
+}
+
+Result<UvRepeated> uv_repeat(Mesh& mesh, const std::vector<int>& faces, int from, const UvRepeat& how, int width,
+                             int height) {
+    using R = Result<UvRepeated>;
+    const Uv part{how.hi[0] - how.lo[0], how.hi[1] - how.lo[1]};
+    if (!(part[0] > 1e-9) || !(part[1] > 1e-9)) return R::fail("the part of the picture has no size");
+    for (const double count : how.count)
+        if (!(count >= 0.01) || !(count <= 1e6)) return R::fail("the count is a number from 0.01 up");
+    Mesh m = mesh;
+    const std::vector<std::vector<int>> pieces = uv_pieces(m, faces);
+    if (pieces.empty()) return R::fail("no faces are named or selected");
+    UvRepeated out;
+    std::set<int> live;
+    const std::string too_many = "it would make more than " + std::to_string(how.limit) +
+                                 " faces: a larger part, or fewer times";
+    // From here on the coordinates of the chosen faces count repeats: a whole number is a line where the part begins.
+    double estimate = 0.0;
+    for (const std::vector<int>& piece : pieces) {
+        (void)uv_join(m, piece, from, width, height);
+        Uv lo, hi;
+        uv_box(m, piece, &lo, &hi);
+        if (hi[0] - lo[0] < 1e-9 || hi[1] - lo[1] < 1e-9) return R::fail("a face has no area on the picture");
+        const Uv count =
+            how.density > 0.0 ? uv_repeat_count(m, piece, how.lo, how.hi, how.density, width, height) : how.count;
+        uv_box_to(m, piece, lo, hi, {0, 0}, count);
+        live.insert(piece.begin(), piece.end());
+        estimate += std::ceil(count[0] - kOnLine) * std::ceil(count[1] - kOnLine);
+    }
+    if (!how.cut) {
+        for (const int f : live)
+            for (Uv& uv : m.faces[f].uv) uv = {how.lo[0] + uv[0] * part[0], how.lo[1] + uv[1] * part[1]};
+        out.faces.assign(live.begin(), live.end());
+        mesh = std::move(m);
+        return R::ok(std::move(out));
+    }
+    if (estimate > 8.0 * how.limit) return R::fail(too_many);
+
+    std::map<Edge, std::vector<int>> uses;
+    for (std::size_t f = 0; f < m.faces.size(); ++f)
+        for (std::size_t i = 0; i < m.faces[f].v.size(); ++i)
+            uses[edge_of(m.faces[f].v[i], m.faces[f].v[(i + 1) % m.faces[f].v.size()])].push_back(static_cast<int>(f));
+    std::vector<int> dead;
+    for (const int f : std::vector<int>(live.begin(), live.end())) {
+        if (live.count(f) == 0) continue;
+        for (bool again = true; again;) {
+            again = false;
+            const std::vector<int> v = m.faces[f].v;
+            for (std::size_t i = 0; i < v.size() && !again; ++i) {
+                const std::vector<int>& both = uses[edge_of(v[i], v[(i + 1) % v.size()])];
+                if (both.size() != 2) continue;
+                const int other = both[0] == f ? both[1] : both[0];
+                if (other == f || live.count(other) == 0) continue;
+                std::optional<Face> one = joined(m, f, other, uses);
+                if (!one) continue;
+                const std::vector<int>& gone = m.faces[other].v;
+                for (std::size_t k = 0; k < gone.size(); ++k)
+                    for (int& user : uses[edge_of(gone[k], gone[(k + 1) % gone.size()])])
+                        if (user == other) user = f;
+                m.faces[f] = std::move(*one);
+                live.erase(other);
+                dead.push_back(other);
+                again = true;
+            }
+        }
+    }
+    // Only a convex face with one rule for its coordinates is cut by straight lines: another goes as its triangles.
+    std::vector<int> work;
+    for (const int f : live) {
+        const Face whole = m.faces[f];
+        work.push_back(f);
+        if (whole.v.size() == 3 || (convex(m, whole, face_normal(m, f)) && one_rule(m, whole, whole, 1e-3))) continue;
+        bool first = true;
+        for (const std::array<int, 3>& tri : triangulate(m, whole)) {
+            Face part_face = whole;
+            part_face.v.clear();
+            part_face.uv.clear();
+            for (const int corner : tri) {
+                part_face.v.push_back(whole.v[static_cast<std::size_t>(corner)]);
+                part_face.uv.push_back(whole.uv[static_cast<std::size_t>(corner)]);
+            }
+            if (first) {
+                m.faces[f] = std::move(part_face);
+                first = false;
+            } else {
+                m.faces.push_back(std::move(part_face));
+                work.push_back(static_cast<int>(m.faces.size()) - 1);
+            }
+        }
+    }
+    std::set<int> touched, done;
+    while (!work.empty()) {
+        const int f = work.back();
+        work.pop_back();
+        bool parted = false;
+        for (std::size_t axis = 0; axis < 2 && !parted; ++axis) {
+            double lo = 1e30, hi = -1e30;
+            for (const Uv& uv : m.faces[f].uv) lo = std::min(lo, uv[axis]), hi = std::max(hi, uv[axis]);
+            const double first = std::floor(lo + kOnLine) + 1.0, last = std::ceil(hi - kOnLine) - 1.0;
+            if (first > last) continue;
+            const int made = cut_at_line(m, f, axis, std::floor((first + last) * 0.5), &touched);
+            if (made < 0) continue;
+            work.push_back(f);
+            work.push_back(made);
+            parted = true;
+        }
+        if (!parted) done.insert(f);
+        if (static_cast<int>(done.size() + work.size()) > how.limit) return R::fail(too_many);
+    }
+    for (const int f : done) {
+        Face& face = m.faces[f];
+        for (std::size_t k = 0; k < 2; ++k) {
+            double lo = 1e30, hi = -1e30;
+            for (const Uv& uv : face.uv) lo = std::min(lo, uv[k]), hi = std::max(hi, uv[k]);
+            const double cell = std::floor((lo + hi) * 0.5);
+            const bool turned = (k == 0 ? how.mirror_u : how.mirror_v) && std::fmod(std::abs(cell), 2.0) == 1.0;
+            for (Uv& uv : face.uv) {
+                const double at = std::clamp(uv[k] - cell, 0.0, 1.0);
+                uv[k] = turned ? how.hi[k] - at * part[k] : how.lo[k] + at * part[k];
+            }
+        }
+    }
+    std::sort(dead.begin(), dead.end());
+    for (const int f : done)
+        out.faces.push_back(f - static_cast<int>(std::lower_bound(dead.begin(), dead.end(), f) - dead.begin()));
+    for (const int f : touched)
+        if (done.count(f) == 0 && !std::binary_search(dead.begin(), dead.end(), f)) ++out.neighbours;
+    remove_faces(m, dead);
+    compact(m);
+    mesh = std::move(m);
+    return R::ok(std::move(out));
+}
+
 // --- files ---
 
 std::string write_source(const Mesh& m) {
@@ -1350,7 +2214,7 @@ Result<Mesh> read_source(std::string_view text) {
     };
     const auto integer = [](const json::Value& v, std::string_view key, int fallback) {
         const json::Value* f = v.find(key);
-        return f != nullptr && f->is_number() ? static_cast<int>(f->number()) : fallback;
+        return f != nullptr && f->is_number() && std::abs(f->number()) < 1e9 ? static_cast<int>(f->number()) : fallback;
     };
     if (const json::Value* list = root.find("materials"); list != nullptr && list->is_array())
         for (const json::Value& v : list->array()) {
@@ -1367,6 +2231,7 @@ Result<Mesh> read_source(std::string_view text) {
             if (!v.is_array() || v.array().size() != 3) return R::fail("a point is [x, y, z]");
             m.points.push_back({v.array()[0].number(), v.array()[1].number(), v.array()[2].number()});
         }
+    std::vector<Face> parts;
     if (const json::Value* list = root.find("faces"); list != nullptr && list->is_array())
         for (const json::Value& v : list->array()) {
             Face f;
@@ -1375,7 +2240,7 @@ Result<Mesh> read_source(std::string_view text) {
             if (points == nullptr || !points->is_array() || points->array().size() < 3)
                 return R::fail("a face needs \"v\" with three points or more");
             for (const json::Value& p : points->array()) {
-                const int index = p.is_number() ? static_cast<int>(p.number()) : -1;
+                const int index = p.is_number() && std::abs(p.number()) < 1e9 ? static_cast<int>(p.number()) : -1;
                 if (!valid_point(m, index)) return R::fail("a face names a point the mesh does not have");
                 f.v.push_back(index);
             }
@@ -1387,10 +2252,12 @@ Result<Mesh> read_source(std::string_view text) {
                         f.uv[i] = {uv.array()[0].number(), uv.array()[1].number()};
                 }
             f.material = integer(v, "material", -1);
-            if (f.material >= static_cast<int>(m.materials.size())) f.material = -1;
+            if (f.material < -1 || f.material >= static_cast<int>(m.materials.size())) f.material = -1;
             f.double_sided = flag(v, "double_sided");
-            m.faces.push_back(std::move(f));
+            // Files of older versions may hold faces that a merge pinched together.
+            if (close_ring(f, &parts)) m.faces.push_back(std::move(f));
         }
+    m.faces.insert(m.faces.end(), std::make_move_iterator(parts.begin()), std::make_move_iterator(parts.end()));
     return R::ok(std::move(m));
 }
 
@@ -1420,7 +2287,7 @@ std::vector<std::uint8_t> write_glb(const Mesh& m, std::string_view name) {
                                     static_cast<float>(n[2] * sign)});
                 part.uv.insert(part.uv.end(), {static_cast<float>(f.uv[i][0]), static_cast<float>(f.uv[i][1])});
             }
-            for (const std::array<int, 3>& tri : triangulate(f)) {
+            for (const std::array<int, 3>& tri : triangulate(m, f)) {
                 const std::uint32_t a = base + static_cast<std::uint32_t>(tri[0]),
                                     b = base + static_cast<std::uint32_t>(tri[1]),
                                     c = base + static_cast<std::uint32_t>(tri[2]);
@@ -1543,11 +2410,40 @@ std::vector<std::uint8_t> write_glb(const Mesh& m, std::string_view name) {
 
 // --- undo ---
 
+namespace {
+std::size_t bytes_of(const Mesh& m) {
+    std::size_t bytes = m.points.capacity() * sizeof(Vec3) + m.faces.capacity() * sizeof(Face) +
+                        m.materials.capacity() * sizeof(Material);
+    for (const Face& f : m.faces) bytes += f.v.capacity() * sizeof(f.v[0]) + f.uv.capacity() * sizeof(f.uv[0]);
+    return bytes;
+}
+}  // namespace
+
+void History::collect_actions(std::set<std::uint64_t>& actions) const {
+    for (const Step& s : undo_) actions.insert(s.action);
+}
+
+void History::forget_action(std::uint64_t action) {
+    while (!undo_.empty() && undo_.front().action == action) {
+        undo_.erase(undo_.begin());
+        forgotten_ = action;
+    }
+}
+
+std::size_t History::undo_bytes() const {
+    std::size_t bytes = 0;
+    for (const std::vector<Step>* steps : {&undo_, &redo_, &given_up_})
+        for (const Step& s : *steps) bytes += s.bytes;
+    return bytes;
+}
+
 Mesh& History::edit(std::string label, int gesture) {
     const bool folds = gesture != 0 && !undo_.empty() && undo_.back().gesture == gesture && redo_.empty();
     if (!folds) {
-        undo_.push_back({std::move(label), gesture, mesh_, revision_});
-        if (undo_.size() > kMaxSteps) undo_.erase(undo_.begin());
+        const std::uint64_t action = stamp_undo_step(label);
+        undo_.push_back({std::move(label), gesture, mesh_, revision_, action, bytes_of(mesh_)});
+        given_up_ = std::move(redo_);
+        if (undo_.size() > kMaxSteps) forget_action(undo_.front().action);
     }
     redo_.clear();
     revision_ = ++counter_;
@@ -1559,13 +2455,22 @@ void History::cancel() {
     mesh_ = std::move(undo_.back().mesh);
     revision_ = undo_.back().revision;
     undo_.pop_back();
+    redo_ = std::move(given_up_);
+    given_up_.clear();
+}
+
+bool History::cancel_if_unchanged() {
+    if (undo_.empty() || !(undo_.back().mesh == mesh_)) return false;
+    cancel();
+    return true;
 }
 
 std::string History::undo() {
     if (undo_.empty()) return {};
     Step step = std::move(undo_.back());
     undo_.pop_back();
-    redo_.push_back({step.label, 0, std::move(mesh_), revision_});
+    const std::size_t bytes = bytes_of(mesh_);
+    redo_.push_back({step.label, 0, std::move(mesh_), revision_, step.action, bytes});
     mesh_ = std::move(step.mesh);
     revision_ = step.revision;
     return step.label;
@@ -1575,7 +2480,8 @@ std::string History::redo() {
     if (redo_.empty()) return {};
     Step step = std::move(redo_.back());
     redo_.pop_back();
-    undo_.push_back({step.label, 0, std::move(mesh_), revision_});
+    const std::size_t bytes = bytes_of(mesh_);
+    undo_.push_back({step.label, 0, std::move(mesh_), revision_, step.action, bytes});
     mesh_ = std::move(step.mesh);
     revision_ = step.revision;
     return step.label;

@@ -14,6 +14,7 @@
 
 #include <imgui.h>
 
+#include "features/tools/editor_style.h"
 #include "features/tools/map_editor_internal.h"
 #include "features/tools/flow.h"
 
@@ -49,7 +50,7 @@ std::string file_of(const std::string& key) {
 void run_unique(const std::vector<std::string>& keys, const std::string& name, bool each,
                 const std::function<void()>& then) {
     const Result<std::string> made = make_unique(keys, name, each);
-    state().status = made ? made.value() : made.error();
+    tell(static_cast<bool>(made), made ? made.value() : made.error());
     if (made && then) then();
 }
 
@@ -84,8 +85,7 @@ void draw_unique_window() {
     if (s_unique.open) {
         constexpr const char* kTitle = "A mesh of its own";
         if (s_unique.appearing) ImGui::OpenPopup(kTitle);
-        const ImGuiViewport* view = ImGui::GetMainViewport();
-        ImGui::SetNextWindowPos(view->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+        style::centre_next_dialog();
         if (!ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
             if (!s_unique.appearing) s_unique.open = false;
         } else {
@@ -102,16 +102,15 @@ void draw_unique_window() {
                                            ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
             if (s_unique.shared > 1) {
                 int each = s_unique.each ? 1 : 0;
-                ImGui::RadioButton("one new mesh the selected objects share", &each, 0);
-                ImGui::RadioButton("a separate mesh for each of them (the name, then _2, _3 ...)", &each, 1);
+                ImGui::RadioButton("One new mesh the selected objects share", &each, 0);
+                ImGui::RadioButton("A separate mesh for each of them (the name, then _2, _3 ...)", &each, 1);
                 s_unique.each = each != 0;
             }
-            if (!s_unique.error.empty())
-                ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.35f, 1.0f), "%s", s_unique.error.c_str());
-            accept = ImGui::Button("ok (Enter)") || accept || ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
+            if (!s_unique.error.empty()) style::problem("%s", s_unique.error.c_str());
+            const style::Answer answer = style::dialog_buttons("Create");
+            accept = accept || answer == style::Answer::Accept || ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
                      ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
-            flow_button("cancel (Esc)");
-            const bool cancel = ImGui::Button("cancel (Esc)") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+            const bool cancel = answer == style::Answer::Cancel;
             if (accept) {
                 const Result<std::string> made = make_unique(s_unique.keys, s_unique.text, s_unique.each);
                 if (!made) {
@@ -134,8 +133,7 @@ void draw_unique_window() {
     if (!s_enter.open) return;
     constexpr const char* kTitle = "This mesh is shared";
     if (s_enter.appearing) ImGui::OpenPopup(kTitle);
-    const ImGuiViewport* view = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(view->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    style::centre_next_dialog();
     if (!ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         if (!s_enter.appearing) s_enter.open = false;
         return;
@@ -143,14 +141,15 @@ void draw_unique_window() {
     s_enter.appearing = false;
     ImGui::TextWrapped("%d objects draw the mesh %s: a change of its points shows on every one of them.", s_enter.users,
                        file_of(s_enter.key).c_str());
+    checkbox_wrapped("Remember my choice (Layers panel: \"A mesh other copies draw\")", &s_enter.remember);
+    ImGui::Spacing();
     char all[64];
-    std::snprintf(all, sizeof(all), "edit all %d copies", s_enter.users);
-    const bool edit_all = ImGui::Button(all);
-    flow_button("make this one its own mesh");
-    const bool own = ImGui::Button("make this one its own mesh");
-    flow_button("cancel (Esc)");
-    const bool cancel = ImGui::Button("cancel (Esc)") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
-    checkbox_wrapped("remember my choice (Layers panel: \"a mesh other copies draw\")", &s_enter.remember);
+    std::snprintf(all, sizeof(all), "Edit all %d copies", s_enter.users);
+    const bool edit_all = style::button(all);
+    ImGui::SameLine();
+    const bool own = style::button("Make this one its own mesh");
+    ImGui::SameLine();
+    const bool cancel = style::button("Cancel", {.key = "Esc"}) || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
     if (edit_all || own || cancel) {
         const EnterAsk ask = std::exchange(s_enter, EnterAsk{});
         ImGui::CloseCurrentPopup();
@@ -195,21 +194,20 @@ void draw_mesh_users_rows(const std::string& key) {
     const int users = mesh_users(file);
     if (users <= 1) return;
     ImGui::PushID("mesh users");
-    ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "this mesh is used by %d objects", users);
-    flow_button("select them");
-    if (ImGui::SmallButton("select them")) {
+    style::warning("This mesh is used by %d objects: an edit of it changes them all.", users);
+    if (style::button("Select them")) {
         std::vector<std::string> keys;
         for (const me::Item& it : doc()->items())
             if (it.kind == me::Kind::Model && it.source.file == file) keys.push_back(it.key);
         defer([keys] { select(keys); });
         s.status = std::to_string(keys.size()) + " objects of this map draw " + file;
     }
-    if (ImGui::Button("make this copy its own mesh")) defer([keys = s.selection] { ask_unique(keys); });
-    if (ImGui::IsItemHovered())
-        ImGui::SetTooltip(
-            "The selected object (or objects) gets a copy of the mesh under a new name and draws it;\n"
-            "the other copies keep the old one, so editing points here no longer changes them.\n"
-            "Nothing moves in the picture. One step of the undo list.");
+    const style::ButtonLook own{.tip =
+                                    "The selected object (or objects) gets a copy of the mesh under a new name and "
+                                    "draws it; the other copies keep the old one, so editing points here no longer "
+                                    "changes them. Nothing moves in the picture. One step of the undo list."};
+    same_line_if_fits(style::button_width("Give it its own mesh", own));
+    if (style::button("Give it its own mesh", own)) defer([keys = s.selection] { ask_unique(keys); });
     ImGui::PopID();
 }
 
