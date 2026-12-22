@@ -62,7 +62,8 @@ SERVER_PATH = re.compile(r"(^|/)(server|shmaster|shpc-master|shpc-relay[^/]*)(/|
 
 REQUIRED = {
     "common": ["config.default.cfg", "gamecontrollerdb.txt", "LICENSE.txt", "COPYRIGHT.md", "README.md", "gamedata/game.json",
-               "assets/icon/app_128.png", "fonts/JetBrainsMonoNL-Regular.ttf", "upscale-models/realesrgan-x4plus.param",
+               "assets/icon/app_128.png", "fonts/JetBrainsMonoNL-Regular.ttf",
+               "fonts/Inter-Regular.ttf", "fonts/Inter-SemiBold.ttf", "upscale-models/realesrgan-x4plus.param",
                "upscale-models/realesrgan-x4plus.bin", "licenses/LICENSE-ncnn.txt", "licenses/LICENSE-Real-ESRGAN.txt"],
     "windows": ["SilentHillPC.exe", "sh-import.exe", "sh-upscale.exe", "software_gl/opengl32.dll",
                 "licenses/LICENSE-Mesa-MIT.txt"],

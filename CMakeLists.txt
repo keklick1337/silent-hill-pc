@@ -438,6 +438,17 @@ add_custom_command(TARGET SilentHillPC POST_BUILD
             $<TARGET_FILE_DIR:SilentHillPC>/fonts
     COMMENT "Copying the console font"
 )
+# The text of the editor's panels (third_party/fonts/inter, SIL OFL 1.1).
+add_custom_command(TARGET SilentHillPC POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${PROJECT_SOURCE_DIR}/third_party/fonts/inter/Inter-Regular.ttf
+            ${PROJECT_SOURCE_DIR}/third_party/fonts/inter/Inter-SemiBold.ttf
+            $<TARGET_FILE_DIR:SilentHillPC>/fonts
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            ${PROJECT_SOURCE_DIR}/third_party/fonts/inter/OFL.txt
+            $<TARGET_FILE_DIR:SilentHillPC>/fonts/OFL-Inter.txt
+    COMMENT "Copying the editor's font"
+)
 
 # Base game data of the repository: gamedata/items/ etc. deploy into <build>/gamedata/,
 # beside what the first-run import writes there (raw/, convert/, tables/, maps/). copy_if_different

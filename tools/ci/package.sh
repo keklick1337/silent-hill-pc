@@ -230,6 +230,7 @@ cp "$ROOT/README.md" "$STAGE/README.md"
 cp -a "$ROOT/licenses/." "$STAGE/licenses/"
 [[ -d "$BUILD/licenses" ]] && cp -a "$BUILD/licenses/." "$STAGE/licenses/"
 [[ -f "$ROOT/third_party/fonts/jetbrains-mono/OFL.txt" ]] && cp "$ROOT/third_party/fonts/jetbrains-mono/OFL.txt" "$STAGE/licenses/LICENSE-JetBrainsMono-OFL.txt"
+[[ -f "$ROOT/third_party/fonts/inter/OFL.txt" ]] && cp "$ROOT/third_party/fonts/inter/OFL.txt" "$STAGE/licenses/LICENSE-Inter-OFL.txt"
 # The compiler's runtime is part of every binary (statically, cmake/toolchains/mingw-w64-x86_64.cmake) or was
 # copied above: its notice, and the distribution's own copyright files when the build machine has them.
 if [[ "$PLATFORM" == windows ]]; then

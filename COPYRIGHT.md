@@ -37,7 +37,8 @@ Each keeps its own license; none is covered by section 1.
 | volk `vulkan-sdk-1.4.341.0` (`d979819fd03d`) | `third_party/volk/` (built from source; the Vulkan loader is opened at run time) | MIT (`third_party/volk/LICENSE.md`) |
 | Vulkan Memory Allocator v3.3.0 (`1d8f600fd424`) | `third_party/vma/` (built from source) | MIT (`third_party/vma/LICENSE.txt`) |
 | Vulkan-Headers `vulkan-sdk-1.4.341.0` (`b5c8f996196b`) | `third_party/vulkan-headers/` (the C headers only) | Apache-2.0 (`third_party/vulkan-headers/LICENSE.md`, `LICENSES/`) |
-| JetBrains Mono v2.304 | `third_party/fonts/jetbrains-mono/` (console and tools font) | SIL Open Font License 1.1 (`OFL.txt` beside it) |
+| JetBrains Mono v2.304 | `third_party/fonts/jetbrains-mono/` (the console; numbers and code in the tools) | SIL Open Font License 1.1 (`OFL.txt` beside it) |
+| Inter v4.1 (`e3a3d4c57d5e`) | `third_party/fonts/inter/` (the text of the editor and the tools) | SIL Open Font License 1.1 (`OFL.txt` beside it) |
 | Oswald, Barlow Semi Condensed | `gamedata/font/*.ttf` (draw characters the game font lacks; the free camera's help) | SIL Open Font License 1.1 (`assets/licenses/OFL.txt`) |
 | Shinonome 16-dot JIS X 0208 font | `gamedata/font/shinonome16.shbf` (Japanese glyphs, by code point) | public domain |
 | Kenney "Input Prompts Pixel" 1.0 | `assets/runtime/icons/input_glyphs.png`, `tools/scripts/kenney_input_prompts_pixel/` | CC0 1.0 (`assets/runtime/icons/License_Kenney.txt`) |
