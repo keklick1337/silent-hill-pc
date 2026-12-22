@@ -7,6 +7,7 @@
 // the game state; cell distances are in the units the game keeps them in (Q8 metres, the IPD geometry scale).
 
 #include <array>
+#include <bitset>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -51,8 +52,11 @@ public:
     void add_file(std::string_view prefix, std::string_view name, std::int32_t file);
 
     static bool contains(CellCoord cell);
-    // The file of a cell; kNone for an empty cell or one outside the grid.
+    // The file of a cell; kNone for an empty or covered cell or one outside the grid.
     std::int32_t file_at(CellCoord cell) const;
+    // A covered cell keeps its file but reads as empty: a mod built a room of its own there. True when it changed.
+    bool cover(CellCoord cell, bool on);
+    bool covered(CellCoord cell) const { return contains(cell) && covered_.test(index(cell)); }
     // Replaces the file of a cell (a cell swapped by an event); ignored outside the grid.
     void set(CellCoord cell, std::int32_t file);
 
@@ -69,6 +73,7 @@ private:
         return static_cast<std::size_t>((cell.z - kMinZ) * (kEndX - kMinX) + (cell.x - kMinX));
     }
     std::array<std::int16_t, (kEndX - kMinX) * (kEndZ - kMinZ)> files_ = empty_files();
+    std::bitset<(kEndX - kMinX) * (kEndZ - kMinZ)> covered_;
     static constexpr std::array<std::int16_t, (kEndX - kMinX) * (kEndZ - kMinZ)> empty_files() {
         std::array<std::int16_t, (kEndX - kMinX) * (kEndZ - kMinZ)> a{};
         a.fill(static_cast<std::int16_t>(kNone));

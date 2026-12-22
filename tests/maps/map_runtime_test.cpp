@@ -156,6 +156,40 @@ public:
 
 }  // namespace
 
+SH_TEST(map_runtime_own_rooms) {
+    TestRoomsHost host;
+    host.rooms = {1, 2, 3, 4};  // 2 x 2 grid, column by column
+    MapRuntime rt;
+    rt.begin("map2_s04");
+    SH_CHECK(rt.own_rooms().none());
+    const char* json = R"({"grid": {"min_x": -80, "max_x": 0, "min_z": 0, "max_z": 80}, "scene_rooms": [3],
+                           "areas": [{"name": "a", "room": 37, "min_x": 90, "max_x": 95, "min_z": 0, "max_z": 5}]})";
+    SH_CHECK(rt.load_rooms("r", json, host));
+    // The room of a point and the one with a character; an unused row and an empty point say nothing.
+    rt.points()[0].x = -60 * 4096;
+    rt.points()[0].z = 20 * 4096;
+    rt.spawn(0).x = -20 * 4096;
+    rt.spawn(0).z = 60 * 4096;
+    SH_CHECK(rt.own_rooms().count() == 3 && rt.own_rooms().test(1) && rt.own_rooms().test(3) &&
+             rt.own_rooms().test(37));
+    rt.spawn(0).flags = 3;
+    SH_CHECK(rt.own_rooms().count() == 4 && rt.own_rooms().test(4) && !rt.own_rooms().test(2));
+    // Without the mods' areas: neither their numbers nor their rectangles.
+    SH_CHECK(!rt.own_rooms(false).test(37) && rt.own_rooms(false).test(1));
+    SH_CHECK(rt.room_at(92 * 4096, 4096) == 37 && rt.game_room_at(92 * 4096, 4096) == 0);
+    SH_CHECK(!rt.load_rooms("r", R"({"scene_rooms": [0]})", host));
+
+    sh::convert::mapdata::AddedSolid wall, floor;
+    wall.rect[2] = wall.rect[3] = 40 * 4096;
+    floor.floor = true;
+    floor.rect[0] = floor.rect[1] = 50 * 4096;
+    floor.rect[2] = floor.rect[3] = 60 * 4096;
+    rt.tool_set_added_solids({wall, floor});
+    SH_CHECK(!rt.added_floor_in(0, 0, 40 * 4096, 40 * 4096));
+    SH_CHECK(rt.added_floor_in(40 * 4096, 40 * 4096, 80 * 4096, 80 * 4096));
+    SH_CHECK(!rt.added_floor_in(60 * 4096, 40 * 4096, 80 * 4096, 80 * 4096));
+}
+
 SH_TEST(map_runtime_rooms_grid_and_zones) {
     TestRoomsHost host;
     host.rooms = {1, 0, 3, 4};  // 2 x 2 grid, column by column

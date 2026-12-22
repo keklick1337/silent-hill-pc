@@ -1,3 +1,5 @@
 {
+  "description": "The grid of rooms is shared by the maps of type ER2. \"scene_rooms\": rooms of this map that only a scene shows, so none of its points stands in them: 3 is the corridor of the sliding doors (events.lua, slidingDoorsOpenSteps).",
+  "scene_rooms": [3],
   "grid": {"min_x": -200, "max_x": 200, "min_z": -160, "max_z": 0}
 }

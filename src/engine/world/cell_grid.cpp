@@ -66,6 +66,13 @@ std::optional<std::int32_t> parse_cell_digits(char high, char low) {
 
 void CellGrid::clear() {
     files_ = empty_files();
+    covered_.reset();
+}
+
+bool CellGrid::cover(CellCoord cell, bool on) {
+    if (!contains(cell) || covered_.test(index(cell)) == on) return false;
+    covered_.set(index(cell), on);
+    return true;
 }
 
 bool CellGrid::contains(CellCoord cell) {
@@ -85,7 +92,7 @@ void CellGrid::add_file(std::string_view prefix, std::string_view name, std::int
 }
 
 std::int32_t CellGrid::file_at(CellCoord cell) const {
-    return contains(cell) ? files_[index(cell)] : kNone;
+    return contains(cell) && !covered_.test(index(cell)) ? files_[index(cell)] : kNone;
 }
 
 void CellGrid::set(CellCoord cell, std::int32_t file) {

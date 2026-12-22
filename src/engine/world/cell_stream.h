@@ -124,6 +124,12 @@ public:
     virtual bool exact_cell_arena() = 0;      // a boss arena: interiors draw only the player's cell
     virtual bool has_rooms() = 0;
     virtual std::uint8_t room_at(std::int32_t x, std::int32_t z) = 0;
+    // A room of the loaded map itself: maps of one type share their cells and most of the room table.
+    virtual bool map_room(std::uint8_t room) { return room != 0; }
+    // Whether a mod laid a floor of its own in an interior cell that is no room of the loaded map: its room stands
+    // there, not the one another map of the type keeps in that cell. The answers hold while the key stays the same.
+    virtual std::uint64_t mod_ground_key() { return 0; }
+    virtual bool mod_ground(CellCoord) { return false; }
     // Whether the scene library of slot index `library` (2 the global library, 3 + slot a cell) has the model.
     virtual bool library_has_object(int library, std::string_view name) = 0;
 };
@@ -202,6 +208,9 @@ public:
     bool whole_map_active(CellStreamHost& host);
     // A map event placed a cell (the whole-town classification ignores it); cleared at map load.
     void clear_parked_cells();
+    // A cell of the loaded map that a tool showing the whole map draws: on the map's grid and, for an interior, one
+    // its rooms reach that is not a placeholder.
+    bool map_cell(CellStreamHost& host, CellCoord cell);
 
     // Collision: the slots that answer for cells. `ready` per slot.
     std::vector<ResidentCell>& resident_cells(CellStreamHost& host);
@@ -242,6 +251,10 @@ private:
     void drain(CellStreamHost& host);
     // An interior cell some room of the loaded map lies in.
     bool room_cell(CellStreamHost& host, CellCoord cell);
+    // Takes the cells mods built rooms in from the grid, and the ones they no longer do back into it.
+    void cover_mod_cells(CellStreamHost& host);
+    // An interior cell without a texture list.
+    bool placeholder_cell(CellStreamHost& host, std::int32_t file);
     bool present(CellCoord cell) const;
     bool outdoor(CellStreamHost& host, CellCoord cell);
 
@@ -257,6 +270,7 @@ private:
     std::int32_t position_x_ = 0;
     std::int32_t position_z_ = 0;
     CellCoord window_cell_;
+    std::optional<std::uint64_t> covered_key_;  // the answers of mod_ground() the grid's covered cells stand for
 
     std::vector<CellCoord> parked_;
     OutdoorCells outdoor_;

@@ -101,6 +101,19 @@ bool MapRuntime::load_rooms(std::string_view relative_view, std::string_view tex
             r.areas.push_back(area);
         }
     }
+    if (const sh::json::Value* scenes = doc.value().find("scene_rooms")) {
+        if (!scenes->is_array()) {
+            SH_ERR("[ROOMS] %s: \"scene_rooms\" is a list of rooms", relative.c_str());
+            return false;
+        }
+        for (const sh::json::Value& room : scenes->array()) {
+            if (!room.is_integer() || room.integer() < 1 || room.integer() > 255) {
+                SH_ERR("[ROOMS] %s: \"scene_rooms\" holds rooms 1..255", relative.c_str());
+                return false;
+            }
+            r.scene_rooms.push_back(static_cast<std::uint8_t>(room.integer()));
+        }
+    }
     rooms_ = std::move(r);
     rooms_host_ = &host;
     rooms_loaded_ = true;
@@ -116,6 +129,13 @@ std::uint8_t MapRuntime::room_at(std::int32_t x, std::int32_t z) const {
             return a.room;
         }
     }
+    return game_room_at(x, z);
+}
+
+std::uint8_t MapRuntime::game_room_at(std::int32_t x, std::int32_t z) const {
+    if (!rooms_loaded_) {
+        return 0;
+    }
     std::uint8_t room = 0;
     long long r = 0;
     if (!rooms_.rule.empty() && rooms_host_ != nullptr && rooms_host_->call_rule(rooms_.rule, x, z, &r)) {
@@ -129,6 +149,42 @@ std::uint8_t MapRuntime::room_at(std::int32_t x, std::int32_t z) const {
         room = room_grid_lookup(rooms_.grid, x, z);
     }
     return room;
+}
+
+std::bitset<256> MapRuntime::own_rooms(bool with_areas) const {
+    std::bitset<256> own;
+    if (!rooms_loaded_) {
+        return own;
+    }
+    for (const MapPointRecord& p : points_) {
+        if (p.x != 0 || p.z != 0) {
+            own.set(with_areas ? room_at(p.x, p.z) : game_room_at(p.x, p.z));
+        }
+    }
+    for (const SpawnPoint& s : spawns_) {
+        if (s.flags != 0) {
+            own.set(with_areas ? room_at(s.x, s.z) : game_room_at(s.x, s.z));
+        }
+    }
+    if (with_areas) {
+        for (const Rooms::Area& a : rooms_.areas) {
+            own.set(a.room);
+        }
+    }
+    for (const std::uint8_t room : rooms_.scene_rooms) {
+        own.set(room);
+    }
+    own.reset(0);
+    return own;
+}
+
+bool MapRuntime::added_floor_in(std::int32_t min_x, std::int32_t min_z, std::int32_t max_x, std::int32_t max_z) const {
+    for (const sh::convert::mapdata::AddedSolid& s : added_solids_) {
+        if (s.floor && s.rect[0] < max_x && s.rect[2] > min_x && s.rect[1] < max_z && s.rect[3] > min_z) {
+            return true;
+        }
+    }
+    return false;
 }
 
 MapRuntime::MapRuntime() : weather_control_(std::make_unique<WeatherControl>()) {}

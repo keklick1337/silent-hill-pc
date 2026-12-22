@@ -32,6 +32,8 @@ bool library_ready();
 bool exterior();
 int slot_count();
 bool near_window(std::int32_t x, std::int32_t z);
+// A grid cell that belongs to the loaded map and is drawn when a tool shows the whole map (CellStream::map_cell).
+bool map_cell(std::int32_t cell_x, std::int32_t cell_z);
 // The library of a world object's model (2 the global library, 3 + slot a cell, 0 none).
 int object_library(const char* name8, std::int32_t x, std::int32_t z);
 

@@ -325,6 +325,7 @@ void CellStream::set_map_files(CellStreamHost& host, std::string_view tag, std::
         tag_ = std::string(tag);
         CellGrid& grid = map_cells();
         grid.clear();
+        covered_key_.reset();
         host.list_cell_files(tag_, first_cell_file_, grid);
     }
 }
@@ -449,20 +450,61 @@ void CellStream::drain(CellStreamHost& host) {
 }
 
 bool CellStream::room_cell(CellStreamHost& host, CellCoord cell) {
-    // The interiors of several maps share one grid: a map's own cells are those its room table reaches (a room
-    // seldom fills a cell, so a 5 m lattice is asked).
+    // The interiors of several maps share one grid and one room table: a map's own cells are those its own rooms
+    // reach (a room seldom fills a cell, so a 5 m lattice is asked).
     if (!host.has_rooms()) {
         return true;
     }
     constexpr std::int32_t kStep = kCellSize / 8;
     for (std::int32_t z = kStep / 2; z < kCellSize; z += kStep) {
         for (std::int32_t x = kStep / 2; x < kCellSize; x += kStep) {
-            if (host.room_at(cell.x * kCellSize + x, cell.z * kCellSize + z) != 0) {
+            if (host.map_room(host.room_at(cell.x * kCellSize + x, cell.z * kCellSize + z))) {
                 return true;
             }
         }
     }
     return false;
+}
+
+void CellStream::cover_mod_cells(CellStreamHost& host) {
+    const std::uint64_t key = host.mod_ground_key();
+    if (covered_key_ == key) {
+        return;
+    }
+    covered_key_ = key;
+    for (std::int32_t z = CellGrid::kMinZ; z < CellGrid::kEndZ; ++z) {
+        for (std::int32_t x = CellGrid::kMinX; x < CellGrid::kEndX; ++x) {
+            const CellCoord cell{x, z};
+            if (!map_cells().cover(cell, !exterior_ && host.mod_ground(cell))) {
+                continue;
+            }
+            for (int i = 0; i < slot_count_; ++i) {
+                Slot& s = slots_[i];
+                if (s.ticket == kNoTicket || s.cell != cell) {
+                    continue;
+                }
+                if (slot_loaded(host, s) && s.ready) {
+                    release(s.materials);
+                }
+                s.ticket = kNoTicket;
+            }
+        }
+    }
+}
+
+bool CellStream::placeholder_cell(CellStreamHost& host, std::int32_t file) {
+    // Such a cell holds only untextured blocks and no collision: no one stands in it, and as the game draws only the
+    // player's room it is never seen. The whole map a tool shows leaves it out as well.
+    const std::vector<TextureName>* names = host.cell_materials(file);
+    return names != nullptr && names->empty();
+}
+
+bool CellStream::map_cell(CellStreamHost& host, CellCoord cell) {
+    const std::int32_t file = map_cells().file_at(cell);
+    if (file == kNoFile) {
+        return false;
+    }
+    return exterior_ || (room_cell(host, cell) && !placeholder_cell(host, file));
 }
 
 void CellStream::preload_all(CellStreamHost& host, std::int32_t x0, std::int32_t z0, std::int32_t x1, std::int32_t z1) {
@@ -473,7 +515,7 @@ void CellStream::preload_all(CellStreamHost& host, std::int32_t x0, std::int32_t
     for (std::int32_t z = CellGrid::kMinZ; z < CellGrid::kEndZ && next < kSlots; ++z) {
         for (std::int32_t x = CellGrid::kMinX; x < CellGrid::kEndX; ++x) {
             const std::int32_t file = map_cells().file_at({x, z});
-            if (file == kNoFile || present({x, z}) || (!exterior_ && !room_cell(host, {x, z}))) {
+            if (file == kNoFile || present({x, z}) || !map_cell(host, {x, z})) {
                 continue;
             }
             while (next < kSlots && slot_loaded(host, slots_[next])) {
@@ -558,6 +600,7 @@ void CellStream::stream_window(CellStreamHost& host, std::int32_t x0, std::int32
 void CellStream::update(CellStreamHost& host, std::int32_t x0, std::int32_t z0, std::int32_t x1, std::int32_t z1) {
     position_x_ = x1;
     position_z_ = z1;
+    cover_mod_cells(host);
     if (library_.ticket == kNoTicket) {
         library_.ticket = host.pace_read(library_.file, true);
         library_.ready = false;
@@ -844,6 +887,13 @@ bool CellStream::cell_drawn(CellStreamHost& host, std::size_t index) {
     }
     if (host.exact_cell_arena()) {
         return false;
+    }
+    // Round a mod's own room the cells of no room are those of other maps.
+    if (map_cells().covered(window_cell_)) {
+        const std::int32_t half = kCellSize / 2;
+        if (host.room_at(s.cell.x * kCellSize + half, s.cell.z * kCellSize + half) == 0) {
+            return false;
+        }
     }
     const std::int32_t dx = s.cell.x - window_cell_.x;
     const std::int32_t dz = s.cell.z - window_cell_.z;

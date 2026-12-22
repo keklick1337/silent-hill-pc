@@ -5,6 +5,7 @@
 #include "engine/world/cell_stream.h"
 
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -25,6 +26,10 @@ public:
     std::vector<std::pair<std::string, std::int32_t>> grid_files;
     bool preload = false;
     bool resident = false;
+    std::map<std::pair<std::int32_t, std::int32_t>, std::uint8_t> rooms;  // by cell
+    std::set<std::uint8_t> own_rooms;
+    std::uint64_t mod_key = 0;
+    std::set<std::pair<std::int32_t, std::int32_t>> mod_floors;  // foreign cells with a mod's floor
 
     std::int32_t pace_read(std::int32_t, bool) override { return next++; }
     std::int32_t read_texture(std::int32_t file, const TexturePlace&) override {
@@ -62,8 +67,15 @@ public:
     bool whole_map_enabled() override { return false; }
     CellCoord player_cell() override { return {0, 0}; }
     bool exact_cell_arena() override { return false; }
-    bool has_rooms() override { return false; }
-    std::uint8_t room_at(std::int32_t, std::int32_t) override { return 0; }
+    bool has_rooms() override { return !rooms.empty(); }
+    std::uint8_t room_at(std::int32_t x, std::int32_t z) override {
+        const CellCoord c = cell_of(x, z);
+        auto it = rooms.find({c.x, c.z});
+        return it == rooms.end() ? 0 : it->second;
+    }
+    std::uint64_t mod_ground_key() override { return mod_key; }
+    bool mod_ground(CellCoord cell) override { return mod_floors.count({cell.x, cell.z}) != 0; }
+    bool map_room(std::uint8_t room) override { return room != 0 && own_rooms.count(room) != 0; }
     bool library_has_object(int, std::string_view) override { return false; }
 
     void drain() {
@@ -154,6 +166,65 @@ SH_TEST(cell_stream_interior_window) {
     SH_CHECK(s.slot(1).ticket == kNoTicket);
     SH_CHECK(s.texture(texture_name("WALL"))->ref_count == 1);
     SH_CHECK(s.texture(texture_name("DOOR"))->ref_count == 0);
+}
+
+SH_TEST(cell_stream_map_cells) {
+    FakeHost host;
+    host.grid_files = {{"ER0000.IPD", 100}, {"ER0100.IPD", 101}, {"ER0200.IPD", 102}, {"ER0300.IPD", 103}};
+    host.cells[100] = names({"COP"});
+    host.cells[101] = names({"CHURCH"});
+    host.cells[102] = {};  // a placeholder: no texture list
+    host.cells[103] = names({"COP"});
+    host.rooms = {{{0, 0}, 1}, {{1, 0}, 2}, {{2, 0}, 3}};
+    host.own_rooms = {1, 3};
+    CellStream s;
+    s.init(host);
+    s.set_map_files(host, "ER", kNoFile, 16, false, 0, 0);
+    // The map's own room; another map's room of the shared table; its own room in a placeholder; no room at all.
+    SH_CHECK(s.map_cell(host, {0, 0}));
+    SH_CHECK(!s.map_cell(host, {1, 0}));
+    SH_CHECK(!s.map_cell(host, {2, 0}));
+    SH_CHECK(!s.map_cell(host, {3, 0}));
+    SH_CHECK(!s.map_cell(host, {5, 0}));
+}
+
+SH_TEST(cell_stream_mod_room_takes_the_cell) {
+    FakeHost host;
+    host.grid_files = {{"ER0000.IPD", 100}, {"ER0100.IPD", 101}};
+    host.cells[100] = names({"WALL"});
+    host.cells[101] = names({"DOOR"});
+    host.textures = {{"WALL", 1}, {"DOOR", 2}};
+    host.rooms = {{{5, 5}, 1}};
+    CellStream s;
+    s.init(host);
+    s.set_map_files(host, "ER", kNoFile, 8, false, 0, 0);
+    const auto settle = [&] {
+        for (int i = 0; i < 3; ++i) {
+            s.update(host, mid(0), mid(0), mid(0), mid(0));
+            host.drain();
+        }
+    };
+    settle();
+    SH_CHECK(map_cells().file_at({0, 0}) == 100);
+    SH_CHECK(s.slot(0).cell == CellCoord({0, 0}) && s.slot(0).ticket != kNoTicket);
+    SH_CHECK(s.cell_drawn(host, 1));
+
+    // The mod's floor comes: the game's cell gives back its slot and textures, collision finds open ground there,
+    // and the neighbours of no room are not drawn round the mod's.
+    host.mod_floors = {{0, 0}};
+    ++host.mod_key;
+    settle();
+    SH_CHECK(map_cells().file_at({0, 0}) == kNoFile && map_cells().covered({0, 0}));
+    SH_CHECK(collision_cell_at(s.resident_cells(host), map_cells(), mid(0), mid(0)).kind ==
+             CollisionCellLookup::Kind::Open);
+    SH_CHECK(s.texture(texture_name("WALL"))->ref_count == 0);
+    SH_CHECK(!s.cell_drawn(host, 1));
+
+    host.mod_floors.clear();
+    ++host.mod_key;
+    settle();
+    SH_CHECK(map_cells().file_at({0, 0}) == 100);
+    SH_CHECK(s.slot(0).cell == CellCoord({0, 0}) && s.slot(0).ticket != kNoTicket);
 }
 
 SH_TEST(cell_stream_library_pages_and_missing_texture) {

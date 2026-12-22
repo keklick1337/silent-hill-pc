@@ -19,6 +19,7 @@
 #include "formats/convert/mapdata/mapdata.h"
 
 #include <array>
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -343,6 +344,16 @@ public:
     bool has_rooms() const { return rooms_loaded_; }
     // The room under a world point (Q12); 0 without rooms.
     std::uint8_t room_at(std::int32_t x, std::int32_t z) const;
+    // The rooms of this map itself: maps of one type share their cells and most of the room table, so a number there
+    // may be another map's. A room is the map's own when one of its points (every door and event has one) or
+    // spawned characters stands in it, when a mod's area makes it, or when rooms.json names it in "scene_rooms".
+    // Empty before the rooms are loaded.
+    // `with_areas` false: of the game's own room table alone (game_room_at).
+    std::bitset<256> own_rooms(bool with_areas = true) const;
+    // The room under a world point before the mods' areas are asked.
+    std::uint8_t game_room_at(std::int32_t x, std::int32_t z) const;
+    // Whether a floor of the mods' own (added_solids) reaches into the rectangle (Q12, max exclusive).
+    bool added_floor_in(std::int32_t min_x, std::int32_t min_z, std::int32_t max_x, std::int32_t max_z) const;
 
     // The weather state of the map: the request words (weather_control()), the wind the blood splats drift with
     // (Q12, the weather's own wind after each update) and the snow and rain light. All start at zero on a map
@@ -419,6 +430,7 @@ private:
             std::uint8_t room;
         };
         std::vector<Area> areas;
+        std::vector<std::uint8_t> scene_rooms;
     };
 
     std::string name_;

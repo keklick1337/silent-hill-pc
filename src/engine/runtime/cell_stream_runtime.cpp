@@ -23,6 +23,7 @@
 #include "render/world/world_scene.h"
 #include "render/world/world_scene_source.h"
 
+#include <bitset>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -119,11 +120,53 @@ public:
     }
     bool has_rooms() override { return sh::maps::map_runtime().has_rooms(); }
     std::uint8_t room_at(std::int32_t x, std::int32_t z) override { return sh::maps::map_runtime().room_at(x, z); }
+    bool map_room(std::uint8_t room) override {
+        if (room == 0) {
+            return false;
+        }
+        // Asked for every cell of the grid, and the room rule may run a script: kept for the visit.
+        const sh::maps::MapRuntime& map = sh::maps::map_runtime();
+        if (!map_rooms_ready_ || map_rooms_visit_ != map.visit()) {
+            map_rooms_visit_ = map.visit();
+            map_rooms_ready_ = map.loaded();
+            map_rooms_ = map.own_rooms();
+        }
+        return map_rooms_.none() || map_rooms_.test(room);
+    }
+    std::uint64_t mod_ground_key() override {
+        const sh::maps::MapRuntime& map = sh::maps::map_runtime();
+        return static_cast<std::uint64_t>(map.visit()) << 32 |
+               static_cast<std::uint64_t>(map.added_solids_generation()) << 1 | (map.has_rooms() ? 1U : 0U);
+    }
+    bool mod_ground(CellCoord cell) override {
+        const sh::maps::MapRuntime& map = sh::maps::map_runtime();
+        const std::int32_t x0 = cell.x * kCellSize, z0 = cell.z * kCellSize;
+        if (!map.has_rooms() || !map.added_floor_in(x0, z0, x0 + kCellSize, z0 + kCellSize)) {
+            return false;
+        }
+        const std::bitset<256> own = map.own_rooms(false);
+        if (own.none()) {
+            return false;
+        }
+        constexpr std::int32_t kStep = kCellSize / 8;
+        for (std::int32_t z = kStep / 2; z < kCellSize; z += kStep) {
+            for (std::int32_t x = kStep / 2; x < kCellSize; x += kStep) {
+                if (own.test(map.game_room_at(x0 + x, z0 + z))) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
     bool library_has_object(int library, std::string_view name) override {
         return sh::world_scene::has_object(library, name);
     }
 
 private:
+    std::bitset<256> map_rooms_;
+    std::uint32_t map_rooms_visit_ = 0;
+    bool map_rooms_ready_ = false;
+
     static void* cell_buffer() {
         static const std::unique_ptr<std::uint8_t[]> buffer(new std::uint8_t[kCellBufferBytes]);
         return buffer.get();
@@ -205,6 +248,7 @@ bool library_ready() { return cell_stream().library_ready(host()); }
 bool exterior() { return cell_stream().exterior(); }
 int slot_count() { return cell_stream().slot_count(); }
 bool near_window(std::int32_t x, std::int32_t z) { return cell_stream().near_window(x, z); }
+bool map_cell(std::int32_t cell_x, std::int32_t cell_z) { return cell_stream().map_cell(host(), {cell_x, cell_z}); }
 int object_library(const char* name8, std::int32_t x, std::int32_t z) {
     const std::string_view name(name8, name8 != nullptr ? strnlen(name8, 8) : 0);
     return cell_stream().object_library(host(), name, x, z);
