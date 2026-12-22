@@ -59,9 +59,9 @@ export SDL_VIDEODRIVER=offscreen ALSOFT_DRIVERS=null SDL_AUDIODRIVER=dummy
 
 ## 4. Checks
 
-A change is ready when all of these pass. Steps 1 to 3 need no disc image and are what the *Checks* and build workflows of [.github/workflows/](../.github/workflows/) run; steps 4 to 7 need an imported game.
+A change is ready when all of these pass. Steps 1 to 3 need no disc image and are what the *Checks* and build workflows of [.github/workflows/](../.github/workflows/) run; steps 4 to 8 need an imported game.
 
-`tools/ci/gate.sh` runs them all in this order and prints one `ok` or `FAIL` line per step, with the logs in its work directory:
+`tools/ci/gate.sh` runs steps 1 to 7 in this order and prints one `ok` or `FAIL` line per step, with the logs in its work directory:
 
 ```sh
 tools/ci/gate.sh -b build -i "/path/to/Silent Hill (v1.1).cue"     # everything; -g 8 games at once, -j 4 build jobs
@@ -107,6 +107,9 @@ tests/smoke/map_sweep.sh -j 8 -d "$PWD/.tmp/gamedata" $B "/path/to/Silent Hill (
 
 # 7. map scenarios: every scenario equals its reference and repeats
 python3 -I tools/replay/handler_diff.py run --build $B -j 8 --repeat
+
+# 8. map editor, after a change of the editor: about a minute and a half, two games at once
+python3 tools/scripts/check_editor.py --build $B
 ```
 
 Notes:
@@ -115,6 +118,7 @@ Notes:
 - The `menu` reference was updated when MULTIPLAYER came between START and OPTION on the title: the route presses Down twice from START to reach OPTION (t=115) and Up twice back (t=435). First divergence: tick 115, `btn` (the added press) and the title menu's state (`gw`, `c1c`) for 30 ticks around the two added presses; every other tick of the 1550 equals the old reference.
 - The base data is copied to `<build>/gamedata` only when the game is relinked. After editing `gamedata/`, copy the changed files there yourself, and delete there what you deleted in the repository.
 - `map_sweep.sh` refuses to import into a build directory that already has a `gamedata/`; give it one with `-d`.
+- `check_editor.py` starts the map editor off the screen with a new mod in a temporary folder and works in it through the automation tools, the console and the keyboard: building meshes, the things of a map, the window and its keys, the camera tools, undo, save, backups and reload. `--only undo` runs one group (`build`, `map`, `window`, `undo` or `work`), and `--build build-asan` runs a build with sanitizers and fails on their reports. The checks are in `tests/editor/editor_checks.py`; without an imported game it says so and ends with 77.
 - Game runs can go in parallel (`-j 8`); keep them silent and off the screen with the three variables above.
 - A change of CMake or of platform code also needs the mingw build ([BUILDING.md](BUILDING.md), section 2); `tools/ci/local_ci.sh` builds both platforms as the workflows do (section 5).
 - On macOS the scripts need GNU coreutils and a current bash first in `PATH` ([BUILDING.md](BUILDING.md), section 3.1); the game steps run in hidden Cocoa windows. The *Build macOS* workflow builds and tests the macOS package; `local_ci.sh` does not cover it.
