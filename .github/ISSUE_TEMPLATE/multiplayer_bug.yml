@@ -52,8 +52,8 @@ body:
       description: |
         One line per player: name in the game, platform (Windows, Linux, macOS, Android, Steam Deck, ...) and the game version. The version is in the window's title and on the Credits screen ("Version x.y.z", or the build's git describe such as `v1.4.3-108-gee18fab`).
       placeholder: |
-        Alice (host): Windows 11, Version 1.4.3
-        Bob: Android (Galaxy S21), Version 1.4.3
+        Alice (host): Windows 11, Version 1.5.0
+        Bob: Android (Galaxy S21), Version 1.5.0
     validations:
       required: true
   - type: input
