@@ -53,6 +53,9 @@ constexpr std::uint8_t kPoolFollowsNobody = 255;
 // than this are one body, and the record of the game that ran the monster is the one kept.
 constexpr std::int32_t kSharedSpot = 6144;  // 1.5 m
 constexpr std::size_t kMaxKept = 64;
+// A body of this game's kill that has not moved for this many ticks goes to the partners, ahead of the record made
+// when it is freed: its player may leave the session before that.
+constexpr int kRestTicks = 60;
 // A copy's body may lie metres from where the owner's game put the same death: a partner's record that near is not
 // stood up while this game's own body still lies there.
 constexpr std::int32_t kCopyBodyReach = 4 * 4096;
@@ -70,6 +73,8 @@ struct State {
     std::vector<Vec3> placed;   // stored pools on the floor of this room
     std::string map;            // the map the noted bodies lie on
     int ticks = 0;
+    std::array<int, kSlotCount> rest{};  // (multiplayer) ticks a lying body has not moved; -1: told to the partners
+    bool was_enabled = false;
     // Between a load or a new game and the next room: the world on screen is not the store's.
     bool waiting_for_room = true;
     std::vector<SharedBody> kept;  // a multiplayer game's new bodies, for the partners
@@ -140,6 +145,9 @@ bool in_session() { return sh::coop::link().monster_copy != nullptr; }
 // In a multiplayer game: the body in NPC slot `slot` is this game's copy of a monster another game ran.
 bool copy_here(int slot) { return in_session() && sh::coop::link().monster_copy(slot + 1); }
 void remove_statue(State& s, int slot);
+// In a multiplayer game bodies are noted, kept and shared whatever this player's own setting is: a partner may have
+// it on, and this one may switch it on later. The setting then only decides whether they show here.
+bool recording() { return enabled() || in_session(); }
 
 // A body kept where another game's record of the same death may lie (multiplayer): an owned record takes the place of
 // one near it, another gives way to one there. Its statue, if one stands, goes with the record it replaces.
@@ -224,6 +232,7 @@ void note_lying(State& s, bool (*is_monster)(int)) {
             continue;
         }
         Lying lying;
+        const std::optional<Lying> before = std::move(s.lying[at]);
         lying.corpse.chara = name;
         lying.corpse.room = room;
         lying.corpse.position = r.position;
@@ -235,6 +244,18 @@ void note_lying(State& s, bool (*is_monster)(int)) {
         lying.corpse.timer = r.timer;
         lying.corpse.variant = r.type_variant;
         lying.stains = std::move(pools[at]);
+        if (!before || before->corpse.chara != lying.corpse.chara) {
+            s.rest[at] = 0;
+        } else if (s.rest[at] >= 0) {
+            const bool still = before->corpse.position == lying.corpse.position &&
+                               before->corpse.clip_status == lying.corpse.clip_status &&
+                               before->corpse.keyframe == lying.corpse.keyframe;
+            s.rest[at] = still ? s.rest[at] + 1 : 0;
+            if (s.rest[at] >= kRestTicks && in_session() && !copy_here(slot) && s.kept.size() < kMaxKept) {
+                s.kept.push_back(SharedBody{s.map, lying.corpse, lying.stains, true});
+                s.rest[at] = -1;
+            }
+        }
         s.lying[at] = std::move(lying);
     }
 }
@@ -333,13 +354,16 @@ void remove_all_statues(State& s) {
     }
 }
 
-// The store with the bodies the game still holds: they lie there as well, a load must find them.
-RemainsStore everything_lying(const State& s) {
+// The store with the bodies the game still holds: they lie there as well, a load must find them. `copies`: with this
+// game's copies of the monsters others ran, unless their own record of the death is there.
+RemainsStore everything_lying(const State& s, bool copies = true) {
     RemainsStore st = s.store;
-    if (enabled() && !s.waiting_for_room && !s.map.empty()) {
+    if (recording() && !s.waiting_for_room && !s.map.empty()) {
         for (int slot = 0; slot < kSlotCount; ++slot) {
             const std::optional<Lying>& lying = s.lying[static_cast<std::size_t>(slot)];
-            if (!lying || copy_here(slot)) {
+            if (!lying ||
+                (copy_here(slot) && (!copies || st.corpse_near(s.map, lying->corpse.chara, lying->corpse.position,
+                                                               kCopyBodyReach) != nullptr))) {
                 continue;
             }
             st.add_corpse(s.map, lying->corpse);
@@ -351,79 +375,12 @@ RemainsStore everything_lying(const State& s) {
     return st;
 }
 
-}  // namespace
-
-RemainsStore& store() { return state().store; }
-
-bool enabled() { return sh::config::settings().persistentRemains != 0; }
-
-bool is_statue(int slot) {
-    return slot >= 0 && slot < kSlotCount && state().statues[static_cast<std::size_t>(slot)].has_value();
-}
-
-void tick(bool (*is_monster)(int chara)) {
-    State& s = state();
-    if (!enabled()) {
-        // Switched off in the options: the statues go, the store waits.
-        remove_all_statues(s);
-        for (std::optional<Lying>& lying : s.lying) {
-            lying.reset();
-        }
-        return;
-    }
-    if (s.waiting_for_room) {
-        return;
-    }
-    s.map = current_map();
-    note_lying(s, is_monster);
-    if (s.ticks++ % kStreamEvery == 0) {
-        stream(s);
-    }
-}
-
-void slot_freed(int slot) {
-    State& s = state();
-    if (slot < 0 || slot >= kSlotCount) {
-        return;
-    }
-    if (s.statues[static_cast<std::size_t>(slot)]) {
-        s.statues[static_cast<std::size_t>(slot)].reset();
-        return;
-    }
-    if (enabled() && !s.waiting_for_room) {
-        keep(s, slot, true);
-    } else {
-        s.lying[static_cast<std::size_t>(slot)].reset();
-    }
-}
-
-void room_left() {
-    State& s = state();
-    for (int slot = 0; slot < kSlotCount; ++slot) {
-        if (enabled() && !s.waiting_for_room) {
-            keep(s, slot, false);
-        }
-        s.lying[static_cast<std::size_t>(slot)].reset();
-        s.statues[static_cast<std::size_t>(slot)].reset();  // the caller wipes the records
-    }
-    s.placed.clear();
-}
-
-void room_entered() {
-    State& s = state();
-    s.waiting_for_room = false;
-    s.placed.clear();
-    s.ticks = 0;
-    s.map = current_map();
-    if (!enabled()) {
-        return;
-    }
+// The stored pools of this room go on the floor, nearest first: the table has room for so many.
+void lay_pools(State& s) {
     const MapRemains* here = s.store.find(s.map);
-
     if (here == nullptr) {
         return;
     }
-    // Nearest first: the table has room for so many.
     std::int32_t px = 0, pz = 0;
     player_xz(px, pz);
     std::vector<const BloodStain*> order;
@@ -441,6 +398,90 @@ void room_entered() {
                      [&](const BloodStain* a, const BloodStain* b) { return distance(a) < distance(b); });
     for (const BloodStain* stain : order) {
         place_stain(s, *stain);
+    }
+}
+
+}  // namespace
+
+RemainsStore& store() { return state().store; }
+
+RemainsStore shared_store() { return everything_lying(state(), false); }
+
+bool enabled() { return sh::config::settings().persistentRemains != 0; }
+
+bool is_statue(int slot) {
+    return slot >= 0 && slot < kSlotCount && state().statues[static_cast<std::size_t>(slot)].has_value();
+}
+
+void tick(bool (*is_monster)(int chara)) {
+    State& s = state();
+    if (!enabled()) {
+        // Switched off in the options: the statues go, the store waits.
+        remove_all_statues(s);
+    }
+    if (!recording()) {
+        for (std::optional<Lying>& lying : s.lying) {
+            lying.reset();
+        }
+        s.was_enabled = false;
+        return;
+    }
+    if (s.waiting_for_room) {
+        return;
+    }
+    s.map = current_map();
+    note_lying(s, is_monster);
+    if (enabled() && !s.was_enabled) {
+        lay_pools(s);  // switched on in this room
+    }
+    s.was_enabled = enabled();
+    if (enabled() && s.ticks++ % kStreamEvery == 0) {
+        stream(s);
+    }
+}
+
+void slot_freed(int slot) {
+    State& s = state();
+    if (slot < 0 || slot >= kSlotCount) {
+        return;
+    }
+    if (s.statues[static_cast<std::size_t>(slot)]) {
+        s.statues[static_cast<std::size_t>(slot)].reset();
+        return;
+    }
+    if (recording() && !s.waiting_for_room) {
+        keep(s, slot, enabled());
+    } else {
+        s.lying[static_cast<std::size_t>(slot)].reset();
+    }
+}
+
+void room_left() {
+    State& s = state();
+    for (int slot = 0; slot < kSlotCount; ++slot) {
+        if (recording() && !s.waiting_for_room) {
+            keep(s, slot, false);
+        }
+        s.lying[static_cast<std::size_t>(slot)].reset();
+        s.statues[static_cast<std::size_t>(slot)].reset();  // the caller wipes the records
+    }
+    s.placed.clear();
+}
+
+void room_entered() {
+    State& s = state();
+    s.waiting_for_room = false;
+    s.placed.clear();
+    s.ticks = 0;
+    s.map = current_map();
+    if (!enabled()) {
+        return;
+    }
+    s.was_enabled = true;
+    lay_pools(s);
+    const MapRemains* here = s.store.find(s.map);
+    if (here == nullptr) {
+        return;
     }
     SH_NOTE("[REMAINS] room %d of %s: %d body(ies) and %d pool(s) stored for the map, %d pool(s) laid here",
             gs::save_room(), s.map.c_str(), static_cast<int>(here->corpses.size()),

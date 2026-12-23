@@ -14,6 +14,8 @@
 namespace sh::entities::game::remains {
 
 RemainsStore& store();
+// The store with the bodies this game's own kills still lie as: what a partner who comes in is told.
+RemainsStore shared_store();
 bool enabled();
 
 // NPC slot `slot` holds a stored body standing in the world: a statue no rule of the game moves, frees or hears.
