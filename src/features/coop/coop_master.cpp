@@ -535,6 +535,8 @@ void MasterClient::on_text(const std::string& text) {
             if (!resume && known == shared_->tokens.end()) {
                 shared_->tokens[token] = from;
             } else if (resume && known != shared_->tokens.end() && known->second != from) {
+                // An id he had before is his again: a chain that led on from it would run in a circle.
+                shared_->moved.erase(from);
                 shared_->moved[known->second] = from;
                 shared_->claimed.insert(from);
                 known->second = from;

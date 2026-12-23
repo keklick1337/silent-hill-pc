@@ -389,6 +389,10 @@ void Session::finish_mods() {
     sh::mods::SessionMods next;
     // The way back to this host: its address with the code, or the code alone through the master server.
     next.rejoin = address_.empty() ? code_ : address_ + " " + code_;
+    if (address_.empty() && code_.empty()) {
+        // A public room has neither: its lobby and what opens it, as the seat file keeps them.
+        if (const std::optional<Seat> seat = current_seat()) next.rejoin = seat_text(*seat);
+    }
     next.character = character_;
     next.ready = ready_;
     for (const net::ModOffer& o : f.offers) next.mods.push_back({o.mod.id, net::mod_folder(o.mod)});
@@ -512,7 +516,9 @@ void Session::rejoin_frame() {
         SH_LOG_INFO(NET, "[COOP] joining the host again with its mods (%s, %s)",
                     running->character.empty() ? "any character" : running->character.c_str(),
                     running->ready ? "ready" : "not ready");
-        const Result<void> r = join(running->rejoin);
+        const std::optional<Seat> seat =
+            running->rejoin.front() == '{' ? parse_seat(running->rejoin) : std::optional<Seat>();
+        const Result<void> r = seat ? join_seat(*seat) : join(running->rejoin);
         if (!r) notice("ui.coop.error.connect", r.error());
         rejoin_ = Rejoin{running->character, running->ready, clock_ms(), false};
         return;

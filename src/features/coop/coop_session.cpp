@@ -169,13 +169,6 @@ std::string player_id() {
     return c.coopPlayerId;
 }
 
-// The address of a direct route without its port: a joiner comes back from another port.
-std::string address_host(const std::string& address) {
-    if (!address.empty() && address.front() == '[') return address.substr(1, address.find(']') - 1);
-    const auto colon = address.rfind(':');
-    return colon == std::string::npos ? address : address.substr(0, colon);
-}
-
 net::NetemSettings netem() {
     const sh::config::Settings& c = sh::config::settings();
     return {c.coopDebugDelayMs, c.coopDebugJitterMs, c.coopDebugLossPercent, c.coopDebugSpikeMs,
@@ -466,7 +459,7 @@ Result<void> Session::open_host(std::unique_ptr<net::RouteSource> source, const 
     net_ = std::make_unique<net::NetSession>();
     net_->admit_for_mods = [this](const net::Hello& hello) { return admit_mod_guest(hello); };
     net_->banned = [this](const net::Hello& hello, const std::string& address) {
-        const std::string from = address_host(address);
+        const std::string from = net::address_host(address);
         for (const Ban& b : bans_) {
             if ((!b.id.empty() && b.id == hello.player_id) || (!b.address.empty() && b.address == from)) {
                 SH_LOG_INFO(NET, "[COOP] %s is banned from this room: refused", hello.player_name.c_str());
@@ -651,6 +644,7 @@ Result<void> Session::join_code(const std::string& typed) {
     master_ = MasterClient::create(url, game_version());
     if (!master_) return Result<void>::fail("ui.coop.browser.unreachable");
     code_ = *code;
+    address_.clear();
     password_key_.reset();
     master_->find(net::room::lookup_value(code_));
     pending_ = Pending::Join;
@@ -742,6 +736,7 @@ Result<void> Session::join_room(const std::string& target, const std::string& se
     master_ = MasterClient::create(url, game_version());
     if (!master_) return Result<void>::fail("ui.coop.browser.unreachable");
     code_.clear();
+    address_.clear();
     room_name_ = clean_room_name(room->name);
     master_->join_public(room->lobby, verifier);
     join_requested_ = true;
@@ -830,6 +825,7 @@ void Session::clear_game() {
     last_state_.reset();
     start_sync_ = false;
     kit_given_ = false;
+    late_waiting_.clear();
     late_ = false;
     late_kit_.clear();
     sent_items_.clear();
@@ -1232,7 +1228,7 @@ Result<void> Session::kick(int index, bool ban) {
         for (const net::PeerInfo& info : net_->peers()) {
             if (info.index != index || info.mesh) continue;
             b.id = info.player_id;
-            b.address = address_host(info.address);
+            b.address = net::address_host(info.address);
         }
         bans_.push_back(std::move(b));
     }
@@ -1383,7 +1379,9 @@ void Session::on_event_joined(int peer) {
             }
         }
         broadcast_lobby();
-        if (phase_ == Phase::Playing) late_start(peer);
+        // While the host's own game still loads there is no place and no flags to send yet (frame()); a game everyone
+        // lost goes back to the lobby, and he waits for it there.
+        if (phase_ == Phase::Playing) late_waiting_.insert(peer);
         return;
     }
     // The joiner's link to the host is up: the lobby follows from the host.
@@ -1456,6 +1454,7 @@ void Session::on_event_left(int peer, const std::string& why, net::LeaveReason l
         c = c->second.player == peer ? pickup_claims_.erase(c) : std::next(c);
     }
     partners_.erase(it);
+    late_waiting_.erase(peer);
     // The host gives his monsters to the others (pick_owner); a joiner hears of the new owners from him.
     for (auto& [group, e] : enemies_) {
         if (e.owner == peer) e.owner = -1;
@@ -1839,6 +1838,7 @@ Result<void> Session::join_seat(const Seat& seat) {
     master_ = MasterClient::create(url, game_version());
     if (!master_) return Result<void>::fail("ui.coop.browser.unreachable");
     code_ = seat.code;
+    address_.clear();
     password_key_.reset();
     if (const std::optional<net::Digest> key = digest_of(seat.password_key)) password_key_ = *key;
     join_password_.clear();
@@ -1882,6 +1882,9 @@ void Session::frame() {
     if (phase_ == Phase::Playing && all_down_ &&
         static_cast<int>(gs::game_state()) <= static_cast<int>(gs::GameState::MainMenu)) {
         back_to_lobby();
+    }
+    if (hosting_ && phase_ == Phase::Playing && kit_given_ && !all_down_) {
+        for (const int peer : std::exchange(late_waiting_, {})) late_start(peer);
     }
     lobby_menu_frame(now);
     if (hosting_ && listed_) report_host_ping();

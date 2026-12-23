@@ -204,6 +204,8 @@ void set_chara_position(int slot, const sh::entities::Vec3& position);
 void set_chara_rotation_y(int slot, std::int16_t yaw);
 // A hit of `amount` the character applies on its own next update, through its own death path.
 void chara_take_damage(int slot, std::int32_t amount);
+// The damage dealt to it that its AI has not taken off its health yet.
+std::int32_t chara_pending_damage(int slot);
 
 // A character type in the loaded map: its model streamed, its animation slot resident (-1 when not), the map's
 // update for it.

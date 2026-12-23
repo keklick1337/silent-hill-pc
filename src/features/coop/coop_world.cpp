@@ -430,6 +430,7 @@ void Session::world_frame(std::uint64_t now) {
     if (host_lost_ms_ != 0) return;
     const sh::coop::Rules& r = rules();
     const std::uint32_t t = tick();
+    check_all_down();  // also when the last one's state told of it, not his PlayerDown
     if (screen_refresh_) screen_refresh_ = !sh::inventory::game::refresh_open_screen();
     // Everyone is down: the game over runs here too, also when the play took the state back after check_all_down
     // asked for it (a session that ends meanwhile would leave a dead player in a black world).
@@ -501,6 +502,13 @@ void Session::world_frame(std::uint64_t now) {
         camera_on_ = -1;
     }
     if (kit_given_) inventory_frame(now);
+    if (start_sync_ &&
+        now - start_sync_asked_ms_ > 3000u + 2u * static_cast<std::uint64_t>(std::max(ping_of(local_index_), 0))) {
+        // The host was not in the game when the request came (a load, a game over): this game waits for his flags.
+        start_sync_asked_ms_ = now;
+        SH_LOG_INFO(NET, "[COOP] the host's flags are asked for again");
+        net_->send(0, net::RepairRequest{1u << static_cast<int>(net::ChecksumPart::Flags)}, t);
+    }
     // The pages of the paper map this player found go to everyone, as the flags do; so do the monsters killed for
     // good (each game decides that for its own kills, and one that was not there would bring the monster back).
     const std::uint32_t pages = sh::game::save_record().paper_maps;
@@ -606,6 +614,7 @@ void Session::give_kit() {
     // joiner takes the host's whole set once at the start, so the first sums compare like with like.
     if (!hosting_) {
         start_sync_ = true;
+        start_sync_asked_ms_ = now_ms();
         net_->send(0, net::RepairRequest{1u << static_cast<int>(net::ChecksumPart::Flags)}, tick());
     }
     if (from_save_) {
@@ -1223,7 +1232,8 @@ void Session::take_player_state(int peer, const net::PlayerState& s, std::uint64
     p.map = s.map;
     p.health = s.health;
     p.flags = s.flags;
-    p.alive = (s.flags & net::player_flag::kDown) == 0;
+    p.alive = (s.flags & net::player_flag::kDown) == 0 || now < p.reviving_until_ms;
+    if ((s.flags & net::player_flag::kDown) == 0) p.reviving_until_ms = 0;
     p.held = s.held;
     p.paper_map = s.paper_map;
     p.last_state_ms = now;
@@ -2083,11 +2093,21 @@ void Session::take_give(int peer, const net::Give& g) {
     const int from = hosting_ ? peer : g.from;
     if (hosting_ && g.to != local_index_) {
         // To another joiner: the host passes it on.
-        if (partners_.count(g.to) == 0) return;
         net::Give relayed = g;
         relayed.from = static_cast<std::uint8_t>(peer);
-        net_->send(g.to, relayed, tick());
-        return;
+        if (partners_.count(g.to) != 0) {
+            net_->send(g.to, relayed, tick());
+            return;
+        }
+        // He left meanwhile: back to the giver. What was on its way back to one who left, and a story item (its
+        // giver may lie on the ground), stay with the host, so nothing is lost.
+        if (!g.back && partners_.count(peer) != 0 && item_role(g.item) != ItemRole::Story) {
+            relayed.from = g.to;
+            relayed.to = static_cast<std::uint8_t>(peer);
+            relayed.back = true;
+            net_->send(peer, relayed, tick());
+            return;
+        }
     }
     const int id = sh::ids::item_number(g.item.c_str());
     if (id < 0 || g.count == 0) return;
@@ -2190,7 +2210,7 @@ bool Session::gate(int event, int sys_state, int param) {
     if (sys_state == static_cast<int>(gs::SysState::SaveMenu0) ||
         sys_state == static_cast<int>(gs::SysState::SaveMenu1)) {
         // A save point: it brings a fallen partner back first; only the host keeps the story's save.
-        for (const auto& [i, p] : partners_) {
+        for (auto& [i, p] : partners_) {
             if (p.alive) continue;
             const ent::Vec3 me = gs::chara_position(0);
             net::Revive r{static_cast<std::uint8_t>(i), me.x, me.z, static_cast<std::int16_t>(gs::chara_rotation(0).y)};
@@ -2199,6 +2219,7 @@ bool Session::gate(int event, int sys_state, int param) {
             } else {
                 net_->send(0, r, tick());
             }
+            note_reviving(i);
             notice("ui.coop.revived", p.name);
             watch_overlap(now_ms(), i);
             return false;
@@ -3074,9 +3095,21 @@ void Session::check_all_down() {
     gs::set_sys_state_next(gs::SysState::GameOver);
 }
 
+// He counts as alive from here on, before his game says so: the one who brought him back may fall meanwhile.
+void Session::note_reviving(int player) {
+    const auto it = partners_.find(player);
+    if (it == partners_.end()) return;
+    it->second.alive = true;
+    it->second.reviving_until_ms = now_ms() + 2000u + 2u * static_cast<std::uint64_t>(std::max(ping_of(player), 0)) +
+                                   2u * static_cast<std::uint64_t>(std::max(ping_of(local_index_), 0));
+}
+
 void Session::take_revive(int peer, const net::Revive& r) {
     if (hosting_ && r.player != local_index_) {
-        if (partners_.count(r.player) != 0) net_->send(r.player, r, tick());
+        if (partners_.count(r.player) != 0) {
+            net_->send(r.player, r, tick());
+            note_reviving(r.player);
+        }
         return;
     }
     (void)peer;
@@ -4156,7 +4189,8 @@ void Session::pickup_frame() {
 int Session::pickup_clearance_hook(int flag) {
     Session& s = session();
     if (!s.playing() || s.own_pickup_.flag != flag) return 1;
-    if (s.own_pickup_.clearance == 0 && now_ms() - s.own_pickup_.asked_ms > 3000) {
+    const auto wait = static_cast<std::uint64_t>(std::max(3000, 2 * s.ping_of(s.local_index_) + 1000));
+    if (s.own_pickup_.clearance == 0 && now_ms() - s.own_pickup_.asked_ms > wait) {
         // A host that does not answer (an old message lost on a link made again) does not keep the player crouched.
         SH_LOG_INFO(NET, "[COOP] no word from the host on %s: the pickup goes on", s.own_pickup_.item.c_str());
         s.own_pickup_.clearance = 1;

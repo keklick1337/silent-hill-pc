@@ -8,6 +8,7 @@
 
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/game_state_old_calls.h"
+#include "engine/chara/game/chara_clips.h"
 #include "engine/chara/runtime/chara_spawn.h"
 #include "engine/entities/game/entity_host.h"
 #include "engine/entities/game/model_runtime.h"
@@ -118,6 +119,11 @@ void chara_take_damage(int slot, std::int32_t amount) {
     }
 }
 
+std::int32_t chara_pending_damage(int slot) {
+    const ent::CharacterRecord* r = record(slot);
+    return r != nullptr ? r->damage.amount : 0;
+}
+
 void chara_control(int slot, int* state, int* step) {
     const ent::CharacterRecord* r = record(slot);
     *state = r != nullptr ? r->model.control_state : 0;
@@ -145,6 +151,7 @@ bool chara_clip_span(int slot, int status, int* kind, std::int32_t* start, std::
     if (r == nullptr || r->model.chara_id == 0 || r->model.anim.clip_table == nullptr || status < 0 || status > 255) {
         return false;
     }
+    if (status >= sh::chara::game::active_clip_table(r->model.chara_id, r->model.anim.clip_table).count) return false;
     auto* clip = static_cast<ent::ClipInfoRecord*>(const_cast<void*>(r->model.anim.clip_table)) + status;
     if (clip->status != status || clip->playback == nullptr) return false;
     *kind = clip->playback == &Anim_PlaybackOnce ? 1 : clip->playback == &Anim_PlaybackLoop ? 2 : 0;

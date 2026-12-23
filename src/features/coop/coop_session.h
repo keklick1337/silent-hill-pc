@@ -68,6 +68,7 @@ struct Partner {
     std::string platform;
     bool ready = false;
     bool alive = true;
+    std::uint64_t reviving_until_ms = 0;  // brought back a moment ago: his states sent before he heard still say down
     std::uint16_t flags = 0;
     std::int32_t health = 0;
     std::string map;
@@ -120,6 +121,10 @@ struct SharedEnemy {
     std::uint64_t hunt_until_ms = 0;  // (owner) taken over from a hunt: it finds this game's player until then
     std::uint64_t apart_ms = 0;       // (copy) since when its behaviour state differs from the owner's report
     std::uint64_t changed_ms = 0;     // (copy) when the owner's reports last changed its behaviour state
+    // (copy) Health the owner's reports took off it: a hit of his that comes after the report that shows it was in it.
+    std::int32_t report_cut = 0;
+    std::uint64_t pending_ms = 0;     // (copy) since when a hit waits for its AI to take it
+    std::uint64_t dead_there_ms = 0;  // (copy) since when it lives here while the owner's is dead
     std::uint64_t died_here_ms = 0;   // (copy) since when it is dead here while the owner's still lives
     std::uint64_t corrected_ms = 0;   // (copy) its last step towards the owner's report
     std::uint64_t walled_ms = 0;      // (copy) since when a wall stops its correction
@@ -131,6 +136,7 @@ struct SharedEnemy {
     std::uint64_t struck_ms = 0;      // (host) when its blow last landed on the player it goes for
     // (joiner) The difference the host's last roster showed for it (0 none): the same one twice is set right.
     std::uint32_t roster_apart = 0;
+    std::uint64_t roster_apart_ms = 0;  // when that difference was first seen
 };
 using EnemyTable = std::map<int, SharedEnemy>;  // by key (net::EnemyState::key)
 
@@ -503,6 +509,7 @@ private:
     void spectate_frame(std::uint64_t now_ms);
     void stop_watching();
     void check_all_down();
+    void note_reviving(int player);
     // The watched player's view (docs/coop/architecture.md section 4): whom this player watches told to the host, the
     // host's count of who watches whom, this player's view sent while someone watches him, a watched one's taken.
     void tell_spectating();
@@ -548,6 +555,8 @@ private:
     void take_enemies(int peer, const sh::net::EnemyStates& e, std::uint64_t now_ms);
     void take_enemy_hit(int peer, const sh::net::EnemyHit& h);
     void note_hurt(int group, const std::string& chara, int player);
+    bool assignment_waits(const SharedEnemy& e) const;
+    bool copy_takes_health(SharedEnemy& e, std::int32_t health, std::uint64_t now_ms);
     // (host) Whom the monster at `pos` on `map` goes for, and so which game runs it: true when it changed hands.
     bool pick_owner(SharedEnemy& e, const sh::entities::Vec3& pos, const std::string& map, std::uint64_t now_ms);
     void collide_with_partners();
@@ -920,6 +929,8 @@ private:
     std::uint32_t repair_requested_tick_ = 0;
     std::uint64_t last_flag_sent_ms_ = 0;
     bool start_sync_ = false;  // a joiner asked for the host's flags at the start and waits for them
+    std::uint64_t start_sync_asked_ms_ = 0;
+    std::set<int> late_waiting_;  // (host) joined a game in progress, their Start waits for this game to have loaded
     // A player who joined a game in progress: where he arrives (on the host) and what he is given.
     bool late_ = false;
     std::vector<sh::net::KitEntry> late_kit_;
