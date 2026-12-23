@@ -308,3 +308,43 @@ SH_TEST(mod_import_console_command_and_session) {
     SH_CHECK(import_session().result().mods[0].status == FoundStatus::Same);
     import_session().clear();
 }
+
+SH_TEST(mod_import_archives_put_into_the_mods_folder) {
+    Dir d("loose");
+    d.write("mods/beta/mod.json", manifest("beta"));
+    make_zip(d.path / "mods" / "alpha.zip", {{"alpha/mod.json", manifest("alpha")}, {"alpha/text/en/x.json", "{}"}});
+    make_zip(d.path / "mods" / "Beta.ZIP", {{"mod.json", manifest("beta")}});
+    make_zip(d.path / "mods" / "beta-new.zip", {{"beta/mod.json", manifest("beta", "1.1.0")}});
+    make_zip(d.path / "mods" / ".hidden.zip", {{"mod.json", manifest("gamma")}});
+    d.write("mods/broken.zip", "not a zip");
+    Registry reg;
+    RegistryConfig cfg;
+    cfg.dirs = {d.path / "mods"};
+    cfg.base_dir = d.path / "gamedata";
+    reg.configure(cfg);
+    set_admin_registry(&reg);
+
+    ImportSession session;
+    // Not listed: the hidden one and the one whose mod is installed in this version.
+    const std::vector<ImportScan>& archives = session.archives(reg);
+    SH_CHECK(archives.size() == 3);
+    SH_CHECK(archives[0].source.filename() == "alpha.zip" && by_id(archives[0], "alpha")->status == FoundStatus::New);
+    SH_CHECK(by_id(archives[1], "beta")->status == FoundStatus::Update);
+    SH_CHECK(archives[2].error == ImportError::BrokenZip);
+
+    // Importing one offers the archive for deletion, takes it off the list, and deletes nothing by itself.
+    session.scan(archives[0].source);
+    SH_CHECK(session.leftover_archive().empty());
+    SH_CHECK(static_cast<bool>(session.run(reg)));
+    SH_CHECK(read(d.path / "mods" / "alpha" / "text" / "en" / "x.json") == "{}");
+    SH_CHECK(session.leftover_archive().filename() == "alpha.zip" && fs::exists(d.path / "mods" / "alpha.zip"));
+    SH_CHECK(session.archives(reg).size() == 2);
+    SH_CHECK(static_cast<bool>(session.delete_leftover_archive()));
+    SH_CHECK(!fs::exists(d.path / "mods" / "alpha.zip") && fs::exists(d.path / "mods" / "alpha" / "mod.json"));
+    SH_CHECK(!session.delete_leftover_archive());
+
+    // An archive from elsewhere is the player's own business.
+    make_zip(d.path / "gamma.zip", {{"mod.json", manifest("gamma")}});
+    session.scan(d.path / "gamma.zip");
+    SH_CHECK(static_cast<bool>(session.run(reg)) && session.leftover_archive().empty());
+}

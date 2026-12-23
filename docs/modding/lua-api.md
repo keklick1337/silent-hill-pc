@@ -6,7 +6,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 
 **Units.** Positions and lengths are Q12 integers (4096 = 1 m, Y grows downwards), angles Q12 (4096 = a full turn), times Q12 seconds, health Q12 (409600 = 100), unless a line says otherwise. A character is its slot number: 0 the player, 1 and up the others. Items, flags, characters, sounds and messages are given by name.
 
-**Coverage.** 1200 functions are listed, 1200 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
+**Coverage.** 1203 functions are listed, 1203 of them described. A description that ends with "Internal: ..." names a helper of one of the base game's own scripts (`gamedata/maps/*/events.lua`, `gamedata/chara/*/behavior.lua`): it assumes that script's state, and a mod should not rely on it.
 
 ## Contents
 
@@ -41,7 +41,7 @@ Every function a script can call, by table. The same text is what the in-game Lu
 - [`sh.map6_s02`](#shmap6_s02) — 1 of 1 described
 - [`sh.math`](#shmath) — 10 of 10 described
 - [`sh.menu`](#shmenu) — 17 of 17 described
-- [`sh.mods`](#shmods) — 20 of 20 described
+- [`sh.mods`](#shmods) — 23 of 23 described
 - [`sh.msg`](#shmsg) — 9 of 9 described
 - [`sh.music`](#shmusic) — 5 of 5 described
 - [`sh.npc`](#shnpc) — 86 of 86 described
@@ -1148,10 +1148,13 @@ Other mods ([scripting.md](scripting.md#talking-to-other-mods)).
 | `sh.mods.dir() -> path` | Menu scripts: the mods folder beside the executable; "" when there is none. |
 | `sh.mods.editable() -> bool` | Menu scripts: whether mods can be changed now (only in the Options of the title screen). |
 | `sh.mods.get(id) -> {id, name, version, api}` | An active mod and the table it published with mod.export; nil when the mod is not active. |
+| `sh.mods.import_archives() -> {{path, file, name, version, count, usable}, ...}` | Menu scripts: the .zip files lying in the mods folder whose mods are not installed yet (or cannot be: usable false); name and version when it holds one mod. import_scan(path) opens one. |
 | `sh.mods.import_can(kind) -> bool` | Menu scripts: whether the system has a dialog to pick a mod "folder" or "zip". |
 | `sh.mods.import_clear()` | Menu scripts: forgets the scanned pick and the last import's report. |
+| `sh.mods.import_delete_leftover() -> ok, error` | Menu scripts: deletes the archive import_leftover names. |
 | `sh.mods.import_found() -> {source, zip, error, detail, mods}` | Menu scripts: the mods found in the pick, each with id, name, version, status (new, update, same, older, invalid), reason, notes ({kind, detail, need, have}: the parts of ui.mods.import.note.<kind>) and selected. |
 | `sh.mods.import_last() -> report, error` | Menu scripts: the last import's {added, replaced} ids or nil, and its error ("" none). |
+| `sh.mods.import_leftover() -> file` | Menu scripts: the name of the .zip in the mods folder the last import took its mods from ("" none), so the player can be asked whether to delete it. |
 | `sh.mods.import_pick(kind) -> bool` | Menu scripts: opens the system's dialog for a mod "folder" or "zip"; the answer arrives later through import_poll. |
 | `sh.mods.import_poll() -> state, changed` | Menu scripts: every frame of the import page; scans a picked or dropped folder or .zip. state is idle, picking or ready. |
 | `sh.mods.import_run() -> ok, report\|error` | Menu scripts: copies the chosen mods of the pick into the mods folder (all or nothing) and lists them; new mods are switched off. |

@@ -3,7 +3,8 @@
 -- next start (mods with "requires_restart": false at once); the menus are defined again after each edit so they show
 -- the pending choice. Mods change only in Options opened from the title (sh.mods.editable()); leaving the page after
 -- a change that needs a restart offers one. Import ("options.mods.import") adds mods from a folder or a .zip the
--- player picks (sh.mods.import_*). Texts: gamedata/text/<lang>/mods_menu.json.
+-- player picks (sh.mods.import_*); a .zip put straight into the mods folder is a row of the table that opens the same
+-- page on it, and after its import the game offers to delete it. Texts: gamedata/text/<lang>/mods_menu.json.
 
 -- Read-only lines are notes (small = true): smaller text under the rows, long ones wrapped or cut by the engine.
 local function note(label, text, more)
@@ -181,6 +182,7 @@ end
 local IMPORT = "options.mods.import"
 local import_state = "idle"  -- sh.mods.import_poll(): "idle", "picking" (a dialog is open), "ready" (a scan to show)
 local define_import
+local archive_opened = false  -- the page opens on a scan of an archive of the mods folder
 
 local IMPORT_DONE = IMPORT .. ".done"
 -- The scan's table: the check of a chosen mod left of the name, the version and what importing it does.
@@ -191,6 +193,7 @@ local STATUS_TONE = { invalid = "@warning:", same = "@dim:", older = "@dim:" }
 local function define_import_done()
     local rows = {}
     local report, err = sh.mods.import_last()
+    local buttons = {}
     if report then
         rows[#rows + 1] = {
             kind = "info", id = "result", label = "ui.mods.import.done",
@@ -203,14 +206,33 @@ local function define_import_done()
             rows[#rows + 1] = note("* " .. id, nil, { cut = "end" })
         end
         rows[#rows + 1] = note("ui.mods.import.done_note", nil, { cut = "wrap" })
+        local archive = sh.mods.import_leftover()
+        if archive ~= "" then
+            rows[#rows + 1] = note("ui.mods.import.archive_ask", nil, { cut = "wrap" })
+            rows[#rows + 1] = note(archive, nil, { cut = "middle" })
+            buttons[1] = {
+                id = "delete_archive", label = "ui.mods.import.archive_delete",
+                help = "ui.mods.import.archive_delete.help", back = true,
+                activate = function()
+                    local ok, why = sh.mods.import_delete_leftover()
+                    if not ok then
+                        sh.log("mods: " .. tostring(why))
+                    end
+                    rebuild()
+                end,
+            }
+        end
     else
         rows[#rows + 1] = { kind = "info", id = "result", label = "ui.mods.import.failed" }
         if err and err ~= "" then rows[#rows + 1] = note(err, nil, { cut = "wrap" }) end
     end
+    buttons[#buttons + 1] = {
+        id = "back", label = #buttons > 0 and "ui.mods.import.archive_keep" or "ui.mods.close",
+        help = "ui.options.back.help", back = true,
+    }
     sh.menu.define{
         id = IMPORT_DONE, title = report and "ui.mods.import.done" or "ui.mods.import.failed", rows = rows,
-        dialog = true,
-        buttons = { { id = "back", label = "ui.mods.close", help = "ui.options.back.help", back = true } },
+        dialog = true, buttons = buttons,
     }
 end
 
@@ -338,7 +360,9 @@ define_import = function()
         },
         dense = true,
         on_open = function()
-            if import_state ~= "picking" then
+            if archive_opened then
+                archive_opened = false
+            elseif import_state ~= "picking" then
                 sh.mods.import_clear()
             end
             import_state = sh.mods.import_poll()
@@ -365,10 +389,21 @@ local CELLS_BEFORE = 1
 -- The mod the bar's buttons act on: the row the cursor is on (or was last on).
 local current
 
+-- An archive of the mods folder the cursor is on instead (its path).
+local current_archive
+
 local function current_mod()
-    return current and find(current) or nil
+    return not current_archive and current and find(current) or nil
 end
 
+local function open_archive(path)
+    if not editable() then return end
+    sh.mods.import_scan(path)
+    archive_opened = true
+    import_state = "ready"
+    define_import()
+    sh.menu.enter(IMPORT)
+end
 
 local function main_buttons()
     local m = current_mod()
@@ -392,6 +427,14 @@ local function main_buttons()
             end,
         },
     }
+    if current_archive then
+        -- The archive's own import takes the place of the switch.
+        buttons[2] = {
+            id = "archive", label = "ui.mods.import.archive_open",
+            help = built_editable and "ui.mods.archive.help" or "ui.mods.locked", enabled = editable,
+            activate = function() open_archive(current_archive) end,
+        }
+    end
     if m then
         buttons[#buttons + 1] = {
             kind = "submenu", id = "details", label = "ui.mods.details", help = "ui.mods.details.help",
@@ -412,10 +455,17 @@ rebuild = function()
     built_editable = editable()
     local mods = sh.mods.list()
     if current and not find(current) then current = nil end
+    local archives = sh.mods.import_archives()
+    local archive_there = false
+    for _, a in ipairs(archives) do
+        archive_there = archive_there or a.path == current_archive
+    end
+    if not archive_there then current_archive = nil end
     if not current and #mods > 0 then current = mods[1].id end
+    if #mods == 0 and #archives > 0 and not current_archive then current_archive = archives[1].path end
     local rows = {}
     locked_note(rows)
-    if #mods == 0 then
+    if #mods == 0 and #archives == 0 then
         rows[#rows + 1] = note("ui.mods.none", nil, { cut = "wrap" })
         local dir = sh.mods.dir()
         -- A path reads left to right in a right-to-left language too: left-to-right marks keep its slashes in place.
@@ -455,8 +505,27 @@ rebuild = function()
                 return false
             end,
             on_select = function()
-                if current ~= id then
-                    current = id
+                if current ~= id or current_archive then
+                    current, current_archive = id, nil
+                    rebuild()
+                end
+            end,
+        }
+    end
+    for i, a in ipairs(archives) do
+        local path = a.path
+        rows[#rows + 1] = {
+            kind = "action", id = "archive." .. i, label = a.name ~= "" and a.name or a.file, cut = "end",
+            cells = {
+                "", a.version ~= "" and a.version or "-", a.name ~= "" and a.file or "-",
+                a.usable and "@accent:ui.mods.import.run" or "@warning:ui.mods.import.short.invalid", "", "",
+            },
+            cell_widths = CELL_WIDTHS, cells_before = CELLS_BEFORE,
+            help = built_editable and "ui.mods.archive.help" or "ui.mods.locked", enabled = editable,
+            activate = function() open_archive(path) end,
+            on_select = function()
+                if current_archive ~= path then
+                    current_archive = path
                     rebuild()
                 end
             end,

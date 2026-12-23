@@ -4333,9 +4333,17 @@
       "signature": "sh.mods.import_can(kind) -> bool",
       "description": "Menu scripts: whether the system has a dialog to pick a mod \"folder\" or \"zip\"."
     },
+    "sh.mods.import_archives": {
+      "signature": "sh.mods.import_archives() -> {{path, file, name, version, count, usable}, ...}",
+      "description": "Menu scripts: the .zip files lying in the mods folder whose mods are not installed yet (or cannot be: usable false); name and version when it holds one mod. import_scan(path) opens one."
+    },
     "sh.mods.import_clear": {
       "signature": "sh.mods.import_clear()",
       "description": "Menu scripts: forgets the scanned pick and the last import's report."
+    },
+    "sh.mods.import_delete_leftover": {
+      "signature": "sh.mods.import_delete_leftover() -> ok, error",
+      "description": "Menu scripts: deletes the archive import_leftover names."
     },
     "sh.mods.import_found": {
       "signature": "sh.mods.import_found() -> {source, zip, error, detail, mods}",
@@ -4344,6 +4352,10 @@
     "sh.mods.import_last": {
       "signature": "sh.mods.import_last() -> report, error",
       "description": "Menu scripts: the last import's {added, replaced} ids or nil, and its error (\"\" none)."
+    },
+    "sh.mods.import_leftover": {
+      "signature": "sh.mods.import_leftover() -> file",
+      "description": "Menu scripts: the name of the .zip in the mods folder the last import took its mods from (\"\" none), so the player can be asked whether to delete it."
     },
     "sh.mods.import_pick": {
       "signature": "sh.mods.import_pick(kind) -> bool",

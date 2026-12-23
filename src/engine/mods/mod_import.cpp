@@ -541,6 +541,37 @@ ImportScan scan_import(const fs::path& picked, const std::vector<InstalledMod>& 
     return scan;
 }
 
+namespace {
+
+std::vector<fs::path> zip_files(const fs::path& dir) {
+    std::vector<fs::path> out;
+    std::error_code ec;
+    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code e;
+        if (it->is_regular_file(e) && ends_with_zip(it->path()) && !skipped_name(utf8(it->path().filename()))) {
+            out.push_back(it->path());
+        }
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+}  // namespace
+
+std::vector<ImportScan> loose_archives(const fs::path& mods_dir, const std::vector<InstalledMod>& installed,
+                                       const Environment& env) {
+    std::vector<ImportScan> out;
+    for (const fs::path& file : zip_files(mods_dir)) out.push_back(scan_import(file, installed, env));
+    return out;
+}
+
+bool archive_wants_import(const ImportScan& scan) {
+    if (scan.error != ImportError::None) return true;
+    return std::any_of(scan.mods.begin(), scan.mods.end(), [](const FoundMod& m) {
+        return m.status == FoundStatus::New || m.status == FoundStatus::Update || m.status == FoundStatus::Invalid;
+    });
+}
+
 Result<ImportReport> install_import(const ImportScan& scan, const fs::path& mods_dir) {
     std::vector<const FoundMod*> chosen;
     for (const FoundMod& m : scan.mods) {
@@ -714,6 +745,7 @@ void ImportSession::scan(const fs::path& path) {
     state_ = ImportState::Ready;
     last_report_.reset();
     last_error_.clear();
+    leftover_.clear();
     changed_ = true;
 }
 
@@ -734,6 +766,10 @@ Result<ImportReport> ImportSession::run(Registry& reg) {
     }
     reg.rescan_pending();
     last_report_ = done.value();
+    std::error_code ec;
+    if (scan_.zip && fs::equivalent(scan_.source.parent_path(), reg.config().dirs.front(), ec) && !ec) {
+        leftover_ = scan_.source;
+    }
     last_error_.clear();
     state_ = ImportState::Idle;
     scan_ = ImportScan{};
@@ -747,7 +783,40 @@ void ImportSession::clear() {
     scan_ = ImportScan{};
     last_report_.reset();
     last_error_.clear();
+    leftover_.clear();
     changed_ = true;
+}
+
+const std::vector<ImportScan>& ImportSession::archives(const Registry& reg) {
+    if (reg.config().dirs.empty()) {
+        archives_.clear();
+        return archives_;
+    }
+    const fs::path& dir = reg.config().dirs.front();
+    const std::vector<InstalledMod> installed = installed_mods(reg);
+    std::ostringstream key;
+    for (const fs::path& file : zip_files(dir)) {
+        std::error_code ec;
+        const std::uintmax_t size = fs::file_size(file, ec);
+        const fs::file_time_type time = fs::last_write_time(file, ec);
+        key << utf8(file) << '|' << size << '|' << time.time_since_epoch().count() << '\n';
+    }
+    for (const InstalledMod& m : installed) key << m.id << '|' << m.version_text << '|' << m.folder << '\n';
+    if (key.str() != archives_key_) {
+        archives_key_ = key.str();
+        archives_ = loose_archives(dir, installed, reg.config().env);
+        std::erase_if(archives_, [](const ImportScan& s) { return !archive_wants_import(s); });
+    }
+    return archives_;
+}
+
+Result<void> ImportSession::delete_leftover_archive() {
+    if (leftover_.empty()) return Result<void>::fail("no archive to delete");
+    std::error_code ec;
+    fs::remove(leftover_, ec);
+    if (ec) return Result<void>::fail("cannot delete " + utf8(leftover_) + ": " + ec.message());
+    leftover_.clear();
+    return Result<void>::ok();
 }
 
 ImportSession& import_session() {

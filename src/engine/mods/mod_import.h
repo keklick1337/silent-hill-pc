@@ -92,6 +92,14 @@ std::vector<InstalledMod> installed_mods(const Registry& registry);
 ImportScan scan_import(const std::filesystem::path& source, const std::vector<InstalledMod>& installed,
                        const Environment& env);
 
+// The .zip files a player put straight into `mods_dir`, each scanned, in name order: the Mods screen lists them so
+// that the mods inside can be imported. Hidden files are left out.
+std::vector<ImportScan> loose_archives(const std::filesystem::path& mods_dir,
+                                       const std::vector<InstalledMod>& installed, const Environment& env);
+// Whether an archive has something to say on the Mods screen: a mod to add or to update, or why none can be. One whose
+// mods are all installed is quiet.
+bool archive_wants_import(const ImportScan& scan);
+
 struct ImportReport {
     std::vector<std::string> added;     // ids
     std::vector<std::string> replaced;  // ids
@@ -142,6 +150,13 @@ public:
     // released to the picker (Picker::release).
     Result<ImportReport> run(Registry& registry);
     void clear();
+    // The archives of the registry's first mods folder that want an import; read again only when the folder's archives
+    // or the installed mods changed.
+    const std::vector<ImportScan>& archives(const Registry& registry);
+    // The archive the last successful run took its mods from, when it lies straight in the mods folder ("" otherwise).
+    const std::filesystem::path& leftover_archive() const { return leftover_; }
+    // Deletes that archive.
+    Result<void> delete_leftover_archive();
     // The outcome of the last run, for the page shown after it.
     const std::optional<ImportReport>& last_report() const { return last_report_; }
     const std::string& last_error() const { return last_error_; }
@@ -157,6 +172,9 @@ private:
     ImportScan scan_;
     std::optional<ImportReport> last_report_;
     std::string last_error_;
+    std::filesystem::path leftover_;
+    std::vector<ImportScan> archives_;
+    std::string archives_key_;
     bool changed_ = false;
 };
 

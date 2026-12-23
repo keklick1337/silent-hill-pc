@@ -274,6 +274,44 @@ int l_import_last(lua_State* L) {
     return 2;
 }
 
+std::string utf8_text(const std::filesystem::path& path) {
+    const std::u8string text = path.u8string();
+    return std::string(text.begin(), text.end());
+}
+
+int l_import_archives(lua_State* L) {
+    const std::vector<sh::mods::ImportScan>& archives = sh::mods::import_session().archives(sh::mods::admin_registry());
+    lua_createtable(L, static_cast<int>(archives.size()), 0);
+    for (std::size_t i = 0; i < archives.size(); ++i) {
+        const sh::mods::ImportScan& scan = archives[i];
+        const sh::mods::FoundMod* only = scan.mods.size() == 1 ? &scan.mods.front() : nullptr;
+        bool usable = false;
+        for (const sh::mods::FoundMod& m : scan.mods) usable = usable || m.selected;
+        lua_newtable(L);
+        set_string(L, "path", utf8_text(scan.source));
+        set_string(L, "file", utf8_text(scan.source.filename()));
+        set_string(L, "name", only != nullptr ? only->name : std::string());
+        set_string(L, "version", only != nullptr ? only->version : std::string());
+        set_int(L, "count", static_cast<lua_Integer>(scan.mods.size()));
+        set_bool(L, "usable", usable);
+        lua_rawseti(L, -2, static_cast<lua_Integer>(i + 1));
+    }
+    return 1;
+}
+
+int l_import_leftover(lua_State* L) {
+    const std::string file = utf8_text(sh::mods::import_session().leftover_archive().filename());
+    lua_pushlstring(L, file.data(), file.size());
+    return 1;
+}
+
+int l_import_delete_leftover(lua_State* L) {
+    const Result<void> done = sh::mods::import_session().delete_leftover_archive();
+    lua_pushboolean(L, done ? 1 : 0);
+    lua_pushstring(L, done ? "" : done.error().c_str());
+    return 2;
+}
+
 int l_import_clear(lua_State*) {
     sh::mods::import_session().clear();
     return 0;
@@ -301,6 +339,9 @@ void open_mods_api(lua_State* L) {
                                    {"import_run", l_import_run},
                                    {"import_last", l_import_last},
                                    {"import_clear", l_import_clear},
+                                   {"import_archives", l_import_archives},
+                                   {"import_leftover", l_import_leftover},
+                                   {"import_delete_leftover", l_import_delete_leftover},
                                    {nullptr, nullptr}};
     luaL_newlib(L, fns);
     lua_setfield(L, -2, "mods");
