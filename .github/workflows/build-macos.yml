@@ -59,9 +59,25 @@ jobs:
       # coreutils: the scripts expect the GNU sha256sum and nproc. glslang: the
       # SPIR-V of renderer = vulkan (MoltenVK).
       - name: Install build tools
+        if: matrix.arch == 'arm64'
         run: |
           brew install ninja nasm coreutils glslang
           echo "$(brew --prefix coreutils)/libexec/gnubin" >> "$GITHUB_PATH"
+
+      # Homebrew has no built packages for Intel any more and would compile cmake, openssl and the rest for most of an
+      # hour: only nasm, still a ready package, comes from it. sha256sum and nproc are wrappers of the system's tools,
+      # glslang is built below from the sources ncnn carries.
+      - name: Install build tools (Intel)
+        if: matrix.arch == 'x86_64'
+        run: |
+          command -v ninja || brew install ninja
+          command -v nasm || brew install nasm
+          bin="$RUNNER_TEMP/tools"
+          mkdir -p "$bin"
+          printf '#!/bin/sh\nexec /usr/bin/shasum -a 256 "$@"\n' > "$bin/sha256sum"
+          printf '#!/bin/sh\nexec /usr/sbin/sysctl -n hw.ncpu\n' > "$bin/nproc"
+          chmod +x "$bin/sha256sum" "$bin/nproc"
+          echo "$bin" >> "$GITHUB_PATH"
 
       - name: Cache dependency sources
         uses: actions/cache@v4
@@ -74,6 +90,15 @@ jobs:
         run: |
           tools/win-deps/fetch.sh SDL3 libjpeg-turbo FFmpeg ncnn opus mbedtls libdatachannel
           ln -sfn deps/src/SDL3 third_party/SDL3
+
+      - name: Build glslang (Intel)
+        if: matrix.arch == 'x86_64'
+        run: |
+          cmake -S third_party/deps/src/ncnn/glslang -B "$RUNNER_TEMP/glslang" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DENABLE_OPT=OFF -DGLSLANG_TESTS=OFF
+          cmake --build "$RUNNER_TEMP/glslang" --target glslang-standalone
+          "$RUNNER_TEMP/glslang/StandAlone/glslangValidator" --version
+          echo "$RUNNER_TEMP/glslang/StandAlone" >> "$GITHUB_PATH"
 
       # Rebuilt whenever the pinned list or the build scripts change.
       - name: Cache macOS dependencies
