@@ -807,16 +807,16 @@
             "description": "Cybil's pickup 34 (scripts/main.lua PICKUPS) was taken: the health drink on the bench in the second hall of the police station (map2_s04)."
         },
         "killed_map2_s04_1": {
-            "description": "Cybil's monster 1 of the police station (map2_s04, scripts/main.lua MONSTERS) is dead: the Grey Child in the north hall of the second hall."
+            "description": "Cybil's monster 1 of the police station (map2_s04, scripts/main.lua MONSTERS) is dead: the Mumbler in the north hall of the second hall."
         },
         "killed_map2_s04_2": {
-            "description": "Cybil's monster 2 of the police station (map2_s04, scripts/main.lua MONSTERS) is dead: the Grey Child by the glass doors (Normal and Hard) of the second hall."
+            "description": "Cybil's monster 2 of the police station (map2_s04, scripts/main.lua MONSTERS) is dead: the Mumbler by the glass doors (Normal and Hard) of the second hall."
         },
         "killed_map2_s04_3": {
-            "description": "Cybil's monster 3 of the police station (map2_s04, scripts/main.lua MONSTERS) is dead: the Grey Child west of the counter (Hard) of the second hall."
+            "description": "Cybil's monster 3 of the police station (map2_s04, scripts/main.lua MONSTERS) is dead: the Mumbler west of the counter (Hard) of the second hall."
         },
         "killed_map2_s04_4": {
-            "description": "Cybil's monster 4 of the police station (map2_s04, scripts/main.lua MONSTERS) is dead: the Grey Child in the east aisle of the second hall."
+            "description": "Cybil's monster 4 of the police station (map2_s04, scripts/main.lua MONSTERS) is dead: the Mumbler in the east aisle of the second hall."
         },
         "station_back_open": {
             "description": "Cybil has unlocked the police station's back door from the inside (map2_s04, the second hall): from the street (map2_s02) it answers as locked until then."

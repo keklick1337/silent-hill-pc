@@ -150,10 +150,10 @@ local MONSTERS = {
                  { "CybilCreeper", 143.7703, -15.3191 }, { "CybilCreeper", 141.9851, -13.233 },
                  { "CybilCreeper", 146.5386, -12.1453, from = "normal" },
                  { "CybilCreeper", 144.8257, -22.0105, from = "hard" } },
-    -- the police station's second hall (STATION below): Grey Children, 2 on Easy, 3 on Normal, 4 on Hard. The game's
-    -- own type: no map of her route loads it into a model slot of its own
-    map2_s04 = { { "GreyChild", -55.4082, -16.5972 }, { "GreyChild", -56.1821, -20.0576, from = "normal" },
-                 { "GreyChild", -54.3821, -22.4627, from = "hard" }, { "GreyChild", -50.1086, -22.2896 } },
+    -- the police station's second hall (STATION below): Mumblers, 2 on Easy, 3 on Normal, 4 on Hard (her own type
+    -- of the game's Mumbler, chara/CybilMumbler: the map has none of the game's)
+    map2_s04 = { { "CybilMumbler", -55.4082, -16.5972 }, { "CybilMumbler", -56.1821, -20.0576, from = "normal" },
+                 { "CybilMumbler", -54.3821, -22.4627, from = "hard" }, { "CybilMumbler", -50.1086, -22.2896 } },
     -- Alchemilla Hospital, her side story (HOSP below): two nurses in the entrance corridor (room 5 of the map), on
     -- Normal and Hard a doctor too, in the office she goes into next (room 8). The game's own types: no map of her
     -- route loads them into a model slot of its own

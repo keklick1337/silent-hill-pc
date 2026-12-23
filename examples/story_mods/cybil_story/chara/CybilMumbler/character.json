@@ -1,5 +1,5 @@
 {
-  "description": "Cybil's story: the Mumblers of the sewer under the Resort (map5_s00, MONSTERS of scripts/main.lua). The game's Mumbler as it is (its model, clips, sounds and its behaviour, the Stalker family's: \"behavior\"), as a type of the mod's own, loaded by the pool from its own files (pool_files): the map has no Mumbler of the game's, and the game's type would keep the model slot this map gave it on the maps after it (as the game's Creeper did, chara/CybilCreeper).",
+  "description": "Cybil's story: the Mumblers of the police station's second hall (map2_s04) and of the sewer under the Resort (map5_s00), MONSTERS of scripts/main.lua. The game's Mumbler as it is (its model, clips, sounds and its behaviour, the Stalker family's: \"behavior\"), as a type of the mod's own, loaded by the pool from its own files (pool_files): these maps have no Mumbler of the game's, and the game's type would keep the model slot such a map gave it on the maps after it (as the game's Creeper did, chara/CybilCreeper).",
   "category": "Mods",
   "model": "models/CHARA/CLD4.glb",
   "animations": "anim/ANIM/CLD2.anim.json",
