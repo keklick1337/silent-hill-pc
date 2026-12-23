@@ -126,9 +126,16 @@ bool to_picture(float mx, float my, float* px, float* py) {
     return true;
 }
 
+// The chat line is open over the menu. It veils the page, and what the page puts on the overlay would show through.
+bool chat_over_menu() {
+    const auto typing = sh::coop::comms().menu_typing;
+    return typing != nullptr && typing();
+}
+
 // The sliders' notches in whole screen pixels, every one as wide as the others (game pixels scaled by a fraction
 // would make them differ by a pixel), as nm::bar draws them otherwise.
 void draw_screen_bars() {
+    if (chat_over_menu()) return;
     ScreenBars& q = screen_bars();
     const std::int32_t tick = sh::ui::nm_draw_host().frame_counter();
     if (q.tick != tick && q.tick + 1 != tick) return;
@@ -311,6 +318,7 @@ void draw_screen_panel() {
 }
 
 void draw_screen_portraits() {
+    if (chat_over_menu()) return;
     ScreenPortraits& q = screen_portraits();
     const std::int32_t tick = sh::ui::nm_draw_host().frame_counter();
     if (q.tick != tick && q.tick + 1 != tick) return;
@@ -2210,7 +2218,7 @@ void MenuView::draw_options(const Controller& c, const Metrics& m) {
         help = b < buttons.size() && buttons[b].def != nullptr ? buttons[b].def->help : std::string();
         args = nullptr;
     }
-    if (const auto typing = sh::coop::comms().menu_typing; typing != nullptr && typing()) help.clear();
+    if (chat_over_menu()) help.clear();
     draw_help(help_lines(help, args), m);
 }
 

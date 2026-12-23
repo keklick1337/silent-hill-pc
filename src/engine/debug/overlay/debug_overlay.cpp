@@ -570,8 +570,8 @@ void DebugOverlay::draw() {
     sh::screens::draw_slideshow();
     sh::screens::draw_drawn_map();
     if (const auto coop = sh::coop::link().draw_overlay) coop();
-    if (const auto chat = sh::coop::comms().menu_overlay) chat();
     for (void (*drawer)() : overlay_drawers()) drawer();
+    if (const auto chat = sh::coop::comms().menu_overlay) chat();  // over the menu's portraits and bars
     if (sh::dump::overlay_hidden_for_shot()) return;
     sh::freecam::draw_fly_panel();
     sh::hud::draw_fps_counter();

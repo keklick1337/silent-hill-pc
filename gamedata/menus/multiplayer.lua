@@ -814,10 +814,19 @@ end
 -- history above it while it is open, each new line shown for a while at the left as in the game.
 local chat_seen = 0  -- the lines of sh.coop.chat() there were when the line was last opened
 
--- Whether lines came since the line was last open: the Chat button blinks until it is opened.
+-- Whether lines of the others came since the line was last open: the Chat button blinks until it is opened. The line
+-- closes as it is sent, so the player's own line arrives after it: whoever wrote it has read what was above.
 local function chat_unread()
-    if sh.coop.chat_open() then chat_seen = #sh.coop.chat() end
-    return #sh.coop.chat() > chat_seen
+    local lines = sh.coop.chat()
+    if sh.coop.chat_open() then chat_seen = #lines end
+    if #lines <= chat_seen then return false end
+    for _, p in ipairs(sh.coop.status().players) do
+        if p["local"] and p.index == lines[#lines].player then
+            chat_seen = #lines
+            return false
+        end
+    end
+    return true
 end
 
 -- ---- the session's pause menu -------------------------------------------------------------------------------------
