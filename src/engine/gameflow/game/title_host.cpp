@@ -20,6 +20,7 @@
 #include "engine/config/pc_config.h"
 #include "engine/coop/coop_api.h"
 #include "engine/coop/coop_link.h"
+#include "engine/entities/game/remains_host.h"
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/session.h"
 #include "engine/gameflow/flow_data.h"
@@ -422,6 +423,7 @@ public:
     void continue_game() override {
         if (link::autosave_health() > 0) {
             sh::game::session().game.save = sh::game::session().game.autosave;
+            sh::entities::game::remains::checkpoint_restore();
         } else {
             gs::load_save_screen_files();
         }
@@ -716,6 +718,7 @@ extern "C" int Pc_MapReload_Possible(void) {
 // flags and the map's state come back from the save, the map, its scripts and characters from the data.
 extern "C" void Pc_MapReload_Run(void (*between)(void)) {
     SysWork_SavegameUpdatePlayer();
+    sh::entities::game::remains::checkpoint_keep();
     auto& game = sh::game::session().game;
     const sh::game::SaveRecord kept = game.save;
     const int map = link::saved_map();

@@ -64,6 +64,7 @@ struct Lying {
 
 struct State {
     RemainsStore store;
+    RemainsStore checkpoint;  // the store as it was at the autosave
     std::array<std::optional<Lying>, kSlotCount> lying;     // bodies the game still holds, by NPC slot
     std::array<std::optional<CorpseRemains>, kSlotCount> statues;  // stored bodies standing in the world
     std::vector<Vec3> placed;   // stored pools on the floor of this room
@@ -332,6 +333,24 @@ void remove_all_statues(State& s) {
     }
 }
 
+// The store with the bodies the game still holds: they lie there as well, a load must find them.
+RemainsStore everything_lying(const State& s) {
+    RemainsStore st = s.store;
+    if (enabled() && !s.waiting_for_room && !s.map.empty()) {
+        for (int slot = 0; slot < kSlotCount; ++slot) {
+            const std::optional<Lying>& lying = s.lying[static_cast<std::size_t>(slot)];
+            if (!lying || copy_here(slot)) {
+                continue;
+            }
+            st.add_corpse(s.map, lying->corpse);
+            for (const BloodStain& stain : lying->stains) {
+                st.add_stain(s.map, stain);
+            }
+        }
+    }
+    return st;
+}
+
 }  // namespace
 
 RemainsStore& store() { return state().store; }
@@ -438,22 +457,15 @@ void session_reset() {
     s.waiting_for_room = true;
 }
 
+void checkpoint_keep() { state().checkpoint = everything_lying(state()); }
+
+void checkpoint_restore() {
+    session_reset();
+    state().store = state().checkpoint;
+}
+
 std::string save_text() {
-    const State& s = state();
-    // The bodies the game still holds lie there as well: a load must find them.
-    RemainsStore st = s.store;
-    if (enabled() && !s.waiting_for_room && !s.map.empty()) {
-        for (int slot = 0; slot < kSlotCount; ++slot) {
-            const std::optional<Lying>& lying = s.lying[static_cast<std::size_t>(slot)];
-            if (!lying || copy_here(slot)) {
-                continue;
-            }
-            st.add_corpse(s.map, lying->corpse);
-            for (const BloodStain& stain : lying->stains) {
-                st.add_stain(s.map, stain);
-            }
-        }
-    }
+    const RemainsStore st = everything_lying(state());
     for (const auto& [name, m] : st.maps()) {
         if (!m.corpses.empty() || !m.stains.empty()) {
             return st.to_json();

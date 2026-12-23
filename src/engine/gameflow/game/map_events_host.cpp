@@ -13,6 +13,7 @@
 #include "engine/app/pc_paths.h"
 #include "engine/coop/coop_link.h"
 #include "engine/devtools/tool_mode.h"
+#include "engine/entities/game/remains_host.h"
 #include "engine/game_state/game_state.h"
 #include "engine/game_state/game_state_world.h"
 #include "engine/game_state/session.h"
@@ -439,6 +440,7 @@ extern "C" void GameState_UnkUpdate(void) {
     if (!sh::game::session().sys_flag(sh::game::sys_flag::kDemo)) {
         SysWork_SavegameUpdatePlayer();
         sh::game::session().game.autosave = sh::game::session().game.save;
+        sh::entities::game::remains::checkpoint_keep();
     }
 }
 

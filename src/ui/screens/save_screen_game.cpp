@@ -74,6 +74,7 @@ public:
     void remains_loaded(const char* text) override {
         sh::entities::game::remains::load_text(text != nullptr ? text : "");
     }
+    void autosave_kept() override { sh::entities::game::remains::checkpoint_keep(); }
     void blood_color_loaded(std::uint8_t color) override { g_chosenBloodColor = color; }
 };
 
@@ -303,6 +304,7 @@ int PcSaveGame_FromBoot(void) { return session().game.game_state_previous == sta
 
 void PcSaveGame_Start(void) {
     session().game.autosave = session().game.save;
+    sh::entities::game::remains::checkpoint_keep();
     sh::app::view::player_init();
     session().system.process.process_flags = sh::game::process_flag::kLoadSave;
     sh::app::view::map_load(sh::game::save_record().map);

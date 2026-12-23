@@ -46,6 +46,12 @@ std::vector<SharedBody> take_kept();
 // character brings pools alone). Returns false when a body already lies there that it gives way to.
 bool add_shared(const SharedBody& body);
 
+// What Continue brings back goes with the progress it brings back (Session::game.autosave): `checkpoint_keep` notes
+// everything lying now, wherever the autosave is written; `checkpoint_restore` puts that note back in place of what
+// fell since, before the map loads.
+void checkpoint_keep();
+void checkpoint_restore();
+
 // The save's RMNS chunk: empty when nothing is stored.
 std::string save_text();
 // A loaded save's chunk (empty: the save has none, nothing lies anywhere).

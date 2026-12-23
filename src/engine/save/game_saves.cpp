@@ -145,6 +145,9 @@ int GameSaves::save(int number) {
     const int written = ShSave_Write(number, &summary, &record, &block.settings);
     if (written > 0) {
         block.autosave = block.save;
+        if (host_ != nullptr) {
+            host_->autosave_kept();
+        }
         SH_LOG_INFO(SAVE, "saved save %d (map %d, state %08x)", written, static_cast<int>(record.map),
                     static_cast<unsigned>(fingerprint()));
     }
@@ -205,6 +208,9 @@ int GameSaves::quick_save(int index) {
         return -1;
     }
     block.autosave = block.save;
+    if (host_ != nullptr) {
+        host_->autosave_kept();
+    }
     SH_LOG_INFO(SAVE, "quick saved %d (map %d, state %08x)", index + 1, static_cast<int>(record.map),
                 static_cast<unsigned>(fingerprint()));
     return 1;
