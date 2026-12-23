@@ -13,6 +13,10 @@ def sdlJava = new File(shRoot, 'third_party/deps/src/SDL3/android-project/app/sr
 def engineVersion = new File(shRoot, 'VERSION').text.trim()
 def versionParts = engineVersion.tokenize('.').collect { it as int }
 
+// The permanent key of the published APKs (docs/BUILDING.md section 5.2), kept outside the repository: Android updates
+// an installed game only with an APK signed by the same key. Without it the release APK stays unsigned.
+def releaseKeystore = System.getenv('SH_ANDROID_KEYSTORE')
+
 android {
     namespace = 'io.github.keklick1337.silenthillpc'
     compileSdk = 36
@@ -37,9 +41,23 @@ android {
         }
     }
 
+    signingConfigs {
+        if (releaseKeystore) {
+            permanent {
+                storeFile = new File(releaseKeystore)
+                storePassword = System.getenv('SH_ANDROID_KEYSTORE_PASSWORD')
+                keyAlias = System.getenv('SH_ANDROID_KEY_ALIAS') ?: 'silenthillpc'
+                keyPassword = System.getenv('SH_ANDROID_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled = false
+            if (releaseKeystore) {
+                signingConfig = signingConfigs.permanent
+            }
         }
     }
 

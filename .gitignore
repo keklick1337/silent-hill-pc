@@ -69,3 +69,7 @@ Thumbs.db
 
 # The relay binary built by server/relay/build.sh (its Go toolchain and modules go into third_party/deps/go/)
 /server/relay/dist/
+
+# Signing keys never enter the repository.
+*.keystore
+*.jks

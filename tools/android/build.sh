@@ -7,14 +7,15 @@
 #   3. android/app/build/sh/: jniLibs/<abi>/ (libmain.so, libSDL3.so, libc++_shared.so), assets/base.zip (exactly
 #      the repository's files of gamedata/, the runtime assets, config.cfg, the console font and the license texts; the
 #      activity unpacks it into the app's storage) and res/ (the launcher icon from assets/icon/)
-#   4. gradle assembleDebug (or assembleRelease with --release: unsigned)
+#   4. gradle assembleDebug (or assembleRelease with --release: signed with the key of SH_ANDROID_KEYSTORE, else unsigned)
 #
 # Nothing imported from a disc image goes into the APK: the game imports the user's disc at the first start.
 #
 # Environment: ANDROID_HOME (the SDK), ANDROID_NDK_HOME (default: $ANDROID_HOME/ndk/28.2.13676358), JOBS, GRADLE
 # (default: gradle), SH_ANDROID_BUILD_TYPE (CMake build type, default Release), SH_ANDROID_STEP: all (default), libs (only
 # steps 1-2 for the given ABIs, staged in android/app/build/sh/: CI builds each ABI on its own runner) or package (only
-# steps 3-4, from the libraries already staged there).
+# steps 3-4, from the libraries already staged there), SH_ANDROID_KEYSTORE (an absolute path), SH_ANDROID_KEYSTORE_PASSWORD
+# and SH_ANDROID_KEY_ALIAS (default silenthillpc): the key of a --release build.
 #
 # Usage: tools/android/build.sh [--release] [arm64-v8a|armeabi-v7a|x86_64|x86 ...]   (default: all four)
 set -euo pipefail

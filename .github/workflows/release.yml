@@ -46,6 +46,7 @@ jobs:
     uses: ./.github/workflows/build-android.yml
     with:
       version: ${{ github.ref_name }}
+    secrets: inherit
 
   mods:
     needs: version

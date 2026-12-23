@@ -5,7 +5,10 @@ name: Build Android
 # job packages them (apk). The game as libmain.so per ABI with the NDK, SDL3 and libjpeg-turbo
 # built from the pinned sources (tools/android-deps/build.sh), the repository's
 # base gamedata/ and the licenses, packaged by the Gradle project in android/
-# (tools/android/build.sh). The APK is signed with the runner's debug key.
+# (tools/android/build.sh). The APK is a release build signed with
+# the permanent key of the repository secrets ANDROID_KEYSTORE_BASE64 and
+# ANDROID_KEYSTORE_PASSWORD, so that it updates an installed game; without them (a
+# fork, a pull request) a debug build with the runner's own key.
 # release.yml calls this workflow on a v* tag and publishes the APK.
 on:
   push:
@@ -82,6 +85,11 @@ jobs:
   apk:
     needs: libs
     runs-on: ubuntu-24.04
+    env:
+      HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+      # The certificate of the permanent key (public: it is in every APK). A release signed with another key
+      # could not be installed over the one before.
+      CERT_SHA256: 4ea3420582e007a79cbacd99f2c25e8b8ff2f862faf643073b6a7c0090288d46
     steps:
       - uses: actions/checkout@v4
         with:
@@ -120,8 +128,30 @@ jobs:
           path: android/app/build/sh
           merge-multiple: true
 
-      - name: Package
-        run: SH_ANDROID_STEP=package tools/android/build.sh
+      - name: A release needs the permanent key
+        if: startsWith(github.ref, 'refs/tags/v') && env.HAS_KEY != 'true'
+        run: |
+          echo "::error::no ANDROID_KEYSTORE_BASE64 secret: the APK could not update an installed game"
+          exit 1
+
+      - name: Package (signed release)
+        if: env.HAS_KEY == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SH_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          export SH_ANDROID_KEYSTORE="$RUNNER_TEMP/release.keystore"
+          trap 'rm -f "$SH_ANDROID_KEYSTORE"' EXIT
+          (umask 077; base64 -d <<<"$KEYSTORE_BASE64" > "$SH_ANDROID_KEYSTORE")
+          unset KEYSTORE_BASE64
+          SH_ANDROID_STEP=package tools/android/build.sh --release
+          echo "VARIANT=release" >> "$GITHUB_ENV"
+
+      - name: Package (debug key)
+        if: env.HAS_KEY != 'true'
+        run: |
+          SH_ANDROID_STEP=package tools/android/build.sh
+          echo "VARIANT=debug" >> "$GITHUB_ENV"
 
       - name: Version
         id: ver
@@ -134,7 +164,7 @@ jobs:
       # disc image in its base data.
       - name: Check the APKs
         run: |
-          out=android/app/build/outputs/apk/debug
+          out=android/app/build/outputs/apk/$VARIANT
           v='${{ steps.ver.outputs.version }}'
           mkdir -p dist
           check() {  # <apk> <abi...>
@@ -149,12 +179,17 @@ jobs:
             if unzip -l base.zip | grep -E ' gamedata/(raw|convert|tables)/|version\.cfg'; then
               echo "$apk: disc-derived files in the APK"; exit 1
             fi
+            if [ "$VARIANT" = release ]; then
+              local certs; certs="$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk")"
+              grep -q "certificate SHA-256 digest: $CERT_SHA256" <<<"$certs" ||
+                { echo "$apk: not signed with the permanent key"; echo "$certs"; exit 1; }
+            fi
           }
-          check "$out/app-universal-debug.apk" arm64-v8a armeabi-v7a x86_64 x86
-          cp "$out/app-universal-debug.apk" "dist/SilentHillPC-$v-android-universal.apk"
+          check "$out/app-universal-$VARIANT.apk" arm64-v8a armeabi-v7a x86_64 x86
+          cp "$out/app-universal-$VARIANT.apk" "dist/SilentHillPC-$v-android-universal.apk"
           for abi in arm64-v8a armeabi-v7a x86_64 x86; do
-            check "$out/app-$abi-debug.apk" "$abi"
-            cp "$out/app-$abi-debug.apk" "dist/SilentHillPC-$v-android-$abi.apk"
+            check "$out/app-$abi-$VARIANT.apk" "$abi"
+            cp "$out/app-$abi-$VARIANT.apk" "dist/SilentHillPC-$v-android-$abi.apk"
           done
           ls -l dist
 
