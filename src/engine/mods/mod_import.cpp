@@ -799,7 +799,9 @@ const std::vector<ImportScan>& ImportSession::archives(const Registry& reg) {
         std::error_code ec;
         const std::uintmax_t size = fs::file_size(file, ec);
         const fs::file_time_type time = fs::last_write_time(file, ec);
-        key << utf8(file) << '|' << size << '|' << time.time_since_epoch().count() << '\n';
+        // libc++ counts file times in __int128, which a stream does not take.
+        const auto stamp = static_cast<std::int64_t>(time.time_since_epoch().count());
+        key << utf8(file) << '|' << size << '|' << stamp << '\n';
     }
     for (const InstalledMod& m : installed) key << m.id << '|' << m.version_text << '|' << m.folder << '\n';
     if (key.str() != archives_key_) {
