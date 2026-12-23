@@ -1,0 +1,21 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "ja",
+  "strings": {
+    "item.cybil_story:Nightstick.name": "警棒",
+    "item.cybil_story:Nightstick.desc": "支給品。いつも腰に下げている。\nもめ事を収めるには今でも十分。",
+    "item.cybil_story:PolicePistol.name": "警察用拳銃",
+    "item.cybil_story:PolicePistol.desc": "サドルバッグに入れていた予備の銃。\n手入れも照準の調整も欠かさない。\n装弾数は15発。",
+    "item.cybil_story:WalkieTalkie.name": "警察無線機",
+    "item.cybil_story:WalkieTalkie.desc": "シビルの警察無線機。\nどのチャンネルも応答なし。\n何か拾うかもしれない。",
+    "item.cybil_story:ServiceGateKey.name": "作業用ゲートの鍵",
+    "item.cybil_story:ServiceGateKey.desc": "金属の札がついた鍵。\n札には「作業用ゲート」。",
+    "item.cybil_story:StormDrainKey.name": "排水路の鍵",
+    "item.cybil_story:StormDrainKey.desc": "証拠品のテーブルにあった。\n札には「排水路」。",
+    "item.cybil_story:BoltCutters.name": "ボルトカッター",
+    "item.cybil_story:BoltCutters.desc": "証拠品のテーブルにあった。\n札には「侵入窃盗、事件0311」。",
+    "item.cybil_story:EvidenceBag.name": "証拠品袋",
+    "item.cybil_story:EvidenceBag.desc": "隠し場所にあった粉のサンプル。\n事件N-0417。"
+  }
+}

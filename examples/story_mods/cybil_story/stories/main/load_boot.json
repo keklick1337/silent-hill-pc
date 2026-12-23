@@ -1,0 +1,26 @@
+{
+  "format": "sh-load-boot",
+  "version": 1,
+  "description": "Cybil's kit at the start of her story's new game (mod.json \"stories\" names this file as the story's load_boot; the story starts in the street, its start_map): her nightstick (weapons/Nightstick.json), the flashlight and 60 handgun rounds. No gun: she gives her service pistol to Harry in the café (the game's scene hands him her gun); her spare pistol (weapons/PolicePistol.json) and her Police Radio are on her bike. Nothing is equipped (equipped is empty) and no radio is switched on (toggle_set is empty). The keys left out keep the game's values; the game's own new game keeps its own kit.",
+  "map_entry": {
+    "start_loadout": {
+      "items": [
+        {
+          "item": "cybil_story:Nightstick",
+          "count": 1
+        },
+        {
+          "item": "Flashlight",
+          "count": 1
+        },
+        {
+          "item": "HandgunBullets",
+          "count": 60
+        }
+      ],
+      "equipped": "",
+      "toggle_clear": "flashlight_off",
+      "toggle_set": ""
+    }
+  }
+}

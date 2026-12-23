@@ -1,0 +1,220 @@
+{
+  "format": "sh-map-spawn-overrides",
+  "version": 1,
+  "description": "Cybil's story: the sewers' own monsters stay out of her way. Every row of the map's spawn table (Hanged Scratchers 0-15, Creepers 0-12) is empty while she is the player; her own cockroaches are placed by scripts/main.lua (MONSTERS). Harry's game keeps the table as it is.",
+  "spawn_overrides": [
+    {
+      "id": "cybil_story:no_sewer_monsters",
+      "when": {
+        "flags_set": [
+          "cybil_story:as_cybil"
+        ]
+      },
+      "set": [
+        {
+          "chara": "HangedScratcher",
+          "slot": 0,
+          "flags": [
+            "none"
+          ]
+        },
+        {
+          "chara": "HangedScratcher",
+          "slot": 1,
+          "flags": [
+            "none"
+          ]
+        },
+        {
+          "chara": "HangedScratcher",
+          "slot": 2,
+          "flags": [
+            "none"
+          ]
+        },
+        {
+          "chara": "HangedScratcher",
+          "slot": 3,
+          "flags": [
+            "none"
+          ]
+        },
+        {
+          "chara": "HangedScratcher",
+          "slot": 4,
+          "flags": [
+            "none"
+          ]
+        },
+        {
+          "chara": "HangedScratcher",
+          "slot": 5,
+          "flags": [
+            "none"
+          ]
+        },
+        {
+          "chara": "HangedScratcher",
+          "slot": 6,
+          "flags": [
+            "none"
+          ]
+        },
+        {
+          "chara": "HangedScratcher",
+          "slot": 7,
+          "flags": [
+            "none"
+          ]
+        },
+        {
+          "chara": "HangedScratcher",
+          "slot": 8,
+          "flags": [
+            "none"
+          ]
+        },
+        {
+          "chara": "HangedScratcher",
+          "slot": 9,
+          "flags": [
+            "none"
+          ]
+        },
+        {
+          "chara": "HangedScratcher",
+          "slot": 10,
+          "flags": [
+            "none"
+          ]
+        },
+        {
+          "chara": "HangedScratcher",
+          "slot": 11,
+          "flags": [
+            "none"
+          ]
+        },
+        {
+          "chara": "HangedScratcher",
+          "slot": 12,
+          "flags": [
+            "none"
+          ]
+        },
+        {
+          "chara": "HangedScratcher",
+          "slot": 13,
+          "flags": [
+            "none"
+          ]
+        },
+        {
+          "chara": "HangedScratcher",
+          "slot": 14,
+          "flags": [
+            "none"
+          ]
+        },
+        {
+          "chara": "HangedScratcher",
+          "slot": 15,
+          "flags": [
+            "none"
+          ]
+        },
+        {
+          "chara": "Creeper",
+          "slot": 0,
+          "flags": [
+            "none"
+          ]
+        },
+        {
+          "chara": "Creeper",
+          "slot": 1,
+          "flags": [
+            "none"
+          ]
+        },
+        {
+          "chara": "Creeper",
+          "slot": 2,
+          "flags": [
+            "none"
+          ]
+        },
+        {
+          "chara": "Creeper",
+          "slot": 3,
+          "flags": [
+            "none"
+          ]
+        },
+        {
+          "chara": "Creeper",
+          "slot": 4,
+          "flags": [
+            "none"
+          ]
+        },
+        {
+          "chara": "Creeper",
+          "slot": 5,
+          "flags": [
+            "none"
+          ]
+        },
+        {
+          "chara": "Creeper",
+          "slot": 6,
+          "flags": [
+            "none"
+          ]
+        },
+        {
+          "chara": "Creeper",
+          "slot": 7,
+          "flags": [
+            "none"
+          ]
+        },
+        {
+          "chara": "Creeper",
+          "slot": 8,
+          "flags": [
+            "none"
+          ]
+        },
+        {
+          "chara": "Creeper",
+          "slot": 9,
+          "flags": [
+            "none"
+          ]
+        },
+        {
+          "chara": "Creeper",
+          "slot": 10,
+          "flags": [
+            "none"
+          ]
+        },
+        {
+          "chara": "Creeper",
+          "slot": 11,
+          "flags": [
+            "none"
+          ]
+        },
+        {
+          "chara": "Creeper",
+          "slot": 12,
+          "flags": [
+            "none"
+          ]
+        }
+      ]
+    }
+  ]
+}

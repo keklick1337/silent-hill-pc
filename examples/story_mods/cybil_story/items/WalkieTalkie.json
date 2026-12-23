@@ -1,0 +1,22 @@
+{
+  "group": "portable",
+  "inventory": {
+    "order": 18,
+    "counts_ammo_in_hand": true,
+    "command": "OnOff",
+    "switches": "radio"
+  },
+  "display_tilt": {
+    "x": 150.0,
+    "z": 170.0
+  },
+  "close_up_model": "cybil_story/cybil_radio.glb",
+  "display_scale": 1.0,
+  "display_center": {
+    "x": 0.0,
+    "y": 0.05,
+    "z": 0.0
+  },
+  "display_lit": true,
+  "description": "Cybil's police radio (shown as \"Police Radio\"; the id WalkieTalkie is kept for her saves): it is switched on and off like the pocket radio, on every map (the pocket radio cannot be used in the sewers; hers can); its static is played by scripts/main.lua. Its model is convert/models/cybil_story/cybil_radio.glb, a mod model with its own embedded picture; display_scale keeps it at the normal size so it fits its square, and display_center puts its body (not its antenna) at the middle of its place on the item screens."
+}

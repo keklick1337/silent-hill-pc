@@ -1,0 +1,6 @@
+{
+  "description": "Named variables of the scene's Harry (chara/CybilSceneHarry/behavior.lua). Each character instance owns a small block of bytes, cleared when it is spawned; \"kind\" is the storage type, \"at\" the byte offset in the block.",
+  "fields": [
+    {"name": "harry_started", "kind": "u8", "at": 0, "note": "1 once its run has been started (the clip is set once; afterwards the game's clip player keeps it going)"}
+  ]
+}

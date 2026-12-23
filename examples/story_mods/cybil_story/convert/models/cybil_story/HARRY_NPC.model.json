@@ -1,0 +1,18 @@
+{
+  "format": "sh-model/1",
+  "description": "Harry's imported model (CHARA/HERO.glb) worn on Cybil's skeleton (CHARA/SIBYL.ILM) with his own bone lengths: Harry as the character the scenes move, while the player is Cybil.",
+  "source": { "path": "CHARA/SIBYL.ILM", "kind": "ilm" },
+  "derive": {
+    "from": "CHARA/HERO.glb",
+    "proportions": "model",
+    "parts": {
+      "06LHAND": ["06LHAND", "06LGUN"],
+      "10RHAND": ["10RHAND", "10RGUN"],
+      "06LHAND2": [],
+      "10RHAND2": [],
+      "10RHAND3": [],
+      "10RHAND4": [],
+      "11HIP_TC": ["11HIP_TC", "11HOLDER"]
+    }
+  }
+}

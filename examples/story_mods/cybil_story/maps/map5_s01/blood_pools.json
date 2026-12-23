@@ -1,0 +1,22 @@
+{
+  "description": "Cybil's story: the trail of blood to the stash, seventeen pools on the ground from the path outside the walled yard (-55.3, 2.6; the last entry), through its doorway, to the evidence case in its far corner (maps/map5_s01/world_objects.json, CybilEvidenceCase; the first entry), larger pools with smaller ones between them. The game's own blood pool, the one a wounded monster leaves, lying on the ground and lit as the ground is.",
+  "pools": [
+    {"id": "cybil_story:blood_trail_01", "x": -59.8115, "z": 12.9597, "radius": 0.42, "rotation": 25, "shape": 0, "story": "cybil_story:main"},
+    {"id": "cybil_story:blood_trail_02", "x": -58.2676, "z": 11.8621, "radius": 0.16, "rotation": 140, "shape": 1, "story": "cybil_story:main"},
+    {"id": "cybil_story:blood_trail_03", "x": -57.0073, "z": 10.927, "radius": 0.34, "rotation": 250, "shape": 2, "story": "cybil_story:main"},
+    {"id": "cybil_story:blood_trail_04", "x": -55.1082, "z": 10.1006, "radius": 0.13, "rotation": 20, "shape": 3, "story": "cybil_story:main"},
+    {"id": "cybil_story:blood_trail_05", "x": -54.2576, "z": 9.9063, "radius": 0.38, "rotation": 95, "shape": 0, "story": "cybil_story:main"},
+    {"id": "cybil_story:blood_trail_06", "x": -53.5391, "z": 10.075, "radius": 0.15, "rotation": 310, "shape": 1, "story": "cybil_story:main"},
+    {"id": "cybil_story:blood_trail_07", "x": -52.852, "z": 9.848, "radius": 0.22, "rotation": 200, "shape": 2, "story": "cybil_story:main"},
+    {"id": "cybil_story:blood_trail_08", "x": -51.9536, "z": 9.439, "radius": 0.36, "rotation": 65, "shape": 3, "story": "cybil_story:main"},
+    {"id": "cybil_story:blood_trail_09", "x": -51.51, "z": 8.655, "radius": 0.14, "rotation": 170, "shape": 0, "story": "cybil_story:main"},
+    {"id": "cybil_story:blood_trail_10", "x": -51.426, "z": 7.7974, "radius": 0.3, "rotation": 280, "shape": 1, "story": "cybil_story:main"},
+    {"id": "cybil_story:blood_trail_11", "x": -51.8894, "z": 6.5107, "radius": 0.17, "rotation": 10, "shape": 2, "story": "cybil_story:main"},
+    {"id": "cybil_story:blood_trail_12", "x": -52.2937, "z": 5.7117, "radius": 0.4, "rotation": 120, "shape": 3, "story": "cybil_story:main"},
+    {"id": "cybil_story:blood_trail_13", "x": -52.7383, "z": 4.86, "radius": 0.13, "rotation": 230, "shape": 0, "story": "cybil_story:main"},
+    {"id": "cybil_story:blood_trail_14", "x": -53.2312, "z": 4.1262, "radius": 0.26, "rotation": 330, "shape": 1, "story": "cybil_story:main"},
+    {"id": "cybil_story:blood_trail_15", "x": -54.3352, "z": 3.7993, "radius": 0.36, "rotation": 75, "shape": 2, "story": "cybil_story:main"},
+    {"id": "cybil_story:blood_trail_16", "x": -54.7607, "z": 3.0196, "radius": 0.15, "rotation": 190, "shape": 3, "story": "cybil_story:main"},
+    {"id": "cybil_story:blood_trail_17", "x": -55.2944, "z": 2.6084, "radius": 0.44, "rotation": 300, "shape": 0, "story": "cybil_story:main"}
+  ]
+}

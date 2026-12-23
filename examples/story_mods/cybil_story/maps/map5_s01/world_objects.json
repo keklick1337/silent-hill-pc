@@ -1,0 +1,91 @@
+{
+  "format": "sh-map-world-objects",
+  "version": 2,
+  "description": "In Cybil's story the game's pickups and Harry's notes lying on map5_s01 are not there: each of them also needs as_cybil clear. Her own things are the last objects: the evidence case of the stash in the walled yard by the drain outlet (solid); the trail of blood that leads to it is maps/map5_s01/blood_pools.json.",
+  "objects": [
+    {
+      "name": "Map",
+      "flags_clear": [
+        "M5S01_PickupMap",
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "RifleShells0",
+      "flags_clear": [
+        "M5S01_RifleShells0",
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "HandgunBullets",
+      "flags_clear": [
+        "M5S01_HandgunBullets",
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "FirstAidKit",
+      "flags_clear": [
+        "M5S01_FirstAidKit",
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "HealthDrink",
+      "flags_clear": [
+        "M5S01_HealthDrink",
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "RifleShells1",
+      "flags_clear": [
+        "M5S01_RifleShells1",
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "CybilEvidenceCase",
+      "model": "CYBCASE",
+      "description": "The stash: Kowalski's evidence case with the seized powder, left at his post behind the bins by the drain outlet (the evidence log of the police station names it; scripts/main.lua STASH answers the action button at it and she takes a sample). Solid (two cylinders along its 42 cm); two boxes of handgun bullets and an ampoule lie beside it (scripts/main.lua PICKUPS). The game's own case, the one on the floor of the hospital (the world object Trunk of map3_s00): \"map_model\" draws the model TRUNK_HI of that map's library on this map.",
+      "map_model": {
+        "map": "map3_s00",
+        "model": "TRUNK_HI"
+      },
+      "position": [
+        -61.064,
+        -0.15,
+        13.874
+      ],
+      "rotation": [
+        0,
+        20,
+        0
+      ],
+      "flags_set": [
+        "cybil_story:as_cybil"
+      ],
+      "collision": [
+        {
+          "offset": [
+            -0.055,
+            0.0,
+            0.0
+          ],
+          "radius": 0.155,
+          "height": 0.32
+        },
+        {
+          "offset": [
+            0.055,
+            0.0,
+            0.0
+          ],
+          "radius": 0.155,
+          "height": 0.32
+        }
+      ]
+    }
+  ]
+}

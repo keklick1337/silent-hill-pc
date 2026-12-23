@@ -1,0 +1,21 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "zh",
+  "strings": {
+    "item.cybil_story:Nightstick.name": "警棍",
+    "item.cybil_story:Nightstick.desc": "局里配发的，一直挂在腰上。\n摆平争执还是很管用。",
+    "item.cybil_story:PolicePistol.name": "警用手枪",
+    "item.cybil_story:PolicePistol.desc": "鞍包里的备用枪。\n平时保养得干净，准星也校过。\n最多可装15发子弹。",
+    "item.cybil_story:WalkieTalkie.name": "警用无线电",
+    "item.cybil_story:WalkieTalkie.desc": "西比尔的警用无线电。\n所有频道都一片死寂。\n也许能收到点什么。",
+    "item.cybil_story:ServiceGateKey.name": "检修门钥匙",
+    "item.cybil_story:ServiceGateKey.desc": "挂着金属牌的钥匙。\n牌子上写着“检修门”。",
+    "item.cybil_story:StormDrainKey.name": "排水渠钥匙",
+    "item.cybil_story:StormDrainKey.desc": "从证物桌上拿的。\n标签：“排水渠”。",
+    "item.cybil_story:BoltCutters.name": "断线钳",
+    "item.cybil_story:BoltCutters.desc": "从证物桌上拿的。\n标签：“入室盗窃，0311号案”。",
+    "item.cybil_story:EvidenceBag.name": "证物袋",
+    "item.cybil_story:EvidenceBag.desc": "从藏匿点取得的粉末样本。\nN-0417号案。"
+  }
+}

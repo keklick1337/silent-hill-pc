@@ -1,0 +1,16 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "ja",
+  "strings": {
+    "cybil_story:save.outside_cafe": "シビル：カフェ",
+    "cybil_story:save.police_station": "シビル：警察署",
+    "cybil_story:save.antique_shop": "シビル：緑の獅子",
+    "cybil_story:save.sewers": "シビル：下水道",
+    "cybil_story:save.pier": "シビル：桟橋",
+    "cybil_story:save.manhole": "シビル：マンホール",
+    "cybil_story:save.gate_house": "シビル：ゲートの家",
+    "cybil_story:save.bridge": "シビル：橋",
+    "cybil_story:save.store": "シビル：雑貨店"
+  }
+}

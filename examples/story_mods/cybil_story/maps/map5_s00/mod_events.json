@@ -1,0 +1,14 @@
+{
+  "description": "The mod's own event of the sewers: the bolt cutters used from the inventory at the chained gate before the exit ladder (map point 14, the gate's own segment, where the game's Sewer exit key is used: its events 36 and 37 stay Harry's). Only in her story and until she is through (the beat \"fence\"); scripts/main.lua answers it on the hook map.event (ev.event == \"cybil_story:fence_cut\"): she cuts the chain and goes through as the door's own warp takes one. Used anywhere else the inventory says the game's \"Can't use it here\".",
+  "events": [
+    {
+      "id": "cybil_story:fence_cut",
+      "point": 14,
+      "shape": "facing_segment",
+      "trigger": "item",
+      "item": "cybil_story:BoltCutters",
+      "required_flag": "cybil_story:as_cybil",
+      "forbidden_flag": "cybil_story:beat_fence"
+    }
+  ]
+}

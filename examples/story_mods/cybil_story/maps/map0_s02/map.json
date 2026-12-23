@@ -1,0 +1,15 @@
+{
+  "format": "sh-map-scene",
+  "version": 1,
+  "description": "Cybil in the convenience store of Old Silent Hill (the game's bonus area, the door of map2_s00's event 181): the game's save point by the counter (events 13 and 14) is shut for her and answered by her own save point at the same place (scripts/main.lua SAVE_POINTS), so a save made there is named as hers. Each event shut here needs cybil_story:harrys_game, which scripts/main.lua sets while the game played is not her story.",
+  "entities": [
+    {
+      "id": "event_13",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_14",
+      "required_flag": "cybil_story:harrys_game"
+    }
+  ]
+}

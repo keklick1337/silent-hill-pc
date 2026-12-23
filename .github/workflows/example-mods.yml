@@ -1,14 +1,16 @@
 name: Example mods
 
 # Packs examples/mods into one archive a player unpacks into the game folder
-# (tools/ci/package_mods.sh: mods/<id>/..., each mod.json checked). release.yml
-# calls this workflow on a v* tag and publishes the archive with the game.
+# (tools/ci/package_mods.sh: mods/<id>/..., each mod.json checked), and each story
+# mod of examples/story_mods into an archive of its own the Mods screen imports
+# (tools/ci/package_story_mods.sh). release.yml calls this workflow on a v* tag
+# and publishes the archives with the game.
 on:
   push:
     branches: ['**']
-    paths: ['examples/mods/**', 'tools/ci/package_mods.sh', '.github/workflows/example-mods.yml']
+    paths: ['examples/mods/**', 'examples/story_mods/**', 'tools/ci/package_mods.sh', 'tools/ci/package_story_mods.sh', '.github/workflows/example-mods.yml']
   pull_request:
-    paths: ['examples/mods/**', 'tools/ci/package_mods.sh', '.github/workflows/example-mods.yml']
+    paths: ['examples/mods/**', 'examples/story_mods/**', 'tools/ci/package_mods.sh', 'tools/ci/package_story_mods.sh', '.github/workflows/example-mods.yml']
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -36,7 +38,9 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
       - name: Package
-        run: tools/ci/package_mods.sh '${{ steps.ver.outputs.version }}' dist
+        run: |
+          tools/ci/package_mods.sh '${{ steps.ver.outputs.version }}' dist
+          tools/ci/package_story_mods.sh dist
 
       - uses: actions/upload-artifact@v4
         with:

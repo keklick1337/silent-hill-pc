@@ -1,0 +1,16 @@
+{
+  "extends": "SteelPipe",
+  "description": "Cybil's nightstick, in her kit from the start of her story (config/load_boot.json); the weapon is weapons/Nightstick.json. The game's steel pipe item (\"extends\": a melee weapon with its Equip and Unequip), its own place in the list, display and model: the owner's PR-24 side-handle baton (convert/models/cybil_story/cybil_nightstick.glb, twice as thick as the owner's file; no picture of its own: its black rubber is a worn patch of Cybil's trousers on the game's sheet of her, CHARA/SIBYL.TIM, read from the player's import), shown on the item screens and in her hand; its origin is the side handle, so display_center puts the middle of the shaft at the middle of its place.",
+  "inventory": {
+    "order": 9
+  },
+  "display_tilt": {
+    "x": 135.0
+  },
+  "display_center": {
+    "x": 0.0,
+    "y": 0.03,
+    "z": 0.155
+  },
+  "close_up_model": "cybil_story/cybil_nightstick.glb"
+}

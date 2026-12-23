@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "id": "cybil_story",
+  "name": "Cybil: The Other Side",
+  "version": "1.0.0",
+  "description": "A story of its own played as Cybil Bennett, from the café to the sewer under the lake where the town takes her: chosen on the new game's story choice (\"Cybil's Story\"); the game's own story stays Harry's and unchanged. INCOMPATIBLE with most other gameplay mods: in her story it replaces the player's look and the story's route (café, Old and Central Silent Hill, Green Lion Antiques, the sewers, the Resort Area, the boat at the pier). Play it with the other gameplay mods switched off. See README.md.",
+  "authors": [
+    "keklick1337"
+  ],
+  "min_engine_version": "1.5.0",
+  "api": "^1.0",
+  "gameplay": true,
+  "scripts": true,
+  "stories": [
+    {
+      "id": "main",
+      "title": "cybil_story:story.title",
+      "start_map": "map2_s00",
+      "opening_movie": false,
+      "load_boot": "stories/main/load_boot.json",
+      "ranking": "stories/main/ranking.json",
+      "description": "Her story: a new game of it starts in the street of Old Silent Hill with her prologue (maps/map2_s00/events.lua), after the game's difficulty list, without the opening movie of Harry's drive; her kit is stories/main/load_boot.json, the thresholds of her rank on the results sheet stories/main/ranking.json.",
+      "editor_start": "cybil_chapter 1",
+      "editor_flags": ["cybil_story:as_cybil", "cybil_story:prologue_seen", "M0S01_CafeCutsceneDone", "cybil_story:radio_taken",
+                       "cybil_story:pistol_taken", "cybil_story:dog_scene", "cybil_story:gatekey_taken"]
+    }
+  ],
+  "_compatibility": "Probably incompatible with any mod that touches the player, the story or the maps of the route; no 'conflicts' entry names one, since the format names mods by id and this is true of whole kinds of mods."
+}

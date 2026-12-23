@@ -48,7 +48,7 @@ Two conventions run through all data and the whole Lua API.
 
 - Load native code: `.so`, `.dll` and `.dylib` files in a mod folder do nothing.
 - Read or write files, load code or touch the system from Lua ([the sandbox](scripting.md#the-sandbox)).
-- Load from an archive: a mod is a folder. A `.zip` is unpacked into `mods/` by *Import mods*.
+- Load from an archive: a mod is a folder. A `.zip` is unpacked into `mods/` by *Import mods*, also one put into `mods/`.
 - Replace textures by the hash of a picture (DuckStation-style texture packs): a picture is replaced by its name.
 
 Game files are never part of this project, and a mod you publish is your own responsibility: ship only what you may distribute ([COPYRIGHT.md](../../COPYRIGHT.md), section 4).

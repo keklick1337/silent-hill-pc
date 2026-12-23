@@ -1,0 +1,20 @@
+{
+  "description": "Cybil's story: Cybil herself as she aims her pistol in a scene (the dog on Bachman Road, Kaufmann on the road in the Resort Area: OWN_AIM of scripts/main.lua), stood in for the player while she aims. Her own model (CHARA/SIBYL.ILM), her own skeleton and her second clip file (ANIM/SBL2.ANM) with the game's clip table of hers: the aim is the one of the finale, where she walks up to Dahlia and shouts \"Freeze!\" (her clip ending_walk_up, keyframes 279 to 295, then ending_hold, 356 to 371, the aim held). A type of the mod's own, loaded by the pool from these files on any map. Its behaviour (behavior.lua) plays the aim on the scene's cue and puts the pistol in her right hand (part_variants.json, the game's table of her hands); the scene places and turns her. Not an enemy: nothing aims at it and it attacks nobody.",
+  "category": "Mods",
+  "model": "models/CHARA/SIBYL.glb",
+  "animations": "anim/ANIM/SBL2.anim.json",
+  "clip_tables": ["cybil"],
+  "textures": ["textures/CHARA/SIBYL.png"],
+  "pool_files": {"model": "CHARA/SIBYL.ILM", "texture": "CHARA/SIBYL.TIM", "anim": "ANIM/SBL2.ANM"},
+  "shadow": 0.3,
+  "blend_mode": "subtractive",
+  "camera_anchor": "character",
+  "camera_offset_y": -0.5,
+  "spawn": {
+    "state": 0,
+    "kind": "actor",
+    "auto": "full"
+  },
+  "blood": "None",
+  "preview": {"rotate": [0, 0, 0]}
+}

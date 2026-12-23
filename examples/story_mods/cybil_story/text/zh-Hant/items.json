@@ -1,0 +1,21 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "zh-Hant",
+  "strings": {
+    "item.cybil_story:Nightstick.name": "警棍",
+    "item.cybil_story:Nightstick.desc": "局裡配發的，一直掛在腰上。\n要擺平爭執還是很管用。",
+    "item.cybil_story:PolicePistol.name": "警用手槍",
+    "item.cybil_story:PolicePistol.desc": "馬鞍袋裡的備用槍。\n平時保養乾淨，準星也校正過。\n最多可裝15發子彈。",
+    "item.cybil_story:WalkieTalkie.name": "警用無線電",
+    "item.cybil_story:WalkieTalkie.desc": "西比爾的警用無線電。\n所有頻道都一片死寂。\n也許能收到些什麼。",
+    "item.cybil_story:ServiceGateKey.name": "維修門鑰匙",
+    "item.cybil_story:ServiceGateKey.desc": "掛著金屬牌的鑰匙。\n牌子上寫著「維修門」。",
+    "item.cybil_story:StormDrainKey.name": "排水道鑰匙",
+    "item.cybil_story:StormDrainKey.desc": "從證物桌上拿的。\n標籤：「排水道」。",
+    "item.cybil_story:BoltCutters.name": "破壞剪",
+    "item.cybil_story:BoltCutters.desc": "從證物桌上拿的。\n標籤：「侵入竊盜，0311號案」。",
+    "item.cybil_story:EvidenceBag.name": "證物袋",
+    "item.cybil_story:EvidenceBag.desc": "從藏匿處取得的粉末樣本。\nN-0417號案。"
+  }
+}

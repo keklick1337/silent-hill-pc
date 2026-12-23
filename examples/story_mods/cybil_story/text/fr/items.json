@@ -1,0 +1,21 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "fr",
+  "strings": {
+    "item.cybil_story:Nightstick.name": "Matraque",
+    "item.cybil_story:Nightstick.desc": "Réglementaire, à ma ceinture.\nToujours efficace pour clore\nune discussion.",
+    "item.cybil_story:PolicePistol.name": "Pistolet de police",
+    "item.cybil_story:PolicePistol.desc": "Mon arme de rechange, prise\ndans la sacoche. Propre, réglée.\nContient 15 balles.",
+    "item.cybil_story:WalkieTalkie.name": "Radio de police",
+    "item.cybil_story:WalkieTalkie.desc": "Sa radio de police.\nSilence sur tous les canaux.\nElle finira peut-être par capter.",
+    "item.cybil_story:ServiceGateKey.name": "Clé de service",
+    "item.cybil_story:ServiceGateKey.desc": "Une clé avec plaque en métal :\n« PORTE DE SERVICE ».",
+    "item.cybil_story:StormDrainKey.name": "Clé de l'égout pluvial",
+    "item.cybil_story:StormDrainKey.desc": "Prise sur la table des preuves.\nÉtiquette :\n« ÉGOUT PLUVIAL ».",
+    "item.cybil_story:BoltCutters.name": "Coupe-boulons",
+    "item.cybil_story:BoltCutters.desc": "Pris sur la table des preuves.\nÉtiquette : « EFFRACTION,\nAFFAIRE 0311 ».",
+    "item.cybil_story:EvidenceBag.name": "Sachet de preuve",
+    "item.cybil_story:EvidenceBag.desc": "Un échantillon de la poudre\nde la planque. Affaire N-0417."
+  }
+}

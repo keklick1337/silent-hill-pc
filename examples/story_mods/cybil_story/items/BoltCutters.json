@@ -1,0 +1,15 @@
+{
+  "group": "keys",
+  "inventory": {
+    "order": 61,
+    "command": "Use",
+    "used_up_on_event": true
+  },
+  "display_tilt": {
+    "x": 30.0,
+    "z": 45.0
+  },
+  "close_up_model": "cybil_story/cybil_bolt_cutters.glb",
+  "display_lit": true,
+  "description": "Cybil's bolt cutters from the evidence table of the police station (map2_s04): a mod model of its own, convert/models/cybil_story/cybil_bolt_cutters.glb. She cuts the chained fence in the sewers with them, used from the inventory at the gate (the fence Harry later finds cut). Used on the gate's event (maps/map5_s00/mod_events.json, cybil_story:fence_cut) they leave the inventory as the game's keys do (used_up_on_event: the inventory screen closes only when the used item's count reaches 0), and stay gone: they are spent on that chain and she leaves them at the gate (scripts/main.lua gives them back only when her scene of the cut cannot start at that moment)."
+}

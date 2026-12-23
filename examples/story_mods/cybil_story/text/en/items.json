@@ -1,0 +1,22 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "en",
+  "description": "Cybil's nightstick and her pistol (the spare from her bike; her service pistol is Harry's), weapons of the mod, so Harry's handgun keeps the game's text; her radio (the item WalkieTalkie) and the keys of her route.",
+  "strings": {
+    "item.cybil_story:Nightstick.name": "Nightstick",
+    "item.cybil_story:Nightstick.desc": "Department issue, on my belt.\nIt still settles arguments.",
+    "item.cybil_story:PolicePistol.name": "Police pistol",
+    "item.cybil_story:PolicePistol.desc": "My spare, from the saddlebag.\nI keep it clean and sighted in.\nHolds 15 rounds.",
+    "item.cybil_story:WalkieTalkie.name": "Police Radio",
+    "item.cybil_story:WalkieTalkie.desc": "Her police radio.\nDead air on every channel.\nMaybe it'll pick something up.",
+    "item.cybil_story:ServiceGateKey.name": "Service gate key",
+    "item.cybil_story:ServiceGateKey.desc": "A key on a metal tag:\n\"SERVICE GATE\".",
+    "item.cybil_story:StormDrainKey.name": "Storm drain key",
+    "item.cybil_story:StormDrainKey.desc": "From the evidence table.\nTag: \"STORM DRAIN\".",
+    "item.cybil_story:BoltCutters.name": "Bolt cutters",
+    "item.cybil_story:BoltCutters.desc": "From the evidence table.\nTag: \"B&E, CASE 0311\".",
+    "item.cybil_story:EvidenceBag.name": "Evidence bag",
+    "item.cybil_story:EvidenceBag.desc": "A sample of the powder\nfrom the stash. Case N-0417."
+  }
+}

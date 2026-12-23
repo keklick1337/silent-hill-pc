@@ -1,0 +1,21 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "tr",
+  "strings": {
+    "item.cybil_story:Nightstick.name": "Polis copu",
+    "item.cybil_story:Nightstick.desc": "Teşkilat malı, hep belimde.\nTartışmaları hâlâ o bitirir.",
+    "item.cybil_story:PolicePistol.name": "Polis tabancası",
+    "item.cybil_story:PolicePistol.desc": "Yedeğim, yan çantadan.\nBakımlı ve ayarlı tutarım.\n15 mermi alır.",
+    "item.cybil_story:WalkieTalkie.name": "Polis telsizi",
+    "item.cybil_story:WalkieTalkie.desc": "Onun polis telsizi.\nBütün kanallar sessiz.\nBelki bir şey yakalar.",
+    "item.cybil_story:ServiceGateKey.name": "Servis kapısı anahtarı",
+    "item.cybil_story:ServiceGateKey.desc": "Metal etiketli bir anahtar:\n“SERVİS KAPISI”.",
+    "item.cybil_story:StormDrainKey.name": "Yağmur kanalı anahtarı",
+    "item.cybil_story:StormDrainKey.desc": "Delil masasından.\nEtiketi: “YAĞMUR KANALI”.",
+    "item.cybil_story:BoltCutters.name": "Demir makası",
+    "item.cybil_story:BoltCutters.desc": "Delil masasından. Etiketi:\n“HIRSIZLIK, DOSYA 0311”.",
+    "item.cybil_story:EvidenceBag.name": "Delil torbası",
+    "item.cybil_story:EvidenceBag.desc": "Zuladaki tozdan bir örnek.\nDosya N-0417."
+  }
+}

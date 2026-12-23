@@ -1,0 +1,10 @@
+{
+  "zones": [
+    {"id": "cybil_story:zone_1", "kind": "snow", "area": [-35.3598, -272.2825, -32.101, -269.8039]},
+    {"id": "cybil_story:zone_2", "kind": "snow", "area": [-41.5051, -280.6557, -38.2463, -276.2868]},
+    {"id": "cybil_story:zone_3", "kind": "snow", "area": [-22.2848, -279.7388, -19.026, -275.3699]},
+    {"id": "cybil_story:zone_4", "kind": "snow", "area": [88.6284, -277.5853, 91.8872, -273.2164]},
+    {"id": "cybil_story:zone_5", "kind": "snow", "area": [107.6553, -275.0147, 110.9141, -270.6458]},
+    {"id": "cybil_story:zone_6", "kind": "snow", "area": [93.7151, -269.1958, 99.0645, -264.8269]}
+  ]
+}

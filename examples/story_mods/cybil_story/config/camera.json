@@ -1,0 +1,7 @@
+{
+  "description": "Cybil's story: her Groaners of the Otherworld Resort (chara/CybilGroaner) are enemies to the camera as the game's Groaners are (the first list gets their name). Her Mumblers (chara/CybilMumbler, the sewer under the Resort) are enemies to the camera as the game's Mumblers are: it turns to frame them in a fight, also while they are knocked down (a patch of the game's table: the two lists get one more name).",
+  "enemies": {
+    "characters": {"$append": ["cybil_story:CybilMumbler", "cybil_story:CybilGroaner"]},
+    "always_active": {"$append": ["cybil_story:CybilMumbler"]}
+  }
+}

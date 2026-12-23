@@ -1,0 +1,5 @@
+{
+  "extends": "Handgun",
+  "description": "Cybil's pistol from her bike's saddlebag (scripts/main.lua her_pistol): the game's handgun item (\"extends\": its group and inventory rules), its weapon weapons/PolicePistol.json, its ammo the game's handgun bullets. Only the model of the item screens is its own key: the import's converted handgun model by its glb name (ITEM/UNQA0.glb, read from the player's import when drawn: a mod's item is drawn on the item screens from a .glb, not from the map's item pack); in her hand it is config/held_items.json's.",
+  "close_up_model": "ITEM/UNQA0.glb"
+}

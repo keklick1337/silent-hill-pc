@@ -1,0 +1,12 @@
+{
+  "description": "Named variables of the scene's grey child (chara/CybilSceneChild/behavior.lua; scripts/main.lua and the scene's Groaner write child_cue). Each character instance owns a small block of bytes; \"kind\" is the storage type, \"at\" the byte offset in the block. Values are raw integers: positions Q12 metres (4096 = 1 m).",
+  "fields": [
+    {"name": "child_cue", "kind": "u8", "at": 0, "note": "What it is told: 0 walk to its goal, 1 under attack (the dog's bites come as child_bites), 2 lie dead at once (its body, placed again on a load), 3 stand"},
+    {"name": "child_phase", "kind": "u8", "at": 1, "note": "What it does now: 1 walks, 2 stands, 3 is hit, 4 falls, 5 lies dead"},
+    {"name": "child_goal_x", "kind": "s32", "at": 4, "note": "Where it walks to (Q12); the script sets it with the cue"},
+    {"name": "child_goal_z", "kind": "s32", "at": 8},
+    {"name": "child_timer", "kind": "s32", "at": 12, "note": "Q12 seconds in the current phase"},
+    {"name": "child_bites", "kind": "u8", "at": 16, "note": "Bites of the dog that reached it (the scene's Groaner counts them up)"},
+    {"name": "child_felt", "kind": "u8", "at": 17, "note": "Bites it has reacted to"}
+  ]
+}

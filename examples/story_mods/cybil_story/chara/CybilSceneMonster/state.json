@@ -1,0 +1,20 @@
+{
+  "description": "Named variables of an actor of the ending (chara/CybilScene*/behavior.lua; scripts/main.lua writes them). Each character instance owns a small block of bytes; \"kind\" is the storage type, \"at\" the byte offset in the block. Keyframes are whole keyframes of the model's animation file; pup_kf and pup_rate are Q12.",
+  "fields": [
+    {"name": "pup_clip", "kind": "u8", "at": 0, "note": "The clip of its clip table that plays (status clip * 2 + 1)"},
+    {"name": "pup_loop", "kind": "u8", "at": 1, "note": "1: the keyframes from pup_k0 to pup_k1 loop; 0: it stops on the last"},
+    {"name": "pup_free", "kind": "u8", "at": 2, "note": "1: the scene places it every tick (off the ground, on a wall); 0: it stands on the ground"},
+    {"name": "pup_set", "kind": "u8", "at": 3, "note": "1: the scene has just set pup_kf; this tick shows that keyframe as it is"},
+    {"name": "pup_k0", "kind": "s16", "at": 4, "note": "First keyframe"},
+    {"name": "pup_k1", "kind": "s16", "at": 6, "note": "Last keyframe"},
+    {"name": "pup_rate", "kind": "s32", "at": 8, "note": "Keyframes a second (Q12); negative plays it backwards"},
+    {"name": "pup_kf", "kind": "s32", "at": 12, "note": "The keyframe shown now (Q12)"},
+    {"name": "pup_step_a", "kind": "s16", "at": 16, "note": "A keyframe on which a footstep sounds (-1: none)"},
+    {"name": "pup_step_b", "kind": "s16", "at": 18, "note": "The other foot's keyframe (-1: none)"},
+    {"name": "pup_step_volume", "kind": "u8", "at": 20, "note": "The steps' volume (0: 96)"},
+    {"name": "pup_held", "kind": "u8", "at": 21, "note": "Monster Cybil's part variant (part_variants.json): 1 the gun in its holster, 2 in her hand; 0 left alone"},
+    {"name": "pup_sx", "kind": "s16", "at": 22, "note": "Its scale across (Q12, 4096 as it is) while pup_sy is not 0"},
+    {"name": "pup_sy", "kind": "s16", "at": 24, "note": "Its scale up and down (Q12); 0: not scaled"},
+    {"name": "pup_sz", "kind": "s16", "at": 26, "note": "Its scale along (Q12)"}
+  ]
+}

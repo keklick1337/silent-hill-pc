@@ -1,0 +1,6 @@
+{
+  "as_player": {
+    "model": "models/cybil_story/CYBIL_PLAYER.glb",
+    "portrait": "portraits/cybil_story/HEROPIC2.png"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "pl",
+  "strings": {
+    "item.cybil_story:Nightstick.name": "Pałka policyjna",
+    "item.cybil_story:Nightstick.desc": "Służbowa, zawsze przy pasie.\nWciąż rozstrzyga spory.",
+    "item.cybil_story:PolicePistol.name": "Pistolet policyjny",
+    "item.cybil_story:PolicePistol.desc": "Mój zapasowy, z sakwy.\nWyczyszczony i przystrzelany.\nMieści 15 nabojów.",
+    "item.cybil_story:WalkieTalkie.name": "Radio policyjne",
+    "item.cybil_story:WalkieTalkie.desc": "Jej policyjne radio.\nCisza na wszystkich kanałach.\nMoże coś jeszcze złapie.",
+    "item.cybil_story:ServiceGateKey.name": "Klucz do bramy",
+    "item.cybil_story:ServiceGateKey.desc": "Klucz z metalową zawieszką:\n„BRAMA TECHNICZNA”.",
+    "item.cybil_story:StormDrainKey.name": "Klucz do burzowca",
+    "item.cybil_story:StormDrainKey.desc": "Ze stołu z dowodami.\nZawieszka: „KANAŁ BURZOWY”.",
+    "item.cybil_story:BoltCutters.name": "Nożyce do prętów",
+    "item.cybil_story:BoltCutters.desc": "Ze stołu z dowodami. Zawieszka:\n„WŁAMANIE, SPRAWA 0311”.",
+    "item.cybil_story:EvidenceBag.name": "Torebka z dowodem",
+    "item.cybil_story:EvidenceBag.desc": "Próbka proszku\nze skrytki. Sprawa N-0417."
+  }
+}

@@ -42,6 +42,10 @@ dumps/
 # Example mods ship no game-derived images: the HD texture of examples/mods/hd_harry is supplied by the user.
 examples/mods/hd_harry/convert/
 
+# What the map editor keeps in a mod it works on: copies before each save and its own view settings.
+.editor_backups/
+examples/**/.editor/
+
 # Python, editors, operating systems, local tool settings.
 __pycache__/
 *.pyc

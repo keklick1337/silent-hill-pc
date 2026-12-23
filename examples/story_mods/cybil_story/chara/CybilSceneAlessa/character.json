@@ -1,0 +1,15 @@
+{
+  "description": "Cybil's story: the girl in the sewer to the park (the ending of scripts/main.lua). The game's Alessa as a ghostly little girl (chara/GhostChildAlessa: her model, clips and clip table), played by the scene (behavior.lua): she sees Cybil and runs off down the tunnel. Not an enemy.",
+  "category": "Mods",
+  "model": "models/CHARA/TAR.glb",
+  "animations": "anim/ANIM/TAR.anim.json",
+  "clip_tables": ["ghost_child_alessa"],
+  "textures": ["textures/CHARA/TAR.png"],
+  "pool_files": {"model": "CHARA/TAR.ILM", "texture": "CHARA/TAR.TIM", "anim": "ANIM/TAR.ANM"},
+  "shadow": 0.25,
+  "blend_mode": "additive",
+  "camera_anchor": "character",
+  "camera_offset_y": -0.5,
+  "sounds": {"footstep": "cheryl_footstep"},
+  "spawn": {"state": 0, "kind": "actor", "auto": "full"}
+}

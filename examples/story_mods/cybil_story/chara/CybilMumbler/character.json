@@ -1,0 +1,53 @@
+{
+  "description": "Cybil's story: the Mumblers of the sewer under the Resort (map5_s00, MONSTERS of scripts/main.lua). The game's Mumbler as it is (its model, clips, sounds and its behaviour, the Stalker family's: \"behavior\"), as a type of the mod's own, loaded by the pool from its own files (pool_files): the map has no Mumbler of the game's, and the game's type would keep the model slot this map gave it on the maps after it (as the game's Creeper did, chara/CybilCreeper).",
+  "category": "Mods",
+  "model": "models/CHARA/CLD4.glb",
+  "animations": "anim/ANIM/CLD2.anim.json",
+  "clip_tables": [
+    "Stalker/clips.json"
+  ],
+  "textures": [
+    "textures/CHARA/CLD4.png"
+  ],
+  "pool_files": {
+    "model": "CHARA/CLD4.ILM",
+    "texture": "CHARA/CLD4.TIM",
+    "anim": "ANIM/CLD2.ANM"
+  },
+  "shadow": 0.25,
+  "blend_mode": "additive",
+  "camera_anchor": "character",
+  "camera_offset_y": -0.8,
+  "sounds": {
+    "alert": "stalker_alert",
+    "attack": "stalker_attack",
+    "attack_hit": "stalker_attack_hit",
+    "damage": "stalker_damage"
+  },
+  "params": {
+    "collision_ground_walker": 1
+  },
+  "_param_units": {
+    "collision_ground_walker": "1: the wall / ledge / void classification applies (walks on the ground)"
+  },
+  "spawn": {
+    "state": 3,
+    "kind": "enemy",
+    "auto": "full"
+  },
+  "behavior": "Stalker",
+  "harry_reactions": [
+    "Hit",
+    "LegGrab",
+    "Death"
+  ],
+  "blood": "LarvalStalker",
+  "enemy": true,
+  "preview": {
+    "rotate": [
+      -90,
+      0,
+      0
+    ]
+  }
+}

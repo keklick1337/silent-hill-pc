@@ -1,0 +1,63 @@
+{
+  "format": "sh-map-scene",
+  "version": 1,
+  "description": "Cybil in Alchemilla Hospital (scripts/main.lua HOSP), the ground floor of the game's map after Kaufmann: each event shut here needs cybil_story:harrys_game, which scripts/main.lua sets while the game played is not her story, so Harry's game keeps them all. In her story: the corridor's door to the yard (event 60, point 13) is her way back out (her door, landing on point 1); the elevator's messages (events 29 and 31, points 12 and 11) are her line that it has no power; the doors of the medicine room (event 49), the kitchen (56), the director's office (58) and the stairs (42 to 46) are jammed for her (OFF_ROUTE); the whiteboard of the conference room (event 89, point 79) is her reading. Point 1, unused by the map, is her landing back in the yard of Central Silent Hill (map2_s02), the place and heading of that map's point 18, its paper map the town's (2, FogCentralTown).",
+  "entities": [
+    {
+      "id": "event_29",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_31",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_42",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_43",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_44",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_46",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_49",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_56",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_58",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_60",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_89",
+      "required_flag": "cybil_story:harrys_game"
+    }
+  ],
+  "points": [
+    {
+      "index": 1,
+      "x": 148,
+      "z": -11.5,
+      "paper_map": 2,
+      "loading_screen": 0,
+      "heading_q8": 192,
+      "half_width_q4": 0,
+      "weather_on_enter": 0
+    }
+  ]
+}

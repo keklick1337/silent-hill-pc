@@ -1,0 +1,825 @@
+{
+    "format": "sh-flags",
+    "version": 1,
+    "description": "The flags of the Cybil story, all saved by name: whether the player is Cybil, each beat of her story she has reached, her map marks (one per objective, only the current one set), her pickups and keys taken and her monsters killed.",
+    "flags": {
+        "as_cybil": {
+            "description": "The café conversation is over: the player is Cybil from here on."
+        },
+        "harrys_game": {
+            "description": "Set by scripts/main.lua in every game that is not Cybil's story (sh.story.active(); from the game's own New Game on, and in a save of Harry's): the game's doors, save points and notes that are shut on her route require it (maps/*/map.json), so Harry keeps them and she does not."
+        },
+        "cafe_door_open": {
+            "description": "Set by scripts/main.lua in Harry's game, and in Cybil's once she has her Police Radio: the café door of Old Silent Hill requires it (maps/map2_s00/map.json)."
+        },
+        "mark_bike": {
+            "kind": "paper_map_mark",
+            "description": "Cybil's map mark: her motorcycle on Bachman Road (Old Town)."
+        },
+        "mark_alley": {
+            "kind": "paper_map_mark",
+            "description": "Cybil's map mark: the service gate off Ellroy Street, the way to the center of town (Old Town)."
+        },
+        "mark_police": {
+            "kind": "paper_map_mark",
+            "description": "Cybil's map mark: the police station (Central Silent Hill)."
+        },
+        "mark_antique": {
+            "kind": "paper_map_mark",
+            "description": "Cybil's map mark: Green Lion Antiques (Central Silent Hill)."
+        },
+        "mark_hospital": {
+            "kind": "paper_map_mark",
+            "description": "Cybil's map mark of her side story: the hospital entrance (Central Silent Hill), circled after the memo pad in the police station (\"Alchemilla, ext. 302\"), beside her objective, not instead of it."
+        },
+        "mark_manhole_lake": {
+            "kind": "paper_map_mark",
+            "description": "Cybil's map mark: the manhole towards the lake (Central Silent Hill)."
+        },
+        "mark_storm_drain": {
+            "kind": "paper_map_mark",
+            "description": "Cybil's map mark: the storm drain on Bloch Street, the chained door Harry broke open, the way down into the sewers (Old Town). Circled as she comes out of Green Lion Antiques (scripts/main.lua C2.plan), after the arrow at the drawbridge (mark_way_back)."
+        },
+        "mark_pier": {
+            "kind": "paper_map_mark",
+            "description": "Cybil's map mark: the pier (Resort Area)."
+        },
+        "mark_manhole_park": {
+            "kind": "paper_map_mark",
+            "description": "Cybil's map mark: the manhole towards the Amusement Park (Resort Area)."
+        },
+        "radio_taken": {
+            "description": "Cybil took her Police Radio from the bike's saddlebag (map2_s00)."
+        },
+        "pistol_taken": {
+            "description": "Cybil took the spare pistol from the bike's saddlebag (map2_s00): she gave her service pistol to Harry in the café and starts without a weapon."
+        },
+        "beat_intro": {
+            "description": "Cybil's story has reached the beat \"intro\" (scripts/main.lua BEATS; every beat before it is set too)."
+        },
+        "beat_bike": {
+            "description": "Cybil's story has reached the beat \"bike\" (scripts/main.lua BEATS; every beat before it is set too)."
+        },
+        "beat_road": {
+            "description": "Cybil's story has reached the beat \"road\" (scripts/main.lua BEATS; every beat before it is set too)."
+        },
+        "beat_note": {
+            "description": "Cybil's story has reached the beat \"note\" (scripts/main.lua BEATS; every beat before it is set too)."
+        },
+        "beat_gate_key": {
+            "description": "Cybil's story has reached the beat \"gate_key\" (scripts/main.lua BEATS; every beat before it is set too)."
+        },
+        "beat_c1_done": {
+            "description": "Cybil's story has reached the beat \"c1_done\" (scripts/main.lua BEATS; every beat before it is set too)."
+        },
+        "beat_central": {
+            "description": "Cybil's story has reached the beat \"central\" (scripts/main.lua BEATS; every beat before it is set too)."
+        },
+        "beat_station": {
+            "description": "Cybil's story has reached the beat \"station\" (scripts/main.lua BEATS; every beat before it is set too)."
+        },
+        "beat_drain_key": {
+            "description": "Cybil's story has reached the beat \"drain_key\" (scripts/main.lua BEATS; every beat before it is set too)."
+        },
+        "beat_saw_harry": {
+            "description": "Cybil's story has reached the beat \"saw_harry\" (scripts/main.lua BEATS; every beat before it is set too)."
+        },
+        "beat_wall": {
+            "description": "Cybil's story has reached the beat \"wall\" (scripts/main.lua BEATS; every beat before it is set too)."
+        },
+        "beat_c2_done": {
+            "description": "Cybil's story has reached the beat \"c2_done\" (scripts/main.lua BEATS; every beat before it is set too)."
+        },
+        "beat_blocked": {
+            "description": "Cybil's story has reached the beat \"blocked\" (scripts/main.lua BEATS; every beat before it is set too): she has run into the corner of Simmons and Sagan Streets after Green Lion Antiques and been taken, in a soft fade, to the storm drain in Old Silent Hill."
+        },
+        "beat_down": {
+            "description": "Cybil's story has reached the beat \"down\" (scripts/main.lua BEATS; every beat before it is set too)."
+        },
+        "beat_sewer": {
+            "description": "Cybil's story has reached the beat \"sewer\" (scripts/main.lua BEATS; every beat before it is set too)."
+        },
+        "beat_fence": {
+            "description": "Cybil's story has reached the beat \"fence\" (scripts/main.lua BEATS; every beat before it is set too)."
+        },
+        "beat_resort": {
+            "description": "Cybil's story has reached the beat \"resort\" (scripts/main.lua BEATS; every beat before it is set too)."
+        },
+        "beat_girl": {
+            "description": "Cybil's story has reached the beat \"girl\" (scripts/main.lua BEATS; every beat before it is set too)."
+        },
+        "beat_boat": {
+            "description": "Cybil's story has reached the beat \"boat\" (scripts/main.lua BEATS; every beat before it is set too)."
+        },
+        "beat_c4_done": {
+            "description": "Cybil's story has reached the beat \"c4_done\" (scripts/main.lua BEATS; every beat before it is set too)."
+        },
+        "beat_otherworld": {
+            "description": "Cybil's story has reached the beat \"otherworld\" (scripts/main.lua BEATS; every beat before it is set too)."
+        },
+        "beat_c5_down": {
+            "description": "Cybil's story has reached the beat \"c5_down\" (scripts/main.lua BEATS; every beat before it is set too)."
+        },
+        "beat_lure": {
+            "description": "Cybil's story has reached the beat \"lure\" (scripts/main.lua BEATS; every beat before it is set too)."
+        },
+        "beat_ending": {
+            "description": "Cybil's story has reached the beat \"ending\" (scripts/main.lua BEATS; every beat before it is set too)."
+        },
+        "mark_road": {
+            "kind": "paper_map_mark",
+            "description": "Cybil's map mark: the road cut-off and the work order on Bachman Road (Old Town)."
+        },
+        "mark_key": {
+            "kind": "paper_map_mark",
+            "description": "Cybil's map mark: the broken mailbox on Levin Street (Old Town; not drawn: the note's words are her hint)."
+        },
+        "gatekey_taken": {
+            "description": "Cybil took the service gate key from the broken mailbox on Levin Street (map2_s00)."
+        },
+        "sign_read": {
+            "description": "Cybil has looked at the sign painted on the wall by the manhole to the park (map6_s00): later looks get a short line."
+        },
+        "nogod_read": {
+            "description": "Cybil has read the inscription \"NO GOD\" on the wall of the altar room in Green Lion Antiques (map4_s01): later looks get a short line."
+        },
+        "trash_read": {
+            "description": "Cybil has looked into the trash can at the hospital entrance (map2_s02, her side story): the bags of white powder over her picture of it and her thought; later looks get a short line, and her hospital mark gets its check."
+        },
+        "gate_tried": {
+            "description": "Cybil has tried the locked service gate off Ellroy Street once (map2_s00): later tries get only the game's locked door, without her line."
+        },
+        "gate_unlocked": {
+            "description": "Cybil has unlocked the service gate with its key (map2_s00): from then on it is the front door of the house of her passage (scripts/main.lua PASSAGE), through it, the yards and the blue-door house to Ellroy Street past the cliff."
+        },
+        "passage_seen": {
+            "description": "Cybil has come into the house behind the service gate once: her line there is said only then."
+        },
+        "dog_head_seen": {
+            "description": "Cybil has looked at the dog's head on the gate house's dining table once (map2_s00): later looks get her shorter line."
+        },
+        "altar_seen": {
+            "description": "Cybil has looked at the altar in the gate house's hall once (map2_s00): later looks get her shorter line."
+        },
+        "dog_meat_seen": {
+            "description": "Cybil has looked at the meat on the gate house's kitchen counter once (map2_s00): later looks get her shorter line."
+        },
+        "passage_out": {
+            "description": "Cybil has come out of the blue-door house onto Ellroy Street past the cliff: the first chapter is over."
+        },
+        "drainkey_taken": {
+            "description": "Cybil took the storm drain key from the evidence table (map2_s04)."
+        },
+        "prologue_seen": {
+            "description": "The captions before the café were shown."
+        },
+        "pickup_1": {
+            "description": "Cybil's pickup 1 (scripts/main.lua PICKUPS) was taken."
+        },
+        "pickup_2": {
+            "description": "Cybil's pickup 2 (scripts/main.lua PICKUPS) was taken."
+        },
+        "pickup_3": {
+            "description": "Cybil's pickup 3 (scripts/main.lua PICKUPS) was taken."
+        },
+        "pickup_4": {
+            "description": "Cybil's pickup 4 (scripts/main.lua PICKUPS) was taken."
+        },
+        "pickup_5": {
+            "description": "Cybil's pickup 5 (scripts/main.lua PICKUPS) was taken."
+        },
+        "pickup_6": {
+            "description": "Cybil's pickup 6 (scripts/main.lua PICKUPS) was taken."
+        },
+        "pickup_7": {
+            "description": "Cybil's pickup 7 (scripts/main.lua PICKUPS) was taken."
+        },
+        "killed_map2_s00_1": {
+            "description": "Cybil killed her monster 1 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_2": {
+            "description": "Cybil killed her monster 2 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_3": {
+            "description": "Cybil killed her monster 3 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s02_1": {
+            "description": "Cybil killed her monster 1 of map2_s02 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s02_2": {
+            "description": "Cybil killed her monster 2 of map2_s02 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s02_3": {
+            "description": "Cybil killed her monster 3 of map2_s02 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s02_4": {
+            "description": "Cybil killed her monster 4 of map2_s02 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s02_5": {
+            "description": "Cybil killed her monster 5 of map2_s02 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s02_6": {
+            "description": "Cybil killed her monster 6 of map2_s02 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s02_7": {
+            "description": "Cybil killed her monster 7 of map2_s02 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s02_8": {
+            "description": "Cybil killed her monster 8 of map2_s02 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s02_9": {
+            "description": "Cybil killed her monster 9 of map2_s02 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s02_10": {
+            "description": "Cybil killed her monster 10 of map2_s02 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s02_11": {
+            "description": "Cybil killed her monster 11 of map2_s02 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s02_12": {
+            "description": "Cybil killed her monster 12 of map2_s02 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s00_1": {
+            "description": "Cybil killed her monster 1 of map5_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s00_2": {
+            "description": "Cybil killed her monster 2 of map5_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s00_3": {
+            "description": "Cybil killed her monster 3 of map5_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s00_4": {
+            "description": "Cybil killed her monster 4 of map5_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s00_5": {
+            "description": "Cybil killed her monster 5 of map5_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s00_6": {
+            "description": "Cybil killed her monster 6 of map5_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s00_7": {
+            "description": "Cybil killed her monster 7 of map5_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s00_8": {
+            "description": "Cybil killed her monster 8 of map5_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s00_9": {
+            "description": "Cybil killed her monster 9 of map5_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s00_10": {
+            "description": "Cybil killed her monster 10 of map5_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s00_11": {
+            "description": "Cybil killed her monster 11 of map5_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s00_12": {
+            "description": "Cybil killed her monster 12 of map5_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s00_13": {
+            "description": "Cybil killed her monster 13 of map5_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s00_14": {
+            "description": "Cybil killed her monster 14 of map5_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s00_15": {
+            "description": "Cybil killed her monster 15 of map5_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s00_16": {
+            "description": "Cybil killed her monster 16 of map5_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s00_17": {
+            "description": "Cybil killed her monster 17 of map5_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s00_18": {
+            "description": "Cybil killed her monster 18 of map5_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s00_19": {
+            "description": "Cybil killed her monster 19 of map5_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s00_20": {
+            "description": "Cybil killed her monster 20 of map5_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s01_1": {
+            "description": "Cybil killed her monster 1 of map5_s01 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s01_2": {
+            "description": "Cybil killed her monster 2 of map5_s01 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s01_3": {
+            "description": "Cybil killed her monster 3 of map5_s01 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s01_4": {
+            "description": "Cybil killed her monster 4 of map5_s01 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s01_5": {
+            "description": "Cybil killed her monster 5 of map5_s01 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s01_6": {
+            "description": "Cybil killed her monster 6 of map5_s01 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s01_7": {
+            "description": "Cybil killed her monster 7 of map5_s01 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s01_8": {
+            "description": "Cybil killed her monster 8 of map5_s01 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s01_9": {
+            "description": "Cybil killed her monster 9 of map5_s01 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map5_s01_10": {
+            "description": "Cybil killed her monster 10 of map5_s01 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map6_s00_1": {
+            "description": "Cybil killed her monster 1 of map6_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map6_s00_2": {
+            "description": "Cybil killed her monster 2 of map6_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map6_s00_3": {
+            "description": "Cybil's monster 3 of map6_s00 (scripts/main.lua MONSTERS) was killed."
+        },
+        "killed_map6_s00_4": {
+            "description": "Cybil's monster 4 of map6_s00 (scripts/main.lua MONSTERS) was killed."
+        },
+        "killed_map6_s00_5": {
+            "description": "Cybil's monster 5 of map6_s00 (scripts/main.lua MONSTERS) was killed."
+        },
+        "killed_map6_s00_6": {
+            "description": "Cybil's monster 6 of map6_s00 (scripts/main.lua MONSTERS) was killed."
+        },
+        "killed_map6_s00_7": {
+            "description": "Cybil's monster 7 of map6_s00 (scripts/main.lua MONSTERS) was killed."
+        },
+        "killed_map6_s00_8": {
+            "description": "Cybil's monster 8 of map6_s00 (scripts/main.lua MONSTERS) was killed."
+        },
+        "killed_map6_s00_9": {
+            "description": "Cybil's monster 9 of map6_s00 (scripts/main.lua MONSTERS) was killed."
+        },
+        "killed_map6_s00_10": {
+            "description": "Cybil killed her monster 10 of map6_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map6_s00_11": {
+            "description": "Cybil killed her monster 11 of map6_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map6_s00_12": {
+            "description": "Cybil killed her monster 12 of map6_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map6_s00_13": {
+            "description": "Cybil killed her monster 13 of map6_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map6_s00_14": {
+            "description": "Cybil killed her monster 14 of map6_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map6_s00_15": {
+            "description": "Cybil killed her monster 15 of map6_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map6_s00_16": {
+            "description": "Cybil killed her monster 16 of map6_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map6_s00_17": {
+            "description": "Cybil killed her monster 17 of map6_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "harry_gone_c2": {
+            "description": "After the scene in Green Lion Antiques Harry walked into the passage and was gone (scripts/main.lua after_meeting)."
+        },
+        "harry_gone_c4": {
+            "description": "The scene on the boat is over: she went out of the cabin onto the deck and Harry stayed inside with Dahlia (maps/map6_s01/events.lua, scripts/main.lua after_meeting)."
+        },
+        "boat_aboard": {
+            "description": "She has come aboard the boat at the pier and found nobody (map6_s01, scripts/main.lua chapter_4_boat): her line about it is said once."
+        },
+        "boat_exit_open": {
+            "description": "The boat's passage door to the pier (the game's event 6, maps/map6_s01/map.json) works: in Harry's game always, in hers once the scene on the boat is over (scripts/main.lua)."
+        },
+        "house_back_open": {
+            "description": "Old Silent Hill's door from the yard back into the house of Harry's passage (the game's event 70, maps/map2_s00/map.json) works: in Harry's game once the darkness has fallen (M2S00_DarknessFell, the game's own condition), never in hers (scripts/main.lua; she gets the game's jammed door there)."
+        },
+        "runner_seen": {
+            "description": "She has come into the Indian Runner (map5_s02) through its open door once: her line about the lock gone is said once (scripts/main.lua C4.runner)."
+        },
+        "safe_seen": {
+            "description": "She has looked into the open safe of the Indian Runner (map5_s02, scripts/main.lua C4.safe): Kaufmann comes up the road in the Resort Area only after it (C4.kaufmann)."
+        },
+        "kaufmann_met": {
+            "description": "She met Kaufmann on Bachman Road in the Resort Area, on his way from Norman's Motel to Annie's Bar (map5_s01, scripts/main.lua C4.kaufmann)."
+        },
+        "new_story": {
+            "description": "Older saves only: her new game set it before the mod declared her story (mod.json \"stories\"); a save that has it and no story of its own is made her story again when it is loaded (scripts/main.lua old_story_save). Nothing sets it any more."
+        },
+        "beat_stash": {
+            "description": "Cybil's story has reached the beat \"stash\" (scripts/main.lua BEATS; every beat before it is set too)."
+        },
+        "beat_case": {
+            "description": "Cybil's story has reached the beat \"case\" (scripts/main.lua BEATS; every beat before it is set too)."
+        },
+        "evidence_taken": {
+            "description": "Cybil took a sample from the drug stash in the Resort Area as evidence (map5_s01): the seized powder in Kowalski's evidence case at the drain outlet."
+        },
+        "mark_stash": {
+            "kind": "paper_map_mark",
+            "description": "Cybil's map mark: the drug stash, Kowalski's evidence case, by the storm drain outlet (Resort Area)."
+        },
+        "cafe_inside_seen": {
+            "description": "She has been back inside the empty café (her line there is said once)."
+        },
+        "cafe_door_line": {
+            "description": "After the bike she has stopped at the café door once (her line there is said once)."
+        },
+        "note_read": {
+            "description": "The work order's reading event (maps/map2_s00/events.lua) has ended: scripts/main.lua waits for it."
+        },
+        "mailbox_note_read": {
+            "description": "Cybil has read the bloodied note in the mailbox by the service gate (map2_s00): she no longer says she sees something in there before she reads it again."
+        },
+        "mark_bike_done": {
+            "description": "Her objective bike is reached: its circle on her map is a check mark now.",
+            "kind": "paper_map_mark"
+        },
+        "mark_police_done": {
+            "description": "Her objective police is reached: its circle on her map is a check mark now.",
+            "kind": "paper_map_mark"
+        },
+        "mark_antique_done": {
+            "description": "Her objective antique is reached: its circle on her map is a check mark now.",
+            "kind": "paper_map_mark"
+        },
+        "mark_hospital_done": {
+            "description": "She has looked into the trash can at the hospital entrance: the hospital's circle on her map is a check mark now.",
+            "kind": "paper_map_mark"
+        },
+        "mark_manhole_lake_done": {
+            "description": "Her objective manhole_lake is reached: its circle on her map is a check mark now.",
+            "kind": "paper_map_mark"
+        },
+        "mark_storm_drain_done": {
+            "description": "Her objective storm_drain is reached: its circle on her map is a check mark now.",
+            "kind": "paper_map_mark"
+        },
+        "mark_pier_done": {
+            "description": "Her objective pier is reached: its circle on her map is a check mark now.",
+            "kind": "paper_map_mark"
+        },
+        "mark_manhole_park_done": {
+            "description": "Her objective manhole_park is reached: its circle on her map is a check mark now.",
+            "kind": "paper_map_mark"
+        },
+        "mark_stash_done": {
+            "description": "Her objective stash is reached: its circle on her map is a check mark now.",
+            "kind": "paper_map_mark"
+        },
+        "killed_map2_s00_4": {
+            "description": "Cybil killed her monster 4 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_5": {
+            "description": "Cybil killed her monster 5 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_6": {
+            "description": "Cybil killed her monster 6 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_7": {
+            "description": "Cybil killed her monster 7 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_8": {
+            "description": "Cybil killed her monster 8 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_9": {
+            "description": "Cybil killed her monster 9 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_10": {
+            "description": "Cybil killed her monster 10 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_11": {
+            "description": "Cybil killed her monster 11 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_12": {
+            "description": "Cybil killed her monster 12 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_13": {
+            "description": "Cybil killed her monster 13 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_14": {
+            "description": "Cybil killed her monster 14 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_15": {
+            "description": "Cybil killed her monster 15 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_16": {
+            "description": "Cybil killed her monster 16 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_17": {
+            "description": "Cybil killed her monster 17 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_18": {
+            "description": "Cybil killed her monster 18 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_19": {
+            "description": "Cybil killed her monster 19 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_20": {
+            "description": "Cybil killed her monster 20 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_21": {
+            "description": "Cybil killed her monster 21 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_22": {
+            "description": "Cybil killed her monster 22 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_23": {
+            "description": "Cybil killed her monster 23 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_24": {
+            "description": "Cybil killed her monster 24 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_25": {
+            "description": "Cybil killed her monster 25 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_26": {
+            "description": "Cybil killed her monster 26 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_27": {
+            "description": "Cybil killed her monster 27 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_28": {
+            "description": "Cybil killed her monster 28 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_29": {
+            "description": "Cybil killed her monster 29 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_30": {
+            "description": "Cybil killed her monster 30 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_31": {
+            "description": "Cybil killed her monster 31 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_32": {
+            "description": "Cybil killed her monster 32 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_33": {
+            "description": "Cybil killed her monster 33 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_34": {
+            "description": "Cybil killed her monster 34 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_35": {
+            "description": "Cybil killed her monster 35 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_36": {
+            "description": "Cybil killed her monster 36 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_37": {
+            "description": "Cybil killed her monster 37 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_38": {
+            "description": "Cybil killed her monster 38 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_39": {
+            "description": "Cybil killed her monster 39 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_40": {
+            "description": "Cybil killed her monster 40 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_41": {
+            "description": "Cybil killed her monster 41 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map2_s00_42": {
+            "description": "Cybil killed her monster 42 of map2_s00 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "dog_scene": {
+            "description": "The scene on Bachman Road below her bike has played: the Groaner killed the grey child and Cybil shot the Groaner; both bodies stay on the road with their blood."
+        },
+        "bodies_looked": {
+            "description": "Cybil has looked at the bodies of the grey child and the dog on Bachman Road (map2_s00) after their scene: the next look gets her shorter line."
+        },
+        "pickup_8": {
+            "description": "Cybil's pickup 8 (scripts/main.lua PICKUPS) was taken."
+        },
+        "pickup_9": {
+            "description": "Cybil's pickup 9 (scripts/main.lua PICKUPS) was taken."
+        },
+        "pickup_10": {
+            "description": "Cybil's pickup 10 (scripts/main.lua PICKUPS) was taken."
+        },
+        "pickup_11": {
+            "description": "Cybil's pickup 11 (scripts/main.lua PICKUPS) was taken."
+        },
+        "pickup_12": {
+            "description": "Cybil's pickup 12 (scripts/main.lua PICKUPS) was taken."
+        },
+        "pickup_13": {
+            "description": "Cybil's pickup 13 (scripts/main.lua PICKUPS) was taken."
+        },
+        "pickup_14": {
+            "description": "Cybil's pickup 14 (scripts/main.lua PICKUPS) was taken."
+        },
+        "pickup_15": {
+            "description": "Cybil's pickup 15 (scripts/main.lua PICKUPS) was taken."
+        },
+        "pickup_16": {
+            "description": "Cybil's pickup 16 (scripts/main.lua PICKUPS) was taken."
+        },
+        "pickup_17": {
+            "description": "Cybil's pickup 17 (scripts/main.lua PICKUPS) was taken."
+        },
+        "pickup_18": {
+            "description": "Cybil's pickup 18 (scripts/main.lua PICKUPS) was taken."
+        },
+        "pickup_19": {
+            "description": "Cybil's pickup 19 (scripts/main.lua PICKUPS) was taken."
+        },
+        "pickup_20": {
+            "description": "Cybil's pickup 20 (scripts/main.lua PICKUPS) was taken."
+        },
+        "pickup_21": {
+            "description": "Cybil's pickup 21 (scripts/main.lua PICKUPS) was taken."
+        },
+        "pickup_22": {
+            "description": "Cybil's pickup 22 (scripts/main.lua PICKUPS) was taken."
+        },
+        "pickup_23": {
+            "description": "Cybil's pickup 23 (scripts/main.lua PICKUPS) was taken."
+        },
+        "pickup_24": {
+            "description": "Cybil's pickup 24 (scripts/main.lua PICKUPS) was taken."
+        },
+        "pickup_25": {
+            "description": "Cybil's pickup 25 (scripts/main.lua PICKUPS) was taken."
+        },
+        "pickup_26": {
+            "description": "Cybil's pickup 26 (scripts/main.lua PICKUPS) was taken."
+        },
+        "pickup_27": {
+            "description": "Cybil's pickup 27 (scripts/main.lua PICKUPS) was taken."
+        },
+        "pickup_28": {
+            "description": "Cybil's pickup 28 (scripts/main.lua PICKUPS) was taken."
+        },
+        "pickup_29": {
+            "description": "Cybil's pickup 29 (scripts/main.lua PICKUPS) was taken: the Channeling Stone in the convenience store of Old Silent Hill (map0_s02)."
+        },
+        "ufo_ending": {
+            "description": "Cybil's UFO ending has played (scripts/main.lua C5.ufo): the Channeling Stone was used after the sign by the park's manhole."
+        },
+        "manhole_moved": {
+            "description": "Cybil has moved the cover off the manhole by the amusement park's sign (map6_s00, her answer Yes to \"Move the manhole cover?\"): her closed cover is gone and the game's open manhole is drawn (maps/map6_s00/world_objects.json), and the action button there takes her down."
+        },
+        "mark_bridge": {
+            "kind": "paper_map_mark",
+            "description": "Cybil's map mark: the arrow across the bridge to Central Silent Hill, drawn at the bike together with the police station's circle (Old Town)."
+        },
+        "mark_way_back": {
+            "kind": "paper_map_mark",
+            "description": "Cybil's map mark: the arrow at the drawbridge on Sagan Street, pointing west, back to Old Silent Hill, drawn as she comes out of Green Lion Antiques together with the storm drain's circle (Central Silent Hill). An arrow, not an objective: it never gets a check."
+        },
+        "drain_plan": {
+            "description": "Cybil has come out of Green Lion Antiques and said where she goes next (map2_s02, scripts/main.lua C2.plan: c3_plan_1 to c3_plan_3, the evidence at Kowalski's post by the drain outlet at the lake, the way down in Old Silent Hill) and marked her map (mark_way_back, mark_storm_drain): once. The corner of Simmons and Sagan Streets then takes her to the storm drain (beat blocked)."
+        },
+        "car_seen": {
+            "description": "Cybil looked over the empty patrol car at the east end of Finney Street (map2_s00)."
+        },
+        "radio_called": {
+            "description": "Cybil has called over the dispatch transmitter at the police station's front desk (map2_s04): its scene plays once."
+        },
+        "left_station": {
+            "description": "Cybil has come out of the police station with the bolt cutters and said she has to find somebody alive (map2_s02): the line comes once."
+        },
+        "harry_seen": {
+            "description": "The first sight of Harry has played (map2_s02, the corner of Sagan and Simmons Streets): a man with a gun runs across the fog and up Simmons Street; she calls his name and runs after him. Green Lion Antiques is marked."
+        },
+        "shop_door_open": {
+            "description": "Green Lion Antiques' door to the street works (maps/map4_s01/map.json, event 0): in Harry's game always, in hers once she has been in the altar room Harry vanished from (beat wall). Kept by scripts/main.lua."
+        },
+        "central_night": {
+            "description": "Night has fallen over Central Silent Hill: set by the siren in Green Lion Antiques. Central (map2_s02) is in the town's dark state from then on (the game's night environment of the streets, no sun or sky, her flashlight on; maps/map2_s02/lights.json)."
+        },
+        "harry_into_shop": {
+            "description": "The second sight of Harry has played (map2_s02, Simmons Street below Green Lion Antiques): his shape goes in by the shop's door. The shop is open and he is inside at the cabinet; the Groaner of Simmons Street comes only after it."
+        },
+        "scene_hold": {
+            "description": "Set by scripts/main.lua only in the scene of the dog, from the dog turning to her until her shots: chara/Harry/behavior.lua holds her still with the gun down while she stands up from the scene's hold. Cleared on every map load."
+        },
+        "scene_music": {
+            "description": "Set by scripts/main.lua only while the scene of the dog plays: maps/map2_s00/hooks.lua plays the Otherworld school's music (track 11, every layer) instead of the street's. Cleared on every map load."
+        },
+        "scene_gun": {
+            "description": "Set by scripts/main.lua only while she fires in the scene of the dog: chara/Harry/behavior.lua holds her still with the pistol up. Cleared on every map load."
+        },
+        "scene_shot": {
+            "description": "Set by scripts/main.lua for the ticks of one shot of hers in the scene of the dog: chara/Harry/behavior.lua fires. Cleared on every map load."
+        },
+        "night": {
+            "description": "Her prologue's night: set as she walks to the café in the dark (maps/map2_s00/events.lua, with the game's M2S00_DarknessFell) and cleared, with it, when the café's day comes before the game's scene (maps/map0_s01/events.lua)."
+        },
+        "harry_lying": {
+            "description": "Set by maps/map0_s01/events.lua only while her night in the café plays: chara/Harry/behavior.lua holds Harry lying on his back (the last keyframe of his fall backward) on the booth's seat. Cleared on every map load."
+        },
+        "cafe_night_seen": {
+            "description": "Her night in the café before the game's scene has played (the TV, Harry out cold on the sofa): maps/map0_s01/events.lua."
+        },
+        "cutters_taken": {
+            "description": "Cybil took the bolt cutters from the counter of the police station's second hall (map2_s04): she cuts the chained fence in the sewers with them and leaves them there."
+        },
+        "station_door_open": {
+            "description": "Set by scripts/main.lua in Harry's game, and in Cybil's once she has the bolt cutters: the police station's door to the street requires it (maps/map2_s04/map.json)."
+        },
+        "killed_map6_s03_1": {
+            "description": "Cybil killed her monster 1 of map6_s03 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map6_s03_2": {
+            "description": "Cybil killed her monster 2 of map6_s03 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map6_s03_3": {
+            "description": "Cybil killed her monster 3 of map6_s03 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map6_s03_4": {
+            "description": "Cybil killed her monster 4 of map6_s03 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map6_s03_5": {
+            "description": "Cybil killed her monster 5 of map6_s03 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map6_s03_6": {
+            "description": "Cybil killed her monster 6 of map6_s03 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map6_s03_7": {
+            "description": "Cybil killed her monster 7 of map6_s03 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map6_s03_8": {
+            "description": "Cybil killed her monster 8 of map6_s03 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map6_s03_9": {
+            "description": "Cybil killed her monster 9 of map6_s03 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map6_s03_10": {
+            "description": "Cybil killed her monster 10 of map6_s03 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map6_s03_11": {
+            "description": "Cybil killed her monster 11 of map6_s03 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map6_s03_12": {
+            "description": "Cybil killed her monster 12 of map6_s03 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map6_s03_13": {
+            "description": "Cybil killed her monster 13 of map6_s03 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map6_s03_14": {
+            "description": "Cybil killed her monster 14 of map6_s03 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map6_s03_15": {
+            "description": "Cybil killed her monster 15 of map6_s03 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map6_s03_16": {
+            "description": "Cybil killed her monster 16 of map6_s03 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "killed_map6_s03_17": {
+            "description": "Cybil killed her monster 17 of map6_s03 (scripts/main.lua MONSTERS): it stays dead after a load."
+        },
+        "hboard_read": {
+            "description": "Cybil has read Kaufmann's whiteboard in the conference room of Alchemilla Hospital (map3_s01, her side story): the dispensing log and her thoughts; later looks get a short line."
+        },
+        "hboard_walk": {
+            "description": "Cybil has come into the conference room of Alchemilla Hospital (map3_s01) the first time: she walked by herself to Kaufmann's whiteboard and read it; the walk is not played again."
+        },
+        "hospital_studied": {
+            "description": "Cybil has both looked into the trash can at the hospital entrance (trash_read) and read Kaufmann's whiteboard inside the hospital (hboard_read): her hospital mark gets its check."
+        },
+        "pickup_30": {
+            "description": "Cybil's pickup 30 (scripts/main.lua PICKUPS) was taken: the ampoule on the conference table of Alchemilla Hospital (map3_s01)."
+        },
+        "pickup_31": {
+            "description": "Cybil's pickup 31 (scripts/main.lua PICKUPS) was taken: the handgun bullets on the conference table of Alchemilla Hospital (map3_s01)."
+        },
+        "killed_map3_s01_1": {
+            "description": "Cybil's monster 1 of Alchemilla Hospital (map3_s01, scripts/main.lua MONSTERS) is dead: the first nurse of the entrance corridor."
+        },
+        "killed_map3_s01_2": {
+            "description": "Cybil's monster 2 of Alchemilla Hospital (map3_s01, scripts/main.lua MONSTERS) is dead: the second nurse of the entrance corridor."
+        },
+        "killed_map3_s01_3": {
+            "description": "Cybil's monster 3 of Alchemilla Hospital (map3_s01, scripts/main.lua MONSTERS) is dead: the doctor in the office (Normal and Hard)."
+        },
+        "pickup_32": {
+            "description": "Cybil's pickup 32 (scripts/main.lua PICKUPS) was taken: the shotgun shells on the filing cabinets in the second hall of the police station (map2_s04)."
+        },
+        "pickup_33": {
+            "description": "Cybil's pickup 33 (scripts/main.lua PICKUPS) was taken: the handgun bullets on the filing cabinets in the second hall of the police station (map2_s04)."
+        },
+        "pickup_34": {
+            "description": "Cybil's pickup 34 (scripts/main.lua PICKUPS) was taken: the health drink on the bench in the second hall of the police station (map2_s04)."
+        },
+        "killed_map2_s04_1": {
+            "description": "Cybil's monster 1 of the police station (map2_s04, scripts/main.lua MONSTERS) is dead: the Grey Child in the north hall of the second hall."
+        },
+        "killed_map2_s04_2": {
+            "description": "Cybil's monster 2 of the police station (map2_s04, scripts/main.lua MONSTERS) is dead: the Grey Child by the glass doors (Normal and Hard) of the second hall."
+        },
+        "killed_map2_s04_3": {
+            "description": "Cybil's monster 3 of the police station (map2_s04, scripts/main.lua MONSTERS) is dead: the Grey Child west of the counter (Hard) of the second hall."
+        },
+        "killed_map2_s04_4": {
+            "description": "Cybil's monster 4 of the police station (map2_s04, scripts/main.lua MONSTERS) is dead: the Grey Child in the east aisle of the second hall."
+        },
+        "station_back_open": {
+            "description": "Cybil has unlocked the police station's back door from the inside (map2_s04, the second hall): from the street (map2_s02) it answers as locked until then."
+        }
+    }
+}

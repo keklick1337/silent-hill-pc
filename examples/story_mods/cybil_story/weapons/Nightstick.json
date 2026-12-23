@@ -1,0 +1,44 @@
+{
+  "extends": "Katana",
+  "description": "Cybil's nightstick (her story): the game's katana (\"extends\": its animation set and timing, its rig, its hit windows and reach; \"like\": \"Katana\" for the details of Harry's script) swung as a blunt weapon: blunt hits (hit_type 2) at 0.75 times the steel pipe's power (70, 90, 50 -> 52, 67, 37, truncated), the pipe's knockback, impact sound and blood, and the pipe's statistic (\"ranking\": \"melee\" instead of the katana's heavy_melee, whose swings the results sheet counts against the kills). Its swing sound baton_whoosh is one of four whooshes, picked at random for each swing by scripts/main.lua. The model is the owner's PR-24 (convert/models/cybil_story/cybil_nightstick.glb), placed in her hand by config/held_items.json.",
+  "touch_icon": "attack_blunt",
+  "item": "Nightstick",
+  "like": "Katana",
+  "attacks": [
+    {
+      "input": "tap",
+      "impact_sound": "heavy_melee_impact",
+      "ranking": "melee",
+      "hit_type": 2,
+      "power": 52,
+      "knockback": 1.0,
+      "knockback_q12": 4096,
+      "blood_splatter": 3
+    },
+    {
+      "input": "hold",
+      "impact_sound": "heavy_melee_impact",
+      "ranking": "melee",
+      "hit_type": 2,
+      "power": 67,
+      "knockback": 1.0,
+      "knockback_q12": 4096,
+      "blood_splatter": 4
+    },
+    {
+      "input": "multitap",
+      "impact_sound": "heavy_melee_impact",
+      "ranking": "melee",
+      "hit_type": 2,
+      "power": 37,
+      "knockback": 1.0,
+      "knockback_q12": 4096,
+      "blood_splatter": 3
+    }
+  ],
+  "rig": {
+    "sounds": {
+      "attack": "baton_whoosh"
+    }
+  }
+}

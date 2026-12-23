@@ -1,0 +1,21 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "it",
+  "strings": {
+    "item.cybil_story:Nightstick.name": "Manganello",
+    "item.cybil_story:Nightstick.desc": "D'ordinanza, alla mia cintura.\nMette ancora fine\nalle discussioni.",
+    "item.cybil_story:PolicePistol.name": "Pistola della polizia",
+    "item.cybil_story:PolicePistol.desc": "Quella di riserva, dalla borsa.\nSempre pulita e ben tarata.\nContiene 15 colpi.",
+    "item.cybil_story:WalkieTalkie.name": "Radio della polizia",
+    "item.cybil_story:WalkieTalkie.desc": "La sua radio della polizia.\nSilenzio su tutti i canali.\nForse capterà qualcosa.",
+    "item.cybil_story:ServiceGateKey.name": "Chiave di servizio",
+    "item.cybil_story:ServiceGateKey.desc": "Chiave con targhetta di metallo:\n«PORTA DI SERVIZIO».",
+    "item.cybil_story:StormDrainKey.name": "Chiave dello scolo",
+    "item.cybil_story:StormDrainKey.desc": "Era sul tavolo delle prove.\nTarghetta:\n«CANALE DI SCOLO».",
+    "item.cybil_story:BoltCutters.name": "Tronchese",
+    "item.cybil_story:BoltCutters.desc": "Era sul tavolo delle prove.\nTarghetta:\n«SCASSO, CASO 0311».",
+    "item.cybil_story:EvidenceBag.name": "Busta delle prove",
+    "item.cybil_story:EvidenceBag.desc": "Un campione della polvere\ndel nascondiglio. Caso N-0417."
+  }
+}

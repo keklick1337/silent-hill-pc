@@ -1,0 +1,14 @@
+{
+  "format": "sh-map-world-objects",
+  "version": 2,
+  "description": "In Cybil's story the game's pickups and Harry's notes lying on map4_s01 are not there: each of them also needs as_cybil clear.",
+  "objects": [
+    {
+      "name": "Axe",
+      "flags_clear": [
+        "M4S01_PickupAxe",
+        "cybil_story:as_cybil"
+      ]
+    }
+  ]
+}

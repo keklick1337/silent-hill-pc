@@ -1,0 +1,20 @@
+{
+  "description": "Cybil's story: Harry as she sees him from afar on the streets of Central Silent Hill, running (C2.harry_seen and C2.harry_into_shop of scripts/main.lua). A type of the mod's own, so it is never a model slot a map loaded for another character: the game's Cybil skeleton (CHARA/SIBYL.ILM) and her second clip file (ANIM/SBL2.ANM, the one her run is in: keyframes 0 to 21 of her clip table's run), loaded by the pool from these files on any map, wearing Harry's model (HARRY_NPC.model.json, as in the meetings). Its behaviour (behavior.lua) plays his run; the scene places and turns him every tick. Not an enemy: nothing aims at it and it attacks nobody.",
+  "category": "Mods",
+  "model": "models/cybil_story/HARRY_NPC.glb",
+  "animations": "anim/ANIM/SBL2.anim.json",
+  "clip_tables": ["cybil"],
+  "textures": ["textures/CHARA/SIBYL.png"],
+  "pool_files": {"model": "CHARA/SIBYL.ILM", "texture": "CHARA/SIBYL.TIM", "anim": "ANIM/SBL2.ANM"},
+  "shadow": 0.3,
+  "blend_mode": "subtractive",
+  "camera_anchor": "character",
+  "camera_offset_y": -0.5,
+  "spawn": {
+    "state": 0,
+    "kind": "actor",
+    "auto": "full"
+  },
+  "blood": "None",
+  "preview": {"rotate": [0, 0, 0]}
+}

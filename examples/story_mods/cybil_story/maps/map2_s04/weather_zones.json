@@ -1,0 +1,7 @@
+{
+  "zones": [
+    {"id": "cybil_story:zone_1", "kind": "snow", "area": [-63.6552, -30.2106, -57.7211, -12.7621]},
+    {"id": "cybil_story:zone_2", "kind": "none", "area": [-57.7298, -26.7365, -49.1359, -14.0519]},
+    {"id": "cybil_story:zone_3", "kind": "snow", "area": [-57.7201, -14.048, -52.1051, -10.3107]}
+  ]
+}

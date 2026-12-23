@@ -1,0 +1,10 @@
+{
+  "description": "Cybil's weapons in her hand (a patch of the game's table): the nightstick as the mod's own model (a .glb of convert/models/; its rubber is a patch of the game's sheet of Cybil, read from the player's import), its side handle deep in her fist, 3 cm below the kitchen knife's grip so the shaft starts at the edge of her hand (offset), the long shaft out of the fist along her forearm's line, turned 10 degrees away from her leg (rotation), her pistol as the game's handgun, her police radio (the WalkieTalkie item) as the radio of her bike's pannier, in her hand only while her radio_raise / radio_listen / radio_put_back animations show it, and her bolt cutters by their right handle while her cut_chain animation shows them (the left hand on the other handle).",
+  "items": {
+    "cybil_story:Nightstick": {"texture_name": "HERO", "model": "cybil_story/cybil_nightstick.glb",
+                               "offset": [-0.012, 0.03, 0.107], "rotation": [0, -10, 0]},
+    "cybil_story:PolicePistol": {"texture_name": "HERO", "model": "ITEM/HANDGUN.PLM"},
+    "WalkieTalkie": {"model": "cybil_story/cybil_radio.glb", "rotation": [90, 45, 90], "offset": [0.02, -0.0274, 0.0676]},
+    "cybil_story:BoltCutters": {"model": "cybil_story/cybil_bolt_cutters.glb", "rotation": [-150, -90, 0], "offset": [0.0431, 0.0451, 0.34]}
+  }
+}

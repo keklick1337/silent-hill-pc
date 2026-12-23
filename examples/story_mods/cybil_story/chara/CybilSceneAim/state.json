@@ -1,0 +1,9 @@
+{
+  "description": "Named variables of the scene's aiming Cybil (chara/CybilSceneAim/behavior.lua). Each character instance owns a small block of bytes, cleared while its control state is 0 (until its first tick); \"kind\" is the storage type, \"at\" the byte offset in the block.",
+  "fields": [
+    {"name": "aim_cue", "kind": "u8", "at": 0, "note": "what the scene asks: 0 stand with the pistol at the ready, 1 raise and hold the aim, 2 lower it, 3 a pose of the probe (aim_at as it is)"},
+    {"name": "aim_hand", "kind": "u8", "at": 1, "note": "her right hand: 1 empty, 2 the pistol in it"},
+    {"name": "aim_shown", "kind": "u8", "at": 2, "note": "1 once the scene has swapped her in: drawn from then on (an actor that is never posed is not drawn)"},
+    {"name": "aim_at", "kind": "s32", "at": 4, "note": "where the clip is, keyframes in Q12"}
+  ]
+}

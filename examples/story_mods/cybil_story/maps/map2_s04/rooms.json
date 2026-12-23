@@ -1,0 +1,13 @@
+{
+  "description": "Cybil's story: the second hall of the police station (scripts/main.lua STATION), built in an empty part of the map south of the back office. It is room 3, the back office it opens from, so that what the game does by room there (the music's mix) it does here too.",
+  "areas": [
+    {
+      "name": "cybil_story:second_hall",
+      "room": 3,
+      "min_x": -57.75,
+      "max_x": -49.3,
+      "min_z": -26.3,
+      "max_z": -13.95
+    }
+  ]
+}

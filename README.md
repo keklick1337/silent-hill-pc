@@ -82,10 +82,11 @@ Most settings are in the in-game *Options*. All of them, with explanations, are 
 
 ## Mods
 
-Import a mod in *Options > Mods > Import mods* (a folder or a `.zip`), switch it on and let the game restart. With an empty `mods/` folder the game is the original.
+Import a mod in *Options > Mods > Import mods* (a folder or a `.zip`), or put its `.zip` into `mods/` and open it in *Options > Mods*; then switch it on and let the game restart. With an empty `mods/` folder the game is the original.
 
 - Modding guide: [docs/modding/](docs/modding/README.md), with the [Lua API reference](docs/modding/lua-api.md) and the [modding tools](docs/modding/tools.md).
 - Example mods: [examples/mods/](examples/mods/README.md), also in every release as `SilentHillPC-<version>-example-mods.zip`.
+- **Cybil: The Other Side**, a story campaign played as Cybil Bennett: [examples/story_mods/cybil_story/](examples/story_mods/cybil_story/README.md), in every release as `cybil_story-v<its version>.zip`.
 
 ## Building and contributing
 

@@ -1,0 +1,125 @@
+{
+  "format": "sh-map-world-objects",
+  "version": 2,
+  "description": "In Cybil's story the game's pickups and Harry's notes lying on map6_s00 are not there: each of them also needs as_cybil clear. The manhole by the amusement park's sign: the game shows its cover off once the scene on the boat is over (Cybil has gone down it); in her story she moves it aside herself (scripts/main.lua, the flag manhole_moved), so the game's open cover needs harrys_game too, her own closed one (the game's model) lies there until she has moved it, and her own copies of the game's open manhole show from then on.",
+  "objects": [
+    {
+      "name": "HealthDrink",
+      "flags_clear": [
+        "M6S00_HealthDrink",
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "ShotgunShells",
+      "flags_clear": [
+        "M6S00_ShotgunShells",
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "FirstAidKit",
+      "flags_clear": [
+        "M6S00_FirstAidKit",
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "DoorOpen1",
+      "flags_set": [
+        "M6S01_CybilDahliaCutsceneDone",
+        "cybil_story:harrys_game"
+      ]
+    },
+    {
+      "name": "DoorOpen2",
+      "flags_set": [
+        "M6S01_CybilDahliaCutsceneDone",
+        "cybil_story:harrys_game"
+      ]
+    },
+    {
+      "name": "CybilManholeCover",
+      "model": "DRCLOSE_",
+      "position": [
+        -189.5,
+        0.0,
+        132.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "flags_set": [
+        "cybil_story:as_cybil"
+      ],
+      "flags_clear": [
+        "cybil_story:manhole_moved"
+      ]
+    },
+    {
+      "name": "CybilManholeOpen1",
+      "model": "DROPEN1_",
+      "description": "The open manhole in her story, once she has moved the cover (manhole_moved): the game's own two models of it (its DoorOpen1 and DoorOpen2, which in her story never show: they need harrys_game), at the game's places.",
+      "position": [
+        -190.5,
+        0.0,
+        132.5
+      ],
+      "zones": [
+        {
+          "x": -5,
+          "z": [
+            2,
+            3
+          ]
+        }
+      ],
+      "flags_set": [
+        "cybil_story:as_cybil",
+        "cybil_story:manhole_moved"
+      ]
+    },
+    {
+      "name": "CybilManholeOpen2",
+      "model": "DROPEN2_",
+      "position": [
+        -190.5,
+        -0.05,
+        132.214
+      ],
+      "zones": [
+        {
+          "x": -5,
+          "z": [
+            2,
+            3
+          ]
+        }
+      ],
+      "flags_set": [
+        "cybil_story:as_cybil",
+        "cybil_story:manhole_moved"
+      ]
+    },
+    {
+      "name": "CybilSavePad",
+      "model": "PAD_NEAR",
+      "description": "Her save point by the manhole to the park (scripts/main.lua SAVE_POINTS, save point 30), where the game has none: the game's own save notebook (the model of every SavePad of the game, from the shared item library), lying on the low wall's ledge a few steps from the manhole.",
+      "position": [
+        -186.121,
+        -0.29,
+        136.185
+      ],
+      "rotation": [
+        0,
+        8,
+        0
+      ],
+      "flags_set": [
+        "cybil_story:as_cybil"
+      ]
+    }
+  ]
+}

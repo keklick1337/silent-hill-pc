@@ -1,0 +1,24 @@
+{
+  "description": "Cybil's story: Kaufmann's meeting with her on Bachman Road (scripts/main.lua C4.kaufmann) needs his animation table on this map, where the game has no character scene: his walk and stand play from the game's own table \"kaufmann\", as in Annie's Bar and Norman's Motel. His cue sounds as in map5_s03.",
+  "playback": {
+    "tables": {
+      "Kaufmann": "kaufmann"
+    }
+  },
+  "start_keyframe": {},
+  "cue_sounds": [
+    {
+      "sounds": [
+        "kaufmann_shot"
+      ],
+      "volume": 255,
+      "no_distance_attenuation": true
+    },
+    {
+      "sounds": [
+        "kaufmann_cue"
+      ],
+      "volume": 128
+    }
+  ]
+}

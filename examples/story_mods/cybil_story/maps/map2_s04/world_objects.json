@@ -1,0 +1,211 @@
+{
+  "format": "sh-map-world-objects",
+  "version": 2,
+  "description": "In Cybil's story the game's pickups and Harry's notes lying on map2_s04 are not there: each of them also needs as_cybil clear. Her bolt cutters lie on the counter of the second hall (the mod's own room south of the back office, scripts/main.lua STATION), on the case papers there (Ed_PPR5_NEA_*, Ed_DALY_HID_1), until she has taken them; the counter's top is 1.4 m up. On the table of the back office, for her story only, lies the game's shotgun (her pickup, scripts/main.lua PICKUPS).",
+  "objects": [
+    {"name": "Shotgun", "flags_clear": ["M1S02_PickupShotgun", "cybil_story:as_cybil"]},
+    {"name": "Map", "flags_clear": ["M2S00_PickupMap", "cybil_story:as_cybil"]},
+    {"name": "ShotgunShells0", "flags_clear": ["M2S04_ShotgunShells0", "cybil_story:as_cybil"]},
+    {"name": "HandgunBullets0", "flags_clear": ["M2S04_HandgunBullets0", "cybil_story:as_cybil"]},
+    {"name": "HandgunBullets1", "flags_clear": ["M2S04_HandgunBullets1", "cybil_story:as_cybil"]},
+    {"name": "ShotgunShells1", "flags_clear": ["M2S04_ShotgunShells1", "cybil_story:as_cybil"]},
+    {"name": "HandgunBullets2", "flags_clear": ["M2S04_HandgunBullets2", "cybil_story:as_cybil"]},
+    {"name": "HandgunBullets3", "flags_clear": ["M2S04_HandgunBullets3", "cybil_story:as_cybil"]},
+    {"name": "RifleShells", "flags_clear": ["M2S04_RifleShells", "cybil_story:as_cybil"]},
+    {
+      "name": "CybilBoltCutters",
+      "model": "CYBCUTR",
+      "description": "The bolt cutters on the counter of the second hall: a mod model of its own (convert/models/cybil_story/cybil_bolt_cutters.glb), 58 cm long, lying flat with its evidence tag on the two sheets of paper under it. Gone once she has taken them.",
+      "item_model": {"file": "cybil_story/cybil_bolt_cutters.glb", "scale": 1.0},
+      "position": [-52.4824, -1.4112, -20.8361],
+      "rotation": [0, 66.7, 0],
+      "flags_set": ["cybil_story:as_cybil"],
+      "flags_clear": ["cybil_story:cutters_taken"]
+    },
+    {
+      "name": "CybilTableShotgun",
+      "model": "CYBSHOTG",
+      "description": "The shotgun of the back office's table in her story: the model of the game's own Shotgun pickup on this map (SHOTGUN_), her pickup 23 (scripts/main.lua PICKUPS, drawn by this object; the game's Shotgun object and its pickup stay gone for her). Lying flat, parallel to the table's long edge, at its north-west end; gone once she has taken it.",
+      "map_model": {"map": "map2_s04", "model": "SHOTGUN_"},
+      "position": [-60.57, -0.8486, 18.313],
+      "rotation": [0, -90, 0],
+      "flags_set": ["cybil_story:as_cybil"],
+      "flags_clear": ["cybil_story:pickup_23"]
+    },
+    {
+      "name": "Ed_NULL2_FA_1",
+      "model": "EVIDEN_1",
+      "position": [-53.4325, 0.0, -22.8511],
+      "rotation": [0.0, 89.9999, 0.0],
+      "item_model": {"file": "cybil_story/police_room_evidence.glb", "scale": 1.0}
+    },
+    {
+      "name": "Ed_NU_HIDE_1",
+      "model": "NUHIDE_1",
+      "map_model": {"map": "map2_s04", "model": "NU_HIDE"},
+      "position": [-49.7511, 0.0, -20.0762],
+      "rotation": [0.0, -82.0322, 0.0]
+    },
+    {
+      "name": "Ed_NU_HIDE_2",
+      "model": "NUHIDE_1",
+      "map_model": {"map": "map2_s04", "model": "NU_HIDE"},
+      "position": [-50.5323, 0.0, -20.1463],
+      "rotation": [0.0, -96.7653, 0.0]
+    },
+    {
+      "name": "Ed_PPR5_NEA_1",
+      "model": "CYBPAPR2",
+      "map_model": {"map": "map2_s00", "model": "PPR5_NEA", "scale": 0.7},
+      "position": [-52.5374, -1.4295, -20.7771],
+      "rotation": [0.0, -20.0, 0.0]
+    },
+    {
+      "name": "Ed_PPR5_NEA_2",
+      "model": "CYBPAPR1",
+      "map_model": {"map": "map2_s00", "model": "PPR5_NEA"},
+      "position": [-52.4674, -1.4392, -20.8371],
+      "rotation": [0.0, 25.0, 0.0]
+    },
+    {
+      "name": "Ed_DALY_HID_1",
+      "model": "CYBPAPR3",
+      "map_model": {"map": "map2_s04", "model": "DALY_HID", "scale": 0.8},
+      "position": [-52.2774, -1.4158, -20.7771],
+      "rotation": [0.0, 75.0, 0.0]
+    },
+    {
+      "name": "Ed_CHAI2_HI_1",
+      "model": "CHAI2H_1",
+      "map_model": {"map": "map2_s01", "model": "CHAI2_HI", "cell": "ER0000"},
+      "position": [-56.9112, -0.4735, -16.7773],
+      "rotation": [0.0, 90.0, 0.0]
+    },
+    {
+      "name": "Ed_items_for_police_part_1_1",
+      "model": "PART1_1",
+      "item_model": {"file": "cybil_story/items_for_police_part_1.glb", "scale": 1.0},
+      "position": [-52.4726, -1.4736, -24.278],
+      "rotation": [0.0, 0.0, 0.0]
+    },
+    {
+      "name": "Ed_items_for_police_part_2_1",
+      "model": "PART2_1",
+      "item_model": {"file": "cybil_story/items_for_police_part_2.glb", "scale": 1.0},
+      "position": [-54.0734, -0.2006, -18.4181],
+      "rotation": [0.0, -90.0, 0.0]
+    },
+    {
+      "name": "Ed_items_for_police_part_2_6",
+      "model": "PART2_1",
+      "item_model": {"file": "cybil_story/items_for_police_part_2.glb", "scale": 1.0},
+      "position": [-54.0734, -0.2006, -19.1893],
+      "rotation": [0.0, -90.0, 0.0]
+    },
+    {
+      "name": "Ed_items_for_police_part_2_10",
+      "model": "PART2_1",
+      "item_model": {"file": "cybil_story/items_for_police_part_2.glb", "scale": 1.0},
+      "position": [-56.1638, -0.2006, -25.8138],
+      "rotation": [0.0, 0.0, 0.0]
+    },
+    {
+      "name": "Ed_items_for_police_part_2_12",
+      "model": "PART2_1",
+      "item_model": {"file": "cybil_story/items_for_police_part_2.glb", "scale": 1.0},
+      "position": [-55.4039, -0.2006, -25.8138],
+      "rotation": [0.0, 0.0, 0.0]
+    },
+    {
+      "name": "Ed_items_for_police_part_2_2",
+      "model": "PART2_1",
+      "item_model": {"file": "cybil_story/items_for_police_part_2.glb", "scale": 1.0},
+      "position": [-54.0734, -0.5949, -18.4181],
+      "rotation": [0.0, -90.0, 0.0]
+    },
+    {
+      "name": "Ed_items_for_police_part_2_7",
+      "model": "PART2_1",
+      "item_model": {"file": "cybil_story/items_for_police_part_2.glb", "scale": 1.0},
+      "position": [-54.0734, -0.5949, -19.1893],
+      "rotation": [0.0, -90.0, 0.0]
+    },
+    {
+      "name": "Ed_items_for_police_part_2_11",
+      "model": "PART2_1",
+      "item_model": {"file": "cybil_story/items_for_police_part_2.glb", "scale": 1.0},
+      "position": [-56.1638, -0.5949, -25.8138],
+      "rotation": [0.0, 0.0, 0.0]
+    },
+    {
+      "name": "Ed_items_for_police_part_2_13",
+      "model": "PART2_2",
+      "item_model": {"file": "cybil_story/items_for_police_part_2.glb", "scale": 0.444},
+      "position": [-52.481, -1.4816, -23.9098],
+      "rotation": [0.0, -90.0003, 0.0]
+    },
+    {
+      "name": "Ed_items_for_police_part_2_9",
+      "model": "PART2_1",
+      "item_model": {"file": "cybil_story/items_for_police_part_2.glb", "scale": 1.0},
+      "position": [-55.4039, -0.5949, -25.8138],
+      "rotation": [0.0, 0.0, 0.0]
+    },
+    {
+      "name": "Ed_items_for_police_part_2_3",
+      "model": "PART2_1",
+      "item_model": {"file": "cybil_story/items_for_police_part_2.glb", "scale": 1.0},
+      "position": [-54.0734, -0.9857, -18.4181],
+      "rotation": [0.0, -90.0, 0.0]
+    },
+    {
+      "name": "Ed_items_for_police_part_2_8",
+      "model": "PART2_1",
+      "item_model": {"file": "cybil_story/items_for_police_part_2.glb", "scale": 1.0},
+      "position": [-54.0734, -0.9857, -19.1893],
+      "rotation": [0.0, -90.0, 0.0]
+    },
+    {
+      "name": "Ed_items_for_police_part_2_4",
+      "model": "PART2_1",
+      "item_model": {"file": "cybil_story/items_for_police_part_2.glb", "scale": 1.0},
+      "position": [-54.0734, -1.381, -18.4181],
+      "rotation": [0.0, -90.0, 0.0]
+    },
+    {
+      "name": "Ed_items_for_police_part_2_5",
+      "model": "PART2_1",
+      "item_model": {"file": "cybil_story/items_for_police_part_2.glb", "scale": 1.0},
+      "position": [-54.0734, -1.381, -19.1893],
+      "rotation": [0.0, -90.0, 0.0]
+    },
+    {
+      "name": "Ed_items_for_police_part_3_1",
+      "model": "PART3_1",
+      "item_model": {"file": "cybil_story/items_for_police_part_3.glb", "scale": 1.234},
+      "position": [-53.8283, -1.628, -15.4571],
+      "rotation": [90.0, 90.0, 0.0]
+    },
+    {
+      "name": "Ed_GAS_HIDE_1",
+      "model": "HIDE_1",
+      "map_model": {"map": "map2_s04", "model": "GAS_HIDE"},
+      "position": [-50.0322, -0.0644, -21.1762],
+      "rotation": [-90.0, 75.0, 0.0]
+    },
+    {
+      "name": "Ed_GAS_HIDE_2",
+      "model": "HIDE_1",
+      "map_model": {"map": "map2_s04", "model": "GAS_HIDE"},
+      "position": [-50.6323, -0.0644, -21.2136],
+      "rotation": [-90.0, 104.1709, 0.0]
+    },
+    {
+      "name": "Ed_GAS_HIDE_3",
+      "model": "HIDE_1",
+      "map_model": {"map": "map2_s04", "model": "GAS_HIDE"},
+      "position": [-49.979, -0.2387, -20.9901],
+      "rotation": [-90.0, -142.5286, 0.0]
+    }
+  ]
+}

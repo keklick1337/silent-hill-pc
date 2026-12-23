@@ -1,0 +1,662 @@
+{
+  "format": "sh-map-world-objects",
+  "version": 2,
+  "description": "In Cybil's story the game's pickups and Harry's notes lying on map2_s02 are not there: each of them also needs as_cybil clear. Hers only: small bags of white powder of two kinds (convert/models/cybil_story/cybil_powder_bag.glb and cybil_powder_bag2.glb) piled in the hole of the trash can by the hospital entrance (the can's lid at 0.9 m, its hole 0.17 m wide around (145.5, -20.5)), just below the lid, on a pile of trash that closes the hole (cybil_trash_fill.glb, the can's octagon 6 mm inside its walls), and one dropped on the pavement beside it; she looks at them in scripts/main.lua (TRASH_CAN).",
+  "objects": [
+    {
+      "name": "HealthDrink0",
+      "flags_clear": [
+        "M2S02_HealthDrink0",
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "HealthDrink1",
+      "flags_clear": [
+        "M2S02_HealthDrink1",
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "HandgunBullets0",
+      "flags_clear": [
+        "M2S02_HandgunBullets0",
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "HandgunBullets1",
+      "flags_clear": [
+        "M2S02_HandgunBullets1",
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "HealthDrink2",
+      "flags_clear": [
+        "M2S02_HealthDrink2",
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "CybilTrashFill",
+      "model": "CYBFILL",
+      "item_model": {
+        "file": "cybil_story/cybil_trash_fill.glb",
+        "scale": 1.0
+      },
+      "position": [
+        145.5,
+        -0.7825,
+        -20.5
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "zones": [
+        {
+          "x": [
+            3
+          ],
+          "z": [
+            -1
+          ]
+        }
+      ],
+      "flags_set": [
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "CybilPowderBag0",
+      "model": "CYBBAG1",
+      "item_model": {
+        "file": "cybil_story/cybil_powder_bag.glb",
+        "scale": 0.97
+      },
+      "position": [
+        145.5936,
+        -0.792,
+        -20.4835
+      ],
+      "rotation": [
+        -0.5,
+        238,
+        0.6
+      ],
+      "zones": [
+        {
+          "x": [
+            3
+          ],
+          "z": [
+            -1
+          ]
+        }
+      ],
+      "flags_set": [
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "CybilPowderBag1",
+      "model": "CYBBAG2",
+      "item_model": {
+        "file": "cybil_story/cybil_powder_bag2.glb",
+        "scale": 0.98
+      },
+      "position": [
+        145.5132,
+        -0.796,
+        -20.4059
+      ],
+      "rotation": [
+        4.3,
+        262,
+        -3.7
+      ],
+      "zones": [
+        {
+          "x": [
+            3
+          ],
+          "z": [
+            -1
+          ]
+        }
+      ],
+      "flags_set": [
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "CybilPowderBag2",
+      "model": "CYBBAG2",
+      "item_model": {
+        "file": "cybil_story/cybil_powder_bag2.glb",
+        "scale": 0.96
+      },
+      "position": [
+        145.4184,
+        -0.79,
+        -20.462
+      ],
+      "rotation": [
+        0.9,
+        228,
+        -2.5
+      ],
+      "zones": [
+        {
+          "x": [
+            3
+          ],
+          "z": [
+            -1
+          ]
+        }
+      ],
+      "flags_set": [
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "CybilPowderBag3",
+      "model": "CYBBAG1",
+      "item_model": {
+        "file": "cybil_story/cybil_powder_bag.glb",
+        "scale": 1.0
+      },
+      "position": [
+        145.4364,
+        -0.795,
+        -20.5706
+      ],
+      "rotation": [
+        -4.9,
+        355,
+        3.7
+      ],
+      "zones": [
+        {
+          "x": [
+            3
+          ],
+          "z": [
+            -1
+          ]
+        }
+      ],
+      "flags_set": [
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "CybilPowderBag4",
+      "model": "CYBBAG2",
+      "item_model": {
+        "file": "cybil_story/cybil_powder_bag2.glb",
+        "scale": 1.0
+      },
+      "position": [
+        145.545,
+        -0.793,
+        -20.5779
+      ],
+      "rotation": [
+        1.0,
+        231,
+        -1.0
+      ],
+      "zones": [
+        {
+          "x": [
+            3
+          ],
+          "z": [
+            -1
+          ]
+        }
+      ],
+      "flags_set": [
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "CybilPowderBag5",
+      "model": "CYBBAG1",
+      "item_model": {
+        "file": "cybil_story/cybil_powder_bag.glb",
+        "scale": 1.02
+      },
+      "position": [
+        145.5306,
+        -0.812,
+        -20.4743
+      ],
+      "rotation": [
+        3.0,
+        7,
+        -8.9
+      ],
+      "zones": [
+        {
+          "x": [
+            3
+          ],
+          "z": [
+            -1
+          ]
+        }
+      ],
+      "flags_set": [
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "CybilPowderBag6",
+      "model": "CYBBAG1",
+      "item_model": {
+        "file": "cybil_story/cybil_powder_bag.glb",
+        "scale": 0.99
+      },
+      "position": [
+        145.4508,
+        -0.818,
+        -20.5087
+      ],
+      "rotation": [
+        -10.5,
+        123,
+        -11.1
+      ],
+      "zones": [
+        {
+          "x": [
+            3
+          ],
+          "z": [
+            -1
+          ]
+        }
+      ],
+      "flags_set": [
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "CybilPowderBag7",
+      "model": "CYBBAG2",
+      "item_model": {
+        "file": "cybil_story/cybil_powder_bag2.glb",
+        "scale": 1.02
+      },
+      "position": [
+        145.5,
+        -0.83,
+        -20.5
+      ],
+      "rotation": [
+        5.0,
+        302,
+        -3.1
+      ],
+      "zones": [
+        {
+          "x": [
+            3
+          ],
+          "z": [
+            -1
+          ]
+        }
+      ],
+      "flags_set": [
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "CybilPowderBagDropped0",
+      "model": "CYBBAG1",
+      "item_model": {
+        "file": "cybil_story/cybil_powder_bag.glb",
+        "scale": 1.0
+      },
+      "position": [
+        145.11,
+        -0.1484,
+        -19.826
+      ],
+      "rotation": [
+        0,
+        318,
+        0
+      ],
+      "zones": [
+        {
+          "x": [
+            3
+          ],
+          "z": [
+            -1
+          ]
+        }
+      ],
+      "flags_set": [
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "CybilPowderBagDropped1",
+      "model": "CYBBAG2",
+      "item_model": {
+        "file": "cybil_story/cybil_powder_bag2.glb",
+        "scale": 1.0
+      },
+      "position": [
+        145.234,
+        -0.1484,
+        -19.901
+      ],
+      "rotation": [
+        0,
+        130,
+        0
+      ],
+      "zones": [
+        {
+          "x": [
+            3
+          ],
+          "z": [
+            -1
+          ]
+        }
+      ],
+      "flags_set": [
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "CybilPowderBagDropped2",
+      "model": "CYBBAG1",
+      "item_model": {
+        "file": "cybil_story/cybil_powder_bag.glb",
+        "scale": 1.0
+      },
+      "position": [
+        145.052,
+        -0.1484,
+        -19.946
+      ],
+      "rotation": [
+        0,
+        183,
+        0
+      ],
+      "zones": [
+        {
+          "x": [
+            3
+          ],
+          "z": [
+            -1
+          ]
+        }
+      ],
+      "flags_set": [
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "CybilPowderBagDropped3",
+      "model": "CYBBAG2",
+      "item_model": {
+        "file": "cybil_story/cybil_powder_bag2.glb",
+        "scale": 1.0
+      },
+      "position": [
+        145.254,
+        -0.1484,
+        -19.958
+      ],
+      "rotation": [
+        0,
+        353,
+        0
+      ],
+      "zones": [
+        {
+          "x": [
+            3
+          ],
+          "z": [
+            -1
+          ]
+        }
+      ],
+      "flags_set": [
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "CybilPowderBagDropped4",
+      "model": "CYBBAG1",
+      "item_model": {
+        "file": "cybil_story/cybil_powder_bag.glb",
+        "scale": 1.0
+      },
+      "position": [
+        145.043,
+        -0.1484,
+        -19.67
+      ],
+      "rotation": [
+        0,
+        333,
+        0
+      ],
+      "zones": [
+        {
+          "x": [
+            3
+          ],
+          "z": [
+            -1
+          ]
+        }
+      ],
+      "flags_set": [
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "CybilPowderBagDropped5",
+      "model": "CYBBAG2",
+      "item_model": {
+        "file": "cybil_story/cybil_powder_bag2.glb",
+        "scale": 1.0
+      },
+      "position": [
+        144.934,
+        0.03,
+        -20.21
+      ],
+      "rotation": [
+        0,
+        271,
+        0
+      ],
+      "zones": [
+        {
+          "x": [
+            3
+          ],
+          "z": [
+            -1
+          ]
+        }
+      ],
+      "flags_set": [
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "CybilPowderBagDropped6",
+      "model": "CYBBAG1",
+      "item_model": {
+        "file": "cybil_story/cybil_powder_bag.glb",
+        "scale": 1.0
+      },
+      "position": [
+        145.001,
+        0.03,
+        -20.267
+      ],
+      "rotation": [
+        0,
+        14,
+        0
+      ],
+      "zones": [
+        {
+          "x": [
+            3
+          ],
+          "z": [
+            -1
+          ]
+        }
+      ],
+      "flags_set": [
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "CybilPowderBagDropped7",
+      "model": "CYBBAG2",
+      "item_model": {
+        "file": "cybil_story/cybil_powder_bag2.glb",
+        "scale": 1.0
+      },
+      "position": [
+        145.197,
+        0.03,
+        -20.202
+      ],
+      "rotation": [
+        0,
+        238,
+        0
+      ],
+      "zones": [
+        {
+          "x": [
+            3
+          ],
+          "z": [
+            -1
+          ]
+        }
+      ],
+      "flags_set": [
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "CybilPowderBagDropped8",
+      "model": "CYBBAG1",
+      "item_model": {
+        "file": "cybil_story/cybil_powder_bag.glb",
+        "scale": 1.0
+      },
+      "position": [
+        145.309,
+        0.03,
+        -20.084
+      ],
+      "rotation": [
+        0,
+        127,
+        0
+      ],
+      "zones": [
+        {
+          "x": [
+            3
+          ],
+          "z": [
+            -1
+          ]
+        }
+      ],
+      "flags_set": [
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "CybilPowderBagDropped9",
+      "model": "CYBBAG2",
+      "item_model": {
+        "file": "cybil_story/cybil_powder_bag2.glb",
+        "scale": 1.0
+      },
+      "position": [
+        144.921,
+        0.03,
+        -20.083
+      ],
+      "rotation": [
+        0,
+        332,
+        0
+      ],
+      "zones": [
+        {
+          "x": [
+            3
+          ],
+          "z": [
+            -1
+          ]
+        }
+      ],
+      "flags_set": [
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "CybilPowderBagDropped10",
+      "model": "CYBBAG1",
+      "item_model": {
+        "file": "cybil_story/cybil_powder_bag.glb",
+        "scale": 1.0
+      },
+      "position": [
+        145.052,
+        0.03,
+        -20.404
+      ],
+      "rotation": [
+        0,
+        26,
+        0
+      ],
+      "zones": [
+        {
+          "x": [
+            3
+          ],
+          "z": [
+            -1
+          ]
+        }
+      ],
+      "flags_set": [
+        "cybil_story:as_cybil"
+      ]
+    }
+  ]
+}

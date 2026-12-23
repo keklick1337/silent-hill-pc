@@ -1,0 +1,49 @@
+{
+  "extends": "Handgun",
+  "description": "Cybil's pistol (her story): the game's handgun (\"extends\": its model, animations, sounds, flash and rows) with better numbers than Harry's: the tap row's spread_q12 40 (68) and power 115 (100); the rig's clips in their places, only the speeds that differ: the raise and aim clips 1.25 times as fast, the shot 1.3 times, the reload 1.5 times; reload_on_raise false, so it is not filled from her rounds when she raises it, only by a shot with the magazine empty, the reload button or the inventory's Reload.",
+  "item": "PolicePistol",
+  "attacks": [
+    {
+      "input": "tap",
+      "power": 115,
+      "spread_q12": 40
+    }
+  ],
+  "rig": {
+    "clips": [
+      {},
+      {
+        "speed_q12": 179200
+      },
+      {},
+      {
+        "speed_q12": 204800
+      },
+      {},
+      {},
+      {},
+      {
+        "speed_q12": 184320
+      },
+      {},
+      {
+        "speed_q12": 307200
+      },
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {},
+      {
+        "speed_q12": 133120
+      },
+      {},
+      {
+        "speed_q12": 179200
+      }
+    ]
+  },
+  "reload_on_raise": false
+}

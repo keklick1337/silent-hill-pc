@@ -1,0 +1,59 @@
+{
+  "format": "sh-map-scene",
+  "version": 1,
+  "description": "Cybil's route in Green Lion Antiques: the door to the street (event 0) opens for her only once she has followed Harry to the altar room (cybil_story:shop_door_open, kept by scripts/main.lua; in Harry's game always). the game's save points there are Harry's (hers: scripts/main.lua, names in menu/save_screen.json), and so are his events in the rooms behind the cabinet: the line at the corridor's near end (event 11; her way back into the shop is there), the corridor's far door (event 12: it opens once and leaves the screen black for his scene; she goes through by scripts/main.lua), the chalice, the axe and the altar (events 14 to 16 and 23; she looks at the altar herself), his scene in the altar room (event 17). The altar room's jammed door (event 21) is jammed for her too; she goes back out through the hole she came in by (scripts/main.lua). Each event of the game shut here needs cybil_story:harrys_game, which scripts/main.lua sets while the game played is not her story: a save of Harry's keeps them all.",
+  "entities": [
+    {
+      "id": "event_0",
+      "required_flag": "cybil_story:shop_door_open"
+    },
+    {
+      "id": "event_2",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_3",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_4",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_5",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_6",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_11",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_12",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_14",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_15",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_16",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_17",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_23",
+      "required_flag": "cybil_story:harrys_game"
+    }
+  ]
+}

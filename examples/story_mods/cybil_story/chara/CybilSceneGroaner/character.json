@@ -1,0 +1,39 @@
+{
+  "description": "Cybil's story: the Groaner of the scene on Bachman Road below her bike (dog_scene of scripts/main.lua). The game's Groaner as it is (its model, clips, clip table and sounds, chara/Groaner/character.json), with a behaviour of its own for the scene (behavior.lua): it runs out of the fog at the grey child, leaps on it and bites. When the child is dead the script puts the game's own Groaner in its place, which fights her.",
+  "category": "Mods",
+  "model": "models/CHARA/DOG.glb",
+  "animations": "anim/ANIM/DOG.anim.json",
+  "clip_tables": ["groaner"],
+  "textures": ["textures/CHARA/DOG.png"],
+  "pool_files": {"model": "CHARA/DOG.ILM", "texture": "CHARA/DOG.TIM", "anim": "ANIM/DOG.ANM"},
+  "shadow": 0.25,
+  "blend_mode": "subtractive",
+  "camera_anchor": "character",
+  "camera_offset_y": -0.7,
+  "sounds": {
+    "attack": "groaner_attack",
+    "damage": "groaner_damage",
+    "death": "groaner_death",
+    "footstep": "groaner_footstep",
+    "idle": "groaner_idle",
+    "run": "groaner_run"
+  },
+  "params": {
+    "collision_ground_walker": 1,
+    "collision_holes_as_walls": 1
+  },
+  "anims": {
+    "still": 0,
+    "stand_idle": 9,
+    "jump_attack": 10,
+    "stand_to_jump_attack": 15,
+    "run_forward": 16,
+    "walk_forward": 17
+  },
+  "spawn": {
+    "state": 0,
+    "kind": "actor",
+    "auto": "full"
+  },
+  "blood": "Groaner"
+}

@@ -1,0 +1,16 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "zh",
+  "strings": {
+    "cybil_story:save.outside_cafe": "西比尔：咖啡馆",
+    "cybil_story:save.police_station": "西比尔：警察局",
+    "cybil_story:save.antique_shop": "西比尔：绿狮",
+    "cybil_story:save.sewers": "西比尔：下水道",
+    "cybil_story:save.pier": "西比尔：码头",
+    "cybil_story:save.manhole": "西比尔：下水道井口",
+    "cybil_story:save.gate_house": "西比尔：检修门民宅",
+    "cybil_story:save.bridge": "西比尔：桥",
+    "cybil_story:save.store": "西比尔：商店"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "es",
+  "strings": {
+    "item.cybil_story:Nightstick.name": "Bastón policial",
+    "item.cybil_story:Nightstick.desc": "Reglamentario, en mi cinturón.\nTodavía sirve para zanjar\ndiscusiones.",
+    "item.cybil_story:PolicePistol.name": "Pistola policial",
+    "item.cybil_story:PolicePistol.desc": "La de repuesto, de la alforja.\nSiempre limpia y bien calibrada.\nCarga 15 balas.",
+    "item.cybil_story:WalkieTalkie.name": "Radio policial",
+    "item.cybil_story:WalkieTalkie.desc": "Su radio policial.\nSilencio en todos los canales.\nQuizá llegue a captar algo.",
+    "item.cybil_story:ServiceGateKey.name": "Llave de servicio",
+    "item.cybil_story:ServiceGateKey.desc": "Una llave con etiqueta de metal:\n“PUERTA DE SERVICIO”.",
+    "item.cybil_story:StormDrainKey.name": "Llave del desagüe",
+    "item.cybil_story:StormDrainKey.desc": "Estaba en la mesa de pruebas.\nEtiqueta: “DESAGÜE PLUVIAL”.",
+    "item.cybil_story:BoltCutters.name": "Cizalla",
+    "item.cybil_story:BoltCutters.desc": "Estaba en la mesa de pruebas.\nEtiqueta: “ALLANAMIENTO,\nCASO 0311”.",
+    "item.cybil_story:EvidenceBag.name": "Bolsa de pruebas",
+    "item.cybil_story:EvidenceBag.desc": "Una muestra del polvo\ndel alijo. Caso N-0417."
+  }
+}

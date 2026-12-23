@@ -1,0 +1,55 @@
+{
+  "description": "Cybil's own sounds (Ogg Opus, mono) and one of the game's: the siren of the town's shift at Green Lion Antiques is the game's own siren of the opening (darkness_hum, the alley going dark), its sample from your import (the bank MEP000, sample 7) played as the game plays it there, at its note 58 of a tone keyed 93 and 99/128 (pitch -35.77 semitones), looping until the script fades it out; the walkie-talkie's static (a loop, 4.4 s, also the dispatch transmitter's static at the police station; its volume is the level at its loudest, with a monster 3 m away, matched to the pocket radio's noise at that distance). The nightstick's swing (baton_whoosh, the weapon's rig sound) is one of four whooshes of a recording the owner supplied (baton_whoosh_1..4.opus, each about 0.2 s, levelled to a mean of -18 dB; volume 0.8 puts them between the game's pipe swing and katana swing); scripts/main.lua swaps a random one in for each swing. Four more of the game's own samples from your import, each played as the game plays it (its note against the key of its tone, as the siren), so they sound on any map, whatever sound bank the map has loaded: cutters_snap, the bolt cutters going through the chain of the sewer fence (the game's rafael_chain_clank: bank MAP702, sample 25, note 75 of a tone keyed 83 and 17/128); chain_fall, the cut chain falling (the game's chain_rattle: MAP702, sample 28, note 49 of a tone keyed 88 and 62/128); fence_gate_open, the gate pushed open (the sewer gates' own opening sound, door sound set 8 there: MAP500, sample 2, note 84 of a tone keyed 105); manhole_scrape, the manhole cover dragged aside in the Resort Area (the game's cabinet_scrape: MAP305, sample 20, note 49 of a tone keyed 81 and 39/128). gun_raise and gun_lower: Cybil drawing her pistol and taking it down where she aims it in a scene without a shot (the dog on Bachman Road, Kaufmann in the Resort Area): the game's handgun_reload, the click of the handgun's slide and magazine as Harry reloads (bank PISTOL, sample 2, note 49 of a tone keyed 65 and 122/128), the lowering quieter. (Not the sounds of her gun in the fight on the merry-go-round, MEP604 samples 21 and 22: on their own the second sounds like a shot.) scripts/main.lua plays them.",
+  "sounds": {
+    "siren": {
+      "file": "convert/audio/vab/MEP000/007.wav",
+      "pitch": -35.77,
+      "volume": 0.6,
+      "loop": true
+    },
+    "walkie_static": {
+      "file": "sounds/cybil_story/walkie_static.opus",
+      "volume": 0.22,
+      "loop": true
+    },
+    "baton_whoosh": {
+      "file": "sounds/cybil_story/baton_whoosh_1.opus",
+      "volume": 0.8
+    },
+    "dispatch_static": {
+      "file": "sounds/cybil_story/walkie_static.opus",
+      "volume": 0.3,
+      "loop": true
+    },
+    "cutters_snap": {
+      "file": "convert/audio/vab/MAP702/025.wav",
+      "pitch": -8.13,
+      "volume": 0.9
+    },
+    "chain_fall": {
+      "file": "convert/audio/vab/MAP702/028.wav",
+      "pitch": -39.48,
+      "volume": 0.8
+    },
+    "fence_gate_open": {
+      "file": "convert/audio/vab/MAP500/002.wav",
+      "pitch": -21.0,
+      "volume": 0.8
+    },
+    "manhole_scrape": {
+      "file": "convert/audio/vab/MAP305/020.wav",
+      "pitch": -32.3,
+      "volume": 0.8
+    },
+    "gun_raise": {
+      "file": "convert/audio/vab/PISTOL/002.wav",
+      "pitch": -16.95,
+      "volume": 0.8
+    },
+    "gun_lower": {
+      "file": "convert/audio/vab/PISTOL/002.wav",
+      "pitch": -16.95,
+      "volume": 0.5
+    }
+  }
+}

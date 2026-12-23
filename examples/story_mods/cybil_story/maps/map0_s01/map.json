@@ -1,0 +1,19 @@
+{
+  "format": "sh-map-scene",
+  "version": 1,
+  "description": "Cybil's story starts with the café conversation itself: the movie of Harry's crash and waking (event 2) is not played in her story (it needs cybil_story:harrys_game, set by scripts/main.lua while the game played is not hers), and the conversation (event 3) no longer waits for it. The notebook (event 17, the game's save point \"Cafe\") is shut for her as the game's other save points on her route are: there she saves at her own point 25 (scripts/main.lua SAVE_POINTS), so the save is named as hers.",
+  "entities": [
+    {
+      "id": "event_2",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_3",
+      "required_flag": 0
+    },
+    {
+      "id": "event_17",
+      "required_flag": "cybil_story:harrys_game"
+    }
+  ]
+}

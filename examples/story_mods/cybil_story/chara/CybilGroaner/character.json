@@ -1,0 +1,63 @@
+{
+  "description": "Cybil's story: her Groaners of the Otherworld Resort (map6_s00, MONSTERS of scripts/main.lua), where the game's rows put its Rompers. The game's Groaner as it is (its model, clips, sounds, health and its behaviour: \"behavior\", as the game's Wormhead names it), as a type of the mod's own, loaded by the pool from its own files (pool_files): the map has the Wormhead and none of the game's Groaners, and the game's type would keep the model slot the Resort (map5_s01) gave it (as the game's Creeper did, chara/CybilCreeper).",
+  "category": "Mods",
+  "model": "models/CHARA/DOG.glb",
+  "animations": "anim/ANIM/DOG.anim.json",
+  "clip_tables": [
+    "groaner"
+  ],
+  "textures": [
+    "textures/CHARA/DOG.png"
+  ],
+  "shadow": 0.25,
+  "blend_mode": "subtractive",
+  "camera_anchor": "character",
+  "camera_offset_y": -0.7,
+  "sounds": {
+    "attack": "groaner_attack",
+    "damage": "groaner_damage",
+    "death": "groaner_death",
+    "footstep": "groaner_footstep",
+    "idle": "groaner_idle",
+    "run": "groaner_run"
+  },
+  "params": {
+    "health_base": 210.0,
+    "health_bonus_max": 70.0,
+    "health_max": 280.0,
+    "collision_ground_walker": 1,
+    "collision_holes_as_walls": 1
+  },
+  "_param_units": {
+    "health_base": "health points, Q12 on use",
+    "health_bonus_max": "health points, Q12 on use",
+    "health_max": "health points, Q12 on use",
+    "collision_ground_walker": "1: the wall / ledge / void classification applies (walks on the ground)",
+    "collision_holes_as_walls": "1: floors without ground block movement like walls up to the ceiling"
+  },
+  "spawn": {
+    "state": 3,
+    "kind": "enemy",
+    "auto": "full"
+  },
+  "behavior": "Groaner",
+  "harry_reactions": [
+    "Hit",
+    "Death"
+  ],
+  "blood": "Groaner",
+  "enemy": true,
+  "single_clip_table": true,
+  "preview": {
+    "rotate": [
+      0,
+      0,
+      -90
+    ]
+  },
+  "pool_files": {
+    "model": "CHARA/DOG.ILM",
+    "texture": "CHARA/DOG.TIM",
+    "anim": "ANIM/DOG.ANM"
+  }
+}

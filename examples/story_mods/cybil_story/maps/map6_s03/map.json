@@ -1,0 +1,11 @@
+{
+  "format": "sh-map-scene",
+  "version": 1,
+  "description": "Cybil's route in the sewer to the park: the line at the ladder up to the hatch (event 13, \"Gotta' go find Cybil!\") is Harry's; hers is in scripts/main.lua. Each event of the game shut here needs cybil_story:harrys_game, which scripts/main.lua sets while the game played is not her story: a save of Harry's keeps them all.",
+  "entities": [
+    {
+      "id": "event_13",
+      "required_flag": "cybil_story:harrys_game"
+    }
+  ]
+}

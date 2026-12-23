@@ -1,0 +1,51 @@
+{
+  "format": "sh-map-scene",
+  "version": 1,
+  "description": "Cybil's route in the Resort Area turned Otherworld: the lighthouse is Harry's way (event 8), and the open manhole by the amusement park's sign is his to find (events 9 to 16, \"The cover has been removed...\"): she takes the cover off herself (scripts/main.lua). The boat's two doors (events 5 and 7) are shut for her: scripts/main.lua answers them with her goal. Each event of the game shut here needs cybil_story:harrys_game, which scripts/main.lua sets while the game played is not her story: a save of Harry's keeps them all.",
+  "entities": [
+    {
+      "id": "event_5",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_7",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_8",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_9",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_10",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_11",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_12",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_13",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_14",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_15",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_16",
+      "required_flag": "cybil_story:harrys_game"
+    }
+  ]
+}

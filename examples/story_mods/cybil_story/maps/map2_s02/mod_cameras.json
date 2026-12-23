@@ -1,0 +1,30 @@
+{
+  "description": "Cybil's story: the yard of the hospital entrance (room 15, between the gate and the wall at its south end) seen from a fixed place while she is at its trash can (her side story, scripts/main.lua TRASH_CAN). The camera stands by the yard's west wall, north-west of the can, and looks down at a point halfway between the can and her, so the can, the bag dropped beside it and Cybil stay in the picture as she walks up and round it; the trees of the yard (at (142, -23) and (146, -19)) stand off that line. A cut, not a glide: the way from the street camera passes the trees. In the game's own story the yard keeps the map's camera.",
+  "cameras": [
+    {
+      "id": "cybil_story:hospital_trash",
+      "kind": "fixed",
+      "story": "cybil_story:main",
+      "switch_area": [
+        140.5,
+        148.5,
+        -25.5,
+        -17.0
+      ],
+      "position": [
+        141.3,
+        -2.4,
+        -18.2
+      ],
+      "look_at": [
+        145.4,
+        -0.6,
+        -20.3
+      ],
+      "follow": 0.5,
+      "watch_offset_y": -0.6875,
+      "projection": 288,
+      "cut": true
+    }
+  ]
+}

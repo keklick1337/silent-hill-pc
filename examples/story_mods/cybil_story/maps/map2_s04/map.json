@@ -1,0 +1,59 @@
+{
+  "format": "sh-map-scene",
+  "version": 1,
+  "description": "Cybil's route in the police station: the game's save points and desk notes there are Harry's, the back stairs to the Otherworld station (event 22) are Harry's, and the door to the street (event 15) opens for her only while the bolt cutters from the second hall are in her inventory (cybil_story:station_door_open, kept by scripts/main.lua station_door every tick in the station; in Harry's game always). Each event of the game shut here needs cybil_story:harrys_game, which scripts/main.lua sets while the game played is not her story: a save of Harry's keeps them all. The back office's jammed north door (event 21, point 6) is her way into the second hall (scripts/main.lua STATION). Point 1, unused by the map, is her landing in Central Silent Hill (map2_s02) before the station's back door, the place and heading of that map's point 32.",
+  "entities": [
+    {
+      "id": "event_7",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_8",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_9",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_10",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_13",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_25",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_26",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_21",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_22",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_15",
+      "required_flag": "cybil_story:station_door_open"
+    }
+  ],
+  "points": [
+    {
+      "index": 1,
+      "x": -109.2,
+      "z": 21,
+      "paper_map": 0,
+      "loading_screen": 0,
+      "heading_q8": 192,
+      "half_width_q4": 0,
+      "weather_on_enter": 0
+    }
+  ]
+}

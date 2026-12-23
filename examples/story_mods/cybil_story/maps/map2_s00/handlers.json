@@ -1,0 +1,6 @@
+{
+  "description": "Cybil's own event of map2_s00, after the game's 30 handlers: reading the work order on Bachman Road (CybilWorkOrderRead in maps/map2_s00/events.lua; scripts/main.lua starts it with sh.map_event_set).",
+  "handlers": [
+    { "index": 30, "symbol": "CybilWorkOrderRead", "name": "CybilWorkOrderRead", "shape": "script" }
+  ]
+}

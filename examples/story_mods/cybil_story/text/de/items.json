@@ -1,0 +1,21 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "de",
+  "strings": {
+    "item.cybil_story:Nightstick.name": "Schlagstock",
+    "item.cybil_story:Nightstick.desc": "Dienstausrüstung, am Gürtel.\nBeendet immer noch\njede Diskussion.",
+    "item.cybil_story:PolicePistol.name": "Polizeipistole",
+    "item.cybil_story:PolicePistol.desc": "Meine Ersatzwaffe, aus der\nSatteltasche. Gepflegt und\neingeschossen. Fasst 15 Schuss.",
+    "item.cybil_story:WalkieTalkie.name": "Polizeifunkgerät",
+    "item.cybil_story:WalkieTalkie.desc": "Ihr Polizeifunkgerät. Funkstille\nauf allen Kanälen. Vielleicht\nempfängt es noch etwas.",
+    "item.cybil_story:ServiceGateKey.name": "Dienstschlüssel",
+    "item.cybil_story:ServiceGateKey.desc": "Mit einem Metallanhänger:\n„DIENSTEINGANG“.",
+    "item.cybil_story:StormDrainKey.name": "Regenkanalschlüssel",
+    "item.cybil_story:StormDrainKey.desc": "Vom Beweismitteltisch.\nAnhänger: „REGENKANAL“.",
+    "item.cybil_story:BoltCutters.name": "Bolzenschneider",
+    "item.cybil_story:BoltCutters.desc": "Vom Beweismitteltisch.\nAnhänger:\n„EINBRUCH, FALL 0311“.",
+    "item.cybil_story:EvidenceBag.name": "Beweismittelbeutel",
+    "item.cybil_story:EvidenceBag.desc": "Eine Probe des Pulvers\naus dem Versteck. Fall N-0417."
+  }
+}

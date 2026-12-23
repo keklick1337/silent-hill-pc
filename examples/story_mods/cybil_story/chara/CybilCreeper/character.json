@@ -1,0 +1,76 @@
+{
+  "description": "Cybil's story: her cockroaches in the sewer to the park (map6_s03, MONSTERS of scripts/main.lua). The game's Creeper as it is (its model, clips, sounds, behaviour: behavior.lua runs chara/Creeper/behavior.lua), as a type of the mod's own, loaded by the pool from its own files (pool_files): the game's Creeper type keeps the model slot the sewer under the Resort (map5_s00) gave it, which this map's Mumbler later fills, and was drawn as the Mumbler here.",
+  "category": "Mods",
+  "model": "models/CHARA/COC.glb",
+  "animations": "anim/ANIM/COC.anim.json",
+  "clip_tables": [
+    "creeper"
+  ],
+  "textures": [
+    "textures/CHARA/COC.png"
+  ],
+  "shadow": 0.25,
+  "blend_mode": "subtractive",
+  "camera_anchor": "character",
+  "camera_offset_y": -0.5,
+  "sounds": {
+    "attack": "creeper_attack",
+    "chirp": "creeper_chirp",
+    "chirp_2": "creeper_chirp_2",
+    "damage": "creeper_damage"
+  },
+  "params": {
+    "health": 200.0,
+    "collision_ground_walker": 1
+  },
+  "_param_units": {
+    "health": "health points, Q12 on use",
+    "collision_ground_walker": "1: the wall / ledge / void classification applies (walks on the ground)"
+  },
+  "anims": {
+    "still": 0,
+    "attack_to_walk_forward": 1,
+    "attack": 2,
+    "death_start": 3,
+    "run_forward_stun_cont": 4,
+    "recoil": 5,
+    "unused6": 6,
+    "stun_loop": 7,
+    "idle_to_run_forward": 8,
+    "stun": 9,
+    "run_forward": 10,
+    "idle": 11,
+    "attack_start": 12,
+    "walk_forward": 13,
+    "death_end": 14,
+    "run_forward_stun_end": 15,
+    "stun_once": 16,
+    "run_forward_stun_start": 17
+  },
+  "controls": {
+    "none": 0,
+    "idle": 1,
+    "walk_forward": 2,
+    "attack": 3,
+    "stun": 4,
+    "damage": 5
+  },
+  "spawn": {
+    "state": 3,
+    "kind": "enemy",
+    "auto": "full"
+  },
+  "harry_reactions": [
+    "FeetHit",
+    "Death"
+  ],
+  "blood": "Creeper",
+  "enemy": true,
+  "single_clip_table": true,
+  "pool_files": {
+    "model": "CHARA/COC.ILM",
+    "texture": "CHARA/COC.TIM",
+    "anim": "ANIM/COC.ANM"
+  },
+  "state_layout": "Creeper"
+}

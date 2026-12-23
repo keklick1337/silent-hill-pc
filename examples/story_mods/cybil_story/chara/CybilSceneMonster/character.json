@@ -1,0 +1,15 @@
+{
+  "description": "Cybil's story: Cybil possessed, at the end of the sewer to the park (the ending of scripts/main.lua). The game's Monster Cybil (chara/MonsterCybil: her model, clips and clip table), played by the scene (behavior.lua): she rises and walks off towards the park. Not an enemy: no fight here.",
+  "category": "Mods",
+  "model": "models/CHARA/MSB.glb",
+  "animations": "anim/ANIM/MSB.anim.json",
+  "clip_tables": ["monster_cybil"],
+  "textures": ["textures/CHARA/MSB.png"],
+  "pool_files": {"model": "CHARA/MSB.ILM", "texture": "CHARA/MSB.TIM", "anim": "ANIM/MSB.ANM"},
+  "shadow": 0.25,
+  "blend_mode": "subtractive",
+  "camera_anchor": "character",
+  "camera_offset_y": -1.35,
+  "sounds": {"footstep": "footstep_concrete"},
+  "spawn": {"state": 0, "kind": "actor", "auto": "full"}
+}

@@ -1,0 +1,129 @@
+{
+  "description": "Cybil's story: the weather a map load starts with in the houses of the service-gate passage (scripts/main.lua PASSAGE). They are room 37, the room of the game's house of Levin Street, whose start rule fits the snow to that house's windows far to the north; in her houses south of the town (z below -200) the snow starts unclipped, as it is when she walks in from the street, and the weather zones (weather_zones.json) show it through her windows. \"init\" is a list without keys, so the patch gives it whole: the game's rules with hers before its room 37.",
+  "init": [
+    {
+      "rooms": [
+        38
+      ],
+      "mode": 10,
+      "corners": [
+        [
+          120,
+          303.5
+        ],
+        [
+          110,
+          303.5
+        ],
+        [
+          128.3,
+          295
+        ],
+        [
+          128.3,
+          305
+        ],
+        [
+          111.3,
+          298
+        ],
+        [
+          111.3,
+          295
+        ]
+      ]
+    },
+    {
+      "rooms": [
+        23
+      ],
+      "mode": 1,
+      "corners": [
+        [
+          -186,
+          301
+        ],
+        [
+          -188,
+          301
+        ]
+      ]
+    },
+    {
+      "rooms": [
+        37
+      ],
+      "when": {
+        "z_lt": -200
+      },
+      "mode": 0
+    },
+    {
+      "rooms": [
+        37
+      ],
+      "mode": 9,
+      "corners": [
+        [
+          121,
+          223
+        ],
+        [
+          114,
+          223
+        ],
+        [
+          128.3,
+          215
+        ],
+        [
+          128.3,
+          220
+        ]
+      ]
+    },
+    {
+      "rooms": [
+        40
+      ],
+      "mode": 11,
+      "corners": [
+        [
+          -48,
+          349
+        ],
+        [
+          -48,
+          343
+        ],
+        [
+          -39,
+          343
+        ],
+        [
+          -39,
+          349
+        ],
+        [
+          -39,
+          349
+        ],
+        [
+          -48,
+          349
+        ],
+        [
+          -48,
+          343
+        ],
+        [
+          -39,
+          343
+        ]
+      ]
+    },
+    {
+      "mode": 0
+    }
+  ]
+}

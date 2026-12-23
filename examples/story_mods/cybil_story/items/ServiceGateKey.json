@@ -1,0 +1,14 @@
+{
+  "group": "keys",
+  "inventory": {
+    "order": 60,
+    "command": "Use",
+    "used_up_on_event": true
+  },
+  "display_tilt": {
+    "x": 20.0
+  },
+  "close_up_model": "cybil_story/cybil_gate_key.glb",
+  "display_lit": true,
+  "description": "A key of Cybil's story: a steel key with a metal tag on a link, a model made for the mod (convert/models/cybil_story/cybil_gate_key.glb). It ships no picture: its material names the game's own item sheet ITEM/TIM01.TIM (the K. Gordon key's cell and colours), read from the player's import when it is drawn. scripts/main.lua uses it at the service gate and takes it away."
+}

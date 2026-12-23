@@ -1,0 +1,16 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "de",
+  "strings": {
+    "cybil_story:save.outside_cafe": "Cybil: Café",
+    "cybil_story:save.police_station": "Cybil: Polizei",
+    "cybil_story:save.antique_shop": "Cybil: Grüner Löwe",
+    "cybil_story:save.sewers": "Cybil: Kanalisation",
+    "cybil_story:save.pier": "Cybil: Anleger",
+    "cybil_story:save.manhole": "Cybil: Kanaldeckel",
+    "cybil_story:save.gate_house": "Cybil: Wohnhaus",
+    "cybil_story:save.bridge": "Cybil: Brücke",
+    "cybil_story:save.store": "Cybil: Geschäft"
+  }
+}

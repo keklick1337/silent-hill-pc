@@ -1,0 +1,31 @@
+{
+  "format": "sh-map-scene",
+  "version": 1,
+  "description": "Cybil's route in the Resort Area: the bar and the road down to the lake stay shut for her (her own way to the pier is scripts/main.lua; the motel and the doors behind Harry's puzzles are shut for her as they are). Each event of the game shut here needs cybil_story:harrys_game, which scripts/main.lua sets while the game played is not her story: a save of Harry's keeps them all. Point 1, unused by the map, is her landing point in the boat's cabin (map6_s01), inside its door from the pier as the game's own door lands there (map6_s01 point 5), the target of her load_map.",
+  "entities": [
+    {
+      "id": "event_5",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_6",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_28",
+      "required_flag": "cybil_story:harrys_game"
+    }
+  ],
+  "points": [
+    {
+      "index": 1,
+      "x": -21.25,
+      "z": 58.75,
+      "paper_map": 0,
+      "loading_screen": 0,
+      "heading_q8": 64,
+      "half_width_q4": 0,
+      "weather_on_enter": 0
+    }
+  ]
+}

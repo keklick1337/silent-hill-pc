@@ -1,0 +1,21 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "pt",
+  "strings": {
+    "item.cybil_story:Nightstick.name": "Cassetete",
+    "item.cybil_story:Nightstick.desc": "Padrão da polícia, no meu cinto.\nAinda resolve discussões.",
+    "item.cybil_story:PolicePistol.name": "Pistola da polícia",
+    "item.cybil_story:PolicePistol.desc": "Minha arma reserva, do alforje.\nSempre limpa e calibrada.\nComporta 15 balas.",
+    "item.cybil_story:WalkieTalkie.name": "Rádio da polícia",
+    "item.cybil_story:WalkieTalkie.desc": "O rádio da polícia dela.\nSilêncio em todos os canais.\nTalvez ainda capte algo.",
+    "item.cybil_story:ServiceGateKey.name": "Chave de serviço",
+    "item.cybil_story:ServiceGateKey.desc": "Chave com etiqueta de metal:\n“PORTA DE SERVIÇO”.",
+    "item.cybil_story:StormDrainKey.name": "Chave da galeria",
+    "item.cybil_story:StormDrainKey.desc": "Estava na mesa de provas.\nEtiqueta: “GALERIA PLUVIAL”.",
+    "item.cybil_story:BoltCutters.name": "Corta-vergalhão",
+    "item.cybil_story:BoltCutters.desc": "Estava na mesa de provas.\nEtiqueta: “ARROMBAMENTO,\nCASO 0311”.",
+    "item.cybil_story:EvidenceBag.name": "Saco de provas",
+    "item.cybil_story:EvidenceBag.desc": "Uma amostra do pó\ndo esconderijo. Caso N-0417."
+  }
+}

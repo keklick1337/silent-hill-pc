@@ -1,0 +1,16 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "it",
+  "strings": {
+    "cybil_story:save.outside_cafe": "Cybil: Bar",
+    "cybil_story:save.police_station": "Cybil: Polizia",
+    "cybil_story:save.antique_shop": "Cybil: Leone Verde",
+    "cybil_story:save.sewers": "Cybil: Fogne",
+    "cybil_story:save.pier": "Cybil: Molo",
+    "cybil_story:save.manhole": "Cybil: Tombino",
+    "cybil_story:save.gate_house": "Cybil: Casa",
+    "cybil_story:save.bridge": "Cybil: Ponte",
+    "cybil_story:save.store": "Cybil: Emporio"
+  }
+}

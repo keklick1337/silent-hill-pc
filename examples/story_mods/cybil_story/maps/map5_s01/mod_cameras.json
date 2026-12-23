@@ -1,0 +1,17 @@
+{
+  "description": "Cybil's story: the yard of the stash seen from a fixed place, as the game's fixed cameras see a room. While she is in the yard's north half (from just inside its doorway, with the end of the trail of blood) the camera stands high in the yard's north-east corner and looks down at a point between the evidence case (maps/map5_s01/world_objects.json, CybilEvidenceCase) and her, so it turns with her and the case stays in the picture. In the game's own story the yard keeps the map's camera (zone 5).",
+  "cameras": [
+    {
+      "id": "cybil_story:stash_yard",
+      "kind": "fixed",
+      "story": "cybil_story:main",
+      "switch_area": [-61.6, -55.0, 9.4, 14.7],
+      "position": [-56.6, -4.4, 14.0],
+      "look_at": [-61.064, -0.7, 13.874],
+      "follow": 0.75,
+      "watch_offset_y": -0.6875,
+      "projection": 288,
+      "cut": true
+    }
+  ]
+}

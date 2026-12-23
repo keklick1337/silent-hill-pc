@@ -3,7 +3,7 @@ name: Release
 # A pushed v* tag builds the packages (Linux, Windows, macOS, the Android APK) and publishes them as a GitHub Release.
 # The packages hold only engine binaries, the repository's base data and the
 # licenses: the game imports the user's own disc image at first run. The example
-# mods are published beside them as their own archive.
+# mods are published beside them as their own archive, and so is each story mod.
 on:
   push:
     tags: ['v*']
@@ -76,7 +76,7 @@ jobs:
           path: dist
           merge-multiple: true
 
-      # The master server is never built or released: only the game packages, the example mods and the relay.
+      # The master server is never built or released: only the game packages, the mods and the relay.
       - name: No master server in the release
         run: |
           set -eu

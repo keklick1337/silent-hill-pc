@@ -1,0 +1,34 @@
+{
+  "description": "The rank of her story on the results sheet (the format of the game's config/ranking.json, its keys over the game's). Her story has 29 pickups (the Channeling Stone of the store not counted: the game tallies it as a special item) and 5 things of her own (33 after the slash of Items) and 55 (Easy), 71 (Normal) or 83 (Hard) monsters of her own (MONSTERS of scripts/main.lua). It has none of the game's endings, no clears carried over and none of Harry's special items, so those parts do not count: the score is the share of the other six parts' 70 points, out of 100. Measured on a full run (Hard, about 40 minutes, 13 things picked up by the last chapter, 4 saves, no continue): all ten stars come with 13 things or more, 5 saves or fewer, one continue at most, under 50 minutes, her shots mostly aimed, and kills worth 30 (the game's rule: the larger of the shooting and the fighting kills counts half, the other in full, a point a kill: 60 shot, or 40 shot and 10 with the nightstick). Longer runs lose the time part in steps: 10 points under 50 minutes, 5 under 65, 3 under 85, 2 under 110, 1 under 180. The rule knows no difference between Normal and Hard; Easy takes 5 off.",
+  "items_for_full": 13,
+  "save_bands": [
+    6,
+    9,
+    13,
+    18,
+    25
+  ],
+  "continue_bands": [
+    2,
+    3,
+    5,
+    7,
+    10
+  ],
+  "minute_bands": [
+    50,
+    65,
+    85,
+    110,
+    180
+  ],
+  "kills_per_point": 1,
+  "parts": [
+    "items",
+    "saves",
+    "continues",
+    "time",
+    "shooting",
+    "kills"
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "format": "sh-map-scene",
+  "version": 1,
+  "description": "Cybil's route in the sewers: the game's save points there are Harry's (hers stand at the same places: scripts/main.lua SAVE_POINTS, names in menu/save_screen.json), and so is the line at the foot of the ladder down from Old Silent Hill (event 12, \"Got to find Cheryl\"; hers is in scripts/main.lua). The chained gate before the exit ladder answers the bolt cutters used on it from the inventory with an event of the mod's own (mod_events.json, cybil_story:fence_cut); the game's events of the gate stay as they are, so in Harry's game the Sewer exit key opens it. Each event of the game shut here needs cybil_story:harrys_game, which scripts/main.lua sets while the game played is not her story: a save of Harry's keeps them all.",
+  "entities": [
+    {
+      "id": "event_8",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_9",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_10",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_12",
+      "required_flag": "cybil_story:harrys_game"
+    }
+  ]
+}

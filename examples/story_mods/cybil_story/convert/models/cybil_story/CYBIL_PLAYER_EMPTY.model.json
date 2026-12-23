@@ -1,0 +1,26 @@
+{
+  "format": "sh-model/1",
+  "description": "Cybil as the player (CYBIL_PLAYER) with an empty holster, worn while her pistol is not in it (she gave it to Harry, or it is in her hand). Of the import's holster mesh (11HOLDER) the pistol's grip (primitive 1) is pulled into the holster's mouth: its top ring 2.5 cm down the holster's axis and to 35 per cent of the mouth's width, so its walls make a funnel into the holster and its cap the bottom. Every vertex of it shows the holster's own leather (her sheet's holster region, u 232-256, v 0-48): a wall on the rim takes the texture of the holster face it meets there and continues it inwards at that face's scale, the cap that of the back face below it; nothing samples the pistol's region.",
+  "extends": "cybil_story/CYBIL_PLAYER",
+  "derive": {
+    "edits": [
+      {
+        "mesh": "11HOLDER",
+        "primitive": 1,
+        "move_vertices": {
+          "2": [-0.1483, 1.0227, 0.0234], "13": [-0.1483, 1.0227, 0.0234], "19": [-0.1483, 1.0227, 0.0234],
+          "3": [-0.1362, 1.0198, 0.0216], "10": [-0.1362, 1.0198, 0.0216], "18": [-0.1362, 1.0198, 0.0216],
+          "5": [-0.1448, 1.0324, 0.0366], "15": [-0.1448, 1.0324, 0.0366], "17": [-0.1448, 1.0324, 0.0366],
+          "7": [-0.1314, 1.0280, 0.0347], "11": [-0.1314, 1.0280, 0.0347], "16": [-0.1314, 1.0280, 0.0347]
+        },
+        "set_uv": {
+          "0": [0.90820, 0.10547], "1": [0.92773, 0.10547], "2": [0.91455, 0.14418], "3": [0.92139, 0.14434],
+          "4": [0.93164, 0.01953], "5": [0.97198, 0.03730], "6": [0.93164, 0.07422], "7": [0.97150, 0.05645],
+          "8": [0.99805, 0.00391], "9": [0.95898, 0.00391], "10": [0.94650, 0.06305], "11": [0.93279, 0.07585],
+          "12": [0.90820, 0.11328], "13": [0.95969, 0.04708], "14": [0.95898, 0.00391], "15": [0.97495, 0.02469],
+          "16": [0.92139, 0.17424], "17": [0.91455, 0.17408], "18": [0.92139, 0.14434], "19": [0.91455, 0.14418]
+        }
+      }
+    ]
+  }
+}

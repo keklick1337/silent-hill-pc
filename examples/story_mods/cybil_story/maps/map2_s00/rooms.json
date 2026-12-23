@@ -1,0 +1,29 @@
+{
+  "description": "Cybil's story: the three rooms of the service-gate passage (scripts/main.lua PASSAGE), built in an empty part of the map south of the town. The two houses are room 37, the house of Levin Street they are made of, so that what the game does by room there it does in them too: no snow falls indoors (particles.json hides it in room 37), the steps sound as on its floors. The back yard between them is a street room, so the snow falls there.",
+  "areas": [
+    {
+      "name": "cybil_story:passage_service_gate_house",
+      "room": 37,
+      "min_x": 91.9291,
+      "max_x": 107.6539,
+      "min_z": -276.025,
+      "max_z": -269.2769
+    },
+    {
+      "name": "cybil_story:passage_back_yard",
+      "room": 1,
+      "min_x": 15.5278,
+      "max_x": 35.5598,
+      "min_z": -287.6352,
+      "max_z": -253.7271
+    },
+    {
+      "name": "cybil_story:passage_cliff_house",
+      "room": 37,
+      "min_x": -38.1785,
+      "max_x": -22.4063,
+      "min_z": -279.0921,
+      "max_z": -272.2673
+    }
+  ]
+}

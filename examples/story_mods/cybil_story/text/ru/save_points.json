@@ -1,0 +1,16 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "ru",
+  "strings": {
+    "cybil_story:save.outside_cafe": "Сибил: Кафе",
+    "cybil_story:save.police_station": "Сибил: Участок",
+    "cybil_story:save.antique_shop": "Сибил: Зелёный лев",
+    "cybil_story:save.sewers": "Сибил: Канализация",
+    "cybil_story:save.pier": "Сибил: Причал",
+    "cybil_story:save.manhole": "Сибил: Люк",
+    "cybil_story:save.gate_house": "Сибил: Дом у ворот",
+    "cybil_story:save.bridge": "Сибил: Мост",
+    "cybil_story:save.store": "Сибил: Магазин"
+  }
+}

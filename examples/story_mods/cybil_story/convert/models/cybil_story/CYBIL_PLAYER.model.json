@@ -1,0 +1,18 @@
+{
+  "format": "sh-model/1",
+  "description": "Cybil's imported model (CHARA/SIBYL.glb) worn on the player's skeleton (CHARA/HERO.ILM) with her own bone lengths. The mod ships no model of the game: the engine reads the import's glb and draws its meshes as the parts of Harry's model named below (his hand variants show her hand; her drawn pistols are left out, the handgun in hand is the player's own).",
+  "source": { "path": "CHARA/HERO.ILM", "kind": "ilm" },
+  "derive": {
+    "from": "CHARA/SIBYL.glb",
+    "proportions": "model",
+    "ground_offset": -0.024,
+    "parts": {
+      "06LHAND": ["06LHAND", "06LHAND2"],
+      "10RHAND": ["10RHAND", "10RHAND2", "10RHAND3", "10RHAND4"],
+      "06LGUN": [],
+      "10RGUN": [],
+      "11HIP2_T": ["11HIP2_T"],
+      "11HOLDER": ["11HIP_TC"]
+    }
+  }
+}

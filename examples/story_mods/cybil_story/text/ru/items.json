@@ -1,0 +1,21 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "ru",
+  "strings": {
+    "item.cybil_story:Nightstick.name": "Дубинка",
+    "item.cybil_story:Nightstick.desc": "Табельная, всегда на поясе.\nСпоры решает до сих пор.",
+    "item.cybil_story:PolicePistol.name": "Запасной пистолет",
+    "item.cybil_story:PolicePistol.desc": "Полицейский, из моего кофра.\nВычищен и пристрелян.\nВмещает 15 патронов.",
+    "item.cybil_story:WalkieTalkie.name": "Полицейская рация",
+    "item.cybil_story:WalkieTalkie.desc": "Её полицейская рация.\nНа всех каналах тишина.\nМожет, что-нибудь и поймает.",
+    "item.cybil_story:ServiceGateKey.name": "Ключ от ворот",
+    "item.cybil_story:ServiceGateKey.desc": "Ключ, на бирке надпись:\n«СЛУЖЕБНЫЕ ВОРОТА».",
+    "item.cybil_story:StormDrainKey.name": "Ключ от ливнёвки",
+    "item.cybil_story:StormDrainKey.desc": "Со стола с уликами.\nБирка: «ЛИВНЁВКА».",
+    "item.cybil_story:BoltCutters.name": "Болторез",
+    "item.cybil_story:BoltCutters.desc": "Со стола с уликами.\nБирка: «ВЗЛОМ, ДЕЛО 0311».",
+    "item.cybil_story:EvidenceBag.name": "Пакет с уликой",
+    "item.cybil_story:EvidenceBag.desc": "Образец порошка\nиз тайника. Дело N-0417."
+  }
+}

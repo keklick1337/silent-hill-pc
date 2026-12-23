@@ -1,0 +1,77 @@
+{
+  "format": "sh-map-world-objects",
+  "version": 2,
+  "description": "In Cybil's story the game's pickups and Harry's notes lying on map5_s00 are not there: each of them also needs as_cybil clear.",
+  "objects": [
+    {
+      "name": "Map",
+      "flags_clear": [
+        "M5S00_PickupMap",
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "SewerKey",
+      "flags_clear": [
+        "M5S00_PickupSewerKey",
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "ShotgunShells",
+      "flags_clear": [
+        "M5S00_ShotgunShells",
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "HealthDrink0",
+      "flags_clear": [
+        "M5S00_HealthDrink0",
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "HandgunBullets0",
+      "flags_clear": [
+        "M5S00_HandgunBullets0",
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "RifleShells",
+      "flags_clear": [
+        "M5S00_RifleShells",
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "FirstAidKit0",
+      "flags_clear": [
+        "M5S00_FirstAidKit0",
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "FirstAidKit1",
+      "flags_clear": [
+        "M5S00_FirstAidKit1",
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "HealthDrink1",
+      "flags_clear": [
+        "M5S00_HealthDrink1",
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "HandgunBullets1",
+      "flags_clear": [
+        "M5S00_HandgunBullets1",
+        "cybil_story:as_cybil"
+      ]
+    }
+  ]
+}

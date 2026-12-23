@@ -1,0 +1,35 @@
+{
+  "format": "sh-map-world-objects",
+  "version": 2,
+  "description": "In Cybil's story the game's pickups and Harry's notes lying on map6_s03 are not there: each of them also needs as_cybil clear.",
+  "objects": [
+    {
+      "name": "SewerMap",
+      "flags_clear": [
+        "M6S03_PickupMap",
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "HealthDrink0",
+      "flags_clear": [
+        "M6S03_HealthDrink0",
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "HandgunBullets",
+      "flags_clear": [
+        "M6S03_HandgunBullets",
+        "cybil_story:as_cybil"
+      ]
+    },
+    {
+      "name": "HealthDrink1",
+      "flags_clear": [
+        "M6S03_HealthDrink1",
+        "cybil_story:as_cybil"
+      ]
+    }
+  ]
+}

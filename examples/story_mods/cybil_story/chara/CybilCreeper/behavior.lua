@@ -1,0 +1,2 @@
+-- Cybil's story: her cockroaches in the sewer to the park (character.json). The game's Creeper behaviour unchanged.
+-- uses: Creeper/behavior

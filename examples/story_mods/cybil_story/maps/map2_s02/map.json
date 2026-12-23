@@ -1,0 +1,45 @@
+{
+  "format": "sh-map-scene",
+  "version": 1,
+  "description": "Cybil's route in Central Silent Hill: the hospital and the road back to Old Silent Hill stay shut for her. Each event of the game shut here needs cybil_story:harrys_game, which scripts/main.lua sets while the game played is not her story: a save of Harry's keeps them all. Point 2, unused by the map, is her landing point back in Old Silent Hill (map2_s00): on the pavement of Bloch Street south of the chained door to the storm drain, facing it, the side the game's door answers from; the target of her load_map. Its paper map page is Old Silent Hill's (1, OldTown, as the game's point 33 of the same street): the map screen there shows the town she is in. Its music in her story is the mix of maps/map2_s02/hooks.lua of the mod; the track is the game's (6, the one Old Silent Hill plays too), named by the game's own map data. Event 26, the game's jammed side door of the hospital from the yard (point 18), needs harrys_game too: in her story it is her way into the hospital (scripts/main.lua HOSP), once the memo has sent her there. Event 34, the game's jammed back door of the police station (point 32), too: in her story it is locked from the street until she has unlocked it from the inside (scripts/main.lua STATION). Point 1, unused by the map, is her landing inside the hospital (map3_s01), the place and heading of that map's point 13 (the door from the inside), its paper map the town's (2, FogCentralTown): she has no plan of the inside.",
+  "entities": [
+    {
+      "id": "event_14",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_19",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_26",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_34",
+      "required_flag": "cybil_story:harrys_game"
+    }
+  ],
+  "points": [
+    {
+      "index": 1,
+      "x": 18.5,
+      "z": 29,
+      "paper_map": 2,
+      "loading_screen": 0,
+      "heading_q8": 64,
+      "half_width_q4": 0,
+      "weather_on_enter": 0
+    },
+    {
+      "index": 2,
+      "x": -262.4,
+      "z": -105.2,
+      "paper_map": 1,
+      "loading_screen": 0,
+      "heading_q8": 0,
+      "half_width_q4": 0,
+      "weather_on_enter": 0
+    }
+  ]
+}

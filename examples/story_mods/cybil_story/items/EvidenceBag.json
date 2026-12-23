@@ -1,0 +1,14 @@
+{
+  "group": "keys",
+  "inventory": {
+    "order": 62,
+    "command": "Look",
+    "examine_picture": "TIM/RECEIPT.TIM"
+  },
+  "display_tilt": {
+    "x": 15.0
+  },
+  "close_up_model": "cybil_story/cybil_evidence_bag.glb",
+  "display_lit": true,
+  "description": "A sample from the drug stash in the Resort Area, bagged as evidence (Cybil's story, scripts/main.lua); a mod model of its own, convert/models/cybil_story/cybil_evidence_bag.glb, made for the mod. Look shows the mod's picture convert/textures/cybil_story/evidence_bag.png: the game's Look reads a picture of the disc, so it names the receipt's (TIM/RECEIPT.TIM, an item of Harry's never carried in her story), and scripts/main.lua lends the mod's picture in its place while her story is played (EVIDENCE_LOOK)."
+}

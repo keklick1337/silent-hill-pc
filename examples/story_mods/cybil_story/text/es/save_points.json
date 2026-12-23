@@ -1,0 +1,16 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "es",
+  "strings": {
+    "cybil_story:save.outside_cafe": "Cybil: Cafetería",
+    "cybil_story:save.police_station": "Cybil: Comisaría",
+    "cybil_story:save.antique_shop": "Cybil: León Verde",
+    "cybil_story:save.sewers": "Cybil: Cloacas",
+    "cybil_story:save.pier": "Cybil: Muelle",
+    "cybil_story:save.manhole": "Cybil: Alcantarilla",
+    "cybil_story:save.gate_house": "Cybil: Casa",
+    "cybil_story:save.bridge": "Cybil: Puente",
+    "cybil_story:save.store": "Cybil: Tienda"
+  }
+}

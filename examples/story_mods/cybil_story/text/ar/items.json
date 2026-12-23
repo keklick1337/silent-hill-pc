@@ -1,0 +1,21 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "ar",
+  "strings": {
+    "item.cybil_story:Nightstick.name": "هراوة الشرطة",
+    "item.cybil_story:Nightstick.desc": "عهدة رسمية، لا تفارق حزامي.\nما زالت تحسم كل جدال.",
+    "item.cybil_story:PolicePistol.name": "مسدس شرطة",
+    "item.cybil_story:PolicePistol.desc": "مسدسي الاحتياطي من حقيبة الدراجة.\nأبقيه نظيفا ومضبوطا.\nيتسع حتى 15 طلقة.",
+    "item.cybil_story:WalkieTalkie.name": "لاسلكي الشرطة",
+    "item.cybil_story:WalkieTalkie.desc": "لاسلكي الشرطة الخاص بها.\nصمت على كل القنوات.\nلعله يلتقط شيئا.",
+    "item.cybil_story:ServiceGateKey.name": "مفتاح بوابة الخدمة",
+    "item.cybil_story:ServiceGateKey.desc": "مفتاح على بطاقته المعدنية:\n«بوابة الخدمة».",
+    "item.cybil_story:StormDrainKey.name": "مفتاح مصرف الأمطار",
+    "item.cybil_story:StormDrainKey.desc": "من طاولة الأدلة.\nعلى بطاقته: «مصرف الأمطار».",
+    "item.cybil_story:BoltCutters.name": "مقص حديد",
+    "item.cybil_story:BoltCutters.desc": "من طاولة الأدلة. على بطاقته:\n«سطو، القضية 0311».",
+    "item.cybil_story:EvidenceBag.name": "كيس أدلة",
+    "item.cybil_story:EvidenceBag.desc": "عينة من مسحوق المخبأ.\nالقضية N-0417."
+  }
+}

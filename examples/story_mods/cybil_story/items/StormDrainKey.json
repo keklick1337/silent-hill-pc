@@ -1,0 +1,14 @@
+{
+  "group": "keys",
+  "inventory": {
+    "order": 61,
+    "command": "Use",
+    "used_up_on_event": true
+  },
+  "display_tilt": {
+    "x": 20.0
+  },
+  "close_up_model": "cybil_story/cybil_drain_key.glb",
+  "display_lit": true,
+  "description": "A key of Cybil's story: an old brass key with a ring bow and two wards, a model made for the mod (convert/models/cybil_story/cybil_drain_key.glb, every part a closed solid). It ships no picture: its material names the game's own item sheet ITEM/TIM01.TIM (the old key's cell: its brass ground on the faces, the black of its drawing on the rims), read from the player's import when it is drawn. scripts/main.lua uses it at the grate in the sewers and takes it away."
+}

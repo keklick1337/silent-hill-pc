@@ -1,0 +1,17 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "en",
+  "description": "The names of Cybil's save points in the save list (menu/save_screen.json location_keys); short, like the game's own (\"Cafe\", \"Police\"), so the list has room for them.",
+  "strings": {
+    "cybil_story:save.outside_cafe": "Cybil: Cafe",
+    "cybil_story:save.police_station": "Cybil: Police",
+    "cybil_story:save.antique_shop": "Cybil: Green Lion",
+    "cybil_story:save.sewers": "Cybil: Sewers",
+    "cybil_story:save.pier": "Cybil: Pier",
+    "cybil_story:save.manhole": "Cybil: Manhole",
+    "cybil_story:save.gate_house": "Cybil: Gate house",
+    "cybil_story:save.bridge": "Cybil: Bridge",
+    "cybil_story:save.store": "Cybil: Store"
+  }
+}

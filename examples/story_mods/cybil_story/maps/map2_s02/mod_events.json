@@ -1,0 +1,16 @@
+{
+  "description": "Not an event anyone starts (its two flags are the same one): the map's points are all taken, and an event of the mod's own brings a point with it, number 46, the first after the map's. It is her landing inside the police station's second hall (map2_s04), one step before its back door, the target of her load_map (scripts/main.lua STATION.LANDING_IN). A second event with x and z here must come after it.",
+  "events": [
+    {
+      "id": "cybil_story:station_back_landing",
+      "x": -56.95,
+      "z": -22.83,
+      "heading_q8": 64,
+      "half_width_q4": 0,
+      "shape": "facing_segment",
+      "trigger": "action",
+      "required_flag": "cybil_story:as_cybil",
+      "forbidden_flag": "cybil_story:as_cybil"
+    }
+  ]
+}

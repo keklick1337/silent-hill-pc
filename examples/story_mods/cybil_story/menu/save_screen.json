@@ -1,0 +1,16 @@
+{
+  "description": "Cybil's save points: their names in the save list, appended after the game's 25 (the save keeps the point's number: the first of these is 25 while no mod before this one appends its own).",
+  "location_keys": {
+    "$append": [
+      "cybil_story:save.outside_cafe",
+      "cybil_story:save.police_station",
+      "cybil_story:save.antique_shop",
+      "cybil_story:save.sewers",
+      "cybil_story:save.pier",
+      "cybil_story:save.manhole",
+      "cybil_story:save.gate_house",
+      "cybil_story:save.bridge",
+      "cybil_story:save.store"
+    ]
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "format": "sh-map-scene",
+  "version": 1,
+  "description": "Cybil's route on the boat: the game's save point there is Harry's (hers: scripts/main.lua, on the same facing segment, names in menu/save_screen.json). The cabin's doors are shut for her (events 3 and 4 from the passage, 5 and 7 from the cabin): until the game's scene she waits aboard, and scripts/main.lua answers each door on its own segment. The passage's door to the pier (event 6) needs boat_exit_open: always in Harry's game, in hers after the scene. Each other event of the game shut here needs cybil_story:harrys_game, which scripts/main.lua sets while the game played is not her story: a save of Harry's keeps them all.",
+  "entities": [
+    {
+      "id": "event_3",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_4",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_5",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_6",
+      "required_flag": "cybil_story:boat_exit_open"
+    },
+    {
+      "id": "event_7",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_10",
+      "required_flag": "cybil_story:harrys_game"
+    }
+  ]
+}

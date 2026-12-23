@@ -1,0 +1,63 @@
+{
+  "format": "sh-map-scene",
+  "version": 1,
+  "description": "Cybil's route in Old Silent Hill: the café door opens for her once she has her Police Radio (event 40 needs cybil_story:cafe_door_open, which scripts/main.lua sets then, and in Harry's game always); the doors to the school and the bonus areas (but the convenience store's, event 181, open for her as in the game's: its Channeling Stone and its save point are hers, maps/map0_s02/map.json), the door back into the house of Harry's passage (event 70 needs cybil_story:house_back_open: in Harry's game after the darkness, as the game has it) and the front door of the house at point 37 (event 97, into its room at point 38: no door there for her at all, no answer) and the game's save points stay shut for her (scripts/main.lua says why at each; the doors that need a key or a scene of Harry's are shut for her as they are). Each event of the game shut here needs cybil_story:harrys_game, which scripts/main.lua sets while the game played is not her story: a save of Harry's keeps them all.",
+  "entities": [
+    {
+      "id": "event_40",
+      "required_flag": "cybil_story:cafe_door_open"
+    },
+    {
+      "id": "event_113",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_116",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_180",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_182",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_183",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_184",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_32",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_33",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_34",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_35",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_36",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_97",
+      "required_flag": "cybil_story:harrys_game"
+    },
+    {
+      "id": "event_70",
+      "required_flag": "cybil_story:house_back_open"
+    }
+  ]
+}

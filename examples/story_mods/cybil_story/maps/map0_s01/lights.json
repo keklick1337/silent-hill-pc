@@ -1,0 +1,12 @@
+{
+  "format": "sh-map-lights",
+  "version": 1,
+  "map": "map0_s01",
+  "description": "Cybil's story: the café at night, before the game's scene (maps/map0_s01/events.lua), has no power, as the dark street outside: its ceiling lamps give no light (docs/RENDER.md section 10). The lamps of a map shine only while its lights.json lists no sun, so this sun is listed only during her night (cybil_story:night) and gives no light of its own (intensity 0; the night's environment is a dark one, in which no sun is drawn anyway). By day, and in Harry's game, the café is as without this file.",
+  "sun": {
+    "description": "Listed only during her night, to put the lamps out; never drawn.",
+    "direction": [-0.42, 1.0, 0.55],
+    "intensity": 0.0,
+    "flags_set": ["cybil_story:night"]
+  }
+}

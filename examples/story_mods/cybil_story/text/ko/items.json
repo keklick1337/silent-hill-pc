@@ -1,0 +1,21 @@
+{
+  "format": "sh-text",
+  "version": 1,
+  "lang": "ko",
+  "strings": {
+    "item.cybil_story:Nightstick.name": "경찰봉",
+    "item.cybil_story:Nightstick.desc": "늘 허리에 차고 다니는 지급품.\n시비를 끝내는 데는 여전히 쓸 만하다.",
+    "item.cybil_story:PolicePistol.name": "경찰 권총",
+    "item.cybil_story:PolicePistol.desc": "안장 가방에 넣어 둔 예비 권총.\n손질과 조준 조정을 거르지 않는다.\n최대 15발 장전.",
+    "item.cybil_story:WalkieTalkie.name": "경찰 무전기",
+    "item.cybil_story:WalkieTalkie.desc": "시빌의 경찰 무전기.\n어느 채널에서도 응답이 없다.\n뭔가 잡힐지도 모른다.",
+    "item.cybil_story:ServiceGateKey.name": "작업문 열쇠",
+    "item.cybil_story:ServiceGateKey.desc": "금속 꼬리표가 달린 열쇠.\n“작업문”이라고 적혀 있다.",
+    "item.cybil_story:StormDrainKey.name": "배수로 열쇠",
+    "item.cybil_story:StormDrainKey.desc": "증거물 탁자에서 가져온 열쇠.\n꼬리표에 “배수로”라고 적혀 있다.",
+    "item.cybil_story:BoltCutters.name": "볼트 커터",
+    "item.cybil_story:BoltCutters.desc": "증거물 탁자에서 가져온 것.\n꼬리표: “침입 절도, 사건 0311”.",
+    "item.cybil_story:EvidenceBag.name": "증거물 봉투",
+    "item.cybil_story:EvidenceBag.desc": "은닉처에서 채취한 가루 샘플.\n사건 N-0417."
+  }
+}

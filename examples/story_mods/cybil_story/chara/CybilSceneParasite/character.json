@@ -1,0 +1,14 @@
+{
+  "description": "Cybil's story: the parasite in the sewer to the park (the ending of scripts/main.lua). The game's Parasite (chara/Parasite: its model, its two squirming clips), moved by the scene (behavior.lua): it slides down the bars of the grate and leaps onto Cybil. Not an enemy.",
+  "category": "Mods",
+  "model": "models/CHARA/ICU.glb",
+  "animations": "anim/ANIM/ICU.anim.json",
+  "clip_tables": ["parasite"],
+  "textures": ["textures/CHARA/ICU.png"],
+  "pool_files": {"model": "CHARA/ICU.ILM", "texture": "CHARA/ICU.TIM", "anim": "ANIM/ICU.ANM"},
+  "shadow": 0.25,
+  "blend_mode": "subtractive",
+  "camera_anchor": "character",
+  "camera_offset_y": 0.0,
+  "spawn": {"state": 0, "kind": "prop", "auto": "full"}
+}

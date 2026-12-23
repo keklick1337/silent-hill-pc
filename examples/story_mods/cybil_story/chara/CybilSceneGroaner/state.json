@@ -1,0 +1,12 @@
+{
+  "description": "Named variables of the scene's Groaner (chara/CybilSceneGroaner/behavior.lua; scripts/main.lua writes dog_cue and dog_prey). Each character instance owns a small block of bytes; \"kind\" is the storage type, \"at\" the byte offset in the block. Values are raw integers: positions Q12 metres (4096 = 1 m), angles Q12 (4096 = a full turn).",
+  "fields": [
+    {"name": "dog_cue", "kind": "u8", "at": 0, "note": "What it is told: 0 stand where it is, 1 run at its prey and bring it down, 2 turn to Cybil and stand"},
+    {"name": "dog_phase", "kind": "u8", "at": 1, "note": "What it does now: 1 stands, 2 runs, 3 gathers for the leap, 4 leaps, 5 stands over the prey, 6 turns to Cybil, 7 jerks under a shot, 8 falls, 9 lies dead, 10 mauls the prey, 11 steps up to the fallen body"},
+    {"name": "dog_prey", "kind": "s16", "at": 2, "note": "The slot of the grey child it hunts"},
+    {"name": "dog_timer", "kind": "s32", "at": 4, "note": "Q12 seconds in the current phase"},
+    {"name": "dog_jumped", "kind": "u8", "at": 8, "note": "1 once the leap (or a bite of the mauling) has started, 2 once its bite has reached the prey"},
+    {"name": "dog_bites", "kind": "u8", "at": 9, "note": "Bites of its mauling so far"},
+    {"name": "dog_neck", "kind": "s16", "at": 10, "note": "How far its neck is bent down over the clip's pose (Q12 angle, negative down)"}
+  ]
+}

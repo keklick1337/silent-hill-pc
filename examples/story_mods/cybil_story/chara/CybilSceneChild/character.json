@@ -1,0 +1,39 @@
+{
+  "description": "Cybil's story: the grey child of the scene on Bachman Road below her bike (dog_scene of scripts/main.lua). The game's Grey Child as it is (its model, clips, clip table and sounds, chara/GreyChild/character.json), with a behaviour of its own for the scene (behavior.lua): it walks up the road, is brought down by the scene's Groaner and lies dead. Not an enemy: nothing aims at it and it attacks nobody.",
+  "category": "Mods",
+  "model": "models/CHARA/CLD3.glb",
+  "animations": "anim/ANIM/CLD2.anim.json",
+  "clip_tables": ["Stalker/clips.json"],
+  "textures": ["textures/CHARA/CLD3.png"],
+  "pool_files": {"model": "CHARA/CLD3.ILM", "texture": "CHARA/CLD3.TIM", "anim": "ANIM/CLD2.ANM"},
+  "shadow": 0.25,
+  "blend_mode": "additive",
+  "camera_anchor": "character",
+  "camera_offset_y": -0.8,
+  "sounds": {
+    "alert": "stalker_alert",
+    "attack": "stalker_attack",
+    "attack_hit": "stalker_attack_hit",
+    "damage": "stalker_damage"
+  },
+  "params": {
+    "collision_ground_walker": 1
+  },
+  "anims": {
+    "scripted_death_start": 14,
+    "scripted_death_end": 15,
+    "down_a": 21,
+    "hit_a": 22,
+    "hit_b": 23,
+    "idle_loop": 28,
+    "chase_run": 30,
+    "corpse_hold": 47
+  },
+  "spawn": {
+    "state": 0,
+    "kind": "actor",
+    "auto": "full"
+  },
+  "blood": "LarvalStalker",
+  "preview": {"rotate": [-90, 0, 0]}
+}

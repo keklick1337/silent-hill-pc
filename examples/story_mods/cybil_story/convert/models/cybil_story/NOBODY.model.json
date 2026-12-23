@@ -1,0 +1,14 @@
+{
+  "format": "sh-model/1",
+  "description": "No body at all: the player's model with every part left out, worn for the last shot of the ending while the possessed Cybil lies in the beam of the flashlight.",
+  "source": { "path": "CHARA/HERO.ILM", "kind": "ilm" },
+  "derive": {
+    "from": "CHARA/HERO.glb",
+    "parts": {
+      "01CHEST_": [], "02HEAD1": [], "02NECK": [], "03LSHOUL": [], "04LJOU": [], "05LZEN": [], "07RSHOUL": [],
+      "08RJOU": [], "09RZEN": [], "11HIP_TC": [], "11HIP2_T": [], "12LMOMO": [], "13LSUNE": [], "14LFOOT": [],
+      "15RMOMO": [], "16RSUNE": [], "17RFOOT": [], "06LHAND": [], "06LHAND2": [], "10RHAND": [], "10RHAND2": [],
+      "10RHAND3": [], "10RHAND4": []
+    }
+  }
+}
