@@ -5,6 +5,7 @@
 #include <limits>
 #include <cctype>
 #include <chrono>
+#include <deque>
 #include <iterator>
 #include <map>
 #include <mutex>
@@ -28,6 +29,12 @@ constexpr std::uint64_t kRenewWindowMs = 30000;  // the longest a peer is waited
 constexpr std::uint64_t kRetireMs = 3000;        // a replaced link is still read this long
 // A reliable message that came ahead of an older one still on its way over a replaced link waits at most this long.
 constexpr std::uint64_t kHoldMs = 1500;
+// After a link was replaced the reliable messages lost with the old one are sent again; a gap is waited for this
+// long, and two round trips more, before it is given up.
+constexpr std::uint64_t kResumeMs = 10000;
+// What is kept of the reliable messages a peer has not acknowledged (his pings do, every second), to send it again.
+constexpr std::size_t kMaxUnacked = 8192;
+constexpr std::size_t kMaxUnackedBytes = 16 * 1024 * 1024;
 constexpr std::uint64_t kMeshFreshMs = 3000;     // a mesh link heard this recently carries its pair's states
 constexpr std::uint64_t kDirectFreshMs = 1000;   // a direct state this recent wins over the host's relayed copy
 constexpr std::uint64_t kMeshRetryMs = 15000;
@@ -269,6 +276,12 @@ std::shared_ptr<SignalRoute> direct_route(const std::string& address, std::uint1
     return std::make_shared<SocketRoute>(std::move(socket), url);
 }
 
+std::string address_host(const std::string& address) {
+    if (!address.empty() && address.front() == '[') return address.substr(1, address.find(']') - 1);
+    const auto colon = address.rfind(':');
+    return colon == std::string::npos ? address : address.substr(0, colon);
+}
+
 std::string route_text(const std::string& token, bool resume) {
     sh::json::Value v = sh::json::Value::empty_object();
     v.set("t", sh::json::Value::from_string(resume ? "resume" : "route"));
@@ -377,6 +390,12 @@ struct NetSession::Impl {
         std::uint16_t next_reliable = 0;
         std::map<std::uint16_t, std::pair<int, std::optional<Message>>> held;
         std::uint64_t held_since = 0;
+        // The reliable messages sent and not yet known to have come, oldest first: a link that breaks takes what was
+        // on its way with it, and the one that replaces it carries them again. Not for mesh links (states only).
+        std::deque<std::pair<std::uint16_t, std::vector<std::uint8_t>>> unacked;
+        std::size_t unacked_bytes = 0;
+        std::uint64_t resume_until = 0;  // the other side's lost messages are awaited until then; 0: not awaited
+        std::string mesh_signature;      // (host) the MeshPeers last sent to him
     };
 
     const Digest& key_of(const Peer& p) const { return p.key ? *p.key : key; }
@@ -401,7 +420,6 @@ struct NetSession::Impl {
     std::function<bool(const Hello&)>* admit_for_mods = nullptr;
     std::function<bool(const Hello&, const std::string&)>* banned = nullptr;
     std::function<std::shared_ptr<SignalRoute>(const std::string&)>* mesh_route = nullptr;
-    std::string mesh_signature;           // (host) the MeshPeers last sent
     std::optional<MeshPeers> mesh_peers;  // (joiner) the host's newest, applied after the peers' loop
     int sent_mask = -1;                   // (joiner) the MeshLinks last sent
     std::function<Digest(const std::string&)>* key_for_lobby = nullptr;
@@ -471,15 +489,59 @@ struct NetSession::Impl {
     bool send_on(PeerLink* link, Peer& p, const Body& body, std::uint32_t tick) {
         if (link == nullptr) return false;
         Message m;
-        const bool unrel = unreliable(type_of(body));
-        m.sequence = unrel ? p.unreliable_sequence++ : p.reliable_sequence++;
+        const MessageType type = type_of(body);
+        const bool unrel = unreliable(type);
+        const bool numbered = type != MessageType::LinkResume;  // outside the order it restores
+        m.sequence = !numbered ? 0 : unrel ? p.unreliable_sequence : p.reliable_sequence;
         m.tick = tick;
         m.body = body;
-        const std::vector<std::uint8_t> bytes = encode(m);
-        if (bytes.size() > (unrel ? kMaxUnreliableMessage : kMaxReliableMessage)) return false;
+        std::vector<std::uint8_t> bytes = encode(m);
+        const std::size_t limit = unrel ? kMaxUnreliableMessage : kMaxReliableMessage;
+        if (bytes.size() > limit) {
+            // No number is spent on it: the other side would wait for one that never comes.
+            link_event(p, std::string("a message too large to send: ") + type_name(type) + ", " +
+                              std::to_string(bytes.size()) + " bytes of " + std::to_string(limit));
+            return false;
+        }
+        if (numbered) ++(unrel ? p.unreliable_sequence : p.reliable_sequence);
         sent += bytes.size();
-        count_kind(sent_kinds, type_of(body), bytes.size());
-        return link->send(!unrel, bytes);
+        count_kind(sent_kinds, type, bytes.size());
+        const bool went = link->send(!unrel, bytes);
+        if (unrel || !numbered || p.mesh || !p.admitted || link != p.link.get()) return went;
+        p.unacked_bytes += bytes.size();
+        p.unacked.emplace_back(m.sequence, std::move(bytes));
+        while (p.unacked.size() > kMaxUnacked || p.unacked_bytes > kMaxUnackedBytes) drop_oldest_unacked(p);
+        return true;  // over a broken link: its successor carries it
+    }
+
+    static void drop_oldest_unacked(Peer& p) {
+        p.unacked_bytes -= p.unacked.front().second.size();
+        p.unacked.pop_front();
+    }
+    // The other side has every reliable message before `next`.
+    static void acknowledged(Peer& p, std::uint16_t next) {
+        if (static_cast<std::int16_t>(static_cast<std::uint16_t>(p.reliable_sequence - next)) < 0) return;
+        while (!p.unacked.empty() &&
+               static_cast<std::int16_t>(static_cast<std::uint16_t>(p.unacked.front().first - next)) < 0) {
+            drop_oldest_unacked(p);
+        }
+    }
+    void link_resume(Peer& p, const LinkResume& m) {
+        if (p.mesh || !p.admitted) return;
+        if (m.done) {
+            p.resume_until = 0;
+            release_held(p);
+            return;
+        }
+        acknowledged(p, m.next);
+        if (!p.unacked.empty()) {
+            link_event(p, std::to_string(p.unacked.size()) + " reliable message(s) sent again");
+        }
+        for (const auto& [sequence, bytes] : p.unacked) {
+            sent += bytes.size();
+            p.link->send(true, bytes);
+        }
+        send_raw(p, LinkResume{p.next_reliable, true}, 0);
     }
     bool send_raw(Peer& p, const Body& body, std::uint32_t tick) { return send_on(p.link.get(), p, body, tick); }
 
@@ -570,7 +632,8 @@ struct NetSession::Impl {
             }
             const Digest expected = room::mac(key, kClientLabel, handshake_transcript(p.challenge, *hello));
             const std::string address = p.route ? p.route->address() : std::string();
-            if (address_locked(address)) {
+            const std::string from = net::address_host(address);
+            if (address_locked(from)) {
                 refuse(p, RefuseReason::BadKey, "too many wrong codes from this address");
                 return;
             }
@@ -590,7 +653,7 @@ struct NetSession::Impl {
                 } else if (matches(open_key) && (open_password_key == nullptr || !open_password_key->has_value())) {
                     p.key = **open_key;
                 } else {
-                    count_wrong_key(address);
+                    count_wrong_key(from);
                     refuse(p, RefuseReason::BadKey, "");
                     return;
                 }
@@ -807,6 +870,10 @@ struct NetSession::Impl {
         p.info.path.clear();
         p.attempts = 0;
         link_event(p, first ? "up" : "made again");
+        if (!p.mesh) {
+            p.resume_until = now + kResumeMs + 2u * static_cast<std::uint64_t>(std::max(p.ping_ms, 0));
+            send_raw(p, LinkResume{p.next_reliable, false}, 0);
+        }
     }
 
     void pending_message(Peer& p, const Message& m, std::uint32_t tick) {
@@ -944,24 +1011,42 @@ struct NetSession::Impl {
         return p.link && p.gen < gen && p.link->state() == PeerLink::State::Open;
     }
 
+    // The other side has yet to send again what a broken link lost.
+    bool resuming(const Peer& p) const { return !p.mesh && p.admitted && (p.down || now < p.resume_until); }
+
     // A reliable message (or, without `m`, a handshake message a successor took itself) that came over the link of
     // generation `gen`, in its place among the others: taken at once when it is the next, or when nothing older can
     // come any more; held otherwise.
     void reliable_in(Peer& p, std::uint16_t sequence, std::optional<Message> m, int gen) {
+        if (m) {
+            if (const auto* resume = std::get_if<LinkResume>(&m->body)) {
+                // One that comes late over a link replaced since asks for nothing any more.
+                if (gen == p.gen) link_resume(p, *resume);
+                return;
+            }
+        }
         if (!p.order_started) {
             p.order_started = true;
             p.next_reliable = sequence;
         }
         const auto ahead = static_cast<std::int16_t>(static_cast<std::uint16_t>(sequence - p.next_reliable));
         if (ahead < 0) return;  // taken before (or given up on)
-        if (ahead > 0 && older_may_come(p, gen)) {
-            if (p.held.empty()) p.held_since = now;
+        // A handshake message never ends a wait: what a broken link lost before it comes once the new link is up.
+        if (ahead > 0 && (!m || older_may_come(p, gen) || resuming(p))) {
+            if (m && !holds_message(p)) p.held_since = now;
             p.held.emplace(sequence, std::make_pair(gen, std::move(m)));
             return;
         }
         p.next_reliable = static_cast<std::uint16_t>(sequence + 1);
+        std::erase_if(p.held, [&](const auto& h) {
+            return static_cast<std::int16_t>(static_cast<std::uint16_t>(h.first - p.next_reliable)) < 0;
+        });
         if (m) take_message(p, *m);
         release_held(p);
+    }
+
+    static bool holds_message(const Peer& p) {
+        return std::any_of(p.held.begin(), p.held.end(), [](const auto& h) { return h.second.second.has_value(); });
     }
 
     // The held messages whose turn came; after kHoldMs, or once the replaced link is gone, the gap is given up.
@@ -969,10 +1054,11 @@ struct NetSession::Impl {
         while (!p.held.empty() && !p.gone) {
             auto it = p.held.find(p.next_reliable);
             if (it == p.held.end()) {
+                if (!holds_message(p)) return;  // only handshake numbers: nothing waits for the gap
                 // The gap can only come over a link older than those of the held messages (each link keeps order).
                 int oldest = p.held.begin()->second.first;
                 for (const auto& [sequence, held] : p.held) oldest = std::min(oldest, held.first);
-                if (older_may_come(p, oldest) && now - p.held_since < kHoldMs) return;
+                if (resuming(p) || (older_may_come(p, oldest) && now - p.held_since < kHoldMs)) return;
                 it = p.held.begin();
                 for (auto k = p.held.begin(); k != p.held.end(); ++k) {
                     if (static_cast<std::uint16_t>(k->first - p.next_reliable) <
@@ -1058,6 +1144,10 @@ struct NetSession::Impl {
     void mesh_frame(Peer& p, std::uint32_t tick) {
         if (p.next) pending_frame(p, tick);
         if (p.gone) return;
+        read_retiring(p);
+        if (p.gone) return;
+        release_held(p);
+        if (p.gone) return;
         if (p.link) {
             const PeerLink::State state = p.link->state();
             if (state == PeerLink::State::Failed || state == PeerLink::State::Closed) {
@@ -1071,7 +1161,7 @@ struct NetSession::Impl {
         if (p.link && !p.down) {
             if (now - p.last_ping_ms >= kPingEveryMs) {
                 p.last_ping_ms = now;
-                send_raw(p, Ping{static_cast<std::uint32_t>(now)}, tick);
+                send_raw(p, Ping{static_cast<std::uint32_t>(now), p.next_reliable}, tick);
             }
             if (now - p.last_heard_ms > kSilenceMs) mesh_down(p, "silent");
         }
@@ -1137,10 +1227,9 @@ struct NetSession::Impl {
             m.peers.push_back({static_cast<std::uint8_t>(p->index), id});
             signature += std::to_string(p->index) + "=" + id + ";";
         }
-        if (signature == mesh_signature) return;
-        mesh_signature = signature;
         for (auto& p : peers) {
-            if (p->admitted && !p->gone && !p->guest && p->route && !p->route->id().empty()) send_raw(*p, m, tick);
+            if (!p->admitted || p->gone || p->guest || !p->route || p->route->id().empty()) continue;
+            if (p->mesh_signature != signature && send_raw(*p, m, tick)) p->mesh_signature = signature;
         }
     }
 
@@ -1183,6 +1272,7 @@ struct NetSession::Impl {
             return;  // older than one already taken
         }
         if (auto* ping = std::get_if<Ping>(&m.body)) {
+            acknowledged(p, ping->received);
             send_raw(p, Pong{ping->sent_ms}, 0);
             return;
         }
@@ -1398,7 +1488,7 @@ void NetSession::update(std::uint64_t now_ms, std::uint32_t tick) {
             if (p.gone) continue;
             if (p.admitted && now_ms - p.last_ping_ms >= kPingEveryMs) {
                 p.last_ping_ms = now_ms;
-                s.send_raw(p, Ping{static_cast<std::uint32_t>(now_ms)}, tick);
+                s.send_raw(p, Ping{static_cast<std::uint32_t>(now_ms), p.next_reliable}, tick);
             }
         }
         if (!p.admitted) continue;
@@ -1544,7 +1634,6 @@ void NetSession::close(LeaveReason reason) {
     s.source.reset();
     s.active = false;
     s.events.clear();
-    s.mesh_signature.clear();
     s.mesh_peers.reset();
     s.sent_mask = -1;
 }
@@ -1593,7 +1682,9 @@ void NetSession::break_route(int peer) {
 
 std::size_t NetSession::buffered(int peer) const {
     Impl::Peer* p = impl_->find(peer);
-    return p != nullptr && p->link ? p->link->buffered() : 0;
+    if (p == nullptr || !p->link) return 0;
+    // While the link is down, what waits for its successor counts: a sender of a large file holds back.
+    return p->down ? std::max(p->unacked_bytes, p->link->buffered()) : p->link->buffered();
 }
 
 std::uint64_t NetSession::silent_ms(int peer) const {

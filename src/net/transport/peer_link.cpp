@@ -75,6 +75,9 @@ std::string relay_lines_only(const std::string& sdp) {
     return out;
 }
 
+constexpr std::size_t kMaxUnreliableWaiting = 4096;
+constexpr std::size_t kMaxReliableWaiting = 64u * 1024u * 1024u;
+
 class RtcLink final : public PeerLink, public std::enable_shared_from_this<RtcLink> {
 public:
     RtcLink(const IceSettings& ice, bool offerer, std::function<void(std::string)> out, NetemSettings netem)
@@ -83,12 +86,21 @@ public:
           out_(std::move(out)),
           netem_(netem, static_cast<std::uint32_t>(now_ms())) {
         rtc::Configuration config;
-        for (const std::string& s : ice.stun) config.iceServers.emplace_back(s);
+        // A server whose address does not parse (a typing error in the settings) is left out; the others work.
+        for (const std::string& s : ice.stun) {
+            try {
+                config.iceServers.emplace_back(s);
+            } catch (const std::exception&) {
+            }
+        }
         for (const TurnServer& t : ice.turn) {
-            rtc::IceServer server(t.url);
-            server.username = t.username;
-            server.password = t.credential;
-            config.iceServers.push_back(server);
+            try {
+                rtc::IceServer server(t.url);
+                server.username = t.username;
+                server.password = t.credential;
+                config.iceServers.push_back(server);
+            } catch (const std::exception&) {
+            }
         }
         if (ice.relay_only) config.iceTransportPolicy = rtc::TransportPolicy::Relay;
         if (!ice.bind_address.empty()) config.bindAddress = ice.bind_address;
@@ -186,6 +198,8 @@ public:
 
     std::vector<LinkMessage> take() override {
         std::lock_guard<std::mutex> lock(mutex_);
+        unreliable_waiting_ = 0;
+        if (state_ != State::Closed || reliable_waiting_ <= kMaxReliableWaiting) reliable_waiting_ = 0;
         if (!netem_.settings().active()) {
             std::vector<LinkMessage> out;
             out.swap(inbox_);
@@ -296,8 +310,17 @@ private:
                 m.bytes.resize(data.size());
                 for (std::size_t i = 0; i < data.size(); ++i) m.bytes[i] = static_cast<std::uint8_t>(data[i]);
                 std::lock_guard<std::mutex> lock(self->mutex_);
-                // A peer that floods faster than the game takes is not kept up with.
-                if (self->inbox_.size() < 4096) self->inbox_.push_back(std::move(m));
+                // A peer that floods faster than the game takes (or a game that stands in a long load) is not kept
+                // up with: states are dropped, a new one follows. A lost reliable message would be missed for good,
+                // so past a limit of their own the link ends and its successor carries them again.
+                if (!reliable) {
+                    if (self->unreliable_waiting_ >= kMaxUnreliableWaiting) return;
+                    ++self->unreliable_waiting_;
+                } else if ((self->reliable_waiting_ += m.bytes.size()) > kMaxReliableWaiting) {
+                    if (self->state_ != State::Failed) self->state_ = State::Closed;
+                    return;
+                }
+                self->inbox_.push_back(std::move(m));
             },
             [](rtc::string) {});
     }
@@ -312,6 +335,8 @@ private:
     State state_ = State::Connecting;
     int open_channels_ = 0;
     std::vector<LinkMessage> inbox_;
+    std::size_t unreliable_waiting_ = 0;   // messages in the inbox
+    std::size_t reliable_waiting_ = 0;     // bytes in the inbox
     std::set<std::string> remote_relays_;  // "<address> <port>"
     Netem<LinkMessage> netem_;
 };

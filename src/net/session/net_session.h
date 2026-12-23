@@ -84,6 +84,8 @@ public:
 // The direct way: the host listens on a port, a joiner connects to it (signal_socket.h).
 std::unique_ptr<RouteSource> direct_route_source(std::uint16_t port, std::uint16_t* bound_port);
 std::shared_ptr<SignalRoute> direct_route(const std::string& address, std::uint16_t port);
+// The address of a direct route without its port: a joiner comes back from another port.
+std::string address_host(const std::string& address);
 
 struct LocalInfo {
     std::string game_version;

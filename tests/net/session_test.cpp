@@ -423,6 +423,68 @@ SH_TEST(net_session_loopback_renewed_link_keeps_reliable_order) {
     renewed_link_keeps_reliable_order({});
 }
 
+// The link breaks under way, twice, and what was on it or was sent while there was none is sent again over the new one:
+// every reliable message arrives once and in order.
+SH_TEST(net_session_loopback_broken_link_loses_no_reliable_message) {
+    if (!net::transport_available()) SH_SKIP("no transport");
+    const std::string code = *net::room::normalize_code(net::room::new_code());
+    net::NetemSettings netem;
+    netem.delay_ms = 80;  // so that some are on their way when it breaks
+    Pair p;
+    std::uint16_t port = 0;
+    auto source = net::direct_route_source(0, &port);
+    SH_CHECK(p.host.host(std::move(source), net::room::room_key(code, "direct"), "direct", info("Host"), {}, netem));
+    SH_CHECK(p.join.join(net::direct_route("127.0.0.1", port), net::room::room_key(code, "direct"), info("Joiner"), {},
+                         netem));
+    for (int i = 0; i < 100 && !p.joined(); ++i) p.pump(100);
+    SH_CHECK(p.joined());
+    int sent = 0;
+    const auto burst = [&](int count) {
+        for (int i = 0; i < count; ++i, ++sent) {
+            net::Chat c;
+            c.text = std::to_string(sent);
+            SH_CHECK(p.host.send(1, c, 1));
+            SH_CHECK(p.join.send(0, c, 1));
+        }
+    };
+    for (int round = 0; round < 2; ++round) {
+        burst(20);
+        p.pump(30);
+        burst(20);
+        p.join_events.erase(std::remove_if(p.join_events.begin(), p.join_events.end(),
+                                           [](const net::NetEvent& e) { return e.kind == net::NetEvent::Kind::Link; }),
+                            p.join_events.end());
+        p.join.break_link(0);
+        bool again = false;
+        for (int i = 0; i < 250 && !again; ++i) {
+            burst(1);
+            p.pump(50);
+            for (const auto& e : p.join_events) again = again || e.text.find("link: made again") != std::string::npos;
+        }
+        SH_CHECK(again);
+        burst(5);
+        p.pump(600);
+    }
+    for (const auto* list : {&p.join_events, &p.host_events}) {
+        std::vector<int> got;
+        for (const auto& e : *list) {
+            if (const auto* c = std::get_if<net::Chat>(&e.message.body);
+                c != nullptr && e.kind == net::NetEvent::Kind::Message) {
+                got.push_back(std::stoi(c->text));
+            }
+        }
+        SH_CHECK(static_cast<int>(got.size()) == sent);
+        for (std::size_t i = 0; i < got.size(); ++i) SH_CHECK(got[i] == static_cast<int>(i));
+    }
+    SH_CHECK(p.first(p.host_events, net::NetEvent::Kind::Left) == nullptr);
+}
+
+SH_TEST(net_session_address_without_its_port) {
+    SH_CHECK(net::address_host("203.0.113.7:50123") == "203.0.113.7");
+    SH_CHECK(net::address_host("[2001:db8::1]:50123") == "2001:db8::1");
+    SH_CHECK(net::address_host("").empty());
+}
+
 // The same over a jittery network: what the old link still carries arrives after the new link's first messages (the
 // host's challenge among them), as on a slow machine whose two links are served by different threads.
 SH_TEST(net_session_loopback_renewed_link_keeps_reliable_order_with_jitter) {

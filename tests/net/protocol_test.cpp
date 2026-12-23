@@ -717,6 +717,17 @@ SH_TEST(net_room_password_vectors) {
     SH_CHECK(fresh.size() == 32 && fresh != net::room::new_password_salt());
 }
 
+SH_TEST(net_link_resume_and_long_map_names) {
+    const net::LinkResume resume{65535, true};
+    SH_CHECK(std::get<net::LinkResume>(round_trip(resume).body) == resume);
+    const net::Ping ping{77, 40000};
+    SH_CHECK(std::get<net::Ping>(round_trip(ping).body) == ping);
+    // A mod's map: "<mod id>:<Name>" may be longer than the game's own names.
+    net::MapChange change;
+    change.map = "a_story_mod_with_a_long_id:PoliceStationBasement";
+    SH_CHECK(std::get<net::MapChange>(round_trip(change).body).map == change.map);
+}
+
 SH_TEST(net_room_key_depends_on_code_and_lobby) {
     const std::string code = "ABCDE12345FGHJK67890";
     const net::Digest k1 = net::room::room_key(code, "direct");

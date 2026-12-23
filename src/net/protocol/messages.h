@@ -21,7 +21,7 @@
 namespace sh::net {
 
 // Raised on any change of the wire format; peers with another number refuse each other.
-inline constexpr std::uint16_t kProtocolVersion = 22;
+inline constexpr std::uint16_t kProtocolVersion = 23;
 inline constexpr std::array<std::uint8_t, 4> kMagic = {'S', 'H', 'M', 'P'};
 
 // Hard limits of the format. The game's own limit of players (gamedata/config/coop.json max_players) is below
@@ -31,7 +31,7 @@ inline constexpr std::size_t kMaxReliableMessage = 64 * 1024;
 inline constexpr std::size_t kMaxUnreliableMessage = 1200;
 inline constexpr std::size_t kBlobChunk = 16 * 1024;
 inline constexpr std::size_t kMaxBlob = 64u * 1024u * 1024u;
-inline constexpr std::size_t kNameMax = 32;
+inline constexpr std::size_t kNameMax = 64;  // a mod's map is "<mod id>:<Name>"
 inline constexpr std::size_t kIdMax = 96;  // item, character, flag, story and mod names
 inline constexpr std::size_t kTextMax = 240;
 inline constexpr std::size_t kFingerprintMax = 128;
@@ -93,6 +93,7 @@ enum class MessageType : std::uint8_t {
     Drops = 43,
     EnemyRoster = 44,
     Remains = 45,
+    LinkResume = 46,
 };
 
 // Why a host refuses a joiner (Refuse::reason); each has a text key of its own (ui.coop.error.*).
@@ -602,7 +603,15 @@ struct RepairRequest {
 
 struct Ping {
     std::uint32_t sent_ms = 0;
+    std::uint16_t received = 0;  // every reliable message before this number was taken (since protocol 23)
     bool operator==(const Ping&) const = default;
+};
+// The first message each side sends over a link that replaces a broken one (since protocol 23): `next` is the reliable
+// message it waits for, and the other side sends that one and all after it again, then says so with `done`.
+struct LinkResume {
+    std::uint16_t next = 0;
+    bool done = false;
+    bool operator==(const LinkResume&) const = default;
 };
 struct Pong {
     std::uint32_t sent_ms = 0;
@@ -735,8 +744,8 @@ struct Cheat {
 using Body = std::variant<HostChallenge, Hello, Welcome, Refuse, Lobby, Ready, PickCharacter, BlobBegin, BlobChunk,
                           Start, PlayerState, Flags, Give, MapChange, EventStart, EventEnd, EnemyStates, EnemyHit,
                           PlayerHit, PlayerDown, Revive, Checksum, RepairRequest, Ping, Pong, Leave, ModRequest, Pickup,
-                          Voice, Chat, Inventory, ModList, MeshPeers, MeshLinks, SceneSkip, Effects, Rename,
-                          Spectate, Watchers, CameraView, CameraCut, Cheat, Drops, EnemyRoster, Remains>;
+                          Voice, Chat, Inventory, ModList, MeshPeers, MeshLinks, SceneSkip, Effects, Rename, Spectate,
+                          Watchers, CameraView, CameraCut, Cheat, Drops, EnemyRoster, Remains, LinkResume>;
 
 struct Message {
     std::uint16_t sequence = 0;

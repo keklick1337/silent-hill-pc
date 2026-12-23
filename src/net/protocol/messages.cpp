@@ -784,7 +784,14 @@ RepairRequest get_repair(Reader& r) {
     return m;
 }
 
-void put(Writer& w, const Ping& m) { w.u32(m.sent_ms); }
+void put(Writer& w, const Ping& m) {
+    w.u32(m.sent_ms);
+    w.u16(m.received);
+}
+void put(Writer& w, const LinkResume& m) {
+    w.u16(m.next);
+    w.u8(m.done ? 1 : 0);
+}
 void put(Writer& w, const Pong& m) { w.u32(m.sent_ms); }
 
 void put(Writer& w, const Leave& m) { w.u8(static_cast<std::uint8_t>(m.reason)); }
@@ -1140,7 +1147,12 @@ Body read_body(MessageType type, Reader& r) {
         case MessageType::Revive: return get_revive(r);
         case MessageType::Checksum: return get_checksum(r);
         case MessageType::RepairRequest: return get_repair(r);
-        case MessageType::Ping: return Ping{r.u32()};
+        case MessageType::Ping: {
+            Ping m;
+            m.sent_ms = r.u32();
+            m.received = r.u16();
+            return m;
+        }
         case MessageType::Pong: return Pong{r.u32()};
         case MessageType::Leave: return get_leave(r);
         case MessageType::ModRequest: return get_mod_request(r);
@@ -1162,6 +1174,14 @@ Body read_body(MessageType type, Reader& r) {
         case MessageType::Drops: return get_drops(r);
         case MessageType::EnemyRoster: return get_enemy_roster(r);
         case MessageType::Remains: return get_remains(r);
+        case MessageType::LinkResume: {
+            LinkResume m;
+            m.next = r.u16();
+            const std::uint8_t done = r.u8();
+            if (done > 1) r.fail();
+            m.done = done == 1;
+            return m;
+        }
     }
     r.fail();
     return Ping{};
@@ -1217,7 +1237,10 @@ MessageType type_of(const Body& body) {
             else if constexpr (std::is_same_v<T, Cheat>) return MessageType::Cheat;
             else if constexpr (std::is_same_v<T, Drops>) return MessageType::Drops;
             else if constexpr (std::is_same_v<T, EnemyRoster>) return MessageType::EnemyRoster;
-            else return MessageType::Remains;
+            else if constexpr (std::is_same_v<T, Remains>)
+                return MessageType::Remains;
+            else
+                return MessageType::LinkResume;
         },
         body);
 }
@@ -1274,6 +1297,8 @@ const char* type_name(MessageType type) {
         case MessageType::Drops: return "drops";
         case MessageType::EnemyRoster: return "enemy_roster";
         case MessageType::Remains: return "remains";
+        case MessageType::LinkResume:
+            return "link_resume";
     }
     return "unknown";
 }
@@ -1298,7 +1323,7 @@ Result<Message> decode(std::span<const std::uint8_t> bytes, std::size_t channel_
     Reader r(bytes);
     const std::uint8_t raw_type = r.u8();
     if (raw_type < static_cast<std::uint8_t>(MessageType::HostChallenge) ||
-        raw_type > static_cast<std::uint8_t>(MessageType::Remains)) {
+        raw_type > static_cast<std::uint8_t>(MessageType::LinkResume)) {
         return R::fail("unknown message type " + std::to_string(raw_type));
     }
     const auto type = static_cast<MessageType>(raw_type);
