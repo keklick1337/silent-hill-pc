@@ -345,6 +345,10 @@ void Registry::resolve_all() {
 void Registry::build_index() {
     index_.clear();
     stamps_.clear();
+    {
+        std::lock_guard counts_lock(counts_mutex_);
+        counts_.clear();
+    }
     for (ResolvedMod& m : plan_.mods) {
         if (m.state != ModState::Active) {
             continue;
@@ -487,6 +491,25 @@ std::string Registry::owner_of(std::string_view relative) const {
 
 std::vector<ModFile> Registry::files(std::string_view id) const {
     std::shared_lock lock(mutex_);
+    return files_locked(id);
+}
+
+FileCounts Registry::file_counts(std::string_view id) const {
+    std::shared_lock lock(mutex_);
+    std::lock_guard counts_lock(counts_mutex_);
+    if (const auto it = counts_.find(id); it != counts_.end()) {
+        return it->second;
+    }
+    FileCounts counts;
+    for (const ModFile& f : files_locked(id)) {
+        ++(f.replaces ? counts.replaced : counts.added);
+        counts.overridden += f.wins ? 0 : 1;
+    }
+    counts_.emplace(id, counts);
+    return counts;
+}
+
+std::vector<ModFile> Registry::files_locked(std::string_view id) const {
     std::vector<ModFile> out;
     const ResolvedMod* mod = plan_.find(id);
     if (mod == nullptr || mod->state != ModState::Active) {

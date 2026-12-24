@@ -7,10 +7,12 @@
 #include "engine/mods/load_order.h"
 #include "formats/common/status.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <shared_mutex>
 #include <string>
@@ -62,6 +64,13 @@ struct ModFile {
     bool wins = true;                // no later active mod has it
 };
 
+// How many files of a mod do what, for the Mods screen.
+struct FileCounts {
+    std::size_t replaced = 0;
+    std::size_t added = 0;
+    std::size_t overridden = 0;  // a later active mod has the same path
+};
+
 class Registry {
 public:
     // Scans now. A second call replaces everything (tests); the game configures once at start.
@@ -108,6 +117,9 @@ public:
 
     // The files of an active mod with what they do; empty for an unknown or inactive id.
     std::vector<ModFile> files(std::string_view id) const;
+    // files() looks on the disk for every file of the mod, too slow for a menu that asks each frame: the counts are
+    // taken once and kept until the index is built again.
+    FileCounts file_counts(std::string_view id) const;
     // Startup / console summary: one line per mod, then problems and notices.
     std::vector<std::string> report(bool with_files) const;
     // One-time notices about old mod folders that are no longer read; marks them shown in the state file.
@@ -130,6 +142,7 @@ public:
     bool apply_live();
 
 private:
+    std::vector<ModFile> files_locked(std::string_view id) const;
     void resolve_all();
     void build_index();
     std::filesystem::path state_path() const;
@@ -154,6 +167,8 @@ private:
     std::map<std::string, std::string, std::less<>> overrides_;  // lowered path -> lowered replacement path
     std::uint32_t override_generation_ = 0;
     FileStamps stamps_;
+    mutable std::map<std::string, FileCounts, std::less<>> counts_;
+    mutable std::mutex counts_mutex_;  // taken after mutex_
     mutable std::shared_mutex mutex_;
 };
 

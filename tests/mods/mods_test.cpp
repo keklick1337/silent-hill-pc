@@ -638,6 +638,15 @@ SH_TEST(mods_registry_resolution_priority) {
             SH_CHECK(!f.replaces && f.wins);
         }
     }
+    // The counts are kept until the index is built again.
+    SH_CHECK(reg.file_counts("low").replaced == 1 && reg.file_counts("low").added == 1);
+    SH_CHECK(reg.file_counts("low").overridden == 1 && reg.file_counts("high").overridden == 0);
+    dir.write("mods/low/convert/textures/CHARA/NEW2.png", "new");
+    SH_CHECK(reg.file_counts("low").added == 1);
+    reg.reindex();
+    SH_CHECK(reg.file_counts("low").added == 2);
+    SH_CHECK(reg.file_counts("broken").added == 0);
+
     const std::vector<std::string> report = reg.report(true);
     SH_CHECK(has(report, "2 of 3 mods active"));
     SH_CHECK(has(report, "broken 1.0.0 \"broken\": error; needs mod 'missing' ^1, which is not installed"));

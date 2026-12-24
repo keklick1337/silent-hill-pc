@@ -69,18 +69,10 @@ void push_mod(lua_State* L, const Registry& reg, const ResolvedMod& m) {
     set_bool(L, "gameplay", man.gameplay);
     set_bool(L, "scripts", man.scripts);
     set_bool(L, "requires_restart", man.requires_restart);
-    lua_Integer replaced = 0;
-    lua_Integer added = 0;
-    lua_Integer overridden = 0;
-    if (loaded) {
-        for (const sh::mods::ModFile& f : reg.files(man.id)) {
-            (f.replaces ? replaced : added)++;
-            overridden += f.wins ? 0 : 1;
-        }
-    }
-    set_int(L, "files_replaced", replaced);
-    set_int(L, "files_added", added);
-    set_int(L, "files_overridden", overridden);
+    const sh::mods::FileCounts counts = loaded ? reg.file_counts(man.id) : sh::mods::FileCounts{};
+    set_int(L, "files_replaced", static_cast<lua_Integer>(counts.replaced));
+    set_int(L, "files_added", static_cast<lua_Integer>(counts.added));
+    set_int(L, "files_overridden", static_cast<lua_Integer>(counts.overridden));
 }
 
 int l_list(lua_State* L) {

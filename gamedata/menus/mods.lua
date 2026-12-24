@@ -82,8 +82,9 @@ end
 
 -- Only enabled mods load, so only their order matters: an enabled mod moves past the switched-off ones to the next
 -- enabled mod in `dir`; a switched-off mod does not move. Returns how many places that is (nil: it cannot move).
-local function move_steps(id, dir)
-    local mods = sh.mods.list()
+-- `mods`: the list when the caller already has it, as every call of sh.mods.list() builds a new one.
+local function move_steps(id, dir, mods)
+    mods = mods or sh.mods.list()
     local at
     for i, m in ipairs(mods) do
         if m.id == id then
@@ -486,8 +487,8 @@ rebuild = function()
             cells = {
                 tostring(i), m.version ~= "" and m.version or "-",
                 #m.authors > 0 and table.concat(m.authors, ", ") or "-", state_cell(m),
-                (built_editable and move_steps(id, -1)) and "@move_up" or "",
-                (built_editable and move_steps(id, 1)) and "@move_down" or "",
+                (built_editable and move_steps(id, -1, mods)) and "@move_up" or "",
+                (built_editable and move_steps(id, 1, mods)) and "@move_down" or "",
             },
             cell_widths = CELL_WIDTHS, cells_before = CELLS_BEFORE,
             help = built_editable and "ui.mods.row.help" or "ui.mods.locked",
