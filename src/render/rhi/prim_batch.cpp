@@ -1,5 +1,6 @@
 #include "render/rhi/prim_batch.h"
 
+#include "render/rhi/phone_shading.h"
 #include "render/rhi/shaders/embedded.h"
 
 #include <algorithm>
@@ -35,6 +36,35 @@ constexpr std::string_view kFsSamplers[] = {"s_vram", "s_rgba", "s_shadow", "s_f
 // constant so that switching between blended modes never changes the blend constants (the frame's other GL
 // users expect them there).
 constexpr float kQuarterBlendAlpha = 0.25f;
+
+// What a split leaves unused of prim_batch.frag, as its SH_* bits (kCuts).
+enum PrimCuts : std::uint32_t {
+    kCutOverride = 1u,
+    kCutVram = 2u,
+    kCutFlashlight = 4u,
+    kCutShadow = 8u,
+    kCutModern = 16u,
+    kCutFilter = 32u,
+    kCutAniso = 64u,
+    kCutSharp = 128u,
+};
+constexpr std::uint32_t kAskAgainDraws = 40;
+
+std::uint32_t primCuts(const PrimFsUniforms& fs, bool fogToBlack) {
+    std::uint32_t cuts = 0;
+    const auto cut = [&](bool used, PrimCuts bit) { cuts |= used ? 0u : static_cast<std::uint32_t>(bit); };
+    const bool rgba = fs.prog[0] > 0.5f;
+    const bool lit = fs.flMode[0] > 0.5f && !fogToBlack;
+    cut(rgba, kCutOverride);
+    cut(!rgba, kCutVram);
+    cut(lit, kCutFlashlight);
+    cut(lit && fs.prog[3] > 0.5f, kCutShadow);
+    cut(lit && fs.flMode[1] <= 0.5f, kCutModern);
+    cut(!rgba && fs.modes[2] > 0.5f, kCutFilter);
+    cut(!rgba && fs.modes[2] > 0.5f && fs.modes[3] > 1.0f, kCutAniso);
+    cut(!rgba && fs.rgbaFb[2] > 0.5f, kCutSharp);
+    return cuts;
+}
 
 bool sameBytes(const void* a, const void* b, std::size_t n) { return std::memcmp(a, b, n) == 0; }
 
@@ -124,10 +154,15 @@ DepthStencilState primDepthStencil(const PrimPipelineKey& key) {
 }
 
 PrimRenderer::PrimRenderer(Device& device, TextureFormat colorFormat, bool depthStencil)
-    : device_(device), colorFormat_(colorFormat), depthStencil_(depthStencil) {}
+    : device_(device),
+      colorFormat_(colorFormat),
+      depthStencil_(depthStencil),
+      phone_(phoneShading().on && device.backend() == Backend::Vulkan) {}
 
 PrimRenderer::~PrimRenderer() {
     for (auto& [key, pipeline] : pipelines_) device_.destroy(pipeline);
+    for (auto& [key, cut] : cutPipelines_)
+        if (cut.pipe) device_.destroy(cut.pipe);
     device_.destroy(vertices_);
     device_.destroy(vs_);
     device_.destroy(fs_);
@@ -242,8 +277,26 @@ PipelineDesc PrimRenderer::describe(const PrimPipelineKey& key) const {
     return desc;
 }
 
-Result<PipelineH> PrimRenderer::pipeline(const PrimPipelineKey& key) {
+Result<PipelineH> PrimRenderer::pipeline(const PrimPipelineKey& key, std::uint32_t cuts) {
     const std::uint32_t packed = key.pack();
+    if (cuts != 0) {
+        CutPipeline& c = cutPipelines_[(std::uint64_t{cuts} << 32) | packed];
+        if (c.pipe) return Result<PipelineH>::ok(c.pipe);
+        if (!c.failed && c.wait-- == 0) {
+            c.wait = kAskAgainDraws;
+            PipelineDesc desc = describe(key);
+            desc.cuts = cuts;
+            desc.name = "prim_batch cut";
+            if (device_.pipelineReady(desc)) {
+                auto p = device_.createPipeline(desc);
+                if (p) {
+                    c.pipe = p.value();
+                    return p;
+                }
+                c.failed = true;
+            }
+        }
+    }
     if (auto it = pipelines_.find(packed); it != pipelines_.end()) return Result<PipelineH>::ok(it->second);
     auto p = device_.createPipeline(describe(key));
     if (!p) return p;
@@ -273,7 +326,7 @@ void PrimRenderer::beginDraws(RenderPass& pass, const PrimVsUniforms& vs, const 
 Result<void> PrimRenderer::drawSplit(RenderPass& pass, const PrimPipelineKey& key, const PrimVsUniforms& vs,
                                         const PrimFsUniforms& fs, const FogRampUniforms& fog,
                                         std::uint32_t firstVertex, std::uint32_t count, float feedbackDamp) {
-    auto p = pipeline(key);
+    auto p = pipeline(key, phone_ ? primCuts(fs, fogsToBlack(key.blend)) : 0);
     if (!p) return Result<void>::fail(p.error());
     pass.bindPipeline(p.value());
     pass.setBlendConstants(primBlendConstants(key.blend, feedbackDamp));

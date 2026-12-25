@@ -61,6 +61,8 @@ struct GraphicsRecipe {
     // Drawn into a turned swapchain image: the specialisation constant kPreRotate (id 20) of the vertex and fragment
     // stages, 1 or 3 quarter turns. Encoded only when set, so the recipes without it keep their bytes and keys.
     std::uint32_t preRotate = 0;
+    // PipelineDesc::cuts, the fragment stage's constant kCuts (id 21), encoded only when set as well.
+    std::uint32_t cuts = 0;
 
     std::vector<std::uint8_t> encode() const;
     // Nothing for bytes no encode() wrote.
@@ -87,6 +89,7 @@ public:
         GraphicsRecipe recipe;
         std::array<SpirvCode, GraphicsRecipe::kStages> code{};
         BuildTarget target;
+        bool first = false;  // before the jobs queued already
     };
     struct Progress {
         std::uint32_t queued = 0;    // jobs ever added
@@ -109,6 +112,9 @@ public:
     // False when the key is known already (queued, built or taken).
     bool add(Job job);
     bool known(std::uint64_t key) const;
+    // Whether a worker has built it and nobody took it yet; whether it still waits for a worker or is with one.
+    bool built(std::uint64_t key) const;
+    bool pending(std::uint64_t key) const;
     // The pipeline a worker built for `key`, now the caller's; waits while one is building it. VK_NULL_HANDLE when
     // there is none: the job, if still queued, is then the caller's to build and the workers skip it.
     // `waitedMs` gets the time spent waiting.

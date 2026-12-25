@@ -17,10 +17,13 @@ set(_scene_includes "${_scene_gen}/scene_lib.glsl" "${CMAKE_CURRENT_SOURCE_DIR}/
 # file:symbol:variant. A variant is the same source compiled with one more define (the GL backend adds it to the
 # text itself, scene_renderer.cpp); "-" is the plain shader. The scene_pn stages exist on the native Vulkan backend
 # only (RENDER.md section 7.11); task and mesh shaders need SPIR-V 1.4, hence Vulkan 1.2. SH_SCENE_QUAD uses subgroup
-# quad operations (SPIR-V 1.3, Vulkan 1.1).
+# quad operations (SPIR-V 1.3, Vulkan 1.1), SH_SCENE_QUAD_DERIV fine derivatives instead (any device).
 foreach(_pair IN ITEMS "scene.vert:sceneVert:-" "scene.frag:sceneFrag:-"
                        "scene.frag:sceneFragExactDepth:SH_SCENE_EXACT_DEPTH" "scene.frag:sceneFragQuad:SH_SCENE_QUAD"
-                       "scene.frag:sceneFragQuadRaster:SH_SCENE_QUAD_RASTER" "scene.frag:sceneFragQuadOne:SH_SCENE_QUAD_ONE"
+                       "scene.frag:sceneFragQuadRaster:SH_SCENE_QUAD_RASTER"
+                       "scene.frag:sceneFragQuadDeriv:SH_SCENE_QUAD_DERIV"
+                       "scene.frag:sceneFragQuadDerivRaster:SH_SCENE_QUAD_DERIV_RASTER"
+                       "scene.frag:sceneFragCaster:SH_SCENE_CASTER"
                        "scene.vert:sceneVertPn:SH_SCENE_PN"
                        "scene_pn.tesc:scenePnTesc:-" "scene_pn.tese:scenePnTese:-" "scene_pn.task:scenePnTask:-"
                        "scene_pn.mesh:scenePnMesh:-")
@@ -38,7 +41,7 @@ foreach(_pair IN ITEMS "scene.vert:sceneVert:-" "scene.frag:sceneFrag:-"
     set(_env vulkan1.0)
     if(_file MATCHES "\\.(task|mesh)$")
         set(_env vulkan1.2)
-    elseif(_variant MATCHES "SH_SCENE_QUAD")
+    elseif(_variant MATCHES "SH_SCENE_QUAD" AND NOT _variant MATCHES "DERIV")
         set(_env vulkan1.1)
     endif()
     if(SH_GLSLC)

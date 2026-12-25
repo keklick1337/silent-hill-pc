@@ -522,7 +522,8 @@ public:
     void setPassTiming(bool on) override { passTiming_ = on; }
     ProfileStats takeProfileStats() override;
     void traceFrames(int frames) override { traceFrames_ = std::max(frames, 0); }
-    void preparePipeline(const PipelineDesc& desc) override;
+    void preparePipeline(const PipelineDesc& desc) override { buildAhead(desc, false); }
+    bool pipelineReady(const PipelineDesc& desc) override { return buildAhead(desc, true); }
     PipelineWarmup pipelineWarmup() const override;
 
     // rhi_vulkan_native.h.
@@ -649,6 +650,8 @@ private:
     VkDescriptorSet allocSet(VkDescriptorSetLayout layout);
     VkPipeline variant(VkPipe& p, VkFormat color, VkFormat depth, int rotation = 0);
     Result<VkPipe> makePipe(const PipelineDesc& desc);
+    // Queues the pipeline for the workers unless it is there; true when nothing is left to wait for.
+    bool buildAhead(const PipelineDesc& desc, bool first);
     vkn::GraphicsRecipe recipeFor(const VkPipe& p, VkFormat color, VkFormat depth, int rotation = 0) const;
     vkn::BuildTarget buildTarget(const vkn::GraphicsRecipe& recipe);
     // The pipeline cache on disk and the manifest of the pipelines made (RENDER.md section 2.2d).
@@ -1859,6 +1862,14 @@ Result<SamplerH> VulkanDevice::createSampler(const SamplerDesc& desc) {
     info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     info.minLod = 0.f;
     info.maxLod = 0.f;
+    if (desc.compare) {
+        info.compareEnable = VK_TRUE;
+        info.compareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+        VkFormatProperties fp{};
+        vkGetPhysicalDeviceFormatProperties(physical_, depthFormat_, &fp);
+        if (!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT))
+            info.minFilter = info.magFilter = VK_FILTER_NEAREST;
+    }
     VkSamp s;
     if (VkResult r = vkCreateSampler(device_, &info, nullptr, &s.sampler); r != VK_SUCCESS)
         return Result<SamplerH>::fail(vkError("vkCreateSampler", r));
@@ -2085,6 +2096,7 @@ vkn::GraphicsRecipe VulkanDevice::recipeFor(const VkPipe& p, VkFormat color, VkF
     r.color = color;
     r.depth = depth;
     r.preRotate = static_cast<std::uint32_t>(rotation);
+    r.cuts = p.desc.cuts;
     return r;
 }
 
@@ -2352,24 +2364,27 @@ void VulkanDevice::pipelineStoreFrame() {
     if (storeDirty_ && !saving_ && now - lastNewPipelineMs_ >= kStoreQuietMs) savePipelineStore(false);
 }
 
-void VulkanDevice::preparePipeline(const PipelineDesc& desc) {
-    if (!desc_.pipelinePrewarm || !warmer_.running()) return;
+bool VulkanDevice::buildAhead(const PipelineDesc& desc, bool first) {
+    if (!desc_.pipelinePrewarm || !warmer_.running()) return true;
     auto made = makePipe(desc);
-    if (!made) return;
+    if (!made) return true;
     const VkPipe& p = made.value();
     const VkFormat color = textureFormat(desc.colorFormat);
     const VkFormat depth = desc.hasDepthStencil ? textureFormat(desc.depthStencilFormat) : VK_FORMAT_UNDEFINED;
     vkn::PipelineWarmer::Job job;
     job.recipe = recipeFor(p, color, depth);
     job.key = pipeline_store::hash64(job.recipe.encode());
+    if (shared_.contains(job.key) || warmer_.built(job.key)) return true;
+    if (warmer_.pending(job.key)) return false;
     {
         std::lock_guard<std::mutex> lock(storeMutex_);
-        if (createdKeys_.contains(job.key)) return;
+        if (createdKeys_.contains(job.key)) return true;
     }
+    job.first = first;
     job.code = stageCode(p);
     job.target.layout = p.layout;
     job.target.renderPass = passApi_.compatiblePass(color, depth);
-    warmer_.add(std::move(job));
+    return !warmer_.add(std::move(job));
 }
 
 PipelineWarmup VulkanDevice::pipelineWarmup() const {

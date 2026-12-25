@@ -17,8 +17,11 @@ Shader sceneFragExactDepth();
 Shader sceneFragQuad();
 // scene.frag with SH_SCENE_QUAD_RASTER: sceneFragQuad without the fragment's own depth (late seams).
 Shader sceneFragQuadRaster();
-// scene.frag with SH_SCENE_QUAD_ONE: sceneFragQuad for frames without other flashlights, without their code.
-Shader sceneFragQuadOne();
+// The same two through fine derivatives, for phones without quad operations (SH_SCENE_QUAD_DERIV).
+Shader sceneFragQuadDeriv();
+Shader sceneFragQuadDerivRaster();
+// scene.frag with SH_SCENE_CASTER: the shadow maps' passes alone. Its GLSL text is the plain source, as above.
+Shader sceneFragCaster();
 // Model upscaling (model_upscale.h), native Vulkan only: scene.vert with SH_SCENE_PN (the vertex stage of the
 // tessellation path) and the stages after it.
 Shader sceneVertPn();

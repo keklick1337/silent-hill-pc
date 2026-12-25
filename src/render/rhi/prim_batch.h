@@ -155,7 +155,9 @@ public:
     // instead of indexing the WorldFog block per pixel, which is a slow path on some GPUs (Intel).
     TextureH fogRamp() const { return fogRamp_; }
 
-    Result<PipelineH> pipeline(const PrimPipelineKey& key);
+    // `cuts` as PrimCuts (prim_batch.cpp): the pipeline without that code once the background has built it, the whole
+    // one until then.
+    Result<PipelineH> pipeline(const PrimPipelineKey& key, std::uint32_t cuts = 0);
 
     // Binds VRAM, the vertex stream and the uniform blocks for the following draws.
     void beginDraws(RenderPass& pass, const PrimVsUniforms& vs, const PrimFsUniforms& fs);
@@ -194,6 +196,13 @@ private:
     BufferH vertices_;
     std::uint32_t maxVertices_ = 0;
     std::unordered_map<std::uint32_t, PipelineH> pipelines_;
+    struct CutPipeline {
+        PipelineH pipe;
+        std::uint32_t wait = 0;  // draws until the next question whether it is built
+        bool failed = false;
+    };
+    std::unordered_map<std::uint64_t, CutPipeline> cutPipelines_;  // cuts and PrimPipelineKey::pack()
+    bool phone_ = false;
     TextureH externalVram_;
     TextureH fogRamp_;
     std::array<std::uint8_t, 2 * kFogRampEntries> fogRampBytes_{};

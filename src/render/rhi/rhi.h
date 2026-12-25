@@ -89,6 +89,9 @@ struct SamplerDesc {
     Filter magFilter = Filter::Nearest;
     AddressMode addressU = AddressMode::ClampToEdge;
     AddressMode addressV = AddressMode::ClampToEdge;
+    // For a sampler2DShadow over a depth texture: 1 where the reference is not behind the texel. Linear filters fall
+    // back to nearest ones where the depth format has none. Native Vulkan only.
+    bool compare = false;
 };
 
 // The stages after Fragment exist where Caps::tessellation / Caps::meshShaders say so. They take the vertex stage's
@@ -199,6 +202,9 @@ struct PipelineDesc {
     bool hasDepthStencil = false;
     TextureFormat depthStencilFormat = TextureFormat::D24S8;
     std::string_view name;
+    // What the fragment shader leaves out, in its own bits: its specialisation constant 21 (scene.frag kCuts). Native
+    // Vulkan only, 0 leaves out nothing.
+    std::uint32_t cuts = 0;
     // Tessellation (Caps::tessellation): both shaders set make the pipeline draw patches of `patchControlPoints`
     // vertices instead of `primitive`.
     ShaderH tessControlShader;
@@ -407,6 +413,10 @@ public:
     // Pipelines built before their first use (RENDER.md section 2.2d), where the backend does it: a pipeline the
     // caller will create later is built in the background, and createPipeline then takes it as it is.
     virtual void preparePipeline(const PipelineDesc& /*desc*/) {}
+    // Whether createPipeline would return at once. If not, the build goes ahead in the background, before the ones
+    // queued earlier: the caller draws with a pipeline it has and asks again. True where nothing builds in the
+    // background.
+    virtual bool pipelineReady(const PipelineDesc& /*desc*/) { return true; }
     virtual PipelineWarmup pipelineWarmup() const { return {}; }
 };
 

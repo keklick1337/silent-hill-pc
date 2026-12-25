@@ -22,6 +22,23 @@
 #define SH_VARYING(n)
 #endif
 
+// What a draw leaves unused, a bit each (prim_batch.cpp PrimCuts): a phone's pipeline is built without that code, which
+// its GPU would pay for though it never runs. 0 (every other platform) leaves out nothing.
+#ifdef SH_RHI_VULKAN
+layout(constant_id = 21) const uint kCuts = 0u;
+#else
+const uint kCuts = 0u;
+#endif
+#define SH_HAS(bit) ((kCuts & (bit)) == 0u)
+#define SH_OVERRIDE 1u    // the RGBA override program
+#define SH_VRAM 2u        // the video-memory program
+#define SH_FLASHLIGHT 4u
+#define SH_SHADOW 8u
+#define SH_MODERN 16u     // the flashlight's Modern style
+#define SH_FILTER 32u     // bilinear and anisotropic filtering of video-memory texels
+#define SH_ANISO 64u
+#define SH_SHARP 128u     // sharp sampling
+
 SH_VARYING(0) centroid in vec4 v_texcoord;
 SH_VARYING(1) in vec4 v_color;
 SH_VARYING(2) centroid in vec4 v_page_clut;
@@ -288,7 +305,7 @@ void Shade() {
     g_tapWt = 1.0;
     u_fogToBlack = (u_modes.x > 0.5) ? 1 : 0;
     int bilinearFilter = int(u_modes.z + 0.5);
-    bool rgba = u_prog.x > 0.5;
+    bool rgba = !SH_HAS(SH_VRAM) || (SH_HAS(SH_OVERRIDE) && u_prog.x > 0.5);
     bool decal = rgba && v_geom3d > 1.5;
     // A surface mark is painted on what is already in the target: it writes black with the alpha of what it
     // takes away, so the blend leaves surface * keep. The surface's own light (vertex light, flashlight, shadow,
@@ -355,9 +372,9 @@ void Shade() {
         if (u_untextured > 0) {
             fragColor = lut(vec2(1.0));
         } else {
-            if ((bilinearFilter == 1 && v_geom3d > 0.5) || bilinearFilter >= 2)
-                fragColor = (u_modes.w > 1.0) ? AnisoTextureSample(v_texcoord.xy) : BilinearTextureSample(v_texcoord.xy);
-            else if (u_rgbaFb.z > 1.5 || (u_rgbaFb.z > 0.5 && v_geom3d < 0.5))
+            if (SH_HAS(SH_FILTER) && ((bilinearFilter == 1 && v_geom3d > 0.5) || bilinearFilter >= 2))
+                fragColor = (SH_HAS(SH_ANISO) && u_modes.w > 1.0) ? AnisoTextureSample(v_texcoord.xy) : BilinearTextureSample(v_texcoord.xy);
+            else if (SH_HAS(SH_SHARP) && (u_rgbaFb.z > 1.5 || (u_rgbaFb.z > 0.5 && v_geom3d < 0.5)))
                 fragColor = SharpTextureSample(v_texcoord.xy);
             else
                 fragColor = NearestTextureSample(v_texcoord.xy);
@@ -371,9 +388,9 @@ void Shade() {
     vec3 flAlbedo = fragColor.rgb;
     fragColor *= v_color;
     if (u_untextured > 0) flAlbedo = fragColor.rgb;
-    if (u_flMode.x > 0.5 && u_fogToBlack == 0) {
+    if (SH_HAS(SH_FLASHLIGHT) && u_flMode.x > 0.5 && u_fogToBlack == 0) {
         vec3 flP = v_viewpos;
-        bool classic = u_flMode.y > 0.5;
+        bool classic = !SH_HAS(SH_MODERN) || u_flMode.y > 0.5;
         if (flP.z > 0.0) {
             fragColor.rgb *= mix(1.0, classic ? 0.72 : 0.15, u_flColor.w);
             vec3 flDirRaw = u_flDir.xyz;
@@ -410,7 +427,7 @@ void Shade() {
             }
             // Bilinearly interpolated PCF with a perspective-correct receiver; (2r + 1)^2 texels, r = u_prog.w - 1.
             float shadow = 1.0;
-            if (u_prog.w > 0.5) {
+            if (SH_HAS(SH_SHADOW) && u_prog.w > 0.5) {
                 vec3 flShadowP = v_shadowViewPos.xyz / max(v_shadowViewPos.w, 1e-9);
                 vec3 flPs = flShadowP + L * (u_shadowP.y * d);
                 vec4 lp = u_shadowMatrix * vec4(flPs, 1.0);

@@ -70,6 +70,8 @@ private:
 // The specialisation constant id of the window's pre-rotation in post.vert, overlay.vert, present.frag and
 // hdr_resolve.frag.
 constexpr std::uint32_t kPreRotateConstant = 20;
+// scene.frag and prim_batch.frag kCuts.
+constexpr std::uint32_t kCutsConstant = 21;
 
 std::vector<std::uint8_t> GraphicsRecipe::encode() const {
     Bytes b;
@@ -112,7 +114,8 @@ std::vector<std::uint8_t> GraphicsRecipe::encode() const {
     b.u32(writeMask);
     b.u32(static_cast<std::uint32_t>(color));
     b.u32(static_cast<std::uint32_t>(depth));
-    if (preRotate) b.u32(preRotate);
+    if (preRotate || cuts) b.u32(preRotate);
+    if (cuts) b.u32(cuts);
     return std::move(b.out);
 }
 
@@ -161,6 +164,7 @@ std::optional<GraphicsRecipe> GraphicsRecipe::decode(std::span<const std::uint8_
     r.color = static_cast<VkFormat>(p.u32());
     r.depth = static_cast<VkFormat>(p.u32());
     if (p.ok && !p.done()) r.preRotate = p.u32();
+    if (p.ok && !p.done()) r.cuts = p.u32();
     if (!p.done() || !r.shader[kFragment] || (!r.shader[kVertex] && !r.shader[kMesh])) return std::nullopt;
     return r;
 }
@@ -192,13 +196,15 @@ VkResult buildGraphicsPipeline(VkDevice device, VkPipelineCache cache, const Gra
         st.module = modules[s];
         st.pName = r.entry[s].c_str();
     }
-    const std::uint32_t turn = r.preRotate;
-    const VkSpecializationMapEntry turnEntry{kPreRotateConstant, 0, sizeof(turn)};
-    const VkSpecializationInfo turnInfo{1, &turnEntry, sizeof(turn), &turn};
-    if (turn) {
-        for (std::uint32_t i = 0; i < stageCount; ++i)
-            if (stages[i].stage == VK_SHADER_STAGE_VERTEX_BIT || stages[i].stage == VK_SHADER_STAGE_FRAGMENT_BIT)
-                stages[i].pSpecializationInfo = &turnInfo;
+    const std::uint32_t constants[2] = {r.preRotate, r.cuts};
+    const VkSpecializationMapEntry entries[2] = {{kPreRotateConstant, 0, sizeof(std::uint32_t)},
+                                                 {kCutsConstant, sizeof(std::uint32_t), sizeof(std::uint32_t)}};
+    const VkSpecializationInfo vertexInfo{1, entries, sizeof(constants), constants};
+    const VkSpecializationInfo fragmentInfo{2, entries, sizeof(constants), constants};
+    for (std::uint32_t i = 0; i < stageCount; ++i) {
+        if (r.preRotate && stages[i].stage == VK_SHADER_STAGE_VERTEX_BIT) stages[i].pSpecializationInfo = &vertexInfo;
+        if ((r.preRotate || r.cuts) && stages[i].stage == VK_SHADER_STAGE_FRAGMENT_BIT)
+            stages[i].pSpecializationInfo = &fragmentInfo;
     }
     const bool mesh = modules[GraphicsRecipe::kMesh] != VK_NULL_HANDLE;
     const bool tess = modules[GraphicsRecipe::kTessEval] != VK_NULL_HANDLE;
@@ -321,7 +327,10 @@ bool PipelineWarmer::add(Job job) {
         if (workers_.empty() || stopping_ || entries_.contains(job.key)) return false;
         entries_[job.key] = {};
         ++progress_.queued;
-        jobs_.push_back(std::move(job));
+        if (job.first)
+            jobs_.push_front(std::move(job));
+        else
+            jobs_.push_back(std::move(job));
     }
     wake_.notify_one();
     return true;
@@ -330,6 +339,18 @@ bool PipelineWarmer::add(Job job) {
 bool PipelineWarmer::known(std::uint64_t key) const {
     std::lock_guard<std::mutex> lock(mutex_);
     return entries_.contains(key);
+}
+
+bool PipelineWarmer::built(std::uint64_t key) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = entries_.find(key);
+    return it != entries_.end() && it->second.state == State::Built;
+}
+
+bool PipelineWarmer::pending(std::uint64_t key) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = entries_.find(key);
+    return it != entries_.end() && (it->second.state == State::Queued || it->second.state == State::Building);
 }
 
 VkPipeline PipelineWarmer::take(std::uint64_t key, double* waitedMs) {

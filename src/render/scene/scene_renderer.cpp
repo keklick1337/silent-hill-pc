@@ -4,6 +4,7 @@
 #include "render/scene/fog_cutoff.h"
 #include "render/scene/materials.h"
 #include "render/scene/scene.h"
+#include "render/rhi/phone_shading.h"
 #include "render/scene/scene_shaders.h"
 #include "render/rhi/rhi_vulkan_rt.h"
 
@@ -179,9 +180,10 @@ void fill_light_tiles(LightBlock& b, const std::array<float, 4>& proj) {
 
 constexpr std::string_view kVsBlocks[] = {"SceneVs", "WorldFog"};
 constexpr std::string_view kFsBlocks[] = {"FsFrame", "WorldFog", "SceneMaterial", "SceneFrame"};
-constexpr std::string_view kFsSamplers[] = {"s_tex",      "s_shadow",    "s_shadowTint",  "s_reflect",
-                                            "s_rtShadow", "s_rtReflect", "s_rtGi",        "s_sunShadow",
-                                            "s_fogRamp",  "s_bShadow",   "s_bShadowTint", "s_rtBeams"};
+constexpr std::string_view kFsSamplers[] = {"s_tex",         "s_shadow",  "s_shadowTint",   "s_reflect", "s_rtShadow",
+                                            "s_rtReflect",   "s_rtGi",    "s_sunShadow",    "s_fogRamp", "s_bShadow",
+                                            "s_bShadowTint", "s_rtBeams", "s_shadowCompare"};
+constexpr std::size_t kSharedSamplers = 12;  // the last one is the phones' colour shader's alone
 constexpr float kNearPlane = 8.0f;  // view units: geometry nearer than ~3 cm is clipped
 // kWorldDepthBias (scene.h) stands in for the PS1 path's world margin (sh::render::precise().world_far_bias), which is
 // 0 for the PS1 prims while the scene draws the map. The cells take it along their normal (scene.frag), so along a
@@ -200,6 +202,39 @@ constexpr int kCullBack = 1;
 constexpr int kOverlay = 2;
 constexpr int kCullFront = 3;
 constexpr int kPipelineKinds = 4;
+constexpr int kLateSeams = kPipelineKinds;  // Impl::pick: the seam lines drawn after the surfaces
+
+// What a draw leaves unused of the phones' colour shader, as scene.frag's SH_* bits (kCuts).
+enum SceneCuts : std::uint32_t {
+    kCutRt = 1u,
+    kCutBeams = 2u,
+    kCutOneBeam = 4u,
+    kCutFlashlight = 8u,
+    kCutShadow = 16u,
+    kCutTint = 32u,
+    kCutLights = 64u,
+    kCutHeld = 128u,
+    kCutSun = 256u,
+    kCutFlakes = 512u,
+    kCutWater = 1024u,
+    kCutMips = 2048u,
+    kCutLinear = 4096u,
+    kCutSmooth = 8192u,
+    kCutModern = 1u << 14,
+    kCutClassic = 1u << 15,
+    kCutSoftTop = 1u << 16,
+    kCutLamp = 1u << 17,
+    kCutHolder = 1u << 18,
+    kCutMixed = 1u << 19,
+    kCutSoftFog = 1u << 20,
+    kCutWhole = 1u << 21,
+    kCutPastFog = 1u << 22,
+    kCutDeband = 1u << 23,  // the last: CutPipeline's key has 24 bits for them
+};
+constexpr std::uint64_t kAskAgainFrames = 6;  // between two questions whether a pipeline is built
+// The shadow maps count as without translucent casters after this many frames without one: a caster at the edge of
+// the beam must not swap the pipelines back and forth.
+constexpr std::uint64_t kTintFrames = 30;
 constexpr int kCellUnits = 40 * 256;
 
 // An axis-aligned box in a mesh's own space; lo > hi: empty.
@@ -363,6 +398,28 @@ constexpr int kUpscaleMapSlots = kUpscaleCasterTintSlot + 1;  // added for the m
 constexpr int kUpscaleWireSlots = 2 * kUpscaleMapSlots;
 constexpr int kUpscaleCasterLevel = 4;  // the most level of a map surface in the shadow maps
 
+// What the phones' colour shader (scene.frag PhoneBeam) takes of the beam as one value for the frame, in the
+// primitives' texture fields: u_beamK, u_beamAmbient, and the beam's direction of unit length.
+void phone_beam(PrimFsUniforms& fs, const VsBlock& vs) {
+    const float len = std::sqrt(fs.flDir[0] * fs.flDir[0] + fs.flDir[1] * fs.flDir[1] + fs.flDir[2] * fs.flDir[2]);
+    if (len > 1e-6f)
+        for (std::size_t i = 0; i < 3; ++i) fs.flDir[i] /= len;
+    else
+        fs.flDir = {0.0f, 0.0f, 1.0f, fs.flDir[3]};
+    const float under = fs.flMode[1] > 0.5f ? 0.72f : 0.15f;
+    const std::array<float, 16>& m = fs.shadowMatrix;
+    fs.rgbaTex = {1.0f / std::max(fs.flPos[3] - fs.flDir[3], 1e-6f), 10.0f / std::max(fs.flMode[3], 1.0f),
+                  1.0f + (under - 1.0f) * fs.flColor[3], std::sqrt(m[0] * m[0] + m[4] * m[4] + m[8] * m[8])};
+    // LampAmbient of the shader.
+    const float inten = std::min(vs.light[1] / 32.0f, vs.light[2]);
+    for (std::size_t i = 0; i < 3; ++i) {
+        const float far = vs.far_color[i], tint = vs.tint[i];
+        fs.rgbaHalf[i] = vs.tint[3] > 0.5f ? std::min(tint * inten / 128.0f, 255.0f) / 128.0f
+                                           : (far + (tint - far) * inten * 32.0f / 4096.0f) *
+                                                 std::clamp(inten - 7.0f, 0.0f, 1.0f) / 128.0f;
+    }
+}
+
 }  // namespace
 
 struct SceneRenderer::Impl {
@@ -370,9 +427,9 @@ struct SceneRenderer::Impl {
     TextureFormat color_format;
     ShaderH vs, fs;
     ShaderH fs_exact;  // scene.frag writing the fragment's own depth
-    ShaderH fs_quad;   // fs_exact sharing shadows and map lights over 2x2 quads (SH_SCENE_QUAD), or none
+    ShaderH fs_quad;   // fs_exact sharing shadows and map lights over 2x2 quads (SH_SCENE_QUAD), phones only
     ShaderH fs_quad_raster;  // fs_quad without the fragment's own depth (late seams)
-    ShaderH fs_quad_one;     // fs_quad without the other beams (SH_SCENE_QUAD_ONE), or none
+    ShaderH fs_caster;       // the shadow maps' passes alone (SH_SCENE_CASTER)
     // The light tiles last made (fill_light_tiles) and what they were made from.
     std::array<std::array<std::uint32_t, 4>, kLightTiles / 4> light_tiles{};
     std::array<float, 4> light_tiles_proj{};
@@ -383,15 +440,37 @@ struct SceneRenderer::Impl {
     // The same, drawn as edges (ViewerOverrides::wireframe).
     PipelineH wire_pipelines[kPipelineKinds][kBlendCount];
     PipelineH water_floor[kPipelineKinds];  // the water's max(dst, src) before its subtraction
-    // pipelines with fs_quad_one, for a frame without other beams.
-    PipelineH one_beam[kPipelineKinds][kBlendCount];
-    PipelineH pick(int kind, int blend, bool wire, bool one = false) const {
-        if (wire && wire_pipelines[kind][blend]) return wire_pipelines[kind][blend];
-        return one && one_beam[kind][blend] ? one_beam[kind][blend] : pipelines[kind][blend];
+    // pipelines without the code a frame leaves unused (SceneCuts), by cuts, kind and blend; phones only. They are
+    // built in the background when a frame first asks for them, and the whole one draws until they are there.
+    struct CutPipeline {
+        PipelineH pipe;
+        std::uint64_t ask_at = 0;  // the frame that asks again
+        bool failed = false;
+    };
+    std::unordered_map<std::uint32_t, CutPipeline> cut_pipelines;
+    std::uint64_t tint_frame = 0;  // the last frame that drew a translucent caster into a shadow map
+    PipelineH pick(int kind, int blend, bool wire, std::uint32_t cuts = 0) {
+        if (wire && kind != kLateSeams && wire_pipelines[kind][blend]) return wire_pipelines[kind][blend];
+        const PipelineH whole = kind == kLateSeams ? seam_late : pipelines[kind][blend];
+        if (!fs_quad || cuts == 0) return whole;
+        CutPipeline& c = cut_pipelines[(cuts << 8) | static_cast<std::uint32_t>(kind * kBlendCount + blend)];
+        if (!c.pipe && !c.failed && frame_no >= c.ask_at) {
+            c.ask_at = frame_no + kAskAgainFrames;
+            PipelineDesc desc = kind == kLateSeams ? seam_late_desc : descs[kind][blend];
+            desc.cuts = cuts;
+            desc.name = "scene cut";
+            if (device.pipelineReady(desc)) {
+                if (auto pipe = device.createPipeline(desc))
+                    c.pipe = pipe.value();
+                else
+                    c.failed = true;
+            }
+        }
+        return c.pipe ? c.pipe : whole;
     }
     // The descriptions of the pipelines above, for their upscaled twins (model_upscale.h).
     PipelineDesc descs[kPipelineKinds][kBlendCount];
-    PipelineDesc caster_desc, caster_tint_desc;
+    PipelineDesc caster_desc, caster_tint_desc, seam_late_desc;
     std::unique_ptr<ModelUpscaler> upscale;
     BufferH prelit_patch_normals;
     std::uint32_t prelit_patch_cap = 0;
@@ -407,6 +486,7 @@ struct SceneRenderer::Impl {
     PipelineH depth_reset;  // PrelitMesh::depth_reset: depth always written, no colour
     SamplerH linear, nearest;
     SamplerH linear_clamp, nearest_clamp;  // the water's mirrored picture
+    SamplerH compare;                      // the flashlight shadow map, compared by the sampler; phones only
     TextureH white;
     std::map<std::string, GpuCell> cells;
     std::map<const CellMesh*, GpuCell> models;  // library models of ObjectRef (the store keeps each mesh for good)
@@ -629,9 +709,8 @@ struct SceneRenderer::Impl {
         for (auto& row : wire_pipelines)
             for (PipelineH p : row)
                 if (p) device.destroy(p);
-        for (auto& row : one_beam)
-            for (PipelineH p : row)
-                if (p) device.destroy(p);
+        for (auto& [key, c] : cut_pipelines)
+            if (c.pipe) device.destroy(c.pipe);
         for (PipelineH p : water_floor)
             if (p) device.destroy(p);
         if (caster) device.destroy(caster);
@@ -641,6 +720,7 @@ struct SceneRenderer::Impl {
         if (depth_reset) device.destroy(depth_reset);
         if (linear_clamp) device.destroy(linear_clamp);
         if (nearest_clamp) device.destroy(nearest_clamp);
+        if (compare) device.destroy(compare);
         if (linear) device.destroy(linear);
         if (nearest) device.destroy(nearest);
         if (vs) device.destroy(vs);
@@ -648,7 +728,7 @@ struct SceneRenderer::Impl {
         if (fs_exact) device.destroy(fs_exact);
         if (fs_quad) device.destroy(fs_quad);
         if (fs_quad_raster) device.destroy(fs_quad_raster);
-        if (fs_quad_one) device.destroy(fs_quad_one);
+        if (fs_caster) device.destroy(fs_caster);
     }
 
     // Every texture is its own device texture at its own size (any size, power of two or not). Above what the device
@@ -1043,7 +1123,7 @@ Result<std::unique_ptr<SceneRenderer>> SceneRenderer::create(Device& device, Tex
     fd.stage = ShaderStage::Fragment;
     fd.glsl = fsrc.glsl;
     fd.spirv = fsrc.spirv;
-    fd.samplerNames = kFsSamplers;
+    fd.samplerNames = std::span(kFsSamplers).first(kSharedSamplers);
     fd.uniformBlockNames = kFsBlocks;
     fd.name = "scene.frag";
     auto fs = device.createShader(fd);
@@ -1060,33 +1140,34 @@ Result<std::unique_ptr<SceneRenderer>> SceneRenderer::create(Device& device, Tex
     auto fs_exact = device.createShader(fd);
     if (!fs_exact) return R::fail(fs_exact.error());
     impl->fs_exact = fs_exact.value();
+    // The shadow maps' passes need the texture's cut-out and no light: a shader of their own, a few lines long.
+    std::string caster_glsl(fsrc.glsl);
+    caster_glsl.insert(first_line == std::string::npos ? 0 : first_line + 1, "#define SH_SCENE_CASTER 1\n");
+    fd.glsl = caster_glsl;
+    fd.spirv = shaders::sceneFragCaster().spirv;
+    fd.name = "scene.frag caster";
+    auto fs_caster = device.createShader(fd);
+    if (!fs_caster) return R::fail(fs_caster.error());
+    impl->fs_caster = fs_caster.value();
     // The colour pipelines of a phone share the shadow filters and the map lights over 2x2 quads (scene.frag
-    // SH_SCENE_QUAD, RENDER.md 7.14), where the device has quad operations in the fragment stage. SH_QUAD_SHADING=0
-    // or 1 in the environment overrides the platform's choice, to compare.
-    bool quad = false;
-#if defined(__ANDROID__)
-    quad = true;
-#endif
-    if (const char* env = std::getenv("SH_QUAD_SHADING"); env && *env) quad = env[0] == '1';
+    // SH_SCENE_QUAD, RENDER.md 7.14), by quad operations in the fragment stage or, without them, by fine derivatives.
+    const PhoneShading phone = phoneShading();
+    const bool quad_ops = phone.quad_ops && device.caps().fragmentQuadOps;
     ShaderH colour_fs = impl->fs_exact;
-    const auto fsrc_quad = shaders::sceneFragQuad();
-    if (quad && device.caps().fragmentQuadOps && !fsrc_quad.spirv.empty()) {
+    const auto fsrc_quad = quad_ops ? shaders::sceneFragQuad() : shaders::sceneFragQuadDeriv();
+    if (phone.on && !fsrc_quad.spirv.empty() && device.backend() == Backend::Vulkan) {
         fd.glsl = {};
         fd.spirv = fsrc_quad.spirv;
+        fd.samplerNames = kFsSamplers;
         fd.name = "scene.frag quad";
         if (auto fs_quad = device.createShader(fd)) {
             impl->fs_quad = fs_quad.value();
             colour_fs = impl->fs_quad;
-            const auto fsrc_one = shaders::sceneFragQuadOne();
-            ShaderDesc od = fd;
-            od.spirv = fsrc_one.spirv;
-            od.name = "scene.frag quad one beam";
-            if (!fsrc_one.spirv.empty())
-                if (auto fs_one = device.createShader(od)) impl->fs_quad_one = fs_one.value();
         }
     }
-    log(0, colour_fs == impl->fs_quad ? "[SCENE] shadows and map lights shared over 2x2 quads"
-                                      : "[SCENE] shadows and map lights per pixel");
+    log(0, !impl->fs_quad ? "[SCENE] shadows and map lights per pixel"
+           : quad_ops     ? "[SCENE] shadows and map lights shared over 2x2 quads"
+                          : "[SCENE] shadows and map lights shared over 2x2 quads (by derivatives)");
 
     for (int kind = 0; kind < kPipelineKinds; ++kind) {
         const int cull = kind != kNoCull;
@@ -1138,13 +1219,9 @@ Result<std::unique_ptr<SceneRenderer>> SceneRenderer::create(Device& device, Tex
             auto pipe = device.createPipeline(p);
             if (!pipe) return R::fail(pipe.error());
             impl->pipelines[kind][blend] = pipe.value();
-            if (impl->fs_quad_one) {
-                PipelineDesc one = p;
-                one.fragmentShader = impl->fs_quad_one;
-                one.name = "scene one beam";
-                if (auto pipe_one = device.createPipeline(one)) impl->one_beam[kind][blend] = pipe_one.value();
-            }
-            // A backend without line fill keeps the filled pipeline (pick falls back to it).
+            // A backend without line fill keeps the filled pipeline (pick falls back to it), and so do phones: the
+            // wireframe is the map editor's, and each of these builds takes them up to seconds.
+            if (impl->fs_quad) continue;
             p.wireframe = true;
             p.name = "scene wireframe";
             if (auto wire = device.createPipeline(p)) impl->wire_pipelines[kind][blend] = wire.value();
@@ -1161,7 +1238,7 @@ Result<std::unique_ptr<SceneRenderer>> SceneRenderer::create(Device& device, Tex
     {
         PipelineDesc p;
         p.vertexShader = impl->vs;
-        p.fragmentShader = impl->fs;
+        p.fragmentShader = impl->fs_caster;
         p.vertexLayout = {sizeof(GpuVertex), kAttributes};
         p.colorFormat = color_format;
         p.hasDepthStencil = true;
@@ -1179,7 +1256,7 @@ Result<std::unique_ptr<SceneRenderer>> SceneRenderer::create(Device& device, Tex
         // Drawn after the depth layer of the same pass: a surface behind a solid caster changes nothing.
         PipelineDesc p;
         p.vertexShader = impl->vs;
-        p.fragmentShader = impl->fs;
+        p.fragmentShader = impl->fs_caster;
         p.vertexLayout = {sizeof(GpuVertex), kAttributes};
         p.colorFormat = color_format;
         p.hasDepthStencil = true;
@@ -1218,16 +1295,18 @@ Result<std::unique_ptr<SceneRenderer>> SceneRenderer::create(Device& device, Tex
         if (impl->fs_quad) {
             // The late seams (draw): drawn after the opaque surfaces with the rasterised depth and no depth write, so
             // the depth test drops the line fragments the surfaces cover before they are shaded.
-            const auto fsrc_raster = shaders::sceneFragQuadRaster();
+            const auto fsrc_raster = quad_ops ? shaders::sceneFragQuadRaster() : shaders::sceneFragQuadDerivRaster();
             ShaderDesc rd = fd;
             rd.glsl = {};
             rd.spirv = fsrc_raster.spirv;
+            rd.samplerNames = kFsSamplers;
             rd.name = "scene.frag quad rasterised depth";
             if (auto fs_raster = device.createShader(rd)) {
                 impl->fs_quad_raster = fs_raster.value();
                 p.fragmentShader = impl->fs_quad_raster;
                 p.name = "scene seams late";
                 p.depthStencil.depthWrite = false;
+                impl->seam_late_desc = p;
                 if (auto late = device.createPipeline(p)) impl->seam_late = late.value();
             }
         }
@@ -1254,6 +1333,13 @@ Result<std::unique_ptr<SceneRenderer>> SceneRenderer::create(Device& device, Tex
     if (!lin || !near) return R::fail("scene samplers");
     impl->linear = lin.value();
     impl->nearest = near.value();
+    if (impl->fs_quad) {
+        SamplerDesc shadow{Filter::Linear, Filter::Linear};
+        shadow.compare = true;
+        auto cmp = device.createSampler(shadow);
+        if (!cmp) return R::fail("scene samplers");
+        impl->compare = cmp.value();
+    }
     auto lin_c = device.createSampler({Filter::Linear, Filter::Linear, AddressMode::ClampToEdge, AddressMode::ClampToEdge});
     auto near_c = device.createSampler({Filter::Nearest, Filter::Nearest, AddressMode::ClampToEdge, AddressMode::ClampToEdge});
     if (!lin_c || !near_c) return R::fail("scene samplers");
@@ -1573,6 +1659,7 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
     cull.sides = {view.ortho[0] * frame.h, view.ortho[0] * (frame.geom_ofs_x + view.draw_ofs_x) + view.ortho[12],
                   view.ortho[5] * frame.h, view.ortho[5] * (frame.geom_ofs_y + view.draw_ofs_y) + view.ortho[13]};
     if (casters) cull.light = &view.fs.shadowMatrix;
+    if (im.fs_quad && !casters) phone_beam(fs, vsb);
     pass.pushUniforms(ShaderStage::Fragment, 0, std::as_bytes(std::span(&fs, 1)));
     pass.pushUniforms(ShaderStage::Fragment, 1, std::as_bytes(std::span(&fog_ramp, 1)));
     pass.bindSampler(ShaderStage::Fragment, 8, view.fog_ramp ? view.fog_ramp : im.black, im.nearest);
@@ -1627,11 +1714,52 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
                      sun_map && view.sun_sampler ? view.sun_sampler : im.nearest);
     pass.bindSampler(ShaderStage::Fragment, 3, water.tint[3] > 0.5f ? im.reflect_color : im.black, im.linear_clamp);
 
-    // A frame without other beams draws with the shader that leaves their code out, where there is one.
-    const bool one = view.lights.beam_info[0] < 0.5f;
+    // What this draw leaves unused: a phone's pipelines are built without it.
+    std::uint32_t cuts = 0;
+    if (im.fs_quad && !casters) {
+        const LightBlock& lb = frame_block.lights;
+        const bool held = lb.shadow[0] > 0.5f && lb.info[0] > 0.5f;
+        const bool own = fs.flMode[0] > 0.5f;
+        const auto cut = [&](bool used, SceneCuts bit) { cuts |= used ? 0u : static_cast<std::uint32_t>(bit); };
+        cut(view.rt_shadow || view.rt_reflect || view.rt_gi || view.rt_beams, kCutRt);
+        cut(lb.beam_info[0] > 0.5f, kCutBeams);
+        cut(lb.beam_info[0] < 0.5f, kCutOneBeam);
+        cut(own, kCutFlashlight);
+        cut(shadows && (own || held), kCutShadow);
+        cut(shadows && im.frame_no < im.tint_frame + kTintFrames, kCutTint);
+        cut(lb.info[0] > 0.5f, kCutLights);
+        cut(held, kCutHeld);
+        cut(lb.info[1] > 0.5f, kCutSun);
+        cut(lb.info[3] > 0.5f && (lb.info[1] > 0.5f || lb.sun_map[3] > 0.5f), kCutFlakes);
+        cut(false, kCutWater);
+        cut(!im.mip_levels.empty(), kCutMips);
+        cut(fs.modes[2] > 0.5f, kCutLinear);
+        cut(fs.prog[3] > 1.5f, kCutSmooth);
+        const bool classic = fs.flMode[1] > 0.5f;
+        cut(!classic, kCutModern);
+        cut(classic, kCutClassic);
+        cut(fs.flMode[2] > 0.5f, kCutSoftTop);
+        cut(lb.lamp[0] > 0.5f, kCutLamp);
+        cut(fs.modes[1] > 0.5f, kCutSoftFog);
+        cut(false, kCutWhole);
+        cut(vsb.beam_past[0] > 0.5f, kCutPastFog);
+        cut(fs.dither[2] > 0.5f, kCutDeband);
+    }
+    // The posed mesh drawn is a flashlight holder's own body: u_mat2.w 2 for the frame's own beam, 3 + i for
+    // Frame::beams[i]; 0 otherwise.
+    float holder = 0.0f;
+    // The next draw is more than an opaque surface with all its texels: blended, split by them, isolated, see-through,
+    // untextured. `posed`: a posed mesh, which the lamp's rule per pixel leaves alone.
+    bool mixed = true, posed = false;
+    auto draw_cuts = [&] {
+        return cuts == 0
+                   ? 0u
+                   : cuts | (mixed ? 0u : kCutMixed) | (holder > 1.5f ? 0u : kCutHolder) | (posed ? kCutLamp : 0u);
+    };
     PipelineH bound;
     auto bind = [&](PipelineH p) {
         if (casters) p = layer == Layer::ShadowTint ? im.caster_tint : im.caster;
+        if (layer == Layer::ShadowTint) im.tint_frame = im.frame_no;
         if (p != bound) {
             pass.bindPipeline(p);
             bound = p;
@@ -1649,6 +1777,7 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
             PipelineDesc desc = casters ? (tint ? im.caster_tint_desc : im.caster_desc) : im.descs[kind][blend];
             if (wire) desc.wireframe = true;
             if (const PipelineH p = im.upscale->pipeline(slot, desc, map)) {
+                if (layer == Layer::ShadowTint) im.tint_frame = im.frame_no;
                 if (p != bound) {
                     pass.bindPipeline(p);
                     bound = p;
@@ -1656,7 +1785,7 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
                 return true;
             }
         }
-        bind(im.pick(kind, blend, wire, one));
+        bind(im.pick(kind, blend, wire, draw_cuts()));
         return false;
     };
     auto issue = [&](bool upscaled, std::uint32_t first, std::uint32_t count, BufferH patch_normals, BufferH vertices,
@@ -1670,6 +1799,9 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
     // The shadow map the PS1 path drew its casters into; white (never in shadow) when there is none.
     pass.bindSampler(ShaderStage::Fragment, 1, shadows ? view.shadow_map : im.white,
                      shadows && view.shadow_sampler ? view.shadow_sampler : im.nearest);
+    if (im.fs_quad && !casters)
+        pass.bindSampler(ShaderStage::Fragment, 12, shadows ? view.shadow_map : im.white,
+                         shadows ? im.compare : im.nearest);
     MatBlock last_mat;
     last_mat.mat = {-1, -1, -1, -1};
     // The frame's ray-traced results, at slots 4 to 6 (black where an effect is off).
@@ -1693,9 +1825,6 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
     pass.bindSampler(ShaderStage::Fragment, 11, !casters && view.rt_beams ? view.rt_beams : im.black, im.nearest);
     // w: texels drawn (0 all, 1 solid only, 2 STP only, 3 all as STP) plus 4 for an isolated model (item preview).
     float mirror_layer = 0.0f;  // 1 while the water's mirrored picture is added under it
-    // The posed mesh drawn is a flashlight holder's own body: u_mat2.w 2 for the frame's own beam, 3 + i for
-    // Frame::beams[i]; 0 otherwise.
-    float holder = 0.0f;
     auto material = [&](float blend, bool textured, TextureH tex, float texels = 0.0f, bool isolated = false,
                         bool is_water = false) {
         MatBlock m;
@@ -1814,6 +1943,8 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
                 const int b = semi == 1 ? static_cast<int>(m.blend) : 0;
                 int kind = layer_kind(r);
                 if (o.two_sided && kind == kCullBack) kind = kNoCull;
+                mixed = m.semi_transparent || o.see_through > 0.0f ||
+                        !shown(m, g.textures[static_cast<std::size_t>(r.material)]);
                 const bool up = use(mirrored && kind != kNoCull ? kCullFront : kind, b, level);
                 const TextureH tex = shown(m, g.textures[static_cast<std::size_t>(r.material)]);
                 const float texels = m.semi_transparent ? (semi == 1 ? 2.0f : 1.0f) : 0.0f;
@@ -1832,7 +1963,8 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
         const PrelitDraw& d = im.prelit_draws[static_cast<std::size_t>(item)];
         if (d.count < 3 || (casters && (!d.casts_shadow || d.depth_reset))) return Result<void>::ok();
         rt[3] = d.see_through;
-        holder = 0.0f;
+        mixed = d.blend != Blend::Opaque || d.isolated || d.see_through > 0.0f || !d.texture;
+        posed = true;
         if (d.beam_holder != 0 && !d.isolated && !casters) {
             if (d.beam_holder == frame.beam_holder) holder = 2.0f;
             for (std::size_t i = 0; i < frame.beams.size() && i < kSceneBeams && holder == 0.0f; ++i)
@@ -1909,8 +2041,10 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
         const float px = view.pixel_w > 0 ? 2.0f / view.pixel_w : 0.0f;
         const float py = view.pixel_h > 0 ? 2.0f / view.pixel_h : 0.0f;
         const std::array<std::array<float, 2>, 5> shifts = {{{0, 0}, {px, 0}, {-px, 0}, {0, py}, {0, -py}}};
-        const int passes = (px > 0 && py > 0) ? 5 : 1;
-        bind(late ? im.seam_late : im.seam);
+        // Below about 540 lines those gaps are thinner than a pixel, and the line on its own pixel covers them.
+        const int passes = (px > 0 && py > 0 && !(late && view.pixel_h <= 540)) ? 5 : 1;
+        mixed = true;
+        bind(late ? im.pick(kLateSeams, 0, false, draw_cuts() & ~kCutWater) : im.seam);
         for (int s = 0; s < passes; ++s) {
             vsb.seam = {shifts[static_cast<std::size_t>(s)][0], shifts[static_cast<std::size_t>(s)][1], 0,
                         late ? kWorldDepthBias * 8.0f : -1.0f};
@@ -1980,7 +2114,8 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
                 if (subtracted && frame_block.water.tint[3] > 0.5f) {
                     // The mirrored picture is added under the surface first, so the surface breaks it up like the
                     // rest of what lies under it.
-                    bind(im.pick(kind, static_cast<int>(Blend::Additive), wire, one));
+                    mixed = true;
+                    bind(im.pick(kind, static_cast<int>(Blend::Additive), wire, draw_cuts() & ~kCutWater));
                     mirror_layer = 1.0f;
                     material(static_cast<float>(Blend::Additive), static_cast<bool>(tex), tex, texels, false, true);
                     pass.drawIndexed(r.count, r.first, 0);
@@ -1991,7 +2126,8 @@ Result<void> SceneRenderer::draw(RenderPass& pass, const Frame& frame, const Vie
                     material(static_cast<float>(b), static_cast<bool>(tex), tex, texels, false, is_water);
                     pass.drawIndexed(r.count, r.first, 0);
                 }
-                bind(im.pick(kind, b, wire, one));
+                mixed = b != 0 || texels != 0.0f || !tex;
+                bind(im.pick(kind, b, wire, is_water ? draw_cuts() & ~kCutWater : draw_cuts()));
                 material(static_cast<float>(b), static_cast<bool>(tex), tex, texels, false, is_water);
                 ++stats_.cell_draws;
                 if (!curved) {
