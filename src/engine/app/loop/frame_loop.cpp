@@ -438,6 +438,7 @@ void clock_commit() {
     // The virtual clock of a replay ticks a blank per frame: it has no frame between two blanks.
     t.render_only_next = demo ? (s_demo_waits ? 1 : 0)
                          : (s_free_rate && !held && step.delta == 0 && !sh::timing::virtual_time::active()) ? 1 : 0;
+    if (!demo) hand_over_vblanks(t);
 }
 
 bool in_play() { return player_in_control(); }

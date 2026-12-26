@@ -45,6 +45,8 @@ struct FrameTiming {
     // frame runs, `render_only_next` once the clock knows the coming frame is one.
     std::int32_t render_only = 0;
     std::int32_t render_only_next = 0;
+    // Blanks counted on frames that updated nothing, for the update that follows (hand_over_vblanks).
+    std::int32_t waiting_vblanks = 0;
     // Frames since boot.
     std::int32_t ticks = 0;
     // Vertical blanks since the demo started, and since the reset combination is held.

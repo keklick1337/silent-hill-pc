@@ -241,6 +241,28 @@ SH_TEST(loop_clock_game_frame) {
     SH_CHECK(t.tick30 == 0 && t.game_frame == 0 && t.game_frame_open_delta == 68);
 }
 
+// Every blank reaches an update, also when it is always counted on the frames between two updates.
+SH_TEST(loop_clock_blanks_wait_for_the_next_update) {
+    sh::loop::FrameTiming t;
+    int counted = 0, updated = 0;
+    for (int frame = 0; frame < 40; ++frame) {
+        t.render_only_next = frame % 2;
+        t.vblanks = frame % 2;
+        counted += t.vblanks;
+        sh::loop::hand_over_vblanks(t);
+        if (t.render_only_next == 0) {
+            updated += t.vblanks;
+            SH_CHECK(t.vblanks == (frame == 0 ? 0 : 1));
+        }
+    }
+    SH_CHECK(counted == 20 && updated == 19 && t.waiting_vblanks == 1);
+    // At 60 fps and below every frame is an update and keeps its own blanks.
+    t = sh::loop::FrameTiming{};
+    t.vblanks = 2;
+    sh::loop::hand_over_vblanks(t);
+    SH_CHECK(t.vblanks == 2 && t.waiting_vblanks == 0);
+}
+
 // A frame longer than usual is made up by updates of the usual step.
 SH_TEST(loop_clock_plan_updates) {
     namespace lp = sh::loop;

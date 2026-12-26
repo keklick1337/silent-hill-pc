@@ -119,6 +119,11 @@ void gate_tick30(FrameTiming& timing);
 // The gates start over: the update under way is gated as the first of a new tick (a scripted check's fixed seed).
 void restart_tick30(FrameTiming& timing);
 
+// The step and the blanks of a frame are read a moment apart, so above 60 fps the blank an update belongs to can be
+// counted on the frame beside it, which updates nothing: its blanks wait for the next update (render_only_next set
+// before). Lost, they stop what is timed in blanks (the pad's motors, the repeat of a held button).
+void hand_over_vblanks(FrameTiming& timing);
+
 // A frame that took longer than its usual vertical blanks is made up by several updates of the usual step, not one
 // longer step: the game then goes through the same updates as on a machine that never stalled. `usual_vblanks` is
 // what one frame takes at the chosen rate (1 at 60 fps and above, 2 at 30), `passed` what this one took. At most

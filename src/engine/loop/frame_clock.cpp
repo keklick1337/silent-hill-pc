@@ -146,6 +146,15 @@ void gate_tick30(FrameTiming& timing) {
     }
 }
 
+void hand_over_vblanks(FrameTiming& timing) {
+    if (timing.render_only_next != 0) {
+        timing.waiting_vblanks += timing.vblanks;
+        return;
+    }
+    timing.vblanks += timing.waiting_vblanks;
+    timing.waiting_vblanks = 0;
+}
+
 void restart_tick30(FrameTiming& timing) {
     timing.tick30_accumulator = 0;
     timing.game_frame_open_delta = 0;
