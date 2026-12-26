@@ -1,6 +1,7 @@
 #include "framework/sh_test.h"
 
 #include "engine/items/item_library.h"
+#include "formats/common/json.h"
 
 #include <array>
 #include <cstdint>
@@ -121,7 +122,7 @@ SH_TEST(gamedata_items_load) {
     const WeaponAttack* slash = knife->attack(WeaponAttack::Input::Tap);
     SH_CHECK(slash != nullptr);
     SH_CHECK(slash->reach_q12 == 1638);        // Q12(0.4)
-    SH_CHECK(slash->reach_start_q12 == 410);   // Q12(0.1)
+    SH_CHECK(slash->reach_start_q12 == 409);   // Q12(0.1), truncated
     SH_CHECK(slash->power == 130);             // 0x0082
     SH_CHECK(slash->hit_type == WeaponAttack::kHitLightSweep);
     // Bytes 0, 8, 0, Chara_GreyChild (8), 0x33, 0x03 of the C initializer as three u16 sizes.
@@ -169,6 +170,45 @@ SH_TEST(gamedata_items_have_no_numbers) {
     }
     SH_CHECK(!fs::exists(repo_gamedata() / "items" / "items.json"));
     SH_CHECK(!fs::exists(repo_gamedata() / "items" / "weapons.json"));
+}
+
+// The rows of weapons/<Name>.json stand over the attack table's (config/attacks.json, the numbers of the disc), so a
+// number that differs from it changes how the weapon hits.
+SH_TEST(weapon_rows_equal_the_attack_table) {
+    std::vector<std::string> warnings;
+    const auto library = ItemLibrary::load(repo_gamedata(), warnings);
+    SH_CHECK(library);
+    std::ifstream in(repo_gamedata() / "config" / "attacks.json", std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const auto table = sh::json::parse(text);
+    SH_CHECK(table);
+    const sh::json::Value* rows = table.value().find("rows");
+    SH_CHECK(rows != nullptr);
+
+    int compared = 0;
+    for (const sh::json::Value& row : rows->array()) {
+        const auto number = [&](std::string_view key) { return row.find(key)->integer(); };
+        for (const WeaponDef& weapon : library.value().weapons()) {
+            for (const WeaponAttack& attack : weapon.attacks) {
+                if (attack.index != number("index")) {
+                    continue;
+                }
+                SH_CHECK(static_cast<std::int16_t>(attack.reach_q12) == number("reach_q12"));
+                SH_CHECK(attack.reach_start_q12 == number("reach_start_q12"));
+                SH_CHECK(attack.power == number("power"));
+                SH_CHECK(attack.knockback_q12 == number("knockback_q12"));
+                SH_CHECK(attack.keyframe_start == number("keyframe_start"));
+                SH_CHECK(attack.keyframe_length == number("keyframe_length"));
+                SH_CHECK(attack.hit_type == number("hit_type"));
+                SH_CHECK(attack.blood_splatter == number("blood_splatter"));
+                for (std::size_t i = 0; i < 6; ++i) {
+                    SH_CHECK(attack.shape[i] == row.find("shape")->array()[i].integer());
+                }
+                ++compared;
+            }
+        }
+    }
+    SH_CHECK(compared == 42);
 }
 
 SH_TEST(parse_and_lookup) {
