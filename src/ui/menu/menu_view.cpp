@@ -101,7 +101,9 @@ struct ScreenBar {
     bool is_meter = false;
 };
 struct ScreenBars {
-    std::int32_t tick = -1;  // the menu frame that queued them: an older list is a closed menu's
+    // The game tick that queued them: an older list is a closed menu's. Not the screen's frame counter: every change of
+    // screen sets that to 0, and it came to the old number again a few seconds into play.
+    std::int32_t tick = -1;
     std::vector<ScreenBar> bars;
 };
 ScreenBars& screen_bars() {
@@ -138,7 +140,7 @@ bool chat_over_menu() {
 void draw_screen_bars() {
     if (chat_over_menu()) return;
     ScreenBars& q = screen_bars();
-    const std::int32_t tick = sh::ui::nm_draw_host().frame_counter();
+    const std::int32_t tick = sh::ui::nm_draw_host().tick();
     if (q.tick != tick && q.tick + 1 != tick) return;
     sh::overlay::Overlay& o = sh::overlay::overlay();
     for (const ScreenBar& bar : q.bars) {
@@ -301,7 +303,7 @@ ScreenPanel& screen_panel() {
 // The portraits on the overlay, over the menu (its own layer draws no pictures in its rows), each in a square.
 void draw_screen_panel() {
     const ScreenPanel& q = screen_panel();
-    const std::int32_t tick = sh::ui::nm_draw_host().frame_counter();
+    const std::int32_t tick = sh::ui::nm_draw_host().tick();
     if (q.name.empty() || (q.tick != tick && q.tick + 1 != tick)) return;
     const sh::overlay::Overlay& o = sh::overlay::overlay();
     const sh::overlay::Frame& window = sh::overlay::window_overlay().frame();
@@ -321,7 +323,7 @@ void draw_screen_panel() {
 void draw_screen_portraits() {
     if (chat_over_menu()) return;
     ScreenPortraits& q = screen_portraits();
-    const std::int32_t tick = sh::ui::nm_draw_host().frame_counter();
+    const std::int32_t tick = sh::ui::nm_draw_host().tick();
     if (q.tick != tick && q.tick + 1 != tick) return;
     sh::overlay::Overlay& o = sh::overlay::overlay();
     for (const ScreenPortrait& p : q.queued) {
@@ -617,7 +619,7 @@ private:
     bool screen_bar(int x, int y, int notches, double fraction, int scale, const BarMeter* meter = nullptr) const {
         if (notches <= 0) return false;
         ScreenBars& q = screen_bars();
-        const std::int32_t tick = sh::ui::nm_draw_host().frame_counter();
+        const std::int32_t tick = sh::ui::nm_draw_host().tick();
         if (q.tick != tick) {
             q.tick = tick;
             q.bars.clear();
@@ -631,7 +633,7 @@ private:
         // Drawn on the overlay, so only while nothing (a list, a question) lies over the rows.
         if (!bars_on_top_ || type.empty() || clipped(y, size)) return;
         ScreenPortraits& q = screen_portraits();
-        const std::int32_t tick = sh::ui::nm_draw_host().frame_counter();
+        const std::int32_t tick = sh::ui::nm_draw_host().tick();
         if (q.tick != tick) {
             q.tick = tick;
             q.queued.clear();
@@ -641,7 +643,7 @@ private:
     void portrait_box(int x, int y, int w, int h, const std::string& type) override {
         if (!bars_on_top_ || type.empty() || w <= 0 || h <= 0) return;
         ScreenPortraits& q = screen_portraits();
-        const std::int32_t tick = sh::ui::nm_draw_host().frame_counter();
+        const std::int32_t tick = sh::ui::nm_draw_host().tick();
         if (q.tick != tick) {
             q.tick = tick;
             q.queued.clear();
@@ -651,7 +653,7 @@ private:
     void panel(int x0, int y0, int x1, int y1, const std::string& name) override {
         if (!bars_on_top_ || name.empty() || x1 <= x0 || y1 <= y0) return;
         ScreenPanel& q = screen_panel();
-        q = {sh::ui::nm_draw_host().frame_counter(), name, x0, y0, x1, y1};
+        q = {sh::ui::nm_draw_host().tick(), name, x0, y0, x1, y1};
     }
 
     static void draw(int x, int y, int color, const char* s, bool verbatim) {
